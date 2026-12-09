@@ -197,6 +197,9 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if err := os.WriteFile(authored.GitLabDefaultCIConfigPath, []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false); err != nil {
 					t.Fatal(err)
 				}

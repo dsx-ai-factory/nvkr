@@ -97,10 +97,10 @@ func prepareGitLabPublishedClosure(t *testing.T, root, api, prefix, certificateA
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, root, false); err != nil {
+	if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(".gitlab-ci.yml", []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
+	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, root, false); err != nil {
 		t.Fatal(err)
 	}
 	// Synthetic producer outputs feed real observation and package operations.

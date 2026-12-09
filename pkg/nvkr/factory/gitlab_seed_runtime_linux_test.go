@@ -159,6 +159,9 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 			if _, err := (pipeline.Local{}).ExecNode(instruction, pipeline.RunOptions{Ctx: t.Context(), SourceRoot: sourceRoot}); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte(gitlabTestSingleRoot), 0644); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := Generate(t.Context(), plan, EngineGitLab, ".", false); err != nil {
 				t.Fatal(err)
 			}

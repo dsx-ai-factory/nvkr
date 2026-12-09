@@ -354,6 +354,7 @@ func TestGitLabNodeExportReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
 			if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 				t.Fatal(err)
 			}
@@ -935,6 +936,7 @@ func TestExportProgressReusesEngineBundle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
 				if _, err := Generate(t.Context(), plan, engine, root, false); err != nil {
 					t.Fatal(err)
 				}

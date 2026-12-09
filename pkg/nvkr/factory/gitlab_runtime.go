@@ -197,11 +197,7 @@ func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobCo
 	if err := CheckGenerated(ctx, plan, EngineGitLab, "."); err != nil {
 		return nil, err
 	}
-	raw, err := readSmallFactoryFile(ctx, ".gitlab-ci.yml", "operator GitLab root")
-	if err != nil {
-		return nil, err
-	}
-	if err := gitlabRootProfile(raw); err != nil {
+	if err := AdmitGitLabRoot(ctx, plan, "."); err != nil {
 		return nil, err
 	}
 	policy := plan.Environment.GitLab
@@ -212,7 +208,7 @@ func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobCo
 	if err != nil {
 		return nil, err
 	}
-	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil || gitlabHasDiskOutputs(plan), DiskOutputs: gitlabHasDiskOutputs(plan)}
+	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, CIConfigPath: policy.EffectiveCIConfigPath(), JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil || gitlabHasDiskOutputs(plan), DiskOutputs: gitlabHasDiskOutputs(plan)}
 	if err := checkout(ctx, job, config); err != nil {
 		return nil, err
 	}
@@ -258,7 +254,7 @@ func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobCo
 	return &GitLabFinalizer{state: &gitlabAdmission{projection: projection, lifetime: lifetime, cancel: cancel, client: client, identity: receipt.CurrentIdentity(), names: names, digest: digest, config: config, receipt: receipt, registry: registry, defaultBranch: receipt.DefaultBranch(), additionalRefs: slices.Clone(policy.AdditionalRefs), pipelineSources: policy.AdmittedPipelineSources(), acquired: map[string]provider.Job{role: actual}}}, nil
 }
 func checkGitLabJobCheckout(ctx context.Context, job GitLabJobContext, config provider.Config) error {
-	if err := gitlabCheckout(ctx, job.Commit, []string{".gitlab-ci.yml", GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
+	if err := gitlabCheckout(ctx, job.Commit, []string{config.CIConfigPath, GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
 		return err
 	}
 	root, err := filepath.Abs(".")
