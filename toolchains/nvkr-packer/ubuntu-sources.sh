@@ -47,9 +47,10 @@ nvkr_ubuntu_sources() {
     esac
 }
 
-# APT diagnostics can repeat token-bearing mirror paths. Never export that log.
+# APT diagnostics can repeat token-bearing mirror paths. Capture the complete
+# apt_get retry loop, including every failed attempt. Never export that log.
 nvkr_ubuntu_apt() {
-    if ! apt-get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1; then
+    if ! apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1; then
         rm -f /tmp/nvkr-ubuntu-apt.log
         echo 'Ubuntu package acquisition failed; check the selected source service' >&2
         return 1

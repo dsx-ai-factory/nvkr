@@ -660,9 +660,10 @@ nor refuses a public lane. It will adopt the lane vocabulary when the root next 
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
-**ReleaseExport** (custom-formatted release metadata output, proposed, partially implemented):
+**ReleaseExport** (custom-formatted release metadata output; decision proposed, implementation contract-tested):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
-consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
+consumer defines and filled with facts from one verified Release. Offline previews instead read an unverified
+Release description and produce unverified output. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 default to registry push by digest only on the supported GitHub keyless production route, to GHCR or
@@ -670,18 +671,19 @@ registry.gitlab.com. Other routes default off and refuse an explicit enabled pus
 files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
-Plan. Rendering, local previews, canonical statements, a private signing call, the hosted push operation and
-local/OCI signature verification with bounded referrer discovery and generated hosted signing/push jobs
-are implemented and contract-tested. Only the platform-token profile has a separate push job; its push-only
-retry uses the successful signer's exact artifact ID and retains its signing attempt. Scoped production and
-anonymous profiles push in the signing job, so retrying that job after a push failure signs again.
+Plan. Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
+canonical statements, hosted signing and push jobs, and local/OCI signature verification with bounded
+referrer discovery are implemented and contract-tested. Only the platform-token profile has a separate push
+job. Its push-only retry uses the successful signer's exact artifact ID and retains its signing attempt.
+Scoped production and anonymous profiles push in the signing job, so retrying that job after a push failure signs again.
 Development and build-only GitHub Plans capture exports without signing or
 push jobs; generation reports that limit. Hosted signing requires the admitted production keyless route
 and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
-profiles. No external export acceptance Run has been recorded.
-Proposed in
-[ADR-33](docs/adr/0033-release-export.md).
-Schemas may be JSON or YAML under the syntax and limits in ADR-33.
+profiles. Hosted keyless signing and push have no recorded external acceptance Run.
+NVKE's InstallManifest contract is proposed in [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4),
+not yet in NVKE. Its `install-seed` and `install-site` bundles are not NVKR Release outputs today, so a real
+maintained NVKE Release cannot fill the file. Schema conformance tests use synthetic Release facts.
+[ADR-33](docs/adr/0033-release-export.md) owns the decision, syntax, limits and evidence.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

@@ -33,8 +33,10 @@ ARG UBUNTU_SOURCE=snapshot
 LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=scanner /tmp/syft /usr/local/bin/syft
+# Retry the whole APT command; nvkr_ubuntu_apt suppresses diagnostics from every attempt.
 RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=toolchains/nvkr-packer/ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
     . /tmp/nvkr-ubuntu-sources.sh; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
     case "${TARGETARCH}" in \
       amd64) qemu_package=qemu-system-x86 ;; \
       arm64) qemu_package=qemu-system-arm ;; \
