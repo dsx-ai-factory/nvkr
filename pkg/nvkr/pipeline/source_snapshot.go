@@ -186,7 +186,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, ignoredSubmodules: slices.Clone(paths), cleanup: func() {}}, nil
 	}
 
-	value, materializeErr := materializeSourceUncached(n, opts)
+	value, materializeErr := materializeSourceWithAdmission(n, opts, src, receipt, admission)
 	c.mu.Lock()
 	entry.value = value
 	entry.err = materializeErr
@@ -458,7 +458,6 @@ func materializeSource(n ir.Node, opts RunOptions) (*materializedSource, error) 
 }
 
 func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource, error) {
-	totalStarted := time.Now()
 	src, err := pathWithin(opts.SourceRoot, n.SourceDest)
 	if err != nil {
 		return nil, e.Wrap(e.CodeBuildFailed, err, "resolving source for %s", n.Component)
@@ -481,13 +480,23 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if err != nil {
 		return nil, err
 	}
+	return materializeSourceWithAdmission(n, opts, src, receipt, admission)
+}
+
+func materializeSourceWithAdmission(n ir.Node, opts RunOptions, src string, receipt sourceReceipt, admission buildSourceAdmission) (*materializedSource, error) {
+	totalStarted := time.Now()
 	ignored := admission.paths
 	phaseStarted := time.Now()
-	var current string
-	if n.SourcePreparationDigest != "" || admission.metadataReconstructed {
-		current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, ignored)
-	} else {
-		current, err = sourceTreeDigestContext(opts.ctx(), src, ignored)
+	// Seed admission already compared the complete closure to this receipt.
+	// The private snapshot is independently rehashed after copying below.
+	current := receipt.ClosureDigest
+	var err error
+	if !admission.metadataReconstructed {
+		if n.SourcePreparationDigest != "" {
+			current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, ignored)
+		} else {
+			current, err = sourceTreeDigestContext(opts.ctx(), src, ignored)
+		}
 	}
 	if err != nil {
 		if sourceGitBoundaryError(err) {

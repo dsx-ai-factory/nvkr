@@ -77,33 +77,12 @@ func authenticateBuildSourceSeed(ctx context.Context, build ir.Node, path string
 	}
 	defer git.Close()
 	opts := RunOptions{Ctx: ctx, fetchDirectory: private, fetchGitDirectory: git}
-	if err := restoreSeedGitObjects(ctx, seedGit, git, stage, build.SourceCommit, opts, e.CodeBuildFailed); err != nil {
-		return false, err
-	}
-	for _, args := range [][]string{{"read-tree", build.SourceCommit}, {"update-ref", "--no-deref", "HEAD", build.SourceCommit}} {
-		if _, err := sourceFetchGitOut(opts, stage, args...); err != nil {
-			if sourceGitBoundaryError(err) {
-				return false, err
-			}
-			return false, e.Wrap(e.CodeBuildFailed, err, "binding source seed build revision")
-		}
-	}
 	fetch := ir.Node{Commit: build.SourceCommit, TreeHash: build.SourceTreeHash, Dest: build.SourceDest}
-	if err := (Local{}).verifyTree(stage, fetch, opts); err != nil {
-		if sourceGitBoundaryError(err) {
-			return false, err
-		}
-		return false, e.Wrap(e.CodeBuildFailed, err, "authenticating source seed build revision")
-	}
-	metadata, err := sourceFetchDescriptorPath(3)
-	if err != nil {
-		return false, err
-	}
 	source, err := sourceFetchDescriptorPath(directory.Fd())
 	if err != nil {
 		return false, err
 	}
-	if err := verifySeedClosureWithCode(ctx, fetch, source, build.VendorSpecDigest, receipt, metadata, nil, e.CodeBuildFailed, git); err != nil {
+	if err := authenticateSourceSeed(ctx, seedGit, source, fetch, build.VendorSpecDigest, receipt, stage, opts, e.CodeBuildFailed); err != nil {
 		return false, err
 	}
 	return true, nil
