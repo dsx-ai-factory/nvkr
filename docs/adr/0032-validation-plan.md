@@ -347,10 +347,12 @@ the `none` authority are repeated at every surface that prints one.
     records one. The version must be one that the output's sources record. A component with no reference and no
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
     because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
-    URL or a network-path reference that starts with two slashes must parse, be hierarchical, and have no userinfo,
-    query or fragment. A Git remote-helper address, `<transport>::<address>`, is refused whatever its address holds,
-    because the helper and not NVKR reads the address. A value with no scheme is a local path or, when a colon appears
-    in its first slash-delimited segment, an scp-style address whose user is `git` and which has no query or fragment. The
+    URL or a network-path reference that starts with two slashes must parse, be hierarchical, name a host unless it is a
+    `file` URL, and have no userinfo, query or fragment. A URL carries no userinfo at all, including the user `git`,
+    while the scp form below accepts `git@host:path`, the form Git hosts publish. A Git remote-helper address,
+    `<transport>::<address>`, is refused whatever its address holds, because the helper and not NVKR reads the address.
+    A value with no scheme is a local path or, when a colon appears in its first slash-delimited segment, an scp-style
+    address, `[user@]host:path`, whose user, when it names one, is `git` and which has no query or fragment. The
     origin must match a source the release records by repository, commit
     and tree hash, with the repository compared in its canonical spelling, and by tag only when the origin supplies
     one, because the tag informs and does not pin. An origin that names no release component, or a component of
@@ -359,7 +361,7 @@ the `none` authority are repeated at every surface that prints one.
     component, it must match a source of the output that component's reference or payload digest names, or, for a
     component with only a version, a source of the outputs or the release that record that version. When those
     sources differ the version names no single source, and the origin is refused with a message that says so. The
-    message asks for the output's reference or payload digest when an output records the version, and says the
+    message asks for the output's reference when an output that records the version carries sources, and says the
     release's own sources conflict when none does. A named component that names none of these has no source, so
     the origin is refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest, an omitted
     digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test origin of

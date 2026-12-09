@@ -392,7 +392,11 @@ func (p processProbe) state(ctx context.Context, pid int) (stopped bool, err err
 func psStopped(ctx context.Context, ps string, pid int) (stopped bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, ps, "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	cmd := exec.CommandContext(ctx, ps, "-o", "state=", "-p", strconv.Itoa(pid))
+	// A wrapper's child can keep the output pipe open after the wrapper is killed
+	// at the deadline, so the wait for the pipe is bounded too.
+	cmd.WaitDelay = 200 * time.Millisecond
+	out, err := cmd.Output()
 	if err != nil {
 		return false, fmt.Errorf("%s could not report pid %d: %w", ps, pid, err)
 	}
@@ -415,7 +419,9 @@ func (p processProbe) await(ctx context.Context, pid int, within time.Duration) 
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	var probeErr error
+	var probed bool
 	for ctx.Err() == nil {
+		probed = true
 		ok, err := p.stopped(ctx, pid)
 		if ok {
 			return nil
@@ -425,6 +431,9 @@ func (p processProbe) await(ctx context.Context, pid int, within time.Duration) 
 		case <-ctx.Done():
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+	if !probed {
+		return fmt.Errorf("pid %d was not observed, because the probe was canceled before it ran: %w", pid, ctx.Err())
 	}
 	if probeErr != nil {
 		return fmt.Errorf("pid %d was not shown to have stopped, and the last probe said: %w", pid, probeErr)
@@ -484,14 +493,15 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 		ctx         func(*testing.T) context.Context
 		wantStopped bool
 		wantErr     bool
+		wantStarted bool // the fake wrote its start marker, so the deadline reached a running probe
 	}{
 		{name: "a zombie", script: "echo Z", wantStopped: true},
 		{name: "a sleeping process", script: "echo S"},
 		{name: "an exit status of 2", script: "exit 2", wantErr: true},
 		{name: "an exit status of 1", script: "exit 1", wantErr: true},
 		{name: "no output", script: "exit 0", wantErr: true},
-		{name: "a stalled ps and a parent with no deadline", script: "exec sleep 30", wantErr: true},
-		{name: "a stalled ps and a canceled context", script: "exec sleep 30", wantErr: true, ctx: func(t *testing.T) context.Context {
+		{name: "a stalled ps and a parent with no deadline", script: `echo started > "$PS_MARK"; exec sleep 30`, wantErr: true, wantStarted: true},
+		{name: "a stalled ps and a canceled context", script: `echo started > "$PS_MARK"; exec sleep 30`, wantErr: true, wantStarted: true, ctx: func(t *testing.T) context.Context {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			t.Cleanup(cancel)
 			return ctx
@@ -503,10 +513,20 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 			if tc.ctx != nil {
 				ctx = tc.ctx(t)
 			}
+			mark := filepath.Join(t.TempDir(), "started")
+			t.Setenv("PS_MARK", mark)
 			start := time.Now()
 			got, err := psStopped(ctx, fake(t, tc.script), 12345)
 			if got != tc.wantStopped || (err != nil) != tc.wantErr {
 				t.Fatalf("psStopped = (%t, %v), want stopped=%t and an error=%t", got, err, tc.wantStopped, tc.wantErr)
+			}
+			if tc.wantStarted {
+				if !fileExists(mark) {
+					t.Fatalf("the fake ps never started, so the deadline did not reach a running probe (err %v)", err)
+				}
+				if !strings.Contains(err.Error(), "could not report") {
+					t.Fatalf("err = %v, want the probe's own failure to report", err)
+				}
 			}
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
 				t.Fatalf("psStopped took %s, so its bound did not hold", elapsed)
@@ -568,7 +588,8 @@ func TestProcessProbeRechecksTheSignalAfterAnInconclusiveRead(t *testing.T) {
 func TestAwaitStoppedEndsAtItsDeadlineEvenWithAStalledPS(t *testing.T) {
 	dir := t.TempDir()
 	stalled := filepath.Join(dir, "ps")
-	if err := os.WriteFile(stalled, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+	started := filepath.Join(dir, "started")
+	if err := os.WriteFile(stalled, []byte("#!/bin/sh\necho started > '"+started+"'\nexec sleep 30\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	live := exec.CommandContext(t.Context(), "sleep", "30")
@@ -589,7 +610,72 @@ func TestAwaitStoppedEndsAtItsDeadlineEvenWithAStalledPS(t *testing.T) {
 	if err == nil {
 		t.Fatal("a running process behind a stalled ps was reported stopped")
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	// A second is well above the 300 ms deadline and below the two seconds that
+	// psStopped allows a probe on its own, so the check does not depend on that
+	// bound.
+	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("polling ran %s past a 300 ms deadline, with the error %v", elapsed, err)
+	}
+	if !fileExists(started) {
+		t.Fatalf("the fake ps never started, so the deadline did not reach a running probe (err %v)", err)
+	}
+	if !strings.Contains(err.Error(), "could not report") {
+		t.Fatalf("err = %v, want the stalled probe's failure to be the last thing it saw", err)
+	}
+}
+
+// A context that is already canceled lets no probe run, so the process was not
+// observed. That is reported as the cancellation and not as a process that is
+// still running.
+func TestAwaitStoppedReportsACanceledContextAsUnobserved(t *testing.T) {
+	live := exec.CommandContext(t.Context(), "sleep", "30")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = live.Process.Kill()
+		_ = live.Wait()
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := defaultProbe.await(ctx, live.Process.Pid, time.Second)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if strings.Contains(err.Error(), "still running") {
+		t.Fatalf("err = %v, which asserts a state that was not observed", err)
+	}
+}
+
+// A ps wrapper can leave a child that keeps the output pipe open after the
+// wrapper is killed at the deadline. The probe still returns near its own bound
+// and does not wait for the child.
+func TestPSStoppedDoesNotWaitForAPipeAChildHolds(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "child")
+	wrapper := filepath.Join(dir, "ps")
+	script := "#!/bin/sh\nsleep 8 &\necho $! > '" + child + "'\nwait\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if raw, err := os.ReadFile(child); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	got, err := psStopped(ctx, wrapper, 12345)
+	if got || err == nil {
+		t.Fatalf("psStopped = (%t, %v), want an unknown", got, err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("psStopped waited %s for a pipe a child held, past a 300 ms deadline", elapsed)
+	}
+	if !fileExists(child) {
+		t.Fatal("the wrapper never started its child, so the test did not hold a pipe")
 	}
 }

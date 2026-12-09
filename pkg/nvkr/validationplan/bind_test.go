@@ -228,6 +228,11 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Repo = "https::https://user:synthetic@example.test/nvke.git"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeUsage},
+		{"a test origin whose repository is an empty-host URL that Git reads as userinfo", func(t *Target) {
+			o := origin
+			o.Repo = "http:///user:synthetic@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
 		{"a test origin at a commit the release does not record", func(t *Target) {
 			o := origin
 			o.Commit = strings.Repeat("9", 40)
@@ -253,6 +258,7 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		"a version-only component that only release-level sources record at different commits":        "release's own sources",
 		"a test origin whose repository is a network-path reference with userinfo":                    "userinfo",
 		"a test origin whose repository is a Git remote-helper address with userinfo":                 "remote-helper",
+		"a test origin whose repository is an empty-host URL that Git reads as userinfo":              "must name a host",
 		"a version-only component whose output carries no sources while release-level sources differ": "naming an output cannot resolve it",
 	}
 	for _, tc := range tests {
@@ -275,6 +281,12 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			}
 			if want := msgs[tc.name]; want != "" && !strings.Contains(err.Error(), want) {
 				t.Fatalf("err = %v, want it to say %q", err, want)
+			}
+			// Naming an output by a payload digest can fail where a reference does not,
+			// because outputs can share a digest and some record none, so the advice
+			// to resolve an ambiguity names the reference only.
+			if strings.Contains(msgs[tc.name], "Name the output") && strings.Contains(err.Error(), "payload digest") {
+				t.Fatalf("err = %v, which advises naming the output by a payload digest", err)
 			}
 			if strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "pa/ss") {
 				t.Fatalf("err = %v, which repeats a credential-shaped value", err)

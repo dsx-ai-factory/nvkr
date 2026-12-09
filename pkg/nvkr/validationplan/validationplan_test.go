@@ -895,9 +895,15 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"./relative/repo", ""},
 		{"git@example.test:org/nvke.git", ""},
 		{"example.test:org/nvke.git", ""},
+		{"example.test:repo@v1", ""},
+		{"git@example.test:repo@v1.git", ""},
 		{"tmp@v1/repo", ""},
 		{"dir@v1/sub:dir", ""},
 		{"///tmp/local/repo", ""},
+		{"http:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"https:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"HTTPS:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"ssh:///git@example.test/org/nvke.git", "host"},
 		{"https://user@example.test/org/nvke.git", "userinfo"},
 		{"https://user:synthetic@example.test/org/nvke.git", "userinfo"},
 		{"https://example.test/org/nvke.git?token=synthetic", "query"},
@@ -912,6 +918,8 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"git::https://example.test/org/nvke.git", "remote-helper"},
 		{"helper::repo?token=synthetic", "remote-helper"},
 		{"helper::repo", "remote-helper"},
+		{"1helper::opaque-secret", "remote-helper"},
+		{"0::opaque-secret", "remote-helper"},
 		{"x:y://user:synthetic@example.test/org/nvke.git", "hierarchical"},
 		{"example.test:org/nvke.git?token=synthetic", "scp-style"},
 		{"git@example.test:org/nvke.git#synthetic", "scp-style"},
@@ -960,9 +968,12 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 		"https://example.test/nvke.git?token=synthetic",
 		"https://example.test/nvke.git#synthetic",
 		"https://user:pa/ss@example.test/nvke.git",
+		"http:///user:synthetic@example.test/nvke.git",
+		"https:///user:synthetic@example.test/nvke.git",
 		"//user:synthetic@example.test/nvke.git",
 		"https::https://user:synthetic@example.test/nvke.git",
 		"helper::repo?token=synthetic",
+		"1helper::opaque-synthetic",
 		"example.test:org/nvke.git?token=synthetic",
 		"synthetic@example.test:org/nvke.git",
 	} {
@@ -979,7 +990,7 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 			}
 		})
 	}
-	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "/tmp/local/repo", "tmp@v1/repo"} {
+	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "/tmp/local/repo", "tmp@v1/repo"} {
 		t.Run("valid "+repo, func(t *testing.T) {
 			if _, err := plan(repo).Encode(); err != nil {
 				t.Fatalf("Encode(%q) = %v, want a plan", repo, err)
