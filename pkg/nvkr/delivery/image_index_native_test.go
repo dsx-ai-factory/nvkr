@@ -22,42 +22,7 @@ import (
 func TestImageIndexPreservesNativeMediaTypes(t *testing.T) {
 	for _, dockerPlatforms := range [][]bool{{false, false}, {true, true}, {true, false}, {false, true}} {
 		t.Run(fmtNativeMedia(dockerPlatforms), func(t *testing.T) {
-			inputs := imageIndexInputs(t)
-			for i, useDocker := range dockerPlatforms {
-				if !useDocker {
-					continue
-				}
-				source, err := layout.Path(inputs[i].LayoutPath).ImageIndex()
-				if err != nil {
-					t.Fatal(err)
-				}
-				manifest, err := source.IndexManifest()
-				if err != nil {
-					t.Fatal(err)
-				}
-				image, err := source.Image(manifest.Manifests[0].Digest)
-				if err != nil {
-					t.Fatal(err)
-				}
-				image = mutate.ConfigMediaType(mutate.MediaType(image, types.DockerManifestSchema2), types.DockerConfigJSON)
-				root := filepath.Join(t.TempDir(), "docker")
-				writer, err := layout.Write(root, empty.Index)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := writer.AppendImage(image); err != nil {
-					t.Fatal(err)
-				}
-				digest, err := image.Digest()
-				if err != nil {
-					t.Fatal(err)
-				}
-				imported := filepath.Join(t.TempDir(), "acquired")
-				if _, err := ImportAcquiredContainerImage(t.Context(), root, digest.String(), inputs[i].Platform, imported); err != nil {
-					t.Fatal(err)
-				}
-				inputs[i].LayoutPath, inputs[i].ManifestDigest = imported, digest.String()
-			}
+			inputs := nativeImageIndexInputs(t, dockerPlatforms)
 			index := assembledImageIndex(t, inputs)
 			description, err := index.Description()
 			if err != nil {
@@ -132,6 +97,47 @@ func TestImageIndexPreservesNativeMediaTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func nativeImageIndexInputs(t *testing.T, dockerPlatforms []bool) []ImageIndexInput {
+	t.Helper()
+	inputs := imageIndexInputs(t)
+	for i, useDocker := range dockerPlatforms {
+		if !useDocker {
+			continue
+		}
+		source, err := layout.Path(inputs[i].LayoutPath).ImageIndex()
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := source.IndexManifest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		image, err := source.Image(manifest.Manifests[0].Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		image = mutate.ConfigMediaType(mutate.MediaType(image, types.DockerManifestSchema2), types.DockerConfigJSON)
+		root := filepath.Join(t.TempDir(), "docker")
+		writer, err := layout.Write(root, empty.Index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.AppendImage(image); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := image.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		imported := filepath.Join(t.TempDir(), "acquired")
+		if _, err := ImportAcquiredContainerImage(t.Context(), root, digest.String(), inputs[i].Platform, imported); err != nil {
+			t.Fatal(err)
+		}
+		inputs[i].LayoutPath, inputs[i].ManifestDigest = imported, digest.String()
+	}
+	return inputs
 }
 
 func fmtNativeMedia(docker []bool) string {
