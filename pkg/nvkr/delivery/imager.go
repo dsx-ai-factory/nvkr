@@ -151,7 +151,30 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 				return err
 			}
 			if string(kernel) != magic {
-				return e.New(e.CodeVerifyFailed, "imager kernel architecture differs from %s", arch)
+				// arm64 may carry a compressed EFI zboot image instead of an
+				// uncompressed Image. Its generic Linux magic does not identify
+				// an architecture: also bind the nested PE machine, within .linux.
+				if arch != "arm64" || section.VirtualSize < 64 {
+					return e.New(e.CodeVerifyFailed, "imager kernel architecture differs from %s", arch)
+				}
+				zboot, err := read(int64(raw.start), 64)
+				if err != nil {
+					return err
+				}
+				if string(zboot[:4]) != "MZ\x00\x00" || string(zboot[4:8]) != "zimg" || binary.LittleEndian.Uint32(zboot[0x38:]) != 0x818223cd {
+					return e.New(e.CodeVerifyFailed, "imager kernel architecture differs from %s", arch)
+				}
+				kernelPE := uint64(binary.LittleEndian.Uint32(zboot[60:]))
+				if kernelPE < 64 || kernelPE > 1<<20 || kernelPE+6 > uint64(section.VirtualSize) {
+					return e.New(e.CodeVerifyFailed, "imager zboot PE header exceeds kernel bounds")
+				}
+				header, err := read(int64(raw.start+kernelPE), 6)
+				if err != nil {
+					return err
+				}
+				if string(header[:4]) != "PE\x00\x00" || binary.LittleEndian.Uint16(header[4:]) != pe.IMAGE_FILE_MACHINE_ARM64 {
+					return e.New(e.CodeVerifyFailed, "imager zboot kernel architecture differs from %s", arch)
+				}
 			}
 		}
 	}

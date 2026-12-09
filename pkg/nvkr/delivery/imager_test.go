@@ -17,8 +17,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-func syntheticImager(arch string) []byte { return testimager.UKI(arch) }
-
 func imagerRequest(path, arch string) BinaryBundleRequest {
 	return BinaryBundleRequest{OS: "linux", Arch: arch, Purpose: "imager-" + arch,
 		Boot:  &BinaryBootBinding{Member: "qcow-imager.efi", Profile: "synthetic-test-v1"},
@@ -63,7 +61,7 @@ func TestBuildImagerBundleChecksCapturedArchitectureAndLayout(t *testing.T) {
 				{"nonexecuting stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[300:], 0x40000040); return b }},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					raw := tc.edit(syntheticImager(arch))
+					raw := tc.edit(testimager.UKI(arch))
 					input := filepath.Join(t.TempDir(), "imager")
 					if err := os.WriteFile(input, raw, 0o600); err != nil {
 						t.Fatal(err)
@@ -117,7 +115,7 @@ func TestBuildImagerBundleAdmissionBeforeCapture(t *testing.T) {
 }
 
 func TestImagerInspectionAndPackagingUseSameCapture(t *testing.T) {
-	raw := syntheticImager("amd64")
+	raw := testimager.UKI("amd64")
 	input := filepath.Join(t.TempDir(), "imager")
 	if err := os.WriteFile(input, raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -176,13 +174,13 @@ func TestImagerRefusalGuards(t *testing.T) {
 					if arch == other {
 						other = "arm64"
 					}
-					copy(b[1024:2048], syntheticImager(other)[1024:2048])
+					copy(b[1024:2048], testimager.UKI(other)[1024:2048])
 					return b
 				}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					input := filepath.Join(t.TempDir(), "imager")
-					if err := os.WriteFile(input, tc.edit(syntheticImager(arch)), 0o600); err != nil {
+					if err := os.WriteFile(input, tc.edit(testimager.UKI(arch)), 0o600); err != nil {
 						t.Fatal(err)
 					}
 					out := filepath.Join(t.TempDir(), "bundle")
@@ -227,7 +225,7 @@ func oversizedImagerOptionalHeader(b []byte) []byte {
 
 func TestImagerRejectsDistinctExtraMember(t *testing.T) {
 	input := filepath.Join(t.TempDir(), "imager")
-	if err := os.WriteFile(input, syntheticImager("amd64"), 0o600); err != nil {
+	if err := os.WriteFile(input, testimager.UKI("amd64"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	request := imagerRequest(input, "amd64")
@@ -246,7 +244,7 @@ func TestImagerRejectsDistinctExtraMember(t *testing.T) {
 func TestImagerPayloadFlagsAreNotABootClaim(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			raw := syntheticImager(arch)
+			raw := testimager.UKI(arch)
 			binary.LittleEndian.PutUint32(raw[340:], 0)
 			binary.LittleEndian.PutUint32(raw[380:], 0)
 			input := filepath.Join(t.TempDir(), "imager")
@@ -260,10 +258,76 @@ func TestImagerPayloadFlagsAreNotABootClaim(t *testing.T) {
 	}
 }
 
+func TestImagerZbootKernelArchitectureAndBounds(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, message string
+				edit          func([]byte)
+			}{
+				{"valid arm64 zboot", "", func([]byte) {}},
+				{"DOS signature", "kernel architecture", func(k []byte) { k[0] = 0 }},
+				{"DOS reserved bytes", "kernel architecture", func(k []byte) { k[2] = 1 }},
+				{"zboot signature", "kernel architecture", func(k []byte) { k[4] = 0 }},
+				{"Linux magic", "kernel architecture", func(k []byte) { k[0x38] = 0 }},
+				{"PE overlaps DOS", "kernel bounds", func(k []byte) { binary.LittleEndian.PutUint32(k[60:], 32) }},
+				{"PE offset overflow", "kernel bounds", func(k []byte) { binary.LittleEndian.PutUint32(k[60:], 0xffffffff) }},
+				{"PE outside virtual kernel", "kernel bounds", func(k []byte) { binary.LittleEndian.PutUint32(k[60:], 768) }},
+				{"PE crosses virtual kernel end", "kernel bounds", func(k []byte) { binary.LittleEndian.PutUint32(k[60:], 763) }},
+				{"PE at virtual kernel end", "", func(k []byte) {
+					copy(k[762:768], k[64:70])
+					binary.LittleEndian.PutUint32(k[60:], 762)
+				}},
+				{"PE signature", "zboot kernel architecture", func(k []byte) { k[64] = 0 }},
+				{"x86 machine", "zboot kernel architecture", func(k []byte) { binary.LittleEndian.PutUint16(k[68:], 0x8664) }},
+				{"unknown machine", "zboot kernel architecture", func(k []byte) { binary.LittleEndian.PutUint16(k[68:], 0xffff) }},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					raw := testimager.UKI(arch)
+					kernel := raw[1024:2048]
+					clear(kernel)
+					// Linux v6.8 zboot-header.S: generic Linux magic plus a
+					// nested architecture-specific PE header; no bootable payload.
+					copy(kernel, "MZ\x00\x00zimg")
+					binary.LittleEndian.PutUint32(kernel[0x38:], 0x818223cd)
+					binary.LittleEndian.PutUint32(kernel[60:], 64)
+					copy(kernel[64:], "PE\x00\x00")
+					binary.LittleEndian.PutUint16(kernel[68:], 0xaa64)
+					binary.LittleEndian.PutUint32(raw[312:], 768)
+					tc.edit(kernel)
+					input := filepath.Join(t.TempDir(), "imager")
+					if err := os.WriteFile(input, raw, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					out := filepath.Join(t.TempDir(), "bundle")
+					_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, arch))
+					message := tc.message
+					if arch == "amd64" {
+						message = "kernel architecture differs from amd64"
+					}
+					if message == "" {
+						if err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+					assertRegistryCode(t, err, e.CodeVerifyFailed)
+					if !strings.Contains(err.Error(), message) {
+						t.Fatalf("wrong refusal: %v; want %q", err, message)
+					}
+					if _, err := os.Lstat(out); !os.IsNotExist(err) {
+						t.Fatalf("refusal exposed output: %v", err)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestBinaryBundleBootRequiresImagerConstructor(t *testing.T) {
 	for _, payload := range []string{"valid UKI", "not PE"} {
 		t.Run(payload, func(t *testing.T) {
-			raw := syntheticImager("amd64")
+			raw := testimager.UKI("amd64")
 			if payload == "not PE" {
 				raw = []byte("not executable firmware")
 			}

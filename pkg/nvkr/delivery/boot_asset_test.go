@@ -11,15 +11,16 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func bootImagerPublicationFixture(t *testing.T) (string, string) {
 	t.Helper()
-	request := releasePublicationRequestWithPayload(t, "linux", "amd64", "", syntheticImager("amd64"))
+	request := releasePublicationRequestWithPayload(t, "linux", "amd64", "", testimager.UKI("amd64"))
 	input := filepath.Join(t.TempDir(), "imager")
-	if err := os.WriteFile(input, syntheticImager("amd64"), 0o600); err != nil {
+	if err := os.WriteFile(input, testimager.UKI("amd64"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	bundleRoot := filepath.Join(t.TempDir(), "bundle")
@@ -74,7 +75,7 @@ func TestBootAssetStreamsRawBytesAndRevokesCopies(t *testing.T) {
 			} else {
 				// Structurally inspected synthetic UKI; no boot compatibility claim.
 				root, pin = bootImagerPublicationFixture(t)
-				raw = syntheticImager("amd64")
+				raw = testimager.UKI("amd64")
 				publication, err = OpenPublication(t.Context(), root, pin)
 			}
 			if err != nil {

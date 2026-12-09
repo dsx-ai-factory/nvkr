@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -57,7 +58,7 @@ func TestBinaryBootOriginalBinding(t *testing.T) {
 
 func TestBinaryBootConfigBindsProfileWithoutChangingRawBytes(t *testing.T) {
 	// Structural inspection precedes signed metadata construction; no boot claim.
-	raw := syntheticImager("amd64")
+	raw := testimager.UKI("amd64")
 	input := filepath.Join(t.TempDir(), "imager")
 	if err := os.WriteFile(input, raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -89,17 +90,20 @@ func TestBinaryBootConfigBindsProfileWithoutChangingRawBytes(t *testing.T) {
 
 func TestBinaryBootAdmissionPrecedesFileAccess(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		boot *BinaryBootBinding
+		name, message string
+		boot          *BinaryBootBinding
 	}{
-		{"missing profile", &BinaryBootBinding{Member: "imager"}},
-		{"unknown member", &BinaryBootBinding{Member: "absent", Profile: "test-profile-v1"}},
+		{"missing profile", "explicit profile", &BinaryBootBinding{Member: "imager"}},
+		{"unknown member", "exactly one matching regular member", &BinaryBootBinding{Member: "absent", Profile: "test-profile-v1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "bundle")
-			_, err := BuildBinaryBundle(t.Context(), out, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "imager", Boot: tc.boot,
+			_, err := BuildImagerBundle(t.Context(), out, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "imager", Boot: tc.boot,
 				Files: []BinaryFileInput{{Name: "imager", Path: "/does-not-exist/never-open", InstallPath: "/efi/imager"}}})
 			assertRegistryCode(t, err, e.CodeInvalidCatalog)
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("wrong admission refusal: %v; want %q", err, tc.message)
+			}
 			if _, err := os.Lstat(out); !os.IsNotExist(err) {
 				t.Fatalf("failed admission created output: %v", err)
 			}

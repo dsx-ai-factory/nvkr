@@ -28,10 +28,11 @@ Upstream symlink text remains unchanged.
 
 The patch equivalence was checked by applying each patch to separate copies of the two files at
 the pinned upstream revision (`git apply --unidiff-zero` for NVKE's original, ordinary `git apply`
-for the contextual patch), then comparing both resulting files byte-for-byte. The resulting SHA-256
-values are `8f08b8704e06e9b1c0e84c34cd8834487e796c5cf967330fc3004f3602ff0976`
+for the contextual patch), outside any enclosing Git repository so paths cannot be silently skipped,
+then comparing both resulting files byte-for-byte. The resulting SHA-256
+values are `ea1f0069d870b3b86f39f1d6b867e1f1a28e9a46d58f5f9f8f3f041701216820`
 for `pxe/common_files/disk_imaging.sh` and
-`ab76f3428bdf3f2d0d277e6c90c104ee0837b0cd4de98ee82293f44ce19cf4bf`
+`05514d81ec4c6156f6f02c7a76a75c4010c9bce1f5c7c103c88c1e83395e0223`
 for `pxe/common_files/disk_imaging_test.sh`. This is recorded source-transformation evidence, not
 an automated upstream equivalence gate or execution of either script. Repeat it when refreshing pins.
 
@@ -85,7 +86,9 @@ The boundary has synthetic structural tests for both architectures, malformed se
 pathname substitution. It checks the [PE header](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 and a single-profile [UKI layout](https://uapi-group.org/specifications/specs/unified_kernel_image/), requiring
 an initrd for this installer use. It checks the stub's machine type and the embedded kernel's
-architecture magic (`HdrS` for x86, `ARM\x64` for arm64). The entry point must be within file-backed
+architecture magic (`HdrS` for x86; `ARM\x64` for an arm64 Image, or Linux zboot
+signatures plus a bounded embedded ARM64 PE machine header). These are structural fixtures;
+the first native build must still establish the actual kernel format. The entry point must be within file-backed
 virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no
 required flag combination, and structural inspection is not loader acceptance. It does not execute
 the stub or validate the complete kernel, initrd behavior, or profile compatibility. Factory
