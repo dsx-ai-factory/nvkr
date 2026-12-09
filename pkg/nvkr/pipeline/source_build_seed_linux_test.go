@@ -186,7 +186,8 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 						t.Fatalf("build modified shared seed metadata: %v", err)
 					}
 				}
-				if scenario == "cached" && strings.Count(progress.String(), "source preparation complete in ") != 2 {
+				if scenario == "cached" && (strings.Count(progress.String(), "source preparation complete in ") != 2 ||
+					strings.Count(progress.String(), "reused the run's exact verified private snapshot") != 1) {
 					t.Fatalf("each materialization must report its total, including cache reuse: %s", progress.String())
 				}
 			})

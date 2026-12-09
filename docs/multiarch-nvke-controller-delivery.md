@@ -117,10 +117,12 @@ the authenticated consumer own those checks. `ImageIndexBinding.Clone()` must co
 `delivery.EvidenceBinding` carries `Platform string` as `json:"platform,omitempty"`. Aggregate native child
 SBOM evidence must populate it. Each mandatory key is `(output, platform, stage, component)`; for an image
 child, `stage=build-output`, `subjectKind=oci-manifest` and `subjectDigest=manifestDigest`.
-A built child binds its export archive with `inspectionInputDigest=buildSubject`. An acquired child
-omits `inspectionInputDigest`, since its `buildSubject` already equals the manifest digest; a redundant
-inspection input is rejected. Its expected build identity is that child's `buildDigest`, not the
-aggregate Build Digest. Nonaggregate evidence keeps its existing key semantics with an empty platform.
+A built child is produced by a source build and binds its export archive with
+`inspectionInputDigest=buildSubject`. An acquired child is imported from an upstream image pinned by
+digest; its `buildSubject` equals the manifest digest, so it must omit `inspectionInputDigest`.
+Any nonempty inspection input is rejected for an acquired child, including a redundant or different
+digest. Evidence for either child type uses that child's `buildDigest` as its expected build identity,
+not the aggregate Build Digest. Nonaggregate evidence keeps its existing key semantics with an empty platform.
 The required set comes from frozen Definition/Plan membership, never from whatever children were observed.
 
 The compiler owner exposes its own `factory.ImageIndexPlan` with `requiredPlatforms` and sorted
