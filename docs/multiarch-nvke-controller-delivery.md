@@ -87,8 +87,9 @@ binary bundles and unchanged native image bytes do not need new versions for thi
 The delivery/publication owner provides these shared descriptive types. JSON uses precisely these field
 names; all fields below are required. `requiredPlatforms` and `children` are sorted by the exact platform
 string, nonempty, unique and equal as sets. Every child uses the one explicitly selected image component.
-`size` is the child manifest's byte length. `buildSubject` is the observed producer's OCI-export archive
-digest, distinct from the native manifest digest.
+`size` is the child manifest's byte length. For a built child, `buildSubject` is the observed producer's
+OCI-export archive digest, distinct from the native manifest digest. For an acquired child,
+`buildSubject` equals the native manifest digest.
 
 ```go
 type ImageIndexBinding struct {
@@ -115,8 +116,10 @@ the authenticated consumer own those checks. `ImageIndexBinding.Clone()` must co
 
 `delivery.EvidenceBinding` carries `Platform string` as `json:"platform,omitempty"`. Aggregate native child
 SBOM evidence must populate it. Each mandatory key is `(output, platform, stage, component)`; for an image
-child, `stage=build-output`, `subjectKind=oci-manifest`, `subjectDigest=manifestDigest` and
-`inspectionInputDigest=buildSubject`. Its expected build identity is that child's `buildDigest`, not the
+child, `stage=build-output`, `subjectKind=oci-manifest` and `subjectDigest=manifestDigest`.
+A built child binds its export archive with `inspectionInputDigest=buildSubject`. An acquired child
+omits `inspectionInputDigest`, since its `buildSubject` already equals the manifest digest; a redundant
+inspection input is rejected. Its expected build identity is that child's `buildDigest`, not the
 aggregate Build Digest. Nonaggregate evidence keeps its existing key semantics with an empty platform.
 The required set comes from frozen Definition/Plan membership, never from whatever children were observed.
 
