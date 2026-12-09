@@ -30,13 +30,22 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 		{"empty identity", e.CodeTrustPolicyMissing}, {"empty issuer", e.CodeTrustPolicyMissing},
 		{"invalid identity regexp", e.CodeTrustPolicyMissing}, {"invalid pin", e.CodeUnpinnedInput},
 		{"canceled", e.CodeTimeout}, {"statement cannot fit", e.CodeVerifyFailed},
+		{"missing OIDC URL", e.CodeTrustPolicyMissing}, {"missing OIDC token", e.CodeTrustPolicyMissing}, {"wrong OIDC issuer", e.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://oidc.example.invalid/synthetic")
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic")
 			file := []byte("release: example\n")
 			statement := exportTestStatement(file)
 			identity, issuer, digest := exportTestIdentity, "https://token.actions.githubusercontent.com", ""
 			ctx := t.Context()
 			switch tc.name {
+			case "missing OIDC URL":
+				t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+			case "missing OIDC token":
+				t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+			case "wrong OIDC issuer":
+				issuer = "https://other.example.invalid"
 			case "invalid statement":
 				statement.Predicate.Attempt = "0"
 			case "no subject":

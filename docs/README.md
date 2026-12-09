@@ -143,7 +143,9 @@ implemented, and nothing has been published.
 as a list of targets in lane none. It is proposed and not implemented.
 
 [ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
-defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
+defines, such as NVKE's install manifest, from a verified Release and signing it in CI. Rendering,
+Plan capture, the private signing call, hosted push and local/OCI verification are contract-tested.
+The generated hosted job and external acceptance remain deferred.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run

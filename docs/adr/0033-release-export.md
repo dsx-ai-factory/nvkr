@@ -7,8 +7,8 @@
   capture, the hosted push operation and internal CLI leaf, and OCI inputs and bounded referrer discovery
   for verification. The generated hosted release job (#6) is not implemented.
 - **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers and an in-process
-  registry for push, subject binding, referrers and tag fallback; opt-in pinned-cosign tests cover statement
-  preservation and verification against a recorded upstream bundle. No
+  registry for push, bearer authentication, subject binding, referrers, redirects and tag fallback. Opt-in
+  pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
   hosted keyless signing or end-to-end export acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
@@ -106,14 +106,17 @@ exports:
     spec: {pin: nvke-install-spec}
 ```
 
-`push` is optional and on by default for a root export on a Plan that publishes, except in the development
-profile where it is off (see section 4). Set `push: false` to opt out.
-When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`, under
-the Environment's publication prefix from ADR-20 §2 (see section 4). The deployer owns that repository like
-the output repositories, so no registry setting is added. The default is off when the Plan has no publication.
-An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
-`NVKR-E-ENGINE-CAPABILITY` takes precedence because capability admission runs first. An output may not be
-named `exports`, just as it may not be named `release` or `releases`.
+`push` is optional. It defaults on only for a GitHub production publication with cosign keyless signing
+under the GitHub Actions OIDC issuer, no local publication profile, and a supported registry from section 4. GitLab and Tekton execution,
+development, unsigned and dry-run signing, and Plans without publication default off. An explicit
+`push: true` outside the supported route fails with `NVKR-E-ENGINE-CAPABILITY` before export files are
+fetched. Set `push: false` to opt out. Only an enabled push checks the complete export repository name,
+including the OCI client's 255-character repository path limit.
+
+When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`,
+under the Environment's publication prefix from ADR-20 §2. The deployer owns that repository like the output
+repositories, so no registry setting is added. A publishing Definition may not name an output `exports`, just
+as it may not name one `release` or `releases`.
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
 template has no conditions, so a seed-only manifest and a seed-plus-site manifest are two specs, and each
@@ -202,6 +205,13 @@ The step prints both references as `oci://<repository>@sha256:<hex>` and writes 
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
 reference, and nothing else has to be kept.
 
+The supported production registries for export push are `ghcr.io` and `registry.gitlab.com`, with exact
+HTTPS token realms `https://ghcr.io/token` and `https://gitlab.com/jwt/auth`. Registry selection does not
+change the GitHub execution requirement. Other registries default off and reject an explicit enabled push
+until their authentication route is reviewed. Anonymous loopback HTTP is retained for diagnostic rehearsals.
+The isolated HTTPS transport refuses ambient `SSL_CERT_FILE` or `SSL_CERT_DIR` overrides. Transport options
+are validated before GHCR package admission, which may create a private package.
+
 Only the push step gets the writer credential. It is the release target's writer, the one
 `githubRegistryEnvironment` (`pkg/nvkr/factory/github.go`) already gives publish and sign steps. NVKR writes
 only to the export repository and admits it before the push the same way it admits every other GHCR
@@ -280,9 +290,11 @@ referrers tag fallback on. It follows ADR-04 §5's discovery bounds, admitting a
 searching at most 32 candidates for the predicate. Predicate annotations prioritize candidates without
 excluding them, and digest order normalizes the registry's ordering. Verify checks each candidate under
 `--identity`, `--issuer` and `--reference`, and succeeds on the first that passes every check. It prints that
-bundle's reference, Run and attempt. A bundle that fails doesn't block a later one, because only a bundle from
-the trusted signer for this file and Release can pass. If none passes, the last candidate failure determines
-the code. A file with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
+bundle's reference, Run and attempt. A candidate's signature, subject or signer rejection does not block a
+later one, because only a bundle from the trusted signer for this file and Release can pass. Tool, policy and deadline failures stop discovery:
+`UNPINNED-INPUT`, `ENGINE-CAPABILITY`, `TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
+If no candidate passes and no stop failure occurs, the last candidate failure determines the code. A file
+with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
 list the file's referrers with any OCI client to find a bundle reference for `--bundle`.
 
 The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
@@ -354,7 +366,11 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 Tracked in #605: the generated hosted release job remains a follow-up. The push operation and registry
 verification are contract-tested; real GHCR admission, push and lookup still need acceptance evidence.
-The Plan now refuses the output name `exports` alongside the existing publication-reserved names.
+The Plan refuses the output name `exports` alongside the existing publication-reserved names. Compile-time
+push defaults and hosted admission share the supported route check. OIDC capability is checked before
+staging a signing statement. Response bounds follow the original request across redirects. Regression tables
+cover discovery budgets and stop errors, registry validation and fallback repair limits. These are local
+contracts; they do not establish hosted or external-registry acceptance.
 
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.

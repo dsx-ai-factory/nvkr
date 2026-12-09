@@ -52,6 +52,9 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	if base64.StdEncoding.EncodedLen(len(exact)) > maxReleaseExportBundleBytes {
 		return nil, e.New(e.CodeVerifyFailed, "release export statement cannot fit in a bounded bundle")
 	}
+	if err := signer.AdmitStatementBundle(); err != nil {
+		return nil, err
+	}
 	private, err := os.MkdirTemp(workspace, "nvkr-release-export-sign-*")
 	if err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "creating private release export workspace")

@@ -146,12 +146,8 @@ func verifyDocumentFallback(ctx context.Context, tag name.Tag, image v1.Image, o
 		if attempt == retries {
 			return e.New(e.CodeUnavailable, "fallback index for subject %s does not retain bundle %s after %d retries", strings.Replace(tag.TagStr(), "-", ":", 1), expected.Digest, retries)
 		}
-		timer := time.NewTimer(time.Duration(attempt+1) * 20 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return e.Wrap(e.CodeTimeout, ctx.Err(), "waiting to reconcile document fallback")
-		case <-timer.C:
+		if err := waitDocumentFallback(ctx, time.Duration(attempt+1)*20*time.Millisecond); err != nil {
+			return err
 		}
 		// Re-read after backoff: another job may have added descriptors since
 		// verification. Preserve all of them, including other artifact families.
@@ -182,6 +178,17 @@ func verifyDocumentFallback(ctx context.Context, tag name.Tag, image v1.Image, o
 		if err := remote.Put(tag, aliasManifest(raw), registryOptions(ctx, options)...); err != nil {
 			return err
 		}
+	}
+}
+
+func waitDocumentFallback(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "waiting to reconcile document fallback")
+	case <-timer.C:
+		return nil
 	}
 }
 

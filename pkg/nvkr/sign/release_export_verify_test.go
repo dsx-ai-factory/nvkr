@@ -270,6 +270,13 @@ func TestVerifyReleaseExportMalformedBundles(t *testing.T) {
 		{name: "no certificate", bundle: func(b map[string]any) { b["verificationMaterial"] = map[string]any{} }},
 		{name: "public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["publicKey"] = map[string]any{} }},
 		{name: "null public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["publicKey"] = nil }},
+		{name: "snake public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["public_key"] = nil }},
+		{name: "snake verification material", bundle: func(b map[string]any) {
+			material := b["verificationMaterial"].(map[string]any)
+			material["publicKey"] = nil
+			delete(b, "verificationMaterial")
+			b["verification_material"] = material
+		}},
 		{name: "wrong payload type", bundle: func(b map[string]any) { b["dsseEnvelope"].(map[string]any)["payloadType"] = "text/plain" }},
 		{name: "bad base64", bundle: func(b map[string]any) { b["dsseEnvelope"].(map[string]any)["payload"] = "!" }},
 		{name: "payload not JSON", bundle: func(b map[string]any) {
@@ -377,7 +384,7 @@ func TestVerifyReleaseExportAdmission(t *testing.T) {
 			case "empty bundle":
 				bundle = nil
 			case "bundle too large":
-				bundle = make([]byte, maxCosignOutputBytes+1)
+				bundle = make([]byte, (8<<20)+1)
 			case "metered without trust":
 				var err error
 				ctx, _, err = readbudget.WithLimit(ctx, 1024)
@@ -778,6 +785,8 @@ func TestReleaseExportFulcioIssuerExtensions(t *testing.T) {
 		{"both reversed", []pkix.Extension{v2, legacy}, ""},
 		{"conflicting", []pkix.Extension{legacy, {Id: issuerV2, Value: other}}, e.CodeSignatureInvalid},
 		{"conflicting reversed", []pkix.Extension{{Id: issuerV2, Value: other}, legacy}, e.CodeSignatureInvalid},
+		{"printable V2", []pkix.Extension{{Id: issuerV2, Value: append([]byte{0x13}, der[1:]...)}}, e.CodeSignatureInvalid},
+		{"empty legacy next to V2", []pkix.Extension{{Id: fulcioOIDCIssuer, Value: nil}, v2}, e.CodeSignatureInvalid},
 		{"raw V2", []pkix.Extension{{Id: issuerV2, Value: []byte(issuer)}}, e.CodeSignatureInvalid},
 		{"trailing V2", []pkix.Extension{{Id: issuerV2, Value: append(bytes.Clone(der), 0)}}, e.CodeSignatureInvalid},
 		{"duplicate", []pkix.Extension{v2, v2}, e.CodeSignatureInvalid},

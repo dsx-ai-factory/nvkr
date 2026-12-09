@@ -44,6 +44,14 @@ func TestDocumentSubjectRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			fileDigest, _ := name.NewDigest(fileRef, name.Insecure)
+			fileDescriptor, err := remote.Get(fileDigest, registryOptions(documentFixtureContext(t), options)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if subject.Size != int64(len(fileDescriptor.Manifest)) {
+				t.Fatalf("subject size=%d actual=%d", subject.Size, len(fileDescriptor.Manifest))
+			}
 			if fileRef != repo+"@"+subject.Digest {
 				t.Fatal("file descriptor does not reproduce reference")
 			}
@@ -157,7 +165,13 @@ func TestDocumentReferrersAdmissionAndOrdering(t *testing.T) {
 					w.Header().Set("Link", "</another-page>; rel=next")
 				}
 				if tc.name == "oversized index" {
-					_, _ = io.WriteString(w, strings.Repeat(" ", 4<<20+1))
+					raw, err := json.Marshal(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: manifests})
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					raw = append(raw, bytes.Repeat([]byte{' '}, (4<<20)+1-len(raw))...)
+					_, _ = w.Write(raw)
 					return
 				}
 				_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: manifests})
@@ -284,6 +298,7 @@ func TestExportGenericRegistryAuthority(t *testing.T) {
 	}{
 		{"same registry basic", "https://registry.example.test/v2/exports/install/manifests/sha256:abc", "Basic synthetic", true},
 		{"same registry token", "https://registry.example.test/auth/token?service=registry.example.test&scope=repository%3Aexports%2Finstall%3Apull", "Basic synthetic", true},
+		{"empty service", "https://registry.example.test/auth/token?service=&scope=repository%3Aexports%2Finstall%3Apull", "Basic synthetic", false},
 		{"other repository scope", "https://registry.example.test/auth/token?service=registry.example.test&scope=repository%3Aother%3Apull", "Basic synthetic", false},
 		{"foreign realm", "https://foreign.invalid/auth/token?service=registry.example.test&scope=repository%3Aexports%2Finstall%3Apull", "Basic synthetic", false},
 	} {

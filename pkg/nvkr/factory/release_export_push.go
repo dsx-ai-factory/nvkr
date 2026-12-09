@@ -56,8 +56,7 @@ func pushHostedReleaseExport(ctx context.Context, definitionPath, environmentPat
 }
 
 func admitHostedExportPush(plan *Plan, export string) error {
-	env := plan.Environment
-	if env.GitHubDevelopment || env.LocalPublication != nil || env.GitLab != nil || env.Tekton != nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Publication == nil {
+	if !releaseExportPushRoute(plan.Environment) {
 		return e.New(e.CodeEngineCapability, "release export push requires a GitHub keyless production publication route")
 	}
 	for _, selected := range plan.Exports {
@@ -147,11 +146,11 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 	if target.CredentialRef != "" && (os.Getenv("NVKR_REGISTRY_USER") == "" || os.Getenv("NVKR_CREDENTIAL") == "") {
 		return "", "", e.New(e.CodeTrustPolicyMissing, "release export publication requires its configured username and credential")
 	}
-	if _, _, err := admitGitHubPublicationRepository(ctx, target, publication.AllowPublicPackages, admit); err != nil {
-		return "", "", err
-	}
 	options, err := releaseExportRegistryOptions(target)
 	if err != nil {
+		return "", "", err
+	}
+	if _, _, err := admitGitHubPublicationRepository(ctx, target, publication.AllowPublicPackages, admit); err != nil {
 		return "", "", err
 	}
 

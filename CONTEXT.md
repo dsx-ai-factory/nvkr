@@ -655,7 +655,9 @@ A spec the deployer owns and the root Definition refers to by pin, holding a tem
 consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
-are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
+default to registry push by digest only on the supported GitHub keyless production route, to GHCR or
+registry.gitlab.com. Other routes default off and refuse an explicit enabled push before fetching export
+files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
 Plan. Rendering, local previews, canonical statements, a private signing call, the hosted push operation and

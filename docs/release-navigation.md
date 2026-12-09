@@ -230,12 +230,12 @@ after `verify`; flags set on the parent `export` command are rejected. `--timeou
 to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
 success writes the verified file bytes
 to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
-`Attempt: <n>` on stderr. Failed verification writes no file bytes and preserves an existing
-output file.
+`Attempt: <n>` on stderr, plus `Bundle: <ref>` whenever the bundle came from OCI, whether explicit or
+discovered. Failed verification writes no file bytes and preserves an existing output file.
 
 `--file` and `--bundle` also accept digest-pinned `oci://repository@sha256:...` references.
 `--bundle` is required for a local file. With an OCI file, omit it to discover subject-linked
-Sigstore bundles within ADR-04's bounds; verification prints the winning bundle reference too.
+Sigstore bundles within ADR-04's bounds.
 Registry inputs use the ambient keychain, or `--anonymous` to opt out; `--plain-http` selects
 an explicit development registry. These inputs and discovery read the registry even with offline
 Sigstore trust configured.

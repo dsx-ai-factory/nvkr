@@ -128,14 +128,18 @@ type documentReadTransport struct{ base http.RoundTripper }
 func (t documentReadTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	// Distribution endpoints are the final two components. Repository components
 	// may themselves be named referrers, manifests or blobs.
-	parts := strings.Split(strings.TrimSuffix(request.URL.Path, "/"), "/")
+	original := request
+	for original.Response != nil && original.Response.Request != nil {
+		original = original.Response.Request
+	}
+	parts := strings.Split(strings.TrimSuffix(original.URL.Path, "/"), "/")
 	endpoint, identifier := "", ""
 	if len(parts) >= 2 {
 		endpoint, identifier = parts[len(parts)-2], parts[len(parts)-1]
 	}
 	if publication, ok := request.Context().Value(documentFallbackPublicationKey{}).(*documentFallbackPublication); ok {
-		publication.observe(request)
-		if request.Method == http.MethodGet && endpoint == "referrers" {
+		publication.observe(original)
+		if original.Method == http.MethodGet && endpoint == "referrers" {
 			return t.base.RoundTrip(request)
 		}
 	}

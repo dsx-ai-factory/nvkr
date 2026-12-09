@@ -160,11 +160,8 @@ func (s *CosignOCISigner) CreateStatementBundle(ctx context.Context, input, dige
 	if !canonical.IsDigest("sha256:"+digestHex) || unchanged == nil {
 		return "", e.New(e.CodeUsage, "statement bundle creation requires an exact SHA-256 and input recheck")
 	}
-	if strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL")) == "" || strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")) == "" {
-		return "", e.New(e.CodeTrustPolicyMissing, "release export signing requires GitHub Actions OIDC credentials")
-	}
-	if s.issuer != "https://token.actions.githubusercontent.com" {
-		return "", e.New(e.CodeTrustPolicyMissing, "release export signing requires the GitHub Actions OIDC issuer")
+	if err := s.AdmitStatementBundle(); err != nil {
+		return "", err
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -181,4 +178,22 @@ func (s *CosignOCISigner) CreateStatementBundle(ctx context.Context, input, dige
 		},
 		Unchanged: unchanged,
 	})
+}
+
+// AdmitStatementBundle checks the hosted OIDC capability before staging inputs.
+// Verification does not require producer credentials.
+func (s *CosignOCISigner) AdmitStatementBundle() error {
+	if s == nil || s.runner == nil {
+		return e.New(e.CodeInternal, "statement signer is not initialized")
+	}
+	if s.keyTrust != nil {
+		return e.New(e.CodeEngineCapability, "statement bundle creation requires a keyless signer")
+	}
+	if strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL")) == "" || strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")) == "" {
+		return e.New(e.CodeTrustPolicyMissing, "release export signing requires GitHub Actions OIDC credentials")
+	}
+	if s.issuer != "https://token.actions.githubusercontent.com" {
+		return e.New(e.CodeTrustPolicyMissing, "release export signing requires the GitHub Actions OIDC issuer")
+	}
+	return nil
 }

@@ -43,10 +43,10 @@ func TestReleaseExportPushDefaults(t *testing.T) {
 		{"development push refused", &yes, true, true, false, e.CodeEngineCapability},
 		{"development precedence", &yes, false, true, false, e.CodeEngineCapability},
 		{"no publication off", nil, false, false, false, ""}, {"no publication explicit false", &no, false, false, false, ""},
-		{"no publication explicit true", &yes, false, false, false, e.CodeInvalidCatalog},
+		{"no publication explicit true", &yes, false, false, false, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := authored.Environment{GitHubDevelopment: tc.development}
+			env := authored.Environment{GitHubDevelopment: tc.development, Signing: cosignSigningProfile()}
 			if tc.publication {
 				env.Publication = &authored.Publication{RepositoryPrefix: "ghcr.io/example/project"}
 			}
@@ -66,6 +66,8 @@ func TestReleaseExportPushPlanCapture(t *testing.T) {
 	root, base, _ := exportFactoryFixture(t)
 	env := base.Environment.Clone()
 	env.Publication = &authored.Publication{RepositoryPrefix: "ghcr.io/example/project", CredentialRef: "github:GITHUB_TOKEN"}
+	env.Signing = cosignSigningProfile()
+	configureExportCosignFixture(t, root, base)
 	writeSnapshotFixtureDocument(t, root, snapshotEnvironment, env)
 	var defaultCapture []byte
 	var defaultDigest string
@@ -161,6 +163,8 @@ func TestReleaseExportPushFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "missing writer", "missing username", "missing password":
+				plan.Environment.Publication.RepositoryPrefix = "ghcr.io/example/project"
+				plan.Environment.Publication.PlainHTTP = false
 				plan.Environment.Publication.CredentialRef = "github:NVKR_REGISTRY_WRITE"
 				plan.Environment.Publication.Anonymous = false
 				t.Setenv("NVKR_REGISTRY_USER", "synthetic")
@@ -450,7 +454,7 @@ func TestReleaseExportPushDestinationLength(t *testing.T) {
 		{"disabled", 111, &no, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := authored.Environment{Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/" + strings.Repeat("p", tc.prefixLength)}}
+			env := authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/" + strings.Repeat("p", tc.prefixLength)}}
 			export := authored.Export{Name: strings.Repeat("x", 128), Push: tc.push}
 			_, err := effectiveExportPush([]authored.Export{export}, env)
 			if tc.code == "" {
@@ -480,4 +484,149 @@ func TestReleaseExportPushRegistryOptionsRequireWriter(t *testing.T) {
 			assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
 		})
 	}
+}
+
+func TestReleaseExportPushRoutes(t *testing.T) {
+	yes, no := true, false
+	for _, route := range []string{"github", "gitlab registry", "GitLab", "Tekton", "local", "unsigned", "dry-run", "wrong issuer", "development", "quay", "gar", "gcr", "unknown registry", "long GitLab", "long Tekton"} {
+		for mode, value := range []*bool{nil, &yes, &no} {
+			t.Run(route+"/"+[]string{"default", "true", "false"}[mode], func(t *testing.T) {
+				env := authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/project"}}
+				switch route {
+				case "gitlab registry":
+					env.Publication.RepositoryPrefix = "registry.gitlab.com/group/project"
+				case "GitLab", "long GitLab":
+					env.GitLab = &authored.GitLab{}
+				case "Tekton", "long Tekton":
+					env.Tekton = &authored.TektonExecution{}
+				case "local":
+					env.LocalPublication = &authored.LocalPublication{}
+				case "unsigned":
+					env.Signing = nil
+				case "dry-run":
+					env.Signing.Mode = "dry-run"
+				case "wrong issuer":
+					env.Signing.Issuer = "https://other.example.invalid"
+				case "development":
+					env.GitHubDevelopment = true
+				case "quay":
+					env.Publication.RepositoryPrefix = "quay.io/example/project"
+				case "gar":
+					env.Publication.RepositoryPrefix = "us-docker.pkg.dev/example/project"
+				case "gcr":
+					env.Publication.RepositoryPrefix = "gcr.io/example/project"
+				case "unknown registry":
+					env.Publication.RepositoryPrefix = "registry.example.invalid/project"
+				}
+				export := authored.Export{Name: "install", Push: value}
+				if strings.HasPrefix(route, "long ") {
+					env.Publication.RepositoryPrefix = "ghcr.io/example/" + strings.Repeat("p", 111)
+					export.Name = strings.Repeat("x", 128)
+				}
+				supported := route == "github" || route == "gitlab registry"
+				got, err := effectiveExportPush([]authored.Export{export}, env)
+				if !supported && value != nil && *value {
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				} else if err != nil || got[export.Name] != (supported && (value == nil || *value)) {
+					t.Fatalf("push=%v err=%v", got, err)
+				}
+				plan := &Plan{Environment: env, Exports: []ExportPlan{{Name: export.Name, Push: true}}}
+				err = admitHostedExportPush(plan, export.Name)
+				if !supported {
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestReleaseExportPushTransportBeforeAdmission(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_SERVER_URL", "https://github.com")
+	t.Setenv("GITHUB_REPOSITORY", "example/project")
+	t.Setenv("NVKR_REGISTRY_USER", "synthetic")
+	t.Setenv("NVKR_CREDENTIAL", "synthetic")
+	t.Setenv(githubRepositoryTokenEnv, "synthetic")
+	for _, variable := range []string{"", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
+		t.Run(variable, func(t *testing.T) {
+			t.Setenv("SSL_CERT_FILE", "")
+			t.Setenv("SSL_CERT_DIR", "")
+			if variable != "" {
+				t.Setenv(variable, "/synthetic/override")
+			}
+			dir := t.TempDir()
+			for _, suffix := range []string{".yaml", ".yaml.sigstore.json"} {
+				if err := os.WriteFile(filepath.Join(dir, "install"+suffix), []byte("synthetic"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan := &Plan{Environment: authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/project", CredentialRef: "github:NVKR_REGISTRY_WRITE"}}, Exports: []ExportPlan{{Name: "install", Push: true}}}
+			calls := 0
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			file, bundle, err := pushReleaseExportFiles(ctx, plan, "install", dir, func(context.Context, string, []string, cistore.PublicationOptions) error {
+				calls++
+				// Even an ignored admission error cannot reach the network in
+				// this test: canceled transport would instead return TIMEOUT.
+				cancel()
+				return e.New(e.CodeTrustPolicyMissing, "synthetic admission refusal")
+			})
+			assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
+			want := 0
+			if variable == "" {
+				want = 1
+			}
+			if calls != want || file != "" || bundle != "" {
+				t.Fatalf("calls=%d refs=%s %s", calls, file, bundle)
+			}
+		})
+	}
+}
+
+func TestReleaseExportPushAdmissionBeforeFetch(t *testing.T) {
+	_, base, _ := exportFactoryFixture(t)
+	for _, route := range []string{"development", "GitLab", "Tekton"} {
+		t.Run(route, func(t *testing.T) {
+			definition := base.Definition.Clone()
+			yes := true
+			definition.Exports[0].Push = &yes
+			env := base.Environment.Clone()
+			switch route {
+			case "development":
+				env.GitHubDevelopment = true
+			case "GitLab":
+				env.GitLab = &authored.GitLab{}
+			case "Tekton":
+				env.Tekton = &authored.TektonExecution{}
+			}
+			// Catalog acquisition precedes export fetching. Refusing even this
+			// loader proves neither catalog nor export network work can start.
+			_, err := compileDocumentsForExports(t.Context(), "definition.yaml", definition, "environment.yaml", env, base.GeneratorVersion, CompileOptions{FetchExports: true}, func(context.Context, authored.Catalog) (*catalog.Stack, error) {
+				t.Fatal("push refusal reached catalog/export acquisition")
+				return nil, nil
+			}, nil)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		})
+	}
+}
+
+func configureExportCosignFixture(t *testing.T, root string, base *Plan) {
+	t.Helper()
+	base.Definition.CosignTool = "cosign"
+	raw, err := os.ReadFile(filepath.Join(root, "catalog", catalog.RegistryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.UnmarshalStrict(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	document["sources"].(map[string]any)["cosign"] = catalog.Source{Repo: "https://example.invalid/cosign", Tool: &catalog.ToolSource{Format: ToolFormatTarGzip, URL: "https://example.invalid/cosign.tar.gz", Platform: "linux/amd64", ExecutablePath: "cosign"}}
+	writeSnapshotFixtureDocument(t, root, "catalog/"+catalog.RegistryFile, document)
+	lock := readExportFixtureLock(t, root)
+	lock.Pins["cosign"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1, Tool: &catalog.ToolPin{Format: ToolFormatTarGzip, URL: "https://example.invalid/cosign.tar.gz", Platform: "linux/amd64", ArchiveDigest: testCosignArchiveDigest, ExecutablePath: "cosign", ExecutableDigest: testCosignExecutableDigest}}
+	writeExportFixtureLock(t, root, lock)
+	refreshExportFixtureOverlay(t, root)
 }
