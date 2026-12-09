@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
 
@@ -59,13 +60,14 @@ type LiveBudgets struct {
 
 // LiveOptions supplies the exact pinned target, scope and collection budgets.
 type LiveOptions struct {
-	KubeconfigPath     string
-	KubeconfigDigest   string
-	Context            string
-	ExpectedClusterUID string
-	Scope              LiveScope
-	Budgets            LiveBudgets
-	Now                func() time.Time
+	KubeconfigPath      string
+	KubeconfigDigest    string
+	Context             string
+	ExpectedClusterUID  string
+	Scope               LiveScope
+	Budgets             LiveBudgets
+	Now                 func() time.Time
+	comparisonSelectors []string
 }
 
 // LiveMetadata contains only allowlisted facts about a live capture.
@@ -78,6 +80,7 @@ type LiveMetadata struct {
 	Nodes           []Node
 	Operations      []LiveOperation
 	DroppedWarnings int64
+	SelectorMatches []PodSelectorMatch
 }
 
 // LiveList records each successfully decoded page's resourceVersion.
@@ -87,6 +90,8 @@ type LiveList struct {
 	Namespace        string
 	ResourceVersions []string
 	Pages            int
+	// Complete is set only after every page was successfully read and projected.
+	Complete bool
 }
 
 // LiveOperation records a resource and verb used by the collector.
@@ -107,8 +112,7 @@ const (
 
 // CollectLive reads the admitted target into the same image projection as imports.
 // Admission failures return nil. Read failures retain facts and incomplete coverage.
-// Proposal mappings for denied reads, missing reads and exhausted byte/request
-// budgets use CodeFetchFailed and need ADR-29 decider confirmation (Open question 2).
+// Denied, missing and over-budget reads use their ADR-03 non-retryable codes.
 // Wrong target UID uses CodeVerifyFailed as a proposal mapping.
 func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 	return collectLive(ctx, opts, context.WithTimeout)
@@ -153,7 +157,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 		return nil, liveAdmissionFailure(ctx, err)
 	}
 	defer func() { _ = adm.Close() }()
-	client, err := newLiveClient(adm.Bytes(), o.Scope, o.Budgets)
+	client, err := newLiveClient(adm, o.Scope, o.Budgets)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +165,8 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 	if err = ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: client admission interrupted")
 	}
-	s := &Snapshot{Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
-	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
+	s := &Snapshot{collectedLive: true, Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
+	c := &liveCapture{s: s, client: client, selectors: slices.Clone(o.comparisonSelectors), nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
 	var ns corev1.Namespace
 	err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &ns)
@@ -183,6 +187,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 			return c.finish(ctx, o.Now)
 		}
 	} else {
+		s.Live.ClusterUID = string(ns.UID)
 		if o.ExpectedClusterUID != "" && string(ns.UID) != o.ExpectedClusterUID {
 			c.unavailable = true
 			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), gapTargetVerification, "target cluster UID differs")
@@ -192,7 +197,6 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 			}
 			return c.finish(ctx, o.Now)
 		}
-		s.Live.ClusterUID = string(ns.UID)
 	}
 	c.list(ctx, "nodes", "")
 	for _, name := range o.Scope.Namespaces {
@@ -268,9 +272,7 @@ func admitLiveEnvironment(env []string) error {
 			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
 			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
 			name == "NVKR_CI_STORAGE_TOKEN", name == "NVKR_CI_STORAGE_USER",
-			name == "NVKR_GITHUB_TOKEN", name == "NVKR_REGISTRY_PASSWORD", name == "NVKR_REGISTRY_USER",
-			strings.HasPrefix(name, "NVKR_PIN_SOURCE_TOKEN_"),
-			name == "NVKR_CREDENTIAL", name == "GITHUB_TOKEN", name == "GH_TOKEN", name == "DOCKER_CONFIG", name == "REGISTRY_AUTH_FILE":
+			name == "NVKR_GITHUB_TOKEN", name == "NVKR_REGISTRY_PASSWORD", credentialenv.Common(name):
 			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing/publication credentials are present")
 		}
 	}
@@ -313,6 +315,10 @@ func liveFields(values ...string) bool {
 }
 
 type liveCapture struct {
+	selectors       []string
+	selectorFacts   map[PodSelectorMatch]bool
+	podContainers   map[[3]string]map[[2]string]bool
+	conflictedPods  map[[3]string]bool
 	s               *Snapshot
 	client          *liveClient
 	nodes           map[string]Node
@@ -356,6 +362,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 	token := ""
 	listVersion := ""
 	seen := map[string]bool{}
+	conflicted := false
 	selector, err := labels.Parse(c.s.Live.Scope.PodLabelSelector)
 	if err != nil {
 		c.fail(liveFailure("invalid frozen Pod selector"), gapLiveRead, target)
@@ -410,6 +417,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 					if old, ok := c.nodes[node.Name]; ok && old != node {
 						delete(c.nodes, node.Name)
 						c.conflictedNodes[node.Name] = true
+						conflicted = true
 						c.fail(liveFailure("conflicting duplicate node identity"), gapLiveRead, "nodes")
 						continue
 					}
@@ -471,6 +479,19 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		}
 		listVersion = version
 		if next == "" {
+			for pod := range c.conflictedPods {
+				if resource == "pods" && pod[0] == namespace {
+					conflicted = true
+				}
+			}
+			// Row conflicts tombstone only the disputed container, retaining
+			// unrelated rows. They still prevent successful list projection.
+			for key, row := range c.rows {
+				if resource == "pods" && key[0] == namespace && row == (ContainerImage{}) {
+					conflicted = true
+				}
+			}
+			c.s.Live.Lists[index].Complete = !conflicted
 			if resource == "nodes" {
 				c.nodesComplete = true
 			}
@@ -488,6 +509,26 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	if p.Name == "" || p.UID == "" || len(p.Spec.Containers) == 0 {
 		return liveFailure("Pod identity or regular containers are missing")
+	}
+	if !liveFields(p.Namespace, string(p.UID)) {
+		return liveFailure("Pod identity field exceeds limit")
+	}
+	if c.selectorFacts == nil {
+		c.selectorFacts = map[PodSelectorMatch]bool{}
+	}
+	for _, raw := range c.selectors {
+		if raw == "" {
+			continue
+		}
+		selector, err := labels.Parse(raw)
+		if err != nil {
+			return liveFailure("invalid comparison selector")
+		}
+		fact := PodSelectorMatch{Namespace: p.Namespace, PodUID: string(p.UID), Selector: raw, Matched: selector.Matches(labels.Set(p.Labels))}
+		if !c.selectorFacts[fact] {
+			c.selectorFacts[fact] = true
+			c.s.Live.SelectorMatches = append(c.s.Live.SelectorMatches, fact)
+		}
 	}
 	var node Node
 	if p.Spec.NodeName != "" {
@@ -510,6 +551,40 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	}
 	for _, ephemeral := range p.Spec.EphemeralContainers {
 		groups[2].specs = append(groups[2].specs, corev1.Container{Name: ephemeral.Name, Image: ephemeral.Image})
+	}
+	podKey := [3]string{p.Namespace, p.Name, string(p.UID)}
+	if c.conflictedPods[podKey] {
+		return nil
+	}
+	if previous, ok := c.podContainers[podKey]; ok {
+		identities := map[[2]string]bool{}
+		conflict := false
+		for _, group := range groups {
+			for _, spec := range group.specs {
+				identity := [2]string{string(group.kind), spec.Name}
+				if !previous[identity] {
+					conflict = true
+					break
+				}
+				identities[identity] = true
+			}
+			if conflict {
+				break
+			}
+		}
+		if conflict || len(identities) != len(previous) {
+			if c.conflictedPods == nil {
+				c.conflictedPods = map[[3]string]bool{}
+			}
+			c.conflictedPods[podKey] = true
+			for key := range c.rows {
+				if [3]string{key[0], key[1], key[2]} == podKey {
+					c.rows[key] = ContainerImage{}
+				}
+			}
+			c.fail(liveFailure("conflicting duplicate Pod container set"), gapLiveRead, "namespace "+p.Namespace)
+			return nil
+		}
 	}
 	names := make(map[string]int)
 	for _, group := range groups {
@@ -604,6 +679,16 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 			c.rows[key] = row
 		}
 	}
+	if c.podContainers == nil {
+		c.podContainers = map[[3]string]map[[2]string]bool{}
+	}
+	identities := map[[2]string]bool{}
+	for _, group := range groups {
+		for _, spec := range group.specs {
+			identities[[2]string{string(group.kind), spec.Name}] = true
+		}
+	}
+	c.podContainers[podKey] = identities
 	return nil
 }
 
@@ -652,6 +737,21 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 	}
 	slices.SortFunc(c.s.Live.Nodes, func(a, b Node) int { return strings.Compare(a.Name, b.Name) })
 	sortContainers(c.s.Containers)
+	slices.SortFunc(c.s.Live.SelectorMatches, func(a, b PodSelectorMatch) int {
+		for _, v := range []int{strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.PodUID, b.PodUID), strings.Compare(a.Selector, b.Selector)} {
+			if v != 0 {
+				return v
+			}
+		}
+		if a.Matched == b.Matched {
+			return 0
+		}
+		if a.Matched {
+			return 1
+		}
+		return -1
+	})
+	c.s.Live.SelectorMatches = slices.Compact(c.s.Live.SelectorMatches)
 	compareGaps := func(a, b Gap) int {
 		if v := strings.Compare(a.Code, b.Code); v != 0 {
 			return v

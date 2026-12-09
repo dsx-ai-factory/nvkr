@@ -188,7 +188,7 @@ func githubStages(plan *Plan) ([]githubStage, map[string]string, error) {
 // selects GitHub's authority-and-runner contraction; Tekton passes false and
 // keeps the v1 producer and observation-pair contraction.
 func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAuthority bool) ([]githubStage, map[string]string, error) {
-	ordered, schedulingKeys, err := githubSchedulingProjection(plan)
+	ordered, schedulingKeys, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -215,7 +215,7 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 	grouping := &authorityStages{plan: plan, artifacts: artifacts, needs: map[int]map[int]bool{}}
 	if byAuthority {
 		// Derive seeds from the original stable ordering, before transport edges.
-		original, _, err := githubSchedulingProjection(plan)
+		original, _, err := sourceSchedulingProjection(plan)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -29,11 +29,12 @@ import (
 	provider "github.com/dsx-ai-factory/nvkr/pkg/nvkr/gitlab"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	yaml "go.yaml.in/yaml/v3"
 )
 
 func TestGitLabSharedSelectorParity(t *testing.T) {
-	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree", "native platform chain", "reverse native platform chain", "unknown platform", "empty platform"} {
+	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree", "native platform chain", "reverse native platform chain", "unknown platform", "empty platform", "source preparation"} {
 		t.Run(scenario, func(t *testing.T) {
 			plan := &Plan{}
 			plan.Environment.GitLab = &authored.GitLab{Runners: map[string]authored.GitLabRunner{
@@ -43,6 +44,9 @@ func TestGitLabSharedSelectorParity(t *testing.T) {
 			for i, name := range []string{"a", "b", "c"} {
 				instruction := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: "https://example.invalid/source", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
 				platform := "linux/amd64"
+				if scenario == "source preparation" {
+					instruction.SourcePreparation = &sourceinput.Preparation{}
+				}
 				if i > 0 {
 					switch scenario {
 					case "different vendor":
@@ -70,7 +74,7 @@ func TestGitLabSharedSelectorParity(t *testing.T) {
 				plan.Builds = append(plan.Builds, BuildPlan{Name: name, Graph: &ir.Graph{Platform: platform, Nodes: []ir.Node{instruction, {ID: "build", Kind: ir.KindBuild, Component: "tool", Needs: []string{"fetch"}}}}})
 				plan.Graph.Nodes = append(plan.Graph.Nodes, Node{ID: name + "/fetch", Kind: NodeFetch, BuildTarget: name, IRNode: "fetch", Outputs: []string{name + "-source"}})
 			}
-			ordered, _, err := githubSchedulingProjection(plan)
+			ordered, _, err := sourceSchedulingProjection(plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,6 +95,8 @@ func TestGitLabSharedSelectorParity(t *testing.T) {
 			}
 			want := map[string]string{"b/fetch": "a/fetch", "c/fetch": "a/fetch"}
 			switch scenario {
+			case "source preparation":
+				want = map[string]string{}
 			case "different repository", "different commit", "different tree", "different vendor", "native platform chain", "reverse native platform chain":
 				want = map[string]string{"c/fetch": "b/fetch"}
 				if scenario == "different vendor" || scenario == "native platform chain" || scenario == "reverse native platform chain" {
@@ -105,6 +111,34 @@ func TestGitLabSharedSelectorParity(t *testing.T) {
 				t.Fatalf("owners=%v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestGitLabSharedSelectorExcludesCredentialedFetches(t *testing.T) {
+	plan := &Plan{}
+	plan.Environment.GitLab = &authored.GitLab{Runners: map[string]authored.GitLabRunner{
+		"linux/amd64": {Tags: []string{"amd64"}},
+	}}
+	plan.Environment.SourceAccess = map[string]authored.SourceAccess{
+		"https://example.invalid/private": {CredentialRef: "github:SYNTHETIC"},
+	}
+	for _, item := range []struct{ name, repo string }{
+		{"private-a", "https://example.invalid/private"},
+		{"private-b", "https://example.invalid/private"},
+		{"public-a", "https://example.invalid/public"},
+		{"public-b", "https://example.invalid/public"},
+	} {
+		fetch := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: item.repo, Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
+		build := ir.Node{ID: "build", Kind: ir.KindBuild, Component: "tool", Needs: []string{"fetch"}}
+		plan.Builds = append(plan.Builds, BuildPlan{Name: item.name, Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{fetch, build}}})
+		plan.Graph.Nodes = append(plan.Graph.Nodes, Node{ID: item.name + "/fetch", Kind: NodeFetch, BuildTarget: item.name, IRNode: "fetch"})
+	}
+	seeds, err := gitlabSourceSeeds(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seeds) != 1 || seeds["public-b/fetch"].ID != "public-a/fetch" {
+		t.Fatalf("unexpected seeds: %v", seeds)
 	}
 }
 
@@ -217,8 +251,8 @@ func TestGitLabSharedProjectionAndRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(seeds) == 0 {
-				t.Fatal("fixture has no shared pin")
+			if credentialed && len(seeds) != 0 || !credentialed && len(seeds) == 0 {
+				t.Fatalf("credentialed=%t: unexpected seeds %v", credentialed, seeds)
 			}
 			bundle, err := RenderGitLab(t.Context(), plan)
 			if credentialed {
@@ -427,10 +461,26 @@ func TestGitLabSharedSourceConsumerProducerBindings(t *testing.T) {
 func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 	for _, seeded := range []bool{false, true} {
 		t.Run(fmt.Sprintf("seed=%t", seeded), func(t *testing.T) {
-			for _, scenario := range []string{"missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized", "HTTP 404", "HTTP 500", "outcome 404", "size mismatch", "digest mismatch", "non archive", "expired context", "carrier canceled", "carrier timeout", "outcome timeout", "outcome body timeout", "malformed outcome", "wrong owner job", "wrong owner plan", "wrong owner node", "wrong owner inputs", "failed owner"} {
+			for _, scenario := range []string{"missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized", "HTTP 404", "HTTP 500", "outcome 404", "size mismatch", "digest mismatch", "non archive", "expired context", "carrier canceled", "carrier timeout", "outcome timeout", "outcome body timeout", "malformed outcome", "wrong owner job", "wrong owner plan", "wrong owner node", "wrong owner inputs", "failed owner", "retry owner", "retry unrelated"} {
 				t.Run(scenario, func(t *testing.T) {
 					t.Chdir(t.TempDir())
 					payload := []byte("not an archive, but digest matches")
+					if strings.HasPrefix(scenario, "retry ") {
+						if err := os.WriteFile("source", []byte("fixture"), 0600); err != nil {
+							t.Fatal(err)
+						}
+						if err := transportarchive.Pack(t.Context(), "payload.tar", ".", []string{"source"}); err != nil {
+							t.Fatal(err)
+						}
+						var err error
+						payload, err = os.ReadFile("payload.tar")
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Remove("source"); err != nil {
+							t.Fatal(err)
+						}
+					}
 					owner := Node{ID: "owner", Kind: NodeFetch, Outputs: []string{"source"}}
 					plan := &Plan{Graph: ArtifactGraph{Nodes: []Node{owner}, Artifacts: []Artifact{{ID: "source", Producer: owner.ID, Path: "source"}}}}
 					_, artifacts := planIndex(plan)
@@ -472,7 +522,7 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 						return map[string]any{"id": id, "name": jobName, "status": status, "tag": false, "ref": "main", "commit": map[string]any{"id": identity.Commit}, "pipeline": map[string]any{"id": 2, "project_id": 123, "sha": identity.Commit, "ref": "main", "source": "push"}}
 					}
 					var outcomeRaw []byte
-					var outcomeReads, carrierReads atomic.Int64
+					var outcomeReads, carrierReads, jobReads atomic.Int64
 					transferCtx, cancelTransfer := context.WithCancel(t.Context())
 					defer cancelTransfer()
 					server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -485,7 +535,19 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 							_ = json.NewEncoder(w).Encode(jobJSON(3, gitlabFinalizerJob, "running"))
 						case "/api/v4/projects/123/pipelines/2/jobs":
 							w.Header().Set("X-Next-Page", "")
-							_ = json.NewEncoder(w).Encode([]any{jobJSON(3, gitlabFinalizerJob, "running"), jobJSON(9, name, "success")})
+							count := jobReads.Add(1)
+							ownerID, otherID := uint64(9), uint64(10)
+							if count > 1 && scenario == "retry owner" {
+								ownerID = 19
+							}
+							if count > 1 && scenario == "retry unrelated" {
+								otherID = 20
+							}
+							rows := []any{jobJSON(3, gitlabFinalizerJob, "running"), jobJSON(ownerID, name, "success")}
+							if scenario == "retry unrelated" {
+								rows = append(rows, jobJSON(otherID, "nvkr:other", "success"))
+							}
+							_ = json.NewEncoder(w).Encode(rows)
 						case "/api/v4/projects/123/jobs/9/artifacts/" + gitlabOutcomePath(owner.ID):
 							outcomeReads.Add(1)
 							if scenario == "outcome timeout" || scenario == "outcome body timeout" {
@@ -505,8 +567,6 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 							carrierReads.Add(1)
 							if scenario == "carrier timeout" {
 								w.WriteHeader(http.StatusOK)
-								w.(http.Flusher).Flush()
-								<-r.Context().Done()
 								return
 							}
 							if scenario == "carrier canceled" {
@@ -545,19 +605,29 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 					}
 					defer client.Close()
 					state := &gitlabAdmission{projection: &gitlabGraph{Jobs: map[string]string{owner.ID: name}, Outputs: map[string][]string{owner.ID: owner.Outputs}}, lifetime: t.Context(), client: client, config: config, identity: identity, names: []string{name, gitlabFinalizerJob}, digest: "fixture-plan", defaultBranch: "main", pipelineSources: []string{"push", "web"}, acquired: map[string]provider.Job{}}
+					if scenario == "retry unrelated" {
+						state.names = append(state.names, "nvkr:other")
+						state.acquired["nvkr:other"] = provider.Job{ID: 10, Name: "nvkr:other", Status: "success"}
+					}
 					defer func() {
 						if state.transport != nil {
 							state.transport.CloseIdleConnections()
 						}
 					}()
-					if strings.HasSuffix(scenario, "timeout") {
+					if scenario == "carrier timeout" {
 						state.httpClient = server.Client()
-						state.httpClient.Timeout = 50 * time.Millisecond
+						state.httpClient.Transport = gitlabTimeoutBodyTransport{base: state.httpClient.Transport}
+					} else if strings.HasSuffix(scenario, "timeout") {
+						state.httpClient = server.Client()
+						state.httpClient.Timeout = 2 * time.Second
 					}
 					ctx := transferCtx
 					want := e.CodeVerifyFailed
 					if scenario == "carrier canceled" || strings.HasSuffix(scenario, "timeout") {
 						want = e.CodeTimeout
+					}
+					if scenario == "retry unrelated" || scenario == "retry owner" && !seeded {
+						want = e.CodeProvenanceMissing
 					}
 					if !seeded {
 						switch scenario {
@@ -736,3 +806,18 @@ func TestGitLabSeedRestorePreservesWrappedTimeout(t *testing.T) {
 		})
 	}
 }
+
+// Inject a timeout only after the carrier response headers are available.
+type gitlabTimeoutBodyTransport struct{ base http.RoundTripper }
+
+func (tr gitlabTimeoutBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := tr.base.RoundTrip(req)
+	if err == nil && strings.HasSuffix(req.URL.Path, ".tar") {
+		response.Body = gitlabTimeoutBody{ReadCloser: response.Body}
+	}
+	return response, err
+}
+
+type gitlabTimeoutBody struct{ io.ReadCloser }
+
+func (gitlabTimeoutBody) Read([]byte) (int, error) { return 0, context.DeadlineExceeded }
