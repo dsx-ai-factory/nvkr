@@ -429,7 +429,7 @@ This example maps the Release output `controller` to one Pod in `apps`:
   "Placements": [{
     "PlacementID": "controller",
     "OutputName": "controller",
-    "Selector": {"Namespace": "apps", "PodNamePrefix": "controller-", "ContainerName": "controller"},
+    "Selector": {"Namespace": "apps", "PodNamePrefix": "controller-", "LabelSelector": "app=web", "ContainerName": "controller"},
     "ExpectedCount": 1,
     "ExpectedPlatform": "linux/amd64"
   }],

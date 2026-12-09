@@ -340,7 +340,7 @@ func (s capturedSubtype) decodeWorkloadImages() (workloadImages, error) {
 		err = json.Unmarshal(s.raw, &w)
 	}
 	if err != nil {
-		return workloadImages{}, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err,
+		return workloadImages{}, nvkrerrors.New(nvkrerrors.CodeUnsupported,
 			"observation: workload-images subtype is malformed")
 	}
 	return w, nil
@@ -374,7 +374,7 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 		}
 	}
 	if err != nil {
-		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: snapshot is malformed")
+		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported, "observation: snapshot is malformed")
 	}
 	if snap.Kind != "" && snap.Kind != snapshotKind {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,

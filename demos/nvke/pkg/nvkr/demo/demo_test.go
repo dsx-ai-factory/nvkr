@@ -6,6 +6,10 @@ package demo_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,9 +44,10 @@ func TestExternalModuleAndReleaseDependencyBoundary(t *testing.T) {
 		arguments       []string
 	}{
 		{"external consumer", consumer, []string{"test", "-mod=mod", "-count=1", "."}},
-		// The outcome packages stay SDK-free; only cmd/nvkr-results-publish links the
-		// cloud SDK and the client libraries it brings.
-		{"release dependencies", repo, []string{"list", "-deps", "./cmd/nvkr", "./pkg/nvkr/resultspublish", "./pkg/nvkr/qualificationoutcome"}},
+		// Keep the cloud SDK out of the release CLI and outcome packages (only
+		// cmd/nvkr-results-publish links it), allowing oauth2 solely through
+		// client-go's Kubernetes transport.
+		{"release dependencies", repo, []string{"list", "-deps", "-json", "./cmd/nvkr", "./pkg/nvkr/resultspublish", "./pkg/nvkr/qualificationoutcome"}},
 	} {
 		t.Run(check.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -60,15 +65,90 @@ func TestExternalModuleAndReleaseDependencyBoundary(t *testing.T) {
 				t.Fatalf("%s: %v\n%s", check.name, err, output.String())
 			}
 			if check.name == "release dependencies" {
-				for _, dependency := range strings.Fields(output.String()) {
-					for _, excluded := range []string{"github.com/dsx-ai-factory/nvkr/demos/nvke/internal/nvkedemo", "github.com/dsx-ai-factory/nvkr/demos/nvke/pkg/nvkr/demo", "github.com/dsx-ai-factory/nvkr/demos/nvke/pkg/nvkr/siteidentity", "github.com/spiffe/", "google.golang.org/grpc", "cloud.google.com/go/", "google.golang.org/api/", "golang.org/x/oauth2", "go.opentelemetry.io/", "github.com/googleapis/", "github.com/google/s2a-go"} {
-						if strings.HasPrefix(dependency, excluded) {
-							t.Fatalf("release CLI or outcome packages import diagnostic or cloud dependency %s", dependency)
-						}
+				var dependencies []releaseDependency
+				decoder := json.NewDecoder(&output)
+				for {
+					var dependency releaseDependency
+					if err := decoder.Decode(&dependency); errors.Is(err, io.EOF) {
+						break
+					} else if err != nil {
+						t.Fatalf("decode release dependency graph: %v", err)
 					}
+					dependencies = append(dependencies, dependency)
+				}
+				if err := validateReleaseDependencies(dependencies); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})
+	}
+}
+
+type releaseDependency struct {
+	ImportPath string
+	Imports    []string
+}
+
+func validateReleaseDependencies(dependencies []releaseDependency) error {
+	for _, dependency := range dependencies {
+		for _, excluded := range []string{"github.com/dsx-ai-factory/nvkr/demos/nvke", "github.com/spiffe", "google.golang.org/grpc", "cloud.google.com/go", "google.golang.org/api", "go.opentelemetry.io", "github.com/googleapis", "github.com/google/s2a-go"} {
+			if withinImportPath(dependency.ImportPath, excluded) {
+				return fmt.Errorf("release CLI or outcome packages import diagnostic or cloud dependency %s", dependency.ImportPath)
+			}
+		}
+		for _, imported := range dependency.Imports {
+			// Internal oauth2 edges are necessary, but every entry from outside
+			// oauth2 must come from client-go, even if another allowed path exists.
+			if withinImportPath(imported, "golang.org/x/oauth2") && !withinImportPath(dependency.ImportPath, "k8s.io/client-go") && !withinImportPath(dependency.ImportPath, "golang.org/x/oauth2") {
+				return fmt.Errorf("release dependency %s imports %s outside client-go", dependency.ImportPath, imported)
+			}
+		}
+	}
+	return nil
+}
+
+func withinImportPath(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+func TestReleaseDependencyImportGraph(t *testing.T) {
+	allowed := []releaseDependency{
+		{ImportPath: "github.com/dsx-ai-factory/nvkr/cmd/nvkr", Imports: []string{"k8s.io/client-go/rest"}},
+		{ImportPath: "k8s.io/client-go/rest", Imports: []string{"k8s.io/client-go/transport"}},
+		{ImportPath: "k8s.io/client-go/transport", Imports: []string{"golang.org/x/oauth2"}},
+		{ImportPath: "golang.org/x/oauth2", Imports: []string{"golang.org/x/oauth2/internal"}},
+		{ImportPath: "golang.org/x/oauth2/internal"},
+	}
+	for _, tc := range []struct {
+		name       string
+		additional releaseDependency
+		wantError  bool
+	}{
+		{name: "client-go transport and oauth2 internals"},
+		{name: "direct CLI import", additional: releaseDependency{ImportPath: "github.com/dsx-ai-factory/nvkr/cmd/nvkr", Imports: []string{"golang.org/x/oauth2"}}, wantError: true},
+		{name: "other transitive importer", additional: releaseDependency{ImportPath: "example.test/helper", Imports: []string{"golang.org/x/oauth2/google"}}, wantError: true},
+		{name: "client-go lookalike", additional: releaseDependency{ImportPath: "k8s.io/client-go-extra", Imports: []string{"golang.org/x/oauth2"}}, wantError: true},
+		{name: "oauth2 lookalike", additional: releaseDependency{ImportPath: "golang.org/x/oauth2-extra", Imports: []string{"golang.org/x/oauth2/internal"}}, wantError: true},
+		{name: "unrelated module name", additional: releaseDependency{ImportPath: "example.test/helper", Imports: []string{"golang.org/x/oauth2-extra"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			graph := append([]releaseDependency{}, allowed...)
+			if tc.additional.ImportPath != "" {
+				graph = append(graph, tc.additional)
+			}
+			if err := validateReleaseDependencies(graph); (err != nil) != tc.wantError {
+				t.Fatalf("dependency boundary error=%v, wantError=%t", err, tc.wantError)
+			}
+		})
+	}
+	for _, excluded := range []string{"cloud.google.com/go", "google.golang.org/api", "google.golang.org/grpc", "go.opentelemetry.io", "github.com/googleapis", "github.com/google/s2a-go", "github.com/dsx-ai-factory/nvkr/demos/nvke", "github.com/spiffe"} {
+		for _, suffix := range []string{"", "/subpackage"} {
+			t.Run(excluded+suffix, func(t *testing.T) {
+				if err := validateReleaseDependencies([]releaseDependency{{ImportPath: excluded + suffix}}); err == nil {
+					t.Fatal("diagnostic or cloud dependency accepted")
+				}
+			})
+		}
 	}
 }
 

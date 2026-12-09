@@ -326,6 +326,63 @@ func TestObserveProfileAdmission(t *testing.T) {
 	}
 }
 
+func TestObserveProfileCaseFoldedFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		code      e.Code
+	}{
+		{"canonical fields", `{"Placements":[{"ExpectedCount":2}]}`, ""},
+		{"single alternate spelling", `{"placements":[{"expectedcount":2}]}`, ""},
+		{"top-level duplicate", `{"Placements":[],"placements":[]}`, e.CodeUsage},
+		{"nested duplicate", `{"Placements":[{"ExpectedCount":2,"expectedcount":1}]}`, e.CodeUsage},
+		{"nested duplicate reversed", `{"Placements":[{"expectedcount":1,"ExpectedCount":2}]}`, e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "profile.json")
+			if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			out, err := runObserveTest(t, func(context.Context, string, lifecycle.VerificationPolicy, lifecycle.ConsumerOptions) (*lifecycle.AuthenticatedRelease, error) {
+				called = true
+				return nil, e.New(e.CodeUnverifiedRef, "controlled authentication refusal")
+			}, "--snapshot", "/must-not-collect", "--release", authenticityCLIReference, "--profile", path, "--identity-regexp", "^builder$", "--issuer", "issuer")
+			want := tc.code
+			if want == "" {
+				want = e.CodeUnverifiedRef
+			}
+			if cliErrorCode(err) != want || called != (tc.code == "") || out != "" {
+				t.Fatalf("error=%v authentication=%t output=%q", err, called, out)
+			}
+		})
+	}
+}
+
+func TestObserveMalformedSnapshotRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+	}{
+		{"yaml measurements", "apiVersion: aicr.run/v1\nkind: Snapshot\nmeasurements: token123\n"},
+		{"yaml subtype", "apiVersion: aicr.run/v1\nkind: Snapshot\nmeasurements:\n- type: K8s\n  subtypes:\n  - subtype: workload-images\n    items: token123\n"},
+		{"json measurements", `{"apiVersion":"aicr.run/v1","kind":"Snapshot","measurements":"token123"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "capture.yaml")
+			if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runObserveTest(t, nil, "--snapshot", path)
+			if cliErrorCode(err) != e.CodeUnsupported {
+				t.Fatalf("snapshot error: %v", err)
+			}
+			// main prints this error text to stderr after the command returns.
+			if strings.Contains(err.Error(), "token123") || out != "" {
+				t.Fatalf("malformed snapshot leaked content: error=%v output=%q", err, out)
+			}
+		})
+	}
+}
+
 func TestObserveOutputBackpressure(t *testing.T) {
 	reader, writer, err := os.Pipe()
 	if err != nil {

@@ -218,7 +218,7 @@ func loadObserveProfile(ctx context.Context, path string) (observation.Compariso
 		}
 		return profile, e.New(e.CodeUsage, "observe: profile must be a bounded local regular file")
 	}
-	if err := canonical.ValidateJSONDocument(raw); err != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return profile, e.New(e.CodeUsage, "observe: profile must contain one JSON object with unique keys")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
