@@ -116,6 +116,9 @@ func TestRuntimeLayerExpandedBudget(t *testing.T) {
 			if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
 				t.Fatalf("oversized layer was not refused: %v", err)
 			}
+			if !strings.Contains(err.Error(), "runtime layer expanded size is at least 268435457 bytes, exceeds 268435456-byte limit") {
+				t.Fatalf("layer refusal omitted observed size or limit: %v", err)
+			}
 		})
 	}
 }
@@ -139,6 +142,9 @@ func TestRuntimeLayerIdentity(t *testing.T) {
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
 				t.Fatalf("substituted layer was not refused: %v", err)
+			}
+			if !strings.Contains(err.Error(), "differs from its uncompressed identity") || strings.Contains(err.Error(), "limit") {
+				t.Fatalf("digest mismatch reported as a size refusal: %v", err)
 			}
 		})
 	}
@@ -195,7 +201,61 @@ func TestRuntimeArchiveDecodedBudget(t *testing.T) {
 	}
 	_, err := InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), "linux/amd64")
 	var coded *e.Error
-	if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || !strings.Contains(err.Error(), "decoded member budget") {
+	if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || !strings.Contains(err.Error(), "decoded member total 69206016 bytes exceeds 67108864-byte limit") {
 		t.Fatalf("sparse archive bypassed cumulative budget: %v", err)
+	}
+}
+
+func TestRuntimeArchiveMemberRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, member, want string
+		size               int64
+		repeat             bool
+	}{
+		{"oversized", "index.json", `member "index.json" decoded size 67108865 bytes exceeds 67108864-byte limit`, MaxRuntimeArchiveBytes + 1, false},
+		{"unsafe", "../index.json", "unexpected runtime archive member", 0, false},
+		{"unclean", "blobs/../index.json", "unsafe runtime archive member", 0, false},
+		{"repeated", "index.json", "repeated runtime archive member", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := sparseRuntimeMember(t, tc.member, tc.size)
+			if tc.repeat {
+				raw = append(raw, raw...)
+			}
+			result, err := InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), "linux/amd64")
+			var coded *e.Error
+			if result != (RuntimeArchive{}) || !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("member refusal: result=%+v error=%v, want %q", result, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRuntimeArchiveEncodedSizeRefusals(t *testing.T) {
+	for _, stage := range []string{"header", "member", "padding"} {
+		t.Run(stage, func(t *testing.T) {
+			var prefix bytes.Buffer
+			if stage != "padding" {
+				size := MaxRuntimeArchiveBytes
+				if stage == "header" {
+					size -= 512 // The next header crosses the encoded bound.
+				}
+				writer := tar.NewWriter(&prefix)
+				if err := writer.WriteHeader(&tar.Header{Name: "index.json", Mode: 0600, Size: size}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Keep supplying bytes to prove inspection stops at the first excess byte.
+			input := &io.LimitedReader{R: io.MultiReader(&prefix, runtimeZeroReader{}), N: MaxRuntimeArchiveBytes + 4096}
+			result, err := InspectRuntimeArchive(t.Context(), input, "linux/amd64")
+			var coded *e.Error
+			if result != (RuntimeArchive{}) || !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed ||
+				!strings.Contains(err.Error(), "encoded size is at least 67108865 bytes, exceeds 67108864-byte limit") {
+				t.Fatalf("encoded size refusal: result=%+v error=%v", result, err)
+			}
+			if input.N != 4095 {
+				t.Fatalf("read beyond first excess byte: %d bytes left", input.N)
+			}
+		})
 	}
 }

@@ -446,6 +446,14 @@ a separate pinned release executable. Offline `oci-hermetic` source consumers ca
 also select `toolchainTool`, but their runtime must contain the tools their command
 needs, and they cannot declare a vendoring command.
 
+Run-built runtime OCI archives are limited to 64 MiB (67,108,864 bytes) for the
+whole encoded archive, each decoded archive member, and the sum of decoded
+member sizes. Each image layer may expand to at most 256 MiB (268,435,456 bytes).
+The archive limit includes tar headers and padding. These limits are fixed;
+oversized runtimes fail verification before consumer execution. Size errors name
+the applicable limit and observed size; a bounded stream reports the size as
+"at least" when reading stops before its end.
+
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.
 An executable bundle installs it at `/usr/local/bin/<name>` with mode 0644, as it does tarball assets, never as

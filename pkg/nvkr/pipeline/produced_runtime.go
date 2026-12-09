@@ -107,11 +107,8 @@ func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir
 	if _, err := authenticateConsumedResultMetadata(producer, result); err != nil {
 		return nil, err
 	}
-	receipt, err := captureProducedExecutableReceipt(ctx, buildDigest, producer, result, opts)
-	if err != nil {
-		return nil, err
-	}
-	archive, err := heldfile.OpenContext(ctx, result.AbsPath, heldfile.Options{Label: "produced runtime", MaxBytes: 512 << 20, ExpectedDigest: result.SHA256})
+	// Enforce the archive bound before receipt capture hashes the producer file.
+	archive, err := heldfile.OpenContext(ctx, result.AbsPath, heldfile.Options{Label: "produced runtime", MaxBytes: ociclosure.MaxRuntimeArchiveBytes, ExpectedDigest: result.SHA256})
 	if err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime")
 	}
@@ -121,6 +118,10 @@ func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir
 			_ = archive.Close()
 		}
 	}()
+	receipt, err := captureProducedExecutableReceipt(ctx, buildDigest, producer, result, opts)
+	if err != nil {
+		return nil, err
+	}
 	image, err := ociclosure.InspectRuntimeArchive(ctx, io.NewSectionReader(archive, 0, archive.Size()), producer.Platform)
 	if err != nil {
 		return nil, err

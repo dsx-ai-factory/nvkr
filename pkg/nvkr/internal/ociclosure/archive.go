@@ -23,6 +23,12 @@ import (
 // These are verified descriptions, never production or execution receipts.
 type RuntimeArchive struct{ Manifest, Config string }
 
+// MaxRuntimeArchiveBytes bounds encoded runtime archives, individual decoded
+// members, and their decoded total. Holders must use the same input bound.
+const MaxRuntimeArchiveBytes int64 = 64 << 20
+
+const maxRuntimeLayerBytes int64 = 256 << 20
+
 type runtimeArchiveImage struct {
 	RuntimeArchive
 	source   archiveSource
@@ -61,7 +67,7 @@ func (source archiveSource) BlobInventory(ctx context.Context) (map[string]int64
 }
 
 // InspectRuntimeArchive admits small execution runtimes: at most 64 MiB each for
-// encoded input and total decoded members, and 256 MiB expanded per layer.
+// encoded input, each decoded member and total decoded members, and 256 MiB expanded per layer.
 // It never extracts or executes layer entries.
 // Complete descriptor closure uses the same verifier as ordinary OCI transport.
 func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string) (RuntimeArchive, error) {
@@ -77,7 +83,19 @@ func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 	if platform != "linux/amd64" && platform != "linux/arm64" {
 		return zero, e.New(e.CodeEngineCapability, "unsupported runtime platform")
 	}
-	bounded := &io.LimitedReader{R: contextArchiveReader{ctx, input}, N: (64 << 20) + 1}
+	bounded := &io.LimitedReader{R: contextArchiveReader{ctx, input}, N: MaxRuntimeArchiveBytes + 1}
+	checkRead := func(err error, operation string) error {
+		if ctx.Err() != nil {
+			return runtimeArchiveReadError(ctx, ctx.Err(), operation)
+		}
+		if bounded.N <= 0 {
+			return e.New(e.CodeVerifyFailed, "runtime archive encoded size is at least %d bytes, exceeds %d-byte limit", MaxRuntimeArchiveBytes+1, MaxRuntimeArchiveBytes)
+		}
+		if err != nil {
+			return runtimeArchiveReadError(ctx, err, operation)
+		}
+		return nil
+	}
 	reader := tar.NewReader(bounded)
 	source := archiveSource{}
 	seen := map[string]bool{}
@@ -88,11 +106,20 @@ func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 			break
 		}
 		if err != nil {
-			return zero, runtimeArchiveReadError(ctx, err, "reading runtime archive")
+			return zero, checkRead(err, "reading runtime archive")
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")
-		if name != path.Clean(name) || seen[name] || len(seen) >= 1024 || header.Size < 0 || header.Size > 64<<20 {
-			return zero, e.New(e.CodeVerifyFailed, "unsafe, repeated or oversized runtime archive member")
+		if name != path.Clean(name) || header.Size < 0 {
+			return zero, e.New(e.CodeVerifyFailed, "unsafe runtime archive member %q", name)
+		}
+		if seen[name] {
+			return zero, e.New(e.CodeVerifyFailed, "repeated runtime archive member %q", name)
+		}
+		if len(seen) >= 1024 {
+			return zero, e.New(e.CodeVerifyFailed, "runtime archive member count %d exceeds 1024-member limit", len(seen)+1)
+		}
+		if header.Size > MaxRuntimeArchiveBytes {
+			return zero, e.New(e.CodeVerifyFailed, "runtime archive member %q decoded size %d bytes exceeds %d-byte limit", name, header.Size, MaxRuntimeArchiveBytes)
 		}
 		seen[name] = true
 		if header.Typeflag == tar.TypeDir && header.Size == 0 && (name == "blobs" || name == "blobs/sha256") {
@@ -105,23 +132,23 @@ func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 		}
 		// PAX sparse members can expand beyond their encoded bytes. Reserve the
 		// logical size before allocating or retaining another member's payload.
-		if header.Size > (64<<20)-decodedSize {
-			return zero, e.New(e.CodeVerifyFailed, "runtime archive exceeds decoded member budget")
+		if header.Size > MaxRuntimeArchiveBytes-decodedSize {
+			return zero, e.New(e.CodeVerifyFailed, "runtime archive decoded member total %d bytes exceeds %d-byte limit", decodedSize+header.Size, MaxRuntimeArchiveBytes)
 		}
 		decodedSize += header.Size
 		raw, err := io.ReadAll(reader)
-		if err != nil {
-			return zero, runtimeArchiveReadError(ctx, err, "reading runtime archive member")
+		if err := checkRead(err, "reading runtime archive member"); err != nil {
+			return zero, err
 		}
 		source[name] = raw
 	}
 	// Consume and bound padding; nonzero trailing bytes cannot hide another archive.
 	tail, err := io.ReadAll(bounded)
-	if err != nil {
-		return zero, runtimeArchiveReadError(ctx, err, "reading runtime archive padding")
+	if err := checkRead(err, "reading runtime archive padding"); err != nil {
+		return zero, err
 	}
-	if bounded.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 {
-		return zero, e.New(e.CodeVerifyFailed, "oversized or trailing runtime archive data")
+	if len(bytes.Trim(tail, "\x00")) != 0 {
+		return zero, e.New(e.CodeVerifyFailed, "nonzero trailing runtime archive data")
 	}
 	var index IndexDocument
 	if err := DecodeJSON(source["index.json"], &index); err != nil || len(index.Manifests) != 1 || !types.MediaType(index.Manifests[0].MediaType).IsImage() {
@@ -174,12 +201,15 @@ func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 
 func verifyRuntimeLayerIdentity(ctx context.Context, payload io.Reader, want string) error {
 	hash := sha256.New()
-	count, err := io.Copy(hash, io.LimitReader(contextArchiveReader{ctx, payload}, (256<<20)+1))
+	count, err := io.Copy(hash, io.LimitReader(contextArchiveReader{ctx, payload}, maxRuntimeLayerBytes+1))
 	if err != nil {
 		return runtimeArchiveReadError(ctx, err, "reading runtime layer")
 	}
-	if count > 256<<20 || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != want {
-		return e.New(e.CodeVerifyFailed, "runtime layer differs from its bounded uncompressed identity")
+	if count > maxRuntimeLayerBytes {
+		return e.New(e.CodeVerifyFailed, "runtime layer expanded size is at least %d bytes, exceeds %d-byte limit", count, maxRuntimeLayerBytes)
+	}
+	if fmt.Sprintf("sha256:%x", hash.Sum(nil)) != want {
+		return e.New(e.CodeVerifyFailed, "runtime layer differs from its uncompressed identity")
 	}
 	return nil
 }
