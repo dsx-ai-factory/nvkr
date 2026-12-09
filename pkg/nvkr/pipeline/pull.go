@@ -88,7 +88,10 @@ func (l Local) pullImage(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	var got string
 	var size int64
 	if parent != "" {
-		got, size, err = native.acquireNative(opts.ctx(), parsed.Context().Digest(parent).Name(), ref, n.Platform, layoutPath)
+		parentRef := parsed.Context().Digest(parent).Name()
+		got, size, err = acquireNativeWithRetry(opts.ctx(), func(ctx context.Context) (string, int64, error) {
+			return native.acquireNative(ctx, parentRef, ref, n.Platform, layoutPath)
+		}, waitDownloadRetry)
 	} else {
 		got, size, err = opts.OCI.Acquire(opts.ctx(), ref, layoutPath)
 	}
@@ -248,6 +251,23 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
 	return downloadVerifyWithRetry(ctx, url, root, relative, want, &http.Client{}, waitDownloadRetry)
+}
+
+// acquireNativeWithRetry repeats a native image acquisition that failed on the
+// network or ran out its per-attempt deadline. Each attempt authenticates the
+// parent again over new connections and stages a fresh layout; nothing is
+// committed until an attempt verifies the complete closure.
+func acquireNativeWithRetry(ctx context.Context, acquire func(context.Context) (string, int64, error), wait func(context.Context, time.Duration) error) (string, int64, error) {
+	delays := [...]time.Duration{5 * time.Second, 20 * time.Second}
+	for attempt := 0; ; attempt++ {
+		got, size, err := acquire(ctx)
+		if err == nil || ctx.Err() != nil || attempt == len(delays) || !e.Retryable(err) {
+			return got, size, err
+		}
+		if waitErr := wait(ctx, delays[attempt]); waitErr != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, waitErr, "native image acquisition retry canceled")
+		}
+	}
 }
 
 // downloadVerifyWithRetry keeps the bounded retry policy with injectable HTTP and waits for tests.

@@ -33,7 +33,24 @@ type pinImageSource struct {
 type pinImageReader func(context.Context, name.Reference) (pinImageSource, error)
 
 func readPinImage(ctx context.Context, ref name.Reference) (pinImageSource, error) {
-	return readPinImageWithTransport(ctx, ref, remote.DefaultTransport)
+	return readPinImageWithTransport(ctx, ref, newPinImageHTTPTransport())
+}
+
+// pinImageResponseHeaderTimeout bounds one registry request's wait for headers.
+const pinImageResponseHeaderTimeout = time.Minute
+
+// newPinImageHTTPTransport gives each read its own connections. A pooled
+// keep-alive or HTTP/2 connection that the network dropped silently would
+// otherwise stall every later request until the caller's deadline; the
+// response-header bound ends such a request instead.
+func newPinImageHTTPTransport() http.RoundTripper {
+	base, ok := remote.DefaultTransport.(*http.Transport)
+	if !ok {
+		return remote.DefaultTransport
+	}
+	transport := base.Clone()
+	transport.ResponseHeaderTimeout = pinImageResponseHeaderTimeout
+	return transport
 }
 
 // The private seam lets registry contract tests retain the production HTTPS and
