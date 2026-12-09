@@ -133,6 +133,12 @@ func extractBundleLayerWith(ctx context.Context, held *heldfile.File, bundle Bin
 // member streaming. A visitor must consume its bounded member synchronously;
 // neither the reader nor a partial write establishes a successful check.
 func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBundle, visit func(BinaryEntry, io.Reader) error) error {
+	return walkBinaryLayer(ctx, held, bundle, "files/", visit)
+}
+
+// Prefix is selected only by the format owner: legacy bundles use files/ and
+// executable image layers use the root. Both share the exact-file grammar.
+func walkBinaryLayer(ctx context.Context, held *heldfile.File, bundle BinaryBundle, prefix string, visit func(BinaryEntry, io.Reader) error) error {
 	if err := deliveryContext(ctx); err != nil {
 		return err
 	}
@@ -160,7 +166,7 @@ func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 			return e.New(e.CodeVerifyFailed, "binary-bundle archive exceeds its expanded byte bound")
 		}
 		expandedBound += entry.Size
-		name := "files/" + entry.Name
+		name := prefix + entry.Name
 		if _, exists := want[name]; exists {
 			return e.New(e.CodeVerifyFailed, "binary-bundle config repeats member %q", entry.Name)
 		}

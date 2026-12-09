@@ -748,6 +748,14 @@ ORAS can download it and ordinary `tar` can unpack it. Debian packages may also 
 Acquire-By-Hash repository; that APT Projection is not a new release artifact, and an unsigned `Release` file is
 development-only.
 
+Executable outputs with a `platforms` set have the separate publication contract in
+[ADR-28 §6](0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
+It requires standard image configs and layers, identity and binary annotations, and no `artifactType` on
+the index or children. Packaging omits only the source annotation for the independent-credential GHCR profile,
+preserving its repository-linkage policy and all other applicable annotations. The held packaging owner is
+implemented, but Definition admission and publication integration remain deferred. This does not change
+the existing single-platform Binary Bundle or enable executable indexes in the public lifecycle.
+
 Diagnostic `release pull --output <name> --out <directory>` obtains one named output directly from the pinned
 registry release root. It checks the complete bounded release metadata/evidence closure before format admission,
 then downloads only the selected output's complete payload closure. Delivery checks exact descriptors and

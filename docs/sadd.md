@@ -531,6 +531,13 @@ owns how one image output expands into native per-platform uses and its aggregat
 owns index assembly, child membership, publication and Helm binding. Contract tests cover these joins; they do not establish native dual-architecture
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
+The separate executable-index contract has pure identity and held packaging implementations (ADR-28).
+Public admission, lifecycle integration and publication remain deferred. It specifies OCI identity and binary
+annotations on standard image packaging, with a singular binary path only for children containing one
+executable. Annotations are excluded from logical Build identity and require authentication before use as
+claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
+ADR-20's repository-linkage policy.
+
 | Identity or record | Owner and purpose | Boundary |
 |---|---|---|
 | Definition | Product author → definition admission → compiler | Named output intent; the single product-authoring input |
