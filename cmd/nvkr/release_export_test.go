@@ -28,11 +28,23 @@ import (
 
 func TestReleaseExportPreviewOfflineCLI(t *testing.T) {
 	base := filepath.Join("..", "..", "pkg", "nvkr", "releaseexport", "testdata")
+	for _, tc := range []struct{ name, directory, schema string }{
+		{"placeholder JSON", base, "nvke-install.schema.json"},
+		{"proposed NVKE YAML", filepath.Join(base, "nvke", "v1alpha1"), "install-manifest.schema.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testReleaseExportPreviewOfflineCLI(t, tc.directory, tc.schema)
+		})
+	}
+}
+
+func testReleaseExportPreviewOfflineCLI(t *testing.T, base, schemaName string) {
+	t.Helper()
 	spec, err := os.ReadFile(filepath.Join(base, "nvke-install.spec.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := os.ReadFile(filepath.Join(base, "nvke-install.schema.json"))
+	schema, err := os.ReadFile(filepath.Join(base, schemaName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,14 +54,16 @@ func TestReleaseExportPreviewOfflineCLI(t *testing.T) {
 	}
 	dir := t.TempDir()
 	sum := sha256.Sum256(schema)
-	spec = bytes.Replace(spec, []byte("{pin: nvke-install-schema}"), []byte(fmt.Sprintf("{file: nvke-install.schema.json, sha256: \"sha256:%x\"}", sum)), 1)
+	spec = bytes.Replace(spec, []byte("{pin: nvke-install-schema}"), []byte(fmt.Sprintf("{file: %s, sha256: \"sha256:%x\"}", schemaName, sum)), 1)
 	digest := "sha256:" + strings.Repeat("1", 64)
 	description := releaseview.Description{SchemaVersion: releaseview.DescriptionSchemaVersion, Reference: "fixture", Outputs: []releaseview.Output{{Name: "nvke-seed-bundle", Digest: digest, Reference: "registry.example.com:5000/nvke/seed-bundle@" + digest}}}
+	siteDigest := "sha256:" + strings.Repeat("5", 64)
+	description.Outputs = append(description.Outputs, releaseview.Output{Name: "nvke-site-bundle", Digest: siteDigest, Reference: "registry.example.com/nvke/site-bundle@" + siteDigest})
 	descriptionRaw, err := json.Marshal(description)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, raw := range map[string][]byte{"spec.yaml": spec, "nvke-install.schema.json": schema, "description.json": descriptionRaw} {
+	for name, raw := range map[string][]byte{"spec.yaml": spec, schemaName: schema, "description.json": descriptionRaw} {
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -672,6 +672,7 @@ Plan. Rendering, local previews, canonical statements, a private signing call an
 verification are implemented and contract-tested. The hosted release job, registry push and discovery are not
 implemented; no external export acceptance Run has been recorded. Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
+Schemas may be JSON or YAML under the syntax and limits in ADR-33.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
