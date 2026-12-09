@@ -67,8 +67,12 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 			}
 			for _, child := range output.ImageIndex.Children {
 				binding := EvidenceBinding{Platform: child.Platform, Outputs: []string{o.Name}, Component: child.Component,
-					Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest,
-					InspectionInputDigest: child.BuildSubject}
+					Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest}
+				// Acquired images are inspected by their native manifest identity;
+				// only a distinct producer export needs an input binding.
+				if child.BuildSubject != child.ManifestDigest {
+					binding.InspectionInputDigest = child.BuildSubject
+				}
 				slot := evidenceSlot(o.Name, binding)
 				expected[slot], builds[slot] = binding, child.BuildDigest
 			}
