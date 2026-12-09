@@ -497,6 +497,9 @@ and cannot restore a live verification capability. Artifact-publication verifica
 and policy checks; authenticity applies signature/evidence policy to the metadata closure. Acquisition uses
 at most 16 member workers and an expendable root-digest-keyed cache that re-verifies blob hashes, sizes and
 closure before reuse. Cache contents never restore policy or signature acceptance.
+Standalone inventories carry their preserved file digest in the JSON manifest. Metadata inspection checks
+that binding against the producer subject; full payload inspection recomputes it from the exact archive.
+Missing bindings fail metadata-only admission, so public CI controls never need the archive bytes.
 [Release navigation](release-navigation.md) documents the registry and local entry points and
 their validation scope.
 
