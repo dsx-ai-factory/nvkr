@@ -27,11 +27,10 @@ func DockerRuntimeArchive(ctx context.Context, input io.Reader, platform string)
 	}
 	var output bytes.Buffer
 	writer := tar.NewWriter(&output)
-	write := func(name, digest string) error {
+	writeBytes := func(name string, raw []byte) error {
 		if err := ctx.Err(); err != nil {
 			return e.Wrap(e.CodeTimeout, err, "converting runtime archive canceled")
 		}
-		raw := image.source["blobs/sha256/"+strings.TrimPrefix(digest, "sha256:")]
 		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(raw)), Typeflag: tar.TypeReg}); err != nil {
 			return err
 		}
@@ -40,7 +39,7 @@ func DockerRuntimeArchive(ctx context.Context, input io.Reader, platform string)
 	}
 	configName := strings.TrimPrefix(image.Config, "sha256:") + ".json"
 	manifest := tarball.Manifest{{Config: configName, RepoTags: []string{}}}
-	if err := write(configName, image.Config); err != nil {
+	if err := writeBytes(configName, image.source["blobs/sha256/"+strings.TrimPrefix(image.Config, "sha256:")]); err != nil {
 		return nil, RuntimeArchive{}, runtimeArchiveReadError(ctx, err, "writing runtime config")
 	}
 	seen := map[string]bool{}
@@ -55,16 +54,13 @@ func DockerRuntimeArchive(ctx context.Context, input io.Reader, platform string)
 			continue
 		}
 		seen[name] = true
-		if err := write(name, layer.Digest); err != nil {
+		if err := writeBytes(name, image.source["blobs/sha256/"+strings.TrimPrefix(layer.Digest, "sha256:")]); err != nil {
 			return nil, RuntimeArchive{}, runtimeArchiveReadError(ctx, err, "writing runtime layer")
 		}
 	}
 	raw, err := json.Marshal(manifest)
 	if err == nil {
-		err = writer.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0600, Size: int64(len(raw)), Typeflag: tar.TypeReg})
-	}
-	if err == nil {
-		_, err = writer.Write(raw)
+		err = writeBytes("manifest.json", raw)
 	}
 	if err == nil {
 		err = writer.Close()

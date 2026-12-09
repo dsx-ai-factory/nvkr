@@ -260,7 +260,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "load failure", "oversized stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
+	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "oversized stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -306,11 +306,14 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 			}
 			write("daemon", fmt.Sprintf(`{"ID":"original","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
 			imageID := binding.ConfigDigest
-			if change == "manifest" {
+			if change == "manifest" || change == "classic manifest" {
 				imageID = binding.ManifestDigest
 			}
 			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, imageID, runtime.GOARCH))
 			loadFailure := ":"
+			if change == "classic" || change == "classic manifest" {
+				loadFailure = fmt.Sprintf("tar -tf %q | grep -qx manifest.json || { printf 'OCI import unsupported\\n' >&2; exit 17; }", filepath.Join(dir, "loaded"))
+			}
 			if change == "load failure" {
 				loadFailure = "printf 'invalid archive: does not contain a manifest.json\\n' >&2; exit 17"
 			}
@@ -342,7 +345,7 @@ esac
 				}
 				return
 			}
-			if change == "load failure" || change == "oversized stderr" || change == "manifest" {
+			if change == "load failure" || change == "oversized stderr" || change == "classic manifest" {
 				prepared, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
 				if prepared != nil || code(err) != e.CodeEngineCapability {
 					t.Fatalf("invalid import issued a receipt: %v, %v", prepared, err)
@@ -362,7 +365,11 @@ esac
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertRuntimeDockerTransport(t, loaded, binding)
+			if change == "classic" {
+				assertRuntimeDockerTransport(t, loaded, binding)
+			} else if !bytes.Equal(loaded, raw) {
+				t.Fatal("OCI-capable runtime did not load the original held archive")
+			}
 			want := e.CodePreflightFailed
 			processOptions := RunOptions{Ctx: t.Context(), Runtime: binary, RuntimeTool: receipt}
 			for _, operation := range []string{"run", "create"} {
@@ -371,7 +378,7 @@ esac
 				}
 			}
 			switch change {
-			case "exact":
+			case "exact", "manifest", "classic":
 				want = ""
 			case "daemon":
 				write("daemon", fmt.Sprintf(`{"ID":"substituted","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
@@ -404,7 +411,11 @@ esac
 				t.Fatalf("got %v, want %s", err, want)
 			}
 			loads, err := os.ReadFile(filepath.Join(dir, "loads"))
-			if err != nil || string(loads) != "load\n" {
+			wantLoads := "load\n"
+			if change == "classic" {
+				wantLoads += "load\n"
+			}
+			if err != nil || string(loads) != wantLoads {
 				t.Fatal("subsequent consumption reloaded runtime", err)
 			}
 		})

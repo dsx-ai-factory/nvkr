@@ -6,7 +6,9 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"os/exec"
 	"runtime"
 	"sync"
 	"time"
@@ -199,38 +201,63 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return s.prepared, nil
 	}
 	opts := withDefaults(RunOptions{Ctx: ctx, Runtime: runtimeBinary})
-	transport, image, err := ociclosure.DockerRuntimeArchive(ctx, io.NewSectionReader(s.archive, 0, s.archive.Size()), s.platform)
-	if err != nil {
-		return nil, err
-	}
-	if image.Manifest != s.manifest || image.Config != s.config {
-		return nil, e.New(e.CodeVerifyFailed, "runtime load transport differs from the held production")
+	ociLoaded := true
+	if err := loadProducedRuntimeArchive(ctx, opts, io.NewSectionReader(s.archive, 0, s.archive.Size()), "OCI"); err != nil {
+		var refused *exec.ExitError
+		if ctx.Err() != nil || !errors.As(err, &refused) {
+			return nil, err
+		}
+		// Classic stores reject OCI archives. Derive a Docker transport only
+		// after that refusal, retaining the original production receipt.
+		if err := s.require(ctx); err != nil {
+			return nil, err
+		}
+		transport, image, err := ociclosure.DockerRuntimeArchive(ctx, io.NewSectionReader(s.archive, 0, s.archive.Size()), s.platform)
+		if err != nil {
+			return nil, err
+		}
+		if image.Manifest != s.manifest || image.Config != s.config {
+			return nil, e.New(e.CodeVerifyFailed, "runtime load transport differs from the held production")
+		}
+		if err := s.require(ctx); err != nil {
+			return nil, err
+		}
+		if err := loadProducedRuntimeArchive(ctx, opts, bytes.NewReader(transport), "Docker fallback"); err != nil {
+			return nil, err
+		}
+		ociLoaded = false
 	}
 	if err := s.require(ctx); err != nil {
 		return nil, err
 	}
+	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
+	// OCI-capable stores may address the unchanged image by its original
+	// manifest, which binds the verified config descriptor and layer closure.
+	// Derived Docker imports must resolve the original config, never a
+	// daemon-synthesized manifest. An observed mismatch never retries.
+	if ociLoaded && errors.Is(err, errPreparedImageUnavailable) {
+		prepared, err = PrepareContainerImage(ctx, opts.Runtime, s.manifest, s.platform, ImagePreparedOnly)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.prepared = prepared
+	return prepared, nil
+}
+
+func loadProducedRuntimeArchive(ctx context.Context, opts RunOptions, archive io.Reader, transport string) error {
 	cmd := execCmd(opts, opts.Runtime, "load")
-	cmd.Stdin = bytes.NewReader(transport)
+	cmd.Stdin = archive
 	var diagnostic containerPlatformBuffer
 	cmd.Stdout, cmd.Stderr = io.Discard, &diagnostic
 	if err := runOwnedCommand(ctx, cmd); err != nil {
 		prefix := diagnostic.buffer.Bytes()
 		truncated := diagnostic.overflow || len(prefix) > 8<<10
 		prefix = prefix[:min(len(prefix), 8<<10)]
-		return nil, mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err,
-			"loading produced runtime (stderr prefix, truncated=%t): %q", truncated, prefix), "loading produced runtime")
+		return mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err,
+			"loading produced runtime %s (stderr prefix, truncated=%t): %q", transport, truncated, prefix), "loading produced runtime")
 	}
-	if err := s.require(ctx); err != nil {
-		return nil, err
-	}
-	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
-	// Docker transport preserves the config, which binds platform and diff IDs.
-	// Never substitute an imported manifest ID for that exact local config.
-	if err != nil {
-		return nil, err
-	}
-	s.prepared = prepared
-	return prepared, nil
+	return nil
 }
 
 func (produced *ProducedRuntime) Close() error {
