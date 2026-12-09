@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: provisioned-provider-chart
+  description: Source packaging for the NVKE provisioned Cluster API provider chart.
+sources:
+  nvke-provisioned-provider:
+    repo: https://github.com/dsx-ai-factory/nvke
+components:
+  provisioned-provider-chart-runtime:
+    fromSource: true
+    source: nvke-provisioned-provider
+    builderType: buildkit-rootless
+    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    platforms: [linux/amd64, linux/arm64]
+    outputType: oci-image
+    writeDir: out
+    artifactPath: out/provisioned-provider-chart-runtime.oci.tar
+    buildCommand:
+    - sh
+    - -euc
+    - |
+      mkdir -p out/runtime
+      cat > out/runtime/Dockerfile <<'EOF'
+      FROM docker.io/alpine/helm:4.2.4@sha256:76c375eed56144c68d6197c55bc5a4552fb42002190b796729901cbab3ae6e51 AS helm
+      FROM docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      COPY --from=helm /usr/bin/helm /usr/local/bin/helm
+      RUN command -v make && command -v bash && helm version
+      EOF
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/out/runtime --local dockerfile=/src/out/runtime \
+        --opt platform=linux/{{.Arch}} \
+        --output type=oci,dest=/src/out/provisioned-provider-chart-runtime.oci.tar,oci-mediatypes=true
+  provisioned-provider-chart:
+    fromSource: true
+    source: nvke-provisioned-provider
+    builderType: oci-hermetic
+    toolchainTool: provisioned-provider-chart-runtime
+    platforms: [linux/amd64, linux/arm64]
+    outputType: tarball
+    writeDir: charts
+    artifactPath: charts/cluster-api-provider-provisioned-0.1.0.tgz
+    buildCommand:
+    - make
+    - -C
+    - cluster-api-provider-provisioned
+    - chart-package
+    - CHART_OUTPUT_DIR=/src/charts
+  provisioned-provider-chart-inventory:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    platforms: [linux/amd64, linux/arm64]
+    outputType: file
+    artifactPath: inventory.yaml
+    materials:
+      provisioned-provider-chart: provisioned-provider-chart
