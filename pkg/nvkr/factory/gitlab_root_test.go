@@ -37,7 +37,7 @@ func TestGitLabBridgeRoot(t *testing.T) {
 		{"symbol reference field", gitlabTestBridgeRoot + "job:\n  script: !reference\n    - .safe\n    - :trigger\n", "symbol"},
 		{"double quoted symbol syntax", gitlabTestBridgeRoot + ":\"variables\": {X: y}\n", "symbol"},
 		{"single quoted symbol syntax", gitlabTestBridgeRoot + ":'variables': {X: y}\n", "symbol"},
-		{"non-specific tagged quoted symbols Nathan root", gitlabTestBridgeRoot + `! ':variables': {GIT_STRATEGY: fetch}
+		{"non-specific tagged quoted symbols in every position", gitlabTestBridgeRoot + `! ':variables': {GIT_STRATEGY: fetch}
 ! ':include': [{local: ci/more.yml}]
 second:
   ! ":trigger": {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}
@@ -136,6 +136,15 @@ copy: *base
 		{"reference bridge", gitlabTestBridgeRoot + "job: {script: !reference [bridge, trigger]}\n", "!reference"},
 		{"reference empty", gitlabTestBridgeRoot + "job: {script: !reference []}\n", "!reference"},
 		{"reference boolean", gitlabTestBridgeRoot + "job: {script: !reference [true, script]}\n", "!reference"},
+		{"reference custom tagged second element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, !foo ':trigger']}\n", "!reference"},
+		{"reference custom tagged third element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, script, !foo value]}\n", "!reference"},
+		{"reference boolean later element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, script, true]}\n", "!reference"},
+		{"reference plain yes", gitlabTestBridgeRoot + "job: {script: !reference [.safe, yes]}\n", "!reference"},
+		{"reference plain on", gitlabTestBridgeRoot + "job: {script: !reference [on, script]}\n", "!reference"},
+		{"reference plain NO", gitlabTestBridgeRoot + "job: {script: !reference [.safe, script, NO]}\n", "!reference"},
+		{"reference quoted yes", gitlabTestBridgeRoot + "job: {script: !reference [.safe, 'yes']}\n", ""},
+		{"reference explicit string yes", gitlabTestBridgeRoot + "job: {script: !reference [.safe, !!str yes]}\n", ""},
+		{"reference explicit string later element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, !!str ':trigger']}\n", ""},
 		{"reference scalar", gitlabTestBridgeRoot + "job: {script: !reference other}\n", "!reference"},
 		{"reference extends", gitlabTestBridgeRoot + "job: {extends: !reference [.other, extends]}\n", "extends"},
 		{"reference within extends", gitlabTestBridgeRoot + "job: {extends: [!reference [.other, extends]]}\n", "extends"},
@@ -165,6 +174,11 @@ copy: *base
 		{"bad merge source", gitlabTestBridgeRoot + "job: {<<: true}\n", "merge sources"},
 		{"node budget", gitlabTestBridgeRoot + "unused: [" + strings.Repeat("x,", gitlabRootMaxNodes) + "]\n", "budget"},
 		{"depth budget", gitlabTestBridgeRoot + "unused: " + strings.Repeat("[", gitlabRootMaxDepth+1) + "x" + strings.Repeat("]", gitlabRootMaxDepth+1), "depth"},
+	}
+	for _, value := range []string{"no", "off", "oN", "fAlSe", "NuLl"} {
+		tests = append(tests, struct{ name, raw, rule string }{
+			"reference plain YAML 1.1 scalar " + value, gitlabTestBridgeRoot + "job: {script: !reference [.safe, " + value + "]}\n", "!reference",
+		})
 	}
 	for _, stage := range []string{".pre", "build", "test", "deploy", ".post"} {
 		tests = append(tests, struct{ name, raw, rule string }{"default stage " + stage, gitlabTestBridgeRoot + "  stage: " + stage + "\n", ""})
