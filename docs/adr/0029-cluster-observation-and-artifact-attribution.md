@@ -1,8 +1,8 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Comparison and operator command extension:** Comparison library implemented; acceptance pending. Operator command remains proposed and unimplemented.
-- **Implementation maturity:** Design, with a partial implementation. The captured-snapshot reader, bounded live read library, lifecycle-authenticated comparison, shared OCI classifier and private descriptive serialization exist. Live read contract tests use fake TLS API servers only. There is no command, wire schema or real-cluster acceptance. The standalone collection route through a command is not implemented.
+- **Comparison and operator command extension:** Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
+- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -49,8 +49,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
 ### 2. Reuse the existing owners
 
 - **NVKR `observation`:** owns the live read client, observation records, request admission, frozen comparison
-  scope, comparison outcomes/coverage and descriptive serialization. The AICR adapter and CLI remain proposed
-  and delegate to this owner. Its comparison
+  scope, comparison outcomes/coverage and descriptive serialization. The implemented CLI delegates to this owner;
+  the AICR adapter remains proposed. Its comparison
   profile is invocation settings, distinct from the public Verification Policy and not another lifecycle object.
 - **NVKR `conformance`:** owns shared pure OCI identity classification, extracted from its current internal
   helpers. Observation reports each outcome and retains partial facts. Existing `validate` keeps its strict
@@ -79,7 +79,8 @@ It needs no product/tools Release or disposable-cluster acknowledgement. Conform
 Both require explicit target/TLS admission, bounded I/O and owned resource cleanup. In-process reads do not
 inherit conformance's restricted subprocess environment; §4 defines their separate transport controls.
 No generated-CI observation lane is admitted.
-This is a proposed read-only extension of that host model, without a filesystem, network or privilege sandbox claim.
+This read-only extension is implemented and contract-tested with no real-cluster acceptance.
+It makes no filesystem, network or privilege sandbox claim.
 
 Live reads of the kube-system namespace, Nodes and scoped Pods use an NVKR-owned client in `observation`.
 It is built on `k8s.io/client-go` `rest` with NVKR's own `http.Client` and transport. It disables proxies,
@@ -271,10 +272,10 @@ Do not retain raw snapshots, Secret payloads, credentials, kubeconfigs, token-be
 AICR can include ClusterPolicy environment/proxy/repository values; exclude these and unknown fields before
 logging, export or durable capture. The projection is not a byte-exact raw snapshot. Sharing requires a separate field projection.
 
-The proposed operator-host command is `nvkr observe`. It accepts either an explicit pinned live kubeconfig
+The implemented and contract-tested operator-host command is `nvkr observe`. It accepts either an explicit pinned live kubeconfig
 and scope or a local `--snapshot`; collection alone needs no Release. `--release` requires `--profile`,
 and `--profile` requires `--release`. The profile supplies the mapping and frozen requirements; a
-mapping-free Release cross-check is deferred. The proposed private descriptive output is text (default)
+mapping-free Release cross-check is deferred. The private descriptive output is text (default)
 or JSON, to stdout or an `observation`-owned private directory with mode `0700` and files mode `0600`.
 It shows source, scope, coverage, gaps, exact selected artifact and digest domain, and separate installation
 and runtime measurement claims. It excludes raw snapshots, kubeconfigs, credentials, raw Pod and Secret payloads,
@@ -316,7 +317,8 @@ The [feature design](../cluster-observation-and-artifact-attribution.md) records
 collection modes, comparison prerequisites, examples and acceptance. Implementation must select and review
 the actual dependency versions for the remaining AICR integration. The comparison library is implemented
 through the `lifecycle` receipt API, shared OCI classifier, bounded live reader and static kubeconfig
-admission owner. The operator command and non-OCI installation joins remain proposed, not implemented.
+admission owner. The operator command is implemented and contract-tested with no real-cluster acceptance.
+Non-OCI installation joins remain proposed, not implemented.
 No signed observation protocol or new qualification capability is admitted here.
 
 ## Open questions

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -101,6 +102,25 @@ type LiveOperation struct {
 	Namespace string
 }
 
+// CheckLiveCapability admits options and process capabilities without filesystem
+// or network I/O. Collection repeats admission and authenticates the kubeconfig.
+func CheckLiveCapability(ctx context.Context, opts LiveOptions) error {
+	if ctx == nil {
+		return e.New(e.CodeUsage, "observation: context is required")
+	}
+	if _, err := admitLiveOptions(ctx, opts); err != nil {
+		return err
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return e.New(e.CodeEngineCapability, "observation: private live reads require Linux or macOS")
+	}
+	if err := admitLiveEnvironment(os.Environ()); err != nil {
+		return err
+	}
+	_, err := liveLoggingContext(ctx)
+	return err
+}
+
 // Proposal gap names describe live failures without retaining server messages.
 const (
 	gapLiveRead            = "live-read-failed"
@@ -142,7 +162,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 	if err = ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
 	}
-	if err = admitLiveEnvironment(os.Environ()); err != nil {
+	if err = CheckLiveCapability(ctx, o); err != nil {
 		return nil, err
 	}
 	if err = ctx.Err(); err != nil {

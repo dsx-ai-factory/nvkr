@@ -128,8 +128,8 @@ under ADR-22; executable-index publication and the output retrofits remain desig
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
 and optionally comparing them with selected NVKR artifacts. The design names AICR Go APIs, reuse of NVKR's
-existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
-test, signing or qualification capability.
+existing OCI identity rules, access boundaries and missing measurements. The `nvkr observe` command is
+implemented and contract-tested with no real-cluster acceptance. It adds no test, signing or qualification capability.
 
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.

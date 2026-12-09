@@ -143,11 +143,11 @@ Nothing is implemented.
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
 defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
 proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
-explicit access and coverage limits. No standalone command, test execution, signed runtime report or
-qualification capability is implemented.
+explicit access and coverage limits. The `nvkr observe` operator command is implemented and contract-tested;
+no real-cluster acceptance is recorded. It adds no test execution, signed runtime report or qualification capability.
 The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
 requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
-installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+installation attribution and runtime measurement. The implemented `nvkr observe` operator command produces
 private descriptive text or JSON; neither it nor the comparison is a release gate.
 Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
 absence. All imports remain unverified for target identity and cannot establish an overall match, even

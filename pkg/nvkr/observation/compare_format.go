@@ -158,26 +158,32 @@ func textField[S ~string](value S) string {
 // WritePrivateOutputDir validates and renders before filesystem work. It uses
 // the existing no-replace, synced evidence writer (0700 directory, 0600 files).
 func WritePrivateOutputDir(ctx context.Context, dir string, snap *Snapshot, report *ComparisonReport) (*PrivateExportResult, error) {
+	return WritePrivateOutputDirFormat(ctx, dir, snap, report, "json")
+}
+
+// WritePrivateOutputDirFormat uses the same private no-replace owner for text
+// and JSON diagnostics. These files are descriptions, not importable receipts.
+func WritePrivateOutputDirFormat(ctx context.Context, dir string, snap *Snapshot, report *ComparisonReport, format string) (*PrivateExportResult, error) {
 	if ctx == nil || snap == nil {
 		return nil, e.New(e.CodeUsage, "observation: context and projected snapshot are required")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: export interrupted")
 	}
-	if !admitPrivateSnapshot(snap) {
-		return nil, e.New(e.CodeUsage, "observation: projected output exceeds allocation budget")
-	}
-	observation, err := json.MarshalIndent(snap, "", "  ")
+	observation, err := renderObservation(snap, format)
 	if err != nil {
-		return nil, e.Wrap(e.CodeInternal, err, "observation: encode projected observation")
+		return nil, err
 	}
-	observation = append(observation, '\n')
 	if len(observation) > maxPrivateOutputBytes {
 		return nil, e.New(e.CodeUsage, "observation: projected output exceeds byte limit")
 	}
 	var comparison bytes.Buffer
 	if report != nil {
-		if err := FormatComparisonJSONContext(ctx, &comparison, report); err != nil {
+		formatter := FormatComparisonJSONContext
+		if format == "text" {
+			formatter = FormatComparisonTextContext
+		}
+		if err := formatter(ctx, &comparison, report); err != nil {
 			return nil, err
 		}
 	}
@@ -186,15 +192,19 @@ func WritePrivateOutputDir(ctx context.Context, dir string, snap *Snapshot, repo
 		return nil, err
 	}
 	defer func() { _ = files.Close() }()
-	if err = files.WriteComponent(ctx, "observation.json", bytes.NewReader(observation)); err != nil {
+	ext := ".json"
+	if format == "text" {
+		ext = ".txt"
+	}
+	if err = files.WriteComponent(ctx, "observation"+ext, bytes.NewReader(observation)); err != nil {
 		return nil, err
 	}
-	result := &PrivateExportResult{Dir: dir, ObservationPath: filepath.Join(dir, "observation.json")}
+	result := &PrivateExportResult{Dir: dir, ObservationPath: filepath.Join(dir, "observation"+ext)}
 	if report != nil {
-		if err = files.WriteComponent(ctx, "comparison.json", &comparison); err != nil {
+		if err = files.WriteComponent(ctx, "comparison"+ext, &comparison); err != nil {
 			return nil, err
 		}
-		result.ComparisonPath = filepath.Join(dir, "comparison.json")
+		result.ComparisonPath = filepath.Join(dir, "comparison"+ext)
 	}
 	if err := files.Close(); err != nil {
 		return nil, err

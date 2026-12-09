@@ -486,8 +486,9 @@ _Avoid_: Environment, runner, provider credentials
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
 baseline or test run. Lane none: unsigned and descriptive. Defined in
-[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The bounded live read library exists without a
-command or real-cluster acceptance. The standalone command route is not implemented.
+[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The snapshot reader, bounded live
+read client and `nvkr observe` operator command are implemented and contract-tested. No real-cluster
+acceptance is recorded.
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
