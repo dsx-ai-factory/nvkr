@@ -1652,9 +1652,12 @@ utility-job budget does not apply. This bound is not evidence of successful host
 Expired carriers require a complete new Run. Object-store copies use immutable content keys and original
 proofs under ADR-20; a new Run does not overwrite an earlier copy or imply its removal. Signed development uses
 per-attempt registry namespaces and the same authenticated earlier-attempt reuse as production.
-Apart from the qualification outcome, which is the record itself, these retention periods govern provider
-locator records. Private carrier blobs have no automatic expiry
-in this implementation; registry retention must be managed separately, without removing active Run inputs.
+Apart from the qualification outcome and ADR-33 signed exports, which are the records themselves, these
+retention periods govern provider locator records. Signed exports retain the file and Sigstore bundle for
+seven days for every admitted credential profile. They may name private export and output packages; anyone
+who can read a public repository can download these files during retention. Templates must not contain
+secrets, and package-reference visibility must be reviewed before dispatch. Private carrier blobs have no
+automatic expiry in this implementation; registry retention must be managed separately, without removing active Run inputs.
 ADR-20 owns the separate default-branch registry cleanup protocol. Actual dispatch, credential/pool
 isolation, provider expiry and remote deletion require external evidence.
 
@@ -2181,11 +2184,20 @@ require every committed producer's OIDC jobs to remain in the entry workflow nam
 #### Proposed: release export jobs
 
 ADR-33's generated export signer runs after successful lifecycle finalization in `nvkr-release`,
-with job-scoped OIDC and only registry reads. Platform-token exports use `packages: read` there;
+with job-scoped OIDC and registry reads on the signing step. Platform-token exports use `packages: read` there;
 a separate protected push job has `packages: write` and no OIDC. Only its push step receives the writer.
 The signer exports the exact uploaded artifact ID as a job output. A push-only retry consumes that retained
 output from the successful signer; a signing retry supplies its new artifact ID. This public two-file
 transfer exemption does not change runtime Plan input admission or finalizer completeness.
+Scoped production exports use `NVKR_REGISTRY_READ` only on verification/signing and
+`NVKR_REGISTRY_WRITE` only on an optional final push step in the same job, with no `packages` grant.
+Anonymous exports receive neither registry credentials nor a `packages` grant. Checkout does not persist
+credentials; bootstrap and cosign acquisition receive no registry writer. Each job retains runner admission,
+a bounded timeout and dispatch guard; export jobs require successful lifecycle finalization. Complete Run
+record uploads and any enabled qualification handoff upload precede export reference exposure in the finalizer.
+Development and build-only GitHub Plans retain export captures without these jobs. Keyed, unsigned and
+local-publication publishing routes and GitLab/Tekton exports remain unsupported. Generation admits the
+route before fetching exports and applies the same rule in check mode.
 These generated export jobs are contract-tested under the proposed ADR-33 scope, not externally exercised.
 
 #### Local publication profile

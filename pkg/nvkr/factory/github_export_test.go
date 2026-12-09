@@ -5,6 +5,7 @@ package factory
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	yamlv3 "go.yaml.in/yaml/v3"
@@ -165,6 +167,24 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					t.Fatal("export-free finalizer changed")
 				}
 			}
+			if tc.count > 0 {
+				finalize, record, handoff, reference := -1, -1, -1, -1
+				for i, step := range doc.Jobs[githubFinalizerJobID].Steps {
+					switch step.Name {
+					case "Finalize Run and check completeness":
+						finalize = i
+					case "Upload final Run record":
+						record = i
+					case "Upload complete qualification handoff":
+						handoff = i
+					case "Expose published Release for exports":
+						reference = i
+					}
+				}
+				if finalize < 0 || record <= finalize || handoff <= record || reference <= handoff {
+					t.Fatal("export reference can prevent a complete Run record or qualification handoff upload")
+				}
+			}
 			for _, export := range plan.Exports {
 				job := doc.Jobs[githubExportJobID(export.Name)]
 				if len(job.Env) != 0 {
@@ -184,8 +204,32 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 				if tc.scoped {
 					wantPackages = ""
 				}
-				if job.Permissions["packages"] != wantPackages || job.Permissions["id-token"] != "write" {
+				if job.Permissions["packages"] != wantPackages || job.Permissions["id-token"] != "write" || job.Permissions["contents"] != "read" {
 					t.Fatal("wrong export permissions")
+				}
+				wantGuard := "${{ needs.nvkr-lifecycle-run.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}"
+				if job.If != wantGuard {
+					t.Fatalf("wrong export guard: %s", job.If)
+				}
+				checkout, upload := false, false
+				for _, step := range job.Steps {
+					switch step.Name {
+					case "Check out workflow source":
+						checkout = true
+						if step.With["persist-credentials"] != "false" {
+							t.Fatal("checkout persists credentials")
+						}
+					case "Upload signed export":
+						upload = true
+						if step.ID != githubExportUploadID || step.Uses != plan.Actions["upload-artifact"].Uses() || !reflect.DeepEqual(step.With, map[string]string{
+							"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": "nvkr-export/" + export.Name + "/" + export.Name + ".yaml\nnvkr-export/" + export.Name + "/" + export.Name + ".yaml.sigstore.json", "if-no-files-found": "error", "retention-days": "7",
+						}) {
+							t.Fatal("export upload changed its exact artifact name, paths or retention")
+						}
+					}
+				}
+				if !checkout || !upload {
+					t.Fatal("missing export checkout or upload")
 				}
 				inlinePush := tc.push && tc.scoped
 				for i, step := range job.Steps {
@@ -341,33 +385,102 @@ func TestGitHubReleaseExportValidation(t *testing.T) {
 
 func TestGitHubReleaseExportRenderAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name, engine string
-		change       func(*Plan)
+		name   string
+		change func(*Plan)
+		code   e.Code
 	}{
-		{"GitLab", EngineGitLab, nil}, {"Tekton", EngineTekton, nil},
-		{"keyed", EngineGitHub, func(p *Plan) { p.Environment.Signing.Mode = "keyed" }},
-		{"unseparated registry credential", EngineGitHub, func(p *Plan) {
+		{"admitted", nil, ""},
+		{"development", func(p *Plan) { p.Environment.GitHubDevelopment = true }, e.CodeEngineCapability},
+		{"GitLab environment", func(p *Plan) { p.Environment.GitLab = &authored.GitLab{} }, e.CodeEngineCapability},
+		{"Tekton environment", func(p *Plan) { p.Environment.Tekton = &authored.TektonExecution{} }, e.CodeEngineCapability},
+		{"local publication", func(p *Plan) { p.Environment.LocalPublication = &authored.LocalPublication{} }, e.CodeEngineCapability},
+		{"missing publication", func(p *Plan) { p.Environment.Publication = nil }, e.CodeEngineCapability},
+		{"unsigned", func(p *Plan) { p.Environment.Signing = nil }, e.CodeEngineCapability},
+		{"keyed", func(p *Plan) { p.Environment.Signing.Mode = "keyed" }, e.CodeEngineCapability},
+		{"issuer", func(p *Plan) { p.Environment.Signing.Issuer = "https://issuer.example.test" }, e.CodeEngineCapability},
+		{"missing release reference", func(p *Plan) { target := p.Targets["release"]; target.Ref = ""; p.Targets["release"] = target }, e.CodeEngineCapability},
+		{"missing Definition digest", func(p *Plan) { p.DefinitionDigest = "" }, e.CodeEngineCapability},
+		{"missing Environment digest", func(p *Plan) { p.EnvironmentDigest = "" }, e.CodeEngineCapability},
+		{"unseparated registry credential", func(p *Plan) {
 			target := p.Targets["release"]
 			target.CredentialRef = "github:CUSTOM_WRITER"
 			p.Targets["release"] = target
-		}},
-		{"dotted job name", EngineGitHub, func(p *Plan) { p.Exports[0].Name = "install.v1" }},
-		{"missing output reference", EngineGitHub, func(p *Plan) {
+		}, e.CodeEngineCapability},
+		{"dotted job name", func(p *Plan) { p.Exports[0].Name = "install.v1" }, e.CodeEngineCapability},
+		{"local schema", func(p *Plan) {
 			exp := &p.Exports[0]
-			exp.Spec.Data = []byte(strings.ReplaceAll(string(exp.Spec.Data), "/digest", "/ociURL"))
+			exp.Spec.Data = bytes.ReplaceAll(exp.Spec.Data, []byte("schema: {pin: install-schema}"), []byte("schema: {file: schema.json, sha256: "+exp.Schema.SHA256+"}"))
 			exp.Spec.SHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(exp.Spec.Data))
-			delete(p.Targets, outputPublicationRoute("tools"))
-		}},
+		}, e.CodeInvalidCatalog},
+		{"not per-output publication", func(p *Plan) { p.Environment.Publication.Mode = "" }, e.CodeEngineCapability},
+		{"missing output reference", func(p *Plan) { delete(p.Targets, outputPublicationRoute("tools")) }, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, plan := publishingExportFixture(t)
+			// Every refusal starts with the same fully admitted production Plan,
+			// including an OCI output reference so each publication term matters.
+			exp := &plan.Exports[0]
+			exp.Spec.Data = bytes.ReplaceAll(exp.Spec.Data, []byte("/digest"), []byte("/ociURL"))
+			exp.Spec.SHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(exp.Spec.Data))
+			if err := AdmitHostedReleaseExport(plan, exp.Name); err != nil {
+				t.Fatal(err)
+			}
 			if tc.change != nil {
 				tc.change(plan)
 			}
-			bundle, err := Render(t.Context(), plan, tc.engine)
+			err := AdmitHostedReleaseExport(plan, plan.Exports[0].Name)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, tc.code)
+		})
+	}
+}
+
+func TestReleaseExportGenerationAdmissionBeforeFetch(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		engine string
+		change func(*Plan)
+	}{
+		{"GitLab engine", EngineGitLab, nil}, {"Tekton engine", EngineTekton, nil},
+		{"GitLab build-only", EngineGitLab, func(p *Plan) { p.Environment.Publication = nil; p.Environment.Signing = nil }},
+		{"Tekton build-only", EngineTekton, func(p *Plan) { p.Environment.Publication = nil; p.Environment.Signing = nil }},
+		{"GitLab environment", EngineGitHub, func(p *Plan) { p.Environment.GitLab = &authored.GitLab{} }},
+		{"Tekton environment", EngineGitHub, func(p *Plan) { p.Environment.Tekton = &authored.TektonExecution{} }},
+		{"keyed", EngineGitHub, func(p *Plan) { p.Environment.Signing.Mode = "keyed" }},
+		{"unsigned", EngineGitHub, func(p *Plan) { p.Environment.Signing = nil }},
+		{"issuer", EngineGitHub, func(p *Plan) { p.Environment.Signing.Issuer = "https://issuer.example.test" }},
+		{"local publication", EngineGitHub, func(p *Plan) { p.Environment.LocalPublication = &authored.LocalPublication{} }},
+		{"credential", EngineGitHub, func(p *Plan) { p.Environment.Publication.CredentialRef = "github:CUSTOM_WRITER" }},
+		{"dotted job name", EngineGitHub, func(p *Plan) { p.Definition.Exports[0].Name = "install.v1" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			if tc.change != nil {
+				tc.change(plan)
+			}
+			// A missing destination ensures that capability refusal precedes any
+			// check-mode filesystem lookup as well as write-mode output.
+			for _, check := range []bool{false, true} {
+				_, err := Generate(t.Context(), plan, tc.engine, filepath.Join(root, "missing"), check)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			}
+			if tc.engine != EngineGitHub {
+				return
+			} // engine-only refusal belongs to the generator
+			loads := 0
+			compiled, err := compileDocumentsForExports(t.Context(), snapshotDefinition, plan.Definition, snapshotEnvironment, plan.Environment, plan.GeneratorVersion, CompileOptions{FetchExports: true},
+				func(context.Context, authored.Catalog) (*catalog.Stack, error) {
+					loads++
+					return nil, e.New(e.CodeFetchFailed, "must not load catalog or fetch export")
+				}, nil)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-			if bundle != nil {
-				t.Fatal("refused export emitted a bundle")
+			if compiled != nil || loads != 0 {
+				t.Fatal("refused export compilation reached catalog or export I/O")
 			}
 		})
 	}
@@ -780,6 +893,19 @@ func TestGitHubReleaseExportFinalizerValidation(t *testing.T) {
 		}},
 		{"reference before finalize", func(j *yamlv3.Node) {
 			steps := githubYAMLField(j, "steps")
+			finalize, reference := -1, -1
+			for i, step := range steps.Content {
+				switch githubYAMLValue(step, "id") {
+				case "finalize-catalog":
+					finalize = i
+				case "release-reference":
+					reference = i
+				}
+			}
+			steps.Content[finalize], steps.Content[reference] = steps.Content[reference], steps.Content[finalize]
+		}},
+		{"reference before handoff", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
 			for i, step := range steps.Content {
 				if githubYAMLValue(step, "id") == "release-reference" {
 					steps.Content[i-1], steps.Content[i] = steps.Content[i], steps.Content[i-1]
@@ -903,4 +1029,102 @@ func TestGitHubReleaseExportPlatformPushValidation(t *testing.T) {
 			assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, bundle), code)
 		})
 	}
+}
+
+func TestGitHubReleaseExportDevelopmentPublicationCaptured(t *testing.T) {
+	for _, explicitFalse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("explicit-false=%t", explicitFalse), func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			env := &plan.Environment
+			env.GitHubDevelopment = true
+			env.Publication.RepositoryPrefix = "ghcr.io/example/nvkr/development"
+			env.Publication.CredentialRef = development.WriteCredentialRef
+			env.Publication.Anonymous = false
+			namespace, err := development.ParseNamespace(env.Publication.RepositoryPrefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env.Signing.Identity = namespace.Identity()
+			if explicitFalse {
+				no := false
+				plan.Definition.Exports[0].Push = &no
+			}
+			plan = recompileExportFixture(t, root, plan)
+			bundle, err := Render(t.Context(), plan, EngineGitHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+				t.Fatal(err)
+			}
+			doc := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+			if len(plan.Exports) != 1 || plan.Exports[0].Push || len(doc.Jobs[githubFinalizerJobID].Outputs) != 0 {
+				t.Fatal("development lost captures or enabled export push")
+			}
+			if _, exists := doc.Jobs[githubExportJobID("install")]; exists {
+				t.Fatal("development emitted export signing")
+			}
+			assertFactoryErrorCode(t, AdmitHostedReleaseExport(plan, "install"), e.CodeEngineCapability)
+		})
+	}
+}
+
+func TestReleaseExportCheckRejectsCommittedProviderBundle(t *testing.T) {
+	for _, engine := range []string{EngineGitLab, EngineTekton} {
+		t.Run(engine, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			plan.Environment.RunsOn = ""
+			if engine == EngineGitLab {
+				_, native := gitlabFixture(t, 1)
+				plan.Environment.GitLab = native.Environment.GitLab
+				plan.Environment.Publication, plan.Environment.Signing = nil, nil
+				plan.Definition.CosignTool = ""
+			} else {
+				native := tektonTestPlan(t)
+				plan.Environment.Tekton = native.Environment.Tekton
+				plan.Environment.Signing = native.Environment.Signing
+				plan.Environment.Publication.Anonymous = true
+				plan.Environment.Publication.CredentialRef = ""
+				plan.Environment.Runtime.Runtime = "docker"
+			}
+			plan = recompileExportFixture(t, root, plan)
+			if err := plan.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			// Model a committed bundle accepted by the old check path. The native
+			// renderers omit exports; only the generation boundary admits them.
+			var bundle *GeneratedBundle
+			var err error
+			if engine == EngineGitLab {
+				bundle, err = RenderGitLab(t.Context(), plan)
+			} else {
+				bundle, err = renderTekton(t.Context(), plan)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			before := generatedMembersForExportTest(t, root, bundle)
+			_, err = Generate(t.Context(), plan, engine, root, true)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !maps.EqualFunc(before, generatedMembersForExportTest(t, root, bundle), bytes.Equal) {
+				t.Fatal("refused check changed committed provider bundle")
+			}
+		})
+	}
+}
+
+func generatedMembersForExportTest(t *testing.T, root string, bundle *GeneratedBundle) map[string][]byte {
+	t.Helper()
+	result := make(map[string][]byte, len(bundle.Files))
+	for path := range bundle.Files {
+		raw, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result[path] = raw
+	}
+	return result
 }

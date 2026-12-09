@@ -661,7 +661,10 @@ object. The spec and schema are declared in the catalog registry, pinned with th
 Plan. Rendering, local previews, canonical statements, a private signing call, the hosted push operation and
 local/OCI signature verification with bounded referrer discovery and generated hosted signing/push jobs
 are implemented and contract-tested. A push-only retry uses the successful signer's exact artifact ID and
-retains its signing attempt. No external export acceptance Run has been recorded.
+retains its signing attempt. Development and build-only GitHub Plans capture exports without signing or
+push jobs; generation reports that limit. Hosted signing requires the admitted production keyless route
+and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
+profiles. No external export acceptance Run has been recorded.
 Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object

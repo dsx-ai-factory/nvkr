@@ -18,6 +18,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
+	"github.com/google/go-containerregistry/pkg/name"
 	"sigs.k8s.io/yaml"
 )
 
@@ -56,13 +57,27 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 		name string
 		code e.Code
 	}{
-		{name: "good"}, {name: "rerun"}, {name: "composite"},
+		{name: "good"}, {name: "rerun"}, {name: "composite"}, {name: "credentialed"},
+		{"missing reader user", e.CodeTrustPolicyMissing}, {"missing reader password", e.CodeTrustPolicyMissing}, {"missing reader", e.CodeTrustPolicyMissing},
+		{"foreign workflow", e.CodeUntrustedSigner}, {"definition path", e.CodeUnverifiedRef}, {"environment path", e.CodeUnverifiedRef},
+		{"noncanonical reference", e.CodeVerifyFailed}, {"not GitHub Actions", e.CodeEngineCapability}, {"non GitHub server", e.CodeEngineCapability},
 		{"other repository", e.CodeVerifyFailed}, {"other Definition", e.CodeUnverifiedRef}, {"other Environment", e.CodeUnverifiedRef},
 		{"other Run", e.CodeVerifyFailed}, {"future attempt", e.CodeVerifyFailed}, {"tampered Data", e.CodePipelineDrift}, {"local schema", e.CodeInvalidCatalog},
-		{"unknown export", e.CodeEngineCapability}, {"wrong host", e.CodeEngineCapability}, {"sign failure", e.CodeSignatureInvalid}, {"existing output", e.CodeImmutableViolation},
+		{"unknown export", e.CodeEngineCapability}, {"wrong host", e.CodeEngineCapability}, {"sign failure", e.CodeSignatureInvalid}, {"existing output", e.CodeImmutableViolation}, {"existing symlink", e.CodeImmutableViolation}, {"existing file", e.CodeImmutableViolation},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := publishingLifecycleExportFixture(t)
+			credentialed := tc.name == "credentialed" || strings.HasPrefix(tc.name, "missing reader")
+			if credentialed {
+				plan.Environment.Publication.Anonymous = false
+				plan.Environment.Publication.CredentialRef = "github:GITHUB_TOKEN"
+				writeCanonicalTestFile(t, "environment.json", plan.Environment)
+				var err error
+				plan, err = CompileFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			definitionPath := "definition.json"
 			if tc.name == "composite" {
 				member := plan.Definition.Clone()
@@ -100,6 +115,13 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 			if tc.name == "other repository" {
 				reference = "registry.example.test/other@" + fixture.rootDigest
 			}
+			if tc.name == "noncanonical reference" {
+				reference = strings.Replace(reference, "@", ":alias@", 1)
+				parsed, err := name.NewDigest(reference, name.StrictValidation)
+				if err != nil || parsed.Name() != fixture.reference {
+					t.Fatalf("fixture must parse to the same canonical digest: %v", err)
+				}
+			}
 			if tc.name == "other Definition" {
 				definition := plan.Definition.Clone()
 				definition.Metadata.Name = "different"
@@ -125,11 +147,36 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 			for key, value := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "example/repo", "GITHUB_WORKFLOW_REF": "example/repo/.github/workflows/nvkr-run.yml@refs/heads/main", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": attempt} {
 				t.Setenv(key, value)
 			}
+			t.Setenv("NVKR_REGISTRY_USER", "")
+			t.Setenv("NVKR_CREDENTIAL", "")
+			if credentialed {
+				if tc.name != "missing reader user" && tc.name != "missing reader" {
+					t.Setenv("NVKR_REGISTRY_USER", "synthetic-reader")
+				}
+				if tc.name != "missing reader password" && tc.name != "missing reader" {
+					t.Setenv("NVKR_CREDENTIAL", "synthetic-password")
+				}
+			}
+			switch tc.name {
+			case "foreign workflow":
+				t.Setenv("GITHUB_WORKFLOW_REF", "example/repo/.github/workflows/foreign.yml@refs/heads/main")
+			case "not GitHub Actions":
+				t.Setenv("GITHUB_ACTIONS", "false")
+			case "non GitHub server":
+				t.Setenv("GITHUB_SERVER_URL", "https://github.example.test")
+			}
 			consumerCalls, signCalls := 0, 0
 			var held *delivery.Publication
 			consumer := func(options ConsumerOptions) (*Consumer, error) {
 				consumerCalls++
-				if options.CosignDigest != "sha256:"+strings.Repeat("2", 64) || options.Credential != (sign.Credential{}) {
+				wantCredential := sign.Credential{}
+				if credentialed {
+					wantCredential = sign.Credential{Registry: "registry.example.test", Username: "synthetic-reader", Password: "synthetic-password"}
+				}
+				if options.Registry.Anonymous == credentialed || options.Credential != wantCredential || options.Registry.Username != wantCredential.Username || options.Registry.Password != wantCredential.Password {
+					t.Fatal("consumer lost its exact registry reader")
+				}
+				if options.CosignDigest != "sha256:"+strings.Repeat("2", 64) {
 					t.Fatal("consumer lost exact pinned tool or gained credentials")
 				}
 				c := fixture.consumer(t, &held)
@@ -163,19 +210,73 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 				selected = "unknown"
 			}
 			out := filepath.Join(t.TempDir(), "output")
+			if tc.name == "existing symlink" {
+				if err := os.Symlink(filepath.Join(out, "missing"), out); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "existing file" {
+				if err := os.WriteFile(out, []byte("existing"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.name == "existing output" {
 				if err := os.Mkdir(out, 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			err = signHostedReleaseExport(t.Context(), definitionPath, "environment.json", "plan.json", selected, reference, out, host, consumer, signer)
+			environmentPath := "environment.json"
+			if tc.name == "definition path" {
+				raw, err := os.ReadFile(definitionPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				definitionPath = "same-definition.json"
+				exportTestWrite(t, definitionPath, raw)
+			}
+			if tc.name == "environment path" {
+				raw, err := os.ReadFile(environmentPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				environmentPath = "same-environment.json"
+				exportTestWrite(t, environmentPath, raw)
+			}
+			err = signHostedReleaseExport(t.Context(), definitionPath, environmentPath, "plan.json", selected, reference, out, host, consumer, signer)
 			if tc.code != "" {
 				assertCode(t, err, tc.code)
-				late := tc.name == "sign failure" || tc.name == "existing output"
+				switch tc.name {
+				case "noncanonical reference", "definition path", "environment path", "foreign workflow", "missing reader", "missing reader user", "missing reader password", "not GitHub Actions", "non GitHub server", "wrong host":
+					if consumerCalls != 0 {
+						t.Fatal("rejected invocation reached Release consumption")
+					}
+				}
+				late := tc.name == "sign failure"
 				if signCalls != 0 && !late {
 					t.Fatal("rejected input reached signing")
 				}
-				if tc.name != "existing output" {
+				if strings.HasPrefix(tc.name, "existing ") {
+					info, statErr := os.Lstat(out)
+					if statErr != nil {
+						t.Fatal(statErr)
+					}
+					switch tc.name {
+					case "existing output":
+						entries, err := os.ReadDir(out)
+						if err != nil || len(entries) != 0 {
+							t.Fatal("existing directory changed")
+						}
+					case "existing file":
+						raw, err := os.ReadFile(out)
+						if err != nil || string(raw) != "existing" {
+							t.Fatal("existing file changed")
+						}
+					case "existing symlink":
+						if info.Mode()&os.ModeSymlink == 0 {
+							t.Fatal("existing symlink changed")
+						}
+					}
+				} else {
 					if _, err := os.Stat(out); !os.IsNotExist(err) {
 						t.Fatal("failed export published partial files")
 					}

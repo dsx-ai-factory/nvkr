@@ -1068,9 +1068,6 @@ jobs:
       - name: Finalize Run and check completeness
         id: finalize-catalog
         run: ./nvkr-exec run finalize --definition config/definition.json --environment config/environment.json --plan .github/nvkr-run/plan.json --attempt "${{ github.run_id }}-${{ github.run_attempt }}" --workspace .nvkr/factory --out .nvkr/run.json --handoff .nvkr/qualification/handoff.json
-      - name: Expose published Release for exports
-        id: release-reference
-        run: ./nvkr-exec factory github release-export-reference --plan .github/nvkr-run/plan.json
       - name: Upload final Run record
         id: upload-run-record
         uses: ./.github/nvkr-run/actions/ci-upload
@@ -1090,6 +1087,9 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: ${{ success() }}
         timeout-minutes: 5
+      - name: Expose published Release for exports
+        id: release-reference
+        run: ./nvkr-exec factory github release-export-reference --plan .github/nvkr-run/plan.json
       - name: Summarize Run result
         id: summarize-run-end
         if: ${{ always() }}

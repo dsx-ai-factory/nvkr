@@ -4,14 +4,17 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -158,5 +161,58 @@ func TestPlanInspectionReusesCommittedExports(t *testing.T) {
 				t.Fatal("inspection changed committed export captures")
 			}
 		})
+	}
+}
+
+func TestRunGenerateReportsCapturedExports(t *testing.T) {
+	for _, development := range []bool{false, true} {
+		for _, ui := range []string{"plain", "tui"} {
+			t.Run(fmt.Sprintf("development=%t/ui=%s", development, ui), func(t *testing.T) {
+				base := planInspectionExportFixture(t)
+				base.Environment.GitHubDevelopment = development
+				raw, err := canonical.Marshal(base.Environment)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("environment.yaml", raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				plan, err := factory.CompileDocuments(t.Context(), "definition.yaml", base.Definition, "environment.yaml", base.Environment, factoryGeneratorVersion(), factory.CompileOptions{Exports: base.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+					t.Fatal(err)
+				}
+				app := newApp()
+				var note string
+				app.Metadata = map[string]interface{}{commandPresentationServicesKey: runPresentationServices{
+					eligible: func(io.Writer) bool { return true },
+					show: func(_ context.Context, _ runpresenter.Options, source runSnapshotSource, _ func(context.Context) error) runpresenter.Result {
+						note = source.Snapshot().Note
+						return runpresenter.Result{}
+					},
+				}}
+				before := generatedTree(t, ".")
+				out, err := runCLIWithCapturedStdout(t, app, "nvkr", "run", "generate", "--definition=definition.yaml", "--environment=environment.yaml", "--check", "--ui="+ui)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(before, generatedTree(t, ".")) {
+					t.Fatal("generation check wrote files")
+				}
+				want := "Build-only exports are captured in the Plan but are not signed or pushed."
+				if development {
+					want = "Development exports are captured in the Plan but are not signed or pushed."
+				}
+				shown := string(out)
+				if ui == "tui" {
+					shown = note
+				}
+				if !strings.Contains(shown, want) {
+					t.Fatalf("generation omitted export limit: %q", shown)
+				}
+			})
+		}
 	}
 }

@@ -111,7 +111,9 @@ profile where it is off (see section 4). Set `push: false` to opt out.
 When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`, under
 the Environment's publication prefix from ADR-20 §2 (see section 4). The deployer owns that repository like
 the output repositories, so no registry setting is added. The default is off when the Plan has no publication.
-An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
+Development and build-only GitHub Plans retain the captures but emit no export signing or push jobs.
+`run generate` reports this in both write and check modes. Hosted development export signing remains
+unsupported. An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
 `NVKR-E-ENGINE-CAPABILITY` takes precedence because capability admission runs first. An output may not be
 named `exports`, just as it may not be named `release` or `releases`.
 
@@ -158,15 +160,29 @@ are `NVKR-E-PIPELINE-DRIFT`; fetched source bytes that do not match the pinned S
 
 ### 4. CI signs the file after publish and pushes it by default
 
-The generated pipeline runs each export in its own job after the Release is published and verified. The job
-checks the Release again, fills the file, validates it and signs it with the Run's GitHub keyless signer. It
+Generation admits exports only on GitHub. GitLab and Tekton generation refuse them, even on build-only
+Plans. Local-publication generation is also refused. These route checks run before fetching export files,
+and check mode applies the same admission before reading the committed captures or bundle.
+Development and build-only GitHub Plans capture exports without signing or push jobs, and generation reports
+that limit. A production publishing Plan requires cosign keyless signing with the GitHub issuer and an
+anonymous, platform-token or fixed production read/write credential profile. Other signing modes, issuers
+and credential profiles fail with `NVKR-E-ENGINE-CAPABILITY`. A hosted export name containing a dot is
+refused with the same code because it cannot form the literal GitHub job ID. The signer also requires the
+Release reference, both input digests, a pinned schema and per-output publication references for every
+`ociURL` fact in the template.
+
+For an admitted production Plan, the generated pipeline runs each export in its own job after the Release
+is published and verified. The job checks the Release again, fills the file, validates it and signs it with
+the Run's GitHub keyless signer. It
 uploads the file and its Sigstore bundle as a Run artifact. If the job fails, the GitHub workflow run fails,
 but the Release stays published.
 
 This is a release job under ADR-18 §8. It runs in the protected `nvkr-release` environment and gets OIDC
 minting permission at job scope. When push is off, its only other access is the registry read access that
 `release verify` uses, and it gets no publication or write credentials. The NVKR Run record is finalized
-before this job, and `run finalize` does not wait for it. So an export is not part of completeness. A re-run
+before this job, and `run finalize` does not wait for it. The finalizer uploads the Run record and, when
+enabled, the complete qualification handoff before exposing the Release reference for exports. So an export
+is not part of completeness. A re-run
 of the signing job signs under the new attempt, and verify prints it. A push-only retry reuses the
 successful signer's retained artifact and preserves its original signing attempt; it does not sign again.
 
@@ -174,7 +190,9 @@ The signature is an in-toto statement. Its subject is the file and its SHA-256. 
 `https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
 the spec and schema. The attempt is the one that ran the export job, not the one that published the Release.
 It is encoded with the canonical codec under a new digest family, `nvkr.release-export`. The statement goes to
-the public transparency log, so a template must never hold a secret.
+the public transparency log, so a template must never hold a secret. An existing output path, including a
+symlink, is refused before signing with `NVKR-E-IMMUTABLE-VIOLATION`. A final no-replace publish still
+refuses a path created concurrently.
 
 When push is on, publication after the upload pushes the two files unchanged, each as one OCI artifact through
 `delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). NVKR already pushes local
@@ -221,8 +239,6 @@ only publish steps get, so the push step gets it too. Each credential profile be
   selected by the successful signer job's exact exported artifact ID, and gets `packages: write` without OIDC minting permission.
   Both jobs retain the protected `nvkr-release` environment, runner admission and bounded timeout.
   Only the push step receives the writer credential; bootstrap and download steps receive no explicit writer.
-  The two named non-hidden export files and their signer-selected download use the existing public Run-artifact
-  exemption from private transfer lowering; runtime Plan inputs retain their normal transfer admission.
   GitHub retains successful jobs' outputs during failed-job retries, so a push-only retry downloads the
   original artifact even when its own attempt has advanced. A fresh signing job exports its new upload ID.
   Missing or expired artifacts fail the download; no latest-artifact search or cross-Run fallback is used.
@@ -233,7 +249,15 @@ only publish steps get, so the push step gets it too. Each credential profile be
   permission. NVKR creates a missing export package as private.
 - Anonymous registry access needs no registry credential or `packages` permission. Other secret profiles
   are refused because they do not establish a separate registry reader for signing and verification.
-- Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+- Development: no export job is generated, even with signed publication. Captures remain in the Plan and
+  push defaults off. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+
+For every admitted credential profile, the two named non-hidden export files use a public Run-artifact
+exemption from private transfer lowering. A separate push job downloads only the signer-selected artifact.
+Runtime Plan inputs retain their normal private transfer admission. The export artifact is kept for seven
+days and is itself the record, rather than a locator for private blobs. It can name private export and output
+packages; anyone who can read a public repository can download it during retention. Templates must not
+contain secrets, and package-reference visibility must be acceptable before dispatch.
 
 OIDC stays at job scope. The proposed ADR-18 §8 release export profile records these grants.
 
@@ -377,6 +401,6 @@ The Plan now refuses the output name `exports` alongside the existing publicatio
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.
 
-ADR-22 already owns the registry declaration and `export-file/v1` lock entry. At acceptance, update ADR-01
-(the `nvkr.release-export` family and predicate row), ADR-17 (the `release export verify` leaf), ADR-18 §8
-(the export job profile) and ADR-20 §2 (the `exports/<name>` repository).
+ADR-22 already owns the registry declaration and `export-file/v1` lock entry. The proposed ADR-18 §8 export
+job profile records the implemented credential and transport rules. At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
+`release export verify` leaf) and ADR-20 §2 (the `exports/<name>` repository).

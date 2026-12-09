@@ -112,6 +112,9 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return err
 	}
+	if err := admitReleaseExports(plan, engine); err != nil {
+		return err
+	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return err
 	}

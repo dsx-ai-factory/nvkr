@@ -532,14 +532,14 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			finalize += " --handoff " + githubQualificationHandoffPath
 		}
 		writeCatalogValidationStep(&body, plan, "Finalize Run and check completeness", "finalize-catalog", finalize)
-		if len(githubHostedReleaseExports(plan)) > 0 {
-			step := githubExportReferenceStep(plan)
-			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
-		}
 		// Keep the small terminal record beyond the transient transport window.
 		fmt.Fprintf(&body, "      - name: Upload final Run record\n        id: %s\n        uses: %s\n        if: ${{ always() }}\n        with:\n          name: nvkr-lifecycle-run\n          path: .nvkr/run.json\n          if-no-files-found: error\n          retention-days: %d\n", githubRunUploadID, actions.Upload, plan.GitHubArtifactRetentionDays())
 		if githubQualificationHandoffEnabled(plan) {
 			writeGitHubQualificationHandoffStep(&body, plan, actions)
+		}
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
 		}
 		summary := githubRunEndSummary(len(allNeeds))
 		if len(needsProjection.Collectors) != 0 {

@@ -155,6 +155,11 @@ func signHostedReleaseExport(ctx context.Context, definitionPath, environmentPat
 	if out == "" {
 		return e.New(e.CodeUsage, "hosted export requires an output directory")
 	}
+	if _, err := os.Lstat(out); err == nil {
+		return e.New(e.CodeImmutableViolation, "export output already exists")
+	} else if !os.IsNotExist(err) {
+		return e.Wrap(e.CodeUnavailable, err, "inspect export output before signing")
+	}
 	// No output directory is created until verification and filling succeed.
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 		return e.Wrap(e.CodeUnavailable, err, "create export parent")

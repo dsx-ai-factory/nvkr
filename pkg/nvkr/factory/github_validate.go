@@ -213,8 +213,15 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				found = i
 			}
 		}
-		if found < 1 || job.Steps[found-1].ID != "finalize-catalog" {
-			return e.New(e.CodeEngineCapability, "export reference must follow successful finalization")
+		offset := 2 // finalization, then the final Run record upload
+		if githubQualificationHandoffEnabled(plan) {
+			offset++
+			if found < 1 || !reflect.DeepEqual(job.Steps[found-1], githubQualificationHandoffStep(plan, actions)) {
+				return e.New(e.CodeEngineCapability, "export reference must follow the complete qualification handoff upload")
+			}
+		}
+		if found < offset || job.Steps[found-offset].ID != "finalize-catalog" || job.Steps[found-offset+1].ID != githubRunUploadID {
+			return e.New(e.CodeEngineCapability, "export reference must follow successful finalization and the Run record upload")
 		}
 		job.Steps = append(job.Steps[:found:found], job.Steps[found+1:]...)
 		document.Jobs[githubFinalizerJobID] = job

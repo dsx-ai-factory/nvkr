@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	yamlv3 "go.yaml.in/yaml/v3"
@@ -37,12 +38,54 @@ func githubHostedReleaseExports(plan *Plan) []ExportPlan {
 	return plan.Exports
 }
 
+// AdmitReleaseExportGeneration checks the authored route before any export
+// capture is fetched or loaded. Captures alone do not enable hosted signing.
+func AdmitReleaseExportGeneration(definition authored.Definition, env authored.Environment, engine string) error {
+	if len(definition.Exports) == 0 {
+		return nil
+	}
+	if strings.ToLower(strings.TrimSpace(engine)) != EngineGitHub || env.GitLab != nil || env.Tekton != nil || env.LocalPublication != nil {
+		return e.New(e.CodeEngineCapability, "release exports require GitHub generation without local publication")
+	}
+	if env.GitHubDevelopment || env.Publication == nil {
+		return nil
+	}
+	if err := admitHostedExportEnvironment(env); err != nil {
+		return err
+	}
+	if err := admitHostedExportCredential(env.Publication.CredentialRef); err != nil {
+		return err
+	}
+	for _, export := range definition.Exports {
+		if strings.Contains(export.Name, ".") {
+			return e.New(e.CodeEngineCapability, "export %q cannot form a GitHub job ID", export.Name)
+		}
+	}
+	return nil
+}
+
+func admitHostedExportEnvironment(env authored.Environment) error {
+	if env.GitHubDevelopment || env.GitLab != nil || env.Tekton != nil || env.LocalPublication != nil || env.Publication == nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Signing.Issuer != "https://token.actions.githubusercontent.com" {
+		return e.New(e.CodeEngineCapability, "release export requires a GitHub keyless production publication Plan")
+	}
+	return nil
+}
+
+func admitHostedExportCredential(credential string) error {
+	switch credential {
+	case "", "github:GITHUB_TOKEN", ProductionRegistryWriteCredential:
+		return nil
+	default:
+		return e.New(e.CodeEngineCapability, "release export requires anonymous reads, the job-scoped GITHUB_TOKEN or fixed production read/write credentials")
+	}
+}
+
 func admitReleaseExports(plan *Plan, engine string) error {
 	if plan == nil || len(plan.Exports) == 0 {
 		return nil
 	}
-	if engine != EngineGitHub {
-		return e.New(e.CodeEngineCapability, "release exports require GitHub generation")
+	if err := AdmitReleaseExportGeneration(plan.Definition, plan.Environment, engine); err != nil {
+		return err
 	}
 	for _, export := range githubHostedReleaseExports(plan) {
 		if err := AdmitHostedReleaseExport(plan, export.Name); err != nil {
@@ -63,14 +106,14 @@ func AdmitHostedReleaseExport(plan *Plan, selected string) error {
 	if strings.Contains(selected, ".") {
 		return e.New(e.CodeEngineCapability, "export %q cannot form a GitHub job ID", selected)
 	}
-	env := plan.Environment
-	if env.GitHubDevelopment || env.GitLab != nil || env.Tekton != nil || env.LocalPublication != nil || env.Publication == nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Signing.Issuer != "https://token.actions.githubusercontent.com" || plan.Targets["release"].Ref == "" || plan.DefinitionDigest == "" || plan.EnvironmentDigest == "" {
+	if err := admitHostedExportEnvironment(plan.Environment); err != nil {
+		return err
+	}
+	if plan.Targets["release"].Ref == "" || plan.DefinitionDigest == "" || plan.EnvironmentDigest == "" {
 		return e.New(e.CodeEngineCapability, "release export requires a GitHub keyless production publication Plan")
 	}
-	switch plan.Targets["release"].CredentialRef {
-	case "", "github:GITHUB_TOKEN", ProductionRegistryWriteCredential:
-	default:
-		return e.New(e.CodeEngineCapability, "release export requires anonymous reads, the job-scoped GITHUB_TOKEN or fixed production read/write credentials")
+	if err := admitHostedExportCredential(plan.Targets["release"].CredentialRef); err != nil {
+		return err
 	}
 	for _, export := range plan.Exports {
 		if export.Name != selected {

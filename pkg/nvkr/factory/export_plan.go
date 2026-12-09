@@ -139,6 +139,19 @@ func compileExports(ctx context.Context, definition authored.Definition, cat *ca
 	return compileExportsWithFetcher(ctx, definition, cat, options, catalog.FetchExportFile)
 }
 
+func admitExportFetch(definition authored.Definition, environment authored.Environment, options CompileOptions) error {
+	if !options.FetchExports {
+		return nil
+	}
+	engine := EngineGitHub
+	if environment.GitLab != nil {
+		engine = EngineGitLab
+	} else if environment.Tekton != nil {
+		engine = EngineTekton
+	}
+	return AdmitReleaseExportGeneration(definition, environment, engine)
+}
+
 func compileExportsWithFetcher(ctx context.Context, definition authored.Definition, cat *catalog.Catalog, options CompileOptions, fetch func(context.Context, catalog.Source, catalog.ExportFilePin) ([]byte, error)) ([]ExportPlan, error) {
 	if !options.FetchExports && len(options.Exports) != len(definition.Exports) {
 		return nil, e.New(e.CodePipelineDrift, "export captures differ from root declarations")

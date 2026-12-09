@@ -583,3 +583,79 @@ func TestExportHostedReplayBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerationExportNotice(t *testing.T) {
+	for _, tc := range []struct {
+		name                                      string
+		development, publishing, empty, composite bool
+		want                                      string
+	}{
+		{name: "production", publishing: true},
+		{name: "development", development: true, want: "Development exports are captured in the Plan but are not signed or pushed."},
+		{name: "build-only", want: "Build-only exports are captured in the Plan but are not signed or pushed."},
+		{name: "no exports", empty: true},
+		{name: "composite development", development: true, composite: true, want: "Development exports are captured in the Plan but are not signed or pushed."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := exportLifecycleInputsFixture(t)
+			if tc.publishing {
+				plan = publishingLifecycleExportFixture(t)
+			}
+			plan.Environment.GitHubDevelopment = tc.development
+			writeCanonicalTestFile(t, "environment.json", plan.Environment)
+			if tc.empty {
+				plan.Definition.Exports = nil
+				writeCanonicalTestFile(t, "definition.json", plan.Definition)
+			}
+			definitionPath := "definition.json"
+			if tc.composite {
+				member := plan.Definition.Clone()
+				member.Exports = nil
+				writeCanonicalTestFile(t, "member.json", member)
+				digest, err := member.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				definitionPath = "composite.json"
+				writeCanonicalTestFile(t, definitionPath, authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "notice"}, Exports: plan.Definition.Exports, Members: []authored.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: digest}}})
+			}
+			notice, err := GenerationNoticeFiles(t.Context(), definitionPath, "environment.json")
+			if err != nil || notice != tc.want {
+				t.Fatalf("notice=%q want=%q err=%v", notice, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestExportGenerationRefusesBeforeCaptureAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, engine string
+		change       func(*factory.Plan)
+	}{
+		{name: "GitLab", engine: factory.EngineGitLab},
+		{name: "Tekton", engine: factory.EngineTekton},
+		{name: "custom credential", engine: factory.EngineGitHub, change: func(p *factory.Plan) {
+			p.Environment.Publication.Anonymous = false
+			p.Environment.Publication.CredentialRef = "github:CUSTOM_WRITER"
+		}},
+		{name: "unsigned", engine: factory.EngineGitHub, change: func(p *factory.Plan) { p.Environment.Signing = nil }},
+	} {
+		for _, check := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/check=%t", tc.name, check), func(t *testing.T) {
+				plan := publishingLifecycleExportFixture(t)
+				if tc.change != nil {
+					tc.change(plan)
+					writeCanonicalTestFile(t, "environment.json", plan.Environment)
+				}
+				root := filepath.Join(t.TempDir(), "missing")
+				// No committed captures exist there, and the pinned source is
+				// unreachable. Capability admission must win in either mode.
+				_, err := GenerateFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, tc.engine, root, check)
+				assertCode(t, err, e.CodeEngineCapability)
+				if _, err := os.Lstat(root); !os.IsNotExist(err) {
+					t.Fatal("rejected generation wrote output")
+				}
+			})
+		}
+	}
+}
