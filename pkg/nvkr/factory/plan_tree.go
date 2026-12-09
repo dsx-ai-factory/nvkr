@@ -18,6 +18,7 @@ import (
 // This is a storage discriminator, not a Plan schema or executable identity.
 const planTreeStorage = "nvkr-plan-tree-v3"
 const pathListPlanTreeStorage = "nvkr-plan-tree-v4"
+const rootCatalogPlanTreeStorage = "nvkr-plan-tree-v5"
 const storedGraphPlanTreeStorage = "nvkr-plan-tree-v2"
 const legacyPlanTreeStorage = "nvkr-plan-tree-v1"
 
@@ -66,7 +67,7 @@ func treeTargetName(raw json.RawMessage) (string, error) {
 }
 
 func renderPlanTree(ctx context.Context, plan *Plan, planPath string) (map[string][]byte, error) {
-	return renderPlanTreeFormat(ctx, plan, planPath, pathListPlanTreeStorage)
+	return renderPlanTreeFormat(ctx, plan, planPath, rootCatalogPlanTreeStorage)
 }
 
 func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage string) (map[string][]byte, error) {
@@ -93,7 +94,7 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 		}
 		delete(root, "graph")
 	}
-	if storage == pathListPlanTreeStorage {
+	if storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage {
 		delete(root, "graph")
 	}
 	var builds []planFields
@@ -140,6 +141,10 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 			return nil, err
 		}
 		record := planFields{"name": build["name"]}
+		if storage == rootCatalogPlanTreeStorage {
+			record["catalogDigest"] = build["catalogDigest"]
+			delete(build, "catalogDigest")
+		}
 		if resolved, ok := build["resolvedComponents"]; ok {
 			build["resolvedComponents"], err = treeResolvedRecords(resolved, files, false)
 			if err != nil {
@@ -187,7 +192,7 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 	if err != nil {
 		return nil, err
 	}
-	if storage == pathListPlanTreeStorage {
+	if storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage {
 		refs := make([]map[string]string, 0, len(catalogs))
 		for _, ref := range catalogs {
 			var decoded map[string]string

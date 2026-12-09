@@ -14,7 +14,7 @@ import (
 
 func joinTreeCatalogs(ctx context.Context, raw json.RawMessage, files map[string][]byte, storage string) (planFields, error) {
 	refs := planFields{}
-	if storage == pathListPlanTreeStorage {
+	if storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage {
 		if err := canonical.ValidateJSONDocument(raw); err != nil {
 			return nil, e.Wrap(e.CodePipelineDrift, err, "invalid Plan snapshot list")
 		}
@@ -56,7 +56,7 @@ func joinTreeCatalogs(ctx context.Context, raw json.RawMessage, files map[string
 			return nil, e.New(e.CodePipelineDrift, "catalog snapshots exceed decoded size bound")
 		}
 		digest := key
-		if storage == pathListPlanTreeStorage {
+		if storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage {
 			var snapshot catalog.Catalog
 			if err := canonical.UnmarshalExact(value, &snapshot); err != nil {
 				return nil, e.Wrap(e.CodePipelineDrift, err, "decoding Plan snapshot")

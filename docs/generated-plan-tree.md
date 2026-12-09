@@ -32,7 +32,7 @@ The index describes producer commands; orchestration shell remains visible in wo
 
 | File | Purpose |
 |---|---|
-| `.github/<bundle>/plan.json` | V4 root: scalar metadata, ordered build references and catalog snapshot paths |
+| `.github/<bundle>/plan.json` | V5 root: scalar metadata, ordered build references with each build's catalog digest, and catalog snapshot paths |
 | `.github/<bundle>/manifest.json` | V2 ownership: engine, workflow path and ordered member paths and modes |
 | `.github/nvkr-plan-store/steps/<selection>/<target>/<platform>.json` | Build record with inline resolved configuration and execution graph, including source commits |
 | `.github/nvkr-plan-store/plan/<kind>-<selection>.json` | Shared frozen Plan fields with stable names |
@@ -49,13 +49,18 @@ fails these guards is refused; inspect it and remove it manually before retrying
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
+Each root `builds` entry contains `catalogDigest`, `file` and `name`. The step omits
+`catalogDigest`, so an unrelated catalog edit does not rewrite that step. Loading restores the
+digest and snapshot on each canonical build. A missing root binding, missing snapshot or step that
+also supplies the digest is refused; moving the field changes neither Plan nor Build identity.
+
 Generation emits a `nvkr.dev/generated-run/v2` manifest containing only
-the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v4` root omits
+the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v5` root omits
 `graphDigest` and lists catalog snapshot files in path order. Loading recomputes catalog identities,
 derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
 check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
-Legacy v1 manifests and v1–v3 trees remain readable under their original digest checks. Regeneration
+Legacy v1 manifests and v1–v4 trees remain readable under their original checks. Regeneration
 retires obsolete stored graph objects. Graph omission changes neither the expanded canonical Plan size
 nor its 16 MiB limit.
 

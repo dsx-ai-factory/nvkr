@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:9d3f790c60ec31be517aec900aa3fc9f3e0d2dbbf6932ac6530d62995144f9f0",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-bash-image"
   ],
