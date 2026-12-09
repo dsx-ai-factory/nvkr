@@ -463,6 +463,11 @@ func TestReleaseExportGenerationAdmissionBeforeFetch(t *testing.T) {
 			if tc.change != nil {
 				tc.change(plan)
 			}
+			if plan.Environment.Publication == nil {
+				// Recompile build-only fixtures so push defaults and identity match
+				// before GitLab validates the Plan ahead of root admission.
+				plan = recompileExportFixture(t, root, plan)
+			}
 			// A missing destination ensures that capability refusal precedes any
 			// check-mode filesystem lookup as well as write-mode output.
 			for _, check := range []bool{false, true} {
