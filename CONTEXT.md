@@ -366,12 +366,16 @@ and an identical YAML anchor may gain an earlier owner without changing expanded
 generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
-Payload carriers use an unlinked private/internal GHCR package with separate storage credentials.
+Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
+The opt-in `githubCarrier: platform-token-v1` uses the job token and an operator-created private/internal
+carrier linked to the exact private/internal publishing repository. It grants package permissions to
+transfer jobs, retains all identity and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
 inventories. Metadata delivery uses workflow identity, preserves exact bytes and grants no release authority.
 Unknown/mixed contents remain private; control layouts cannot carry output payload blobs.
 Carrier and GHCR publication admission use the automatic repository token for source metadata separately
-from package credentials; that token is not added to producer execution.
+from package operations. The dedicated profile uses independent package credentials; the opted-in
+carrier uses the same job token for both. Neither admission path adds a token to producer execution.
 Native build-only disk bundles can retain raw outputs and a static-unqualified Run without producing a Release.
 Development and production use separate fixed bundle layouts selected by their Environment, with the same
 compiler and independent ownership manifests. A development bundle is not a release authorization.

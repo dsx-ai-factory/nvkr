@@ -132,7 +132,7 @@ Generated GitHub transfers keep validated metadata in Actions artifacts using th
 Provenance, SBOMs, signing/verification records and control layouts must pass their exact schemas and
 complete file inventories; metadata layouts cannot contain output payload blobs. Their exact bytes and
 Run bindings remain verified. Binaries, tools, source archives, unknown/mixed contents and raw diagnostics
-use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. Configure separate repository secrets
+use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. By default, configure separate repository secrets
 `NVKR_CI_STORAGE_READ_TOKEN` and `NVKR_CI_STORAGE_WRITE_TOKEN` with access only to that private/internal
 storage package, plus repository variables `NVKR_CI_STORAGE_READ_USER` and `NVKR_CI_STORAGE_WRITE_USER`
 for the corresponding token owners. The package must have no linked repository; public, unknown, inaccessible or linked
@@ -140,6 +140,23 @@ policy fails closed. A missing package can receive a metadata-only seed before t
 There is no repository-token or public Actions payload fallback. The repository token separately authenticates
 repository metadata; storage credentials belong only to transfer operations and do not add package permissions
 to build jobs. Producer commands do not receive them.
+
+To opt into job-token carrier access, set `githubCarrier: platform-token-v1` in the GitHub Environment.
+Hosted support is unproven; the contract requires a private/internal publishing repository and an exact
+private/internal `ci-artifacts` package linked to that repository. Before dispatch, a human package
+administrator creates the package, connects the publishing repository, disables inherited access, and
+grants that repository **Write**, not **Admin**, under **Manage Actions access**. Missing packages fail
+without a metadata seed. NVKR checks package identity, linkage and visibility; GitHub's API does not expose
+Actions roles or inheritance, so the operator owns those settings.
+
+This opt-in emits no `NVKR_CI_STORAGE_*` secrets or variables. Upload jobs receive `packages: write` and
+download-only jobs receive `packages: read` unless another admitted operation requires write. The token
+is passed only to transfer steps, but its package grant lasts for the whole job and includes every package
+that grants the repository access. Repository package readers can read carrier payloads. Public source
+repositories are refused even when publication permits public destinations. Use this profile without
+publication or with `publication.credentialRef: github:GITHUB_TOKEN`; independent publication credentials
+and non-GitHub engines are refused. The optional qualification bundle retains dedicated credentials.
+Destination staging remains a separate migration.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
 framing around the held carrier, without another full archive on disk. Downloads extract directly from the
@@ -357,7 +374,7 @@ publication secrets. Private native toolchain and smoke-image pulls still requir
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
-producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup.
+producer destination staging remains a separate migration. Choose either carrier profile described above.
 Maintained lanes retain their explicit independent credentials.
 Destinations default to internal/private visibility; an unexpected public package must stop publication.
 The Environment field `publication.allowPublicPackages: true` is the explicit public-visibility opt-in;
