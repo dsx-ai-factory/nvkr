@@ -364,7 +364,7 @@
       "name": "internal/capnico-chart-runtime"
     }
   ],
-  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
+  "catalogDigest": "sha256:6e95aacf633595e4e88ff18f99b6c017744cad2de4f0d22b33c12ad6d246258c",
   "catalogSnapshots": [
     {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@e00e74961acc.json"
@@ -379,19 +379,19 @@
       "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@466a679766b0.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@243219ef6c55.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@5e1af93d4771.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@e327501f53c6.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@6037acdd3893.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d128ea6c463c.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@f97f11764b07.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@bb7825626837.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-tools@1a54d665a070.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-tools@0eaeaab4863c.json"
     }
   ],
   "composition": {

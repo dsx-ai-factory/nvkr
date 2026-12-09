@@ -114,11 +114,14 @@ retain a complete producer contract and bind one named producer's source identit
 Build Digests when migrating bindings.
 
 Never hand-edit `pins.lock.yaml`, generated `.github/workflows/nvkr-run-nvke.yml`, managed `.github/nvkr-run-nvke/`
-members or generated `.gitlab/nvkr-run/` members. GitLab's root `.gitlab-ci.yml` stays operator-owned but must
-contain only its exact generated local include; follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
+members or generated `.gitlab/nvkr-run/` members. GitLab's root stays operator-owned, selected by
+`gitlab.ciConfigPath` (default `.gitlab-ci.yml`), and must exist before generation. `gitlab.rootLayout` defaults
+to `single-include`, containing only its exact generated local include; `bridge` allows repository jobs plus
+exactly one constrained child-pipeline bridge. Follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
 Use the selected inputs and same CLI identity for generation and `--check`. Root generation is
 appropriate only when explicitly updating that root's owned bundle; alternate examples belong in a scratch
-root. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
+root. For a GitLab bundle, copy or create a conforming root at `<scratch-root>/<ciConfigPath>` (default
+`.gitlab-ci.yml`) before generating there, because generation reads the root under `--root`. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
 stamp.
 
 Review the authored diff, complete generated workflow diff where applicable, and before/after Plan. Explain

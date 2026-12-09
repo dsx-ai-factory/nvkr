@@ -21,55 +21,7 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 	return sourceSeeds(plan, ordered, func(node Node) (string, error) {
 		execution, err := plan.GitHubExecutionFor(node)
 		return execution.Platform, err
-	})
-}
-
-func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, error)) (map[string]Node, error) {
-	type pin struct{ repository, commit, tree string }
-	type closure struct {
-		pin
-		vendor   string
-		platform string
-	}
-	repositories := map[pin]Node{}
-	closures := map[closure]Node{}
-	seeds := map[string]Node{}
-	for _, node := range ordered {
-		if node.Kind != NodeFetch || !irProjectedNode(node) {
-			continue
-		}
-		_, instruction, err := plan.producerInstruction(node)
-		if err != nil {
-			return nil, err
-		}
-		if instruction.SourcePreparation != nil {
-			continue
-		}
-		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
-		if err != nil {
-			return nil, err
-		}
-		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
-		platform, err := platformFor(node)
-		if err != nil {
-			return nil, err
-		}
-		if platform != "linux/amd64" && platform != "linux/arm64" {
-			return nil, e.New(e.CodeEngineCapability, "shared source requires an admitted native source platform")
-		}
-		prepared := closure{key, vendor, platform}
-		if seed, exists := closures[prepared]; exists {
-			seeds[node.ID] = seed
-			continue
-		}
-		closures[prepared] = node
-		if seed, exists := repositories[key]; exists {
-			seeds[node.ID] = seed
-		} else {
-			repositories[key] = node
-		}
-	}
-	return seeds, nil
+	}, nil)
 }
 
 func githubSharedSourceProjection(plan *Plan, ordered []Node, keys map[string]string) ([]Node, error) {
@@ -120,9 +72,9 @@ func sourceRootForNode(plan *Plan, node Node, instruction ir.Node) (string, erro
 	return strings.TrimSuffix(source.Path, suffix), nil
 }
 
-// Only GitHub admits same-Run seeds; Tekton retains independent source fetching.
+// githubSourceSeed describes the selected same-Run source owner for a fetch.
 func githubSourceSeed(plan *Plan, nodeID string) (*pipeline.SourceSeed, error) {
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, err
 	}

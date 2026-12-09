@@ -93,7 +93,7 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestGitHubSharedSourceOwnerCarrierPreservesGitObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/pem"
@@ -23,12 +24,15 @@ import (
 func TestGitLabWorkflowInvocationPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
+		rootLayout    string
 		refs, sources []string
 		publication   bool
 		condition     string
 		deduplicate   bool
 	}{
 		{name: "default branch and default sources", condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH) && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")`},
+		{name: "bridge default child source", rootLayout: authored.GitLabRootLayoutBridge, condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH) && ($CI_PIPELINE_SOURCE == "parent_pipeline")`},
+		{name: "bridge explicit child source", rootLayout: authored.GitLabRootLayoutBridge, sources: []string{"parent_pipeline"}, condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH) && ($CI_PIPELINE_SOURCE == "parent_pipeline")`},
 		{name: "exact extra ref and api source", refs: []string{"release/next"}, sources: []string{"api"}, condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH || $CI_COMMIT_REF_NAME == "release/next") && ($CI_PIPELINE_SOURCE == "api")`},
 		{name: "explicit merge requests deduplicate push", sources: []string{"merge_request_event", "push"}, deduplicate: true, condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH) && ($CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "push")`},
 		{name: "all publication requires protected branch", publication: true, condition: `($CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH) && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")`},
@@ -36,6 +40,7 @@ func TestGitLabWorkflowInvocationPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, plan := gitlabFixture(t, 1)
 			policy := plan.Environment.GitLab
+			policy.RootLayout = tc.rootLayout
 			policy.AdditionalRefs = tc.refs
 			policy.PipelineSources = tc.sources
 			if tc.publication {
@@ -84,6 +89,84 @@ func TestGitLabWorkflowInvocationPolicy(t *testing.T) {
 				if !reflect.DeepEqual(document.Workflow.Rules, rules) {
 					t.Fatal("renderer dropped invocation rules")
 				}
+				if tc.rootLayout == authored.GitLabRootLayoutBridge {
+					var jobs map[string]any
+					if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &jobs); err != nil {
+						t.Fatal(err)
+					}
+					for name, value := range jobs {
+						job, ok := value.(map[string]any)
+						if !ok {
+							continue
+						}
+						value, present := job["needs"]
+						if !present {
+							continue
+						}
+						needs, ok := value.([]any)
+						if !ok {
+							t.Fatalf("%s needs must be a list of local jobs: %#v", name, value)
+						}
+						for _, value := range needs {
+							need := value.(map[string]any)
+							_, hasPipeline := need["pipeline"]
+							_, hasProject := need["project"]
+							if _, ok := need["job"].(string); !ok || hasPipeline || hasProject {
+								t.Fatalf("%s contains a cross-pipeline artifact reference: %#v", name, need)
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestGitLabRootPolicyPlanIdentity(t *testing.T) {
+	root, plan := gitlabFixture(t, 1)
+	baseline, err := RenderGitLab(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed := mustCanonicalPlan(t, plan)
+	if bytes.Contains(packed, []byte(`"rootLayout"`)) || bytes.Contains(packed, []byte(`"ciConfigPath"`)) {
+		t.Fatal("omitted root policy was populated in the Plan")
+	}
+	for _, tc := range []struct {
+		name, layout, path string
+	}{
+		{name: "omitted"},
+		{name: "explicit layout default", layout: authored.GitLabRootLayoutSingleInclude},
+		{name: "explicit path default", path: authored.GitLabDefaultCIConfigPath},
+		{name: "explicit defaults", layout: authored.GitLabRootLayoutSingleInclude, path: authored.GitLabDefaultCIConfigPath},
+		{name: "bridge", layout: authored.GitLabRootLayoutBridge},
+		{name: "custom root path", path: "ci/root.yml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			environment := plan.Environment.Clone()
+			environment.GitLab.RootLayout, environment.GitLab.CIConfigPath = tc.layout, tc.path
+			writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+			candidate, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := candidate.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle, err := RenderGitLab(t.Context(), candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.layout == "" && tc.path == "" {
+				if !reflect.DeepEqual(bundle, baseline) || !bytes.Equal(mustCanonicalPlan(t, candidate), packed) {
+					t.Fatal("omitted root policy changed Plan or bundle bytes")
+				}
+			} else if digest == baseline.PlanDigest {
+				t.Fatal("authored root policy did not change the Plan digest")
+			}
+			if tc.layout != authored.GitLabRootLayoutBridge && !bytes.Equal(bundle.Files[GitLabWorkflowPath], baseline.Files[GitLabWorkflowPath]) {
+				t.Fatal("effective defaults or root path changed generated pipeline bytes")
 			}
 		})
 	}

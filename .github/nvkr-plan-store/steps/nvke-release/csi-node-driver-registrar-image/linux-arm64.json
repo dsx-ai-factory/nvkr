@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:5fe8b2d335fdd1724c25f1d11bc1e36dabf47f78e06429db4d0489685e553285",
-  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "buildDigest": "sha256:756e5cccec93abf24bac7138417348a801f964ea4a89768608c5f031bf5a608d",
+  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "csi-node-driver-registrar-image"
   ],
@@ -16,7 +16,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.24.0"
+        "version": "0.24.1"
       },
       {
         "id": "verify",
@@ -34,7 +34,7 @@
   "resolvedComponents": [
     {
       "Name": "csi-node-driver-registrar-image",
-      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -53,8 +53,8 @@
         "imageParentDigest": "sha256:11f199f6bec47403b03cb49c79a41f445884b213b382582a60710b8c6fdc316a"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796088469,
-      "tag": "v0.24.0"
+      "sourceDateEpoch": 1796408111,
+      "tag": "v0.24.1"
     }
   ]
 }

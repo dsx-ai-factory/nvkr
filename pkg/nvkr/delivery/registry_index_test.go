@@ -36,7 +36,12 @@ func registryImageIndexFixture(t *testing.T) (string, Result, ImageIndexDescript
 
 func registryImageIndexWithRepresentation(t *testing.T, representation OCIRepresentation) (string, Result, ImageIndexDescription) {
 	t.Helper()
-	index := assembledImageIndex(t, imageIndexInputs(t))
+	return registryImageIndexWithInputs(t, representation, imageIndexInputs(t))
+}
+
+func registryImageIndexWithInputs(t *testing.T, representation OCIRepresentation, inputs []ImageIndexInput) (string, Result, ImageIndexDescription) {
+	t.Helper()
+	index := assembledImageIndex(t, inputs)
 	description, err := index.Description()
 	if err != nil {
 		t.Fatal(err)

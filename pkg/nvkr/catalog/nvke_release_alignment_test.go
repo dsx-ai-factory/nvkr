@@ -23,10 +23,10 @@ const (
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change.
 const (
-	nvkeReleaseTag    = "v0.24.0"
-	nvkeReleaseCommit = "bf25577b9f24e0f964f7fd8e449304270708e11e"
-	nvkeReleaseTree   = "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca"
-	nvkeReleaseEpoch  = int64(1796088469)
+	nvkeReleaseTag    = "v0.24.1"
+	nvkeReleaseCommit = "9261977adfa370f69f818b064e8071af3af3016e"
+	nvkeReleaseTree   = "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18"
+	nvkeReleaseEpoch  = int64(1796408111)
 
 	nvkeFrozenTag    = "v0.23.0"
 	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
@@ -36,7 +36,7 @@ const (
 
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
 	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
-	// source. NVKE v0.24.0 installs NKTP 0.2.0 from NGC via its pin set.
+	// source. The maintained NVKE release installs NKTP 0.2.0 from NGC via its pin set.
 	buildsNKTP := map[string]int{"nvke": 4}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
@@ -151,7 +151,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	}
 }
 
-// NVKE v0.24.0's image-input composer requires a doca-ovs archive whose debs
+// The maintained NVKE release's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 	for _, directory := range []string{"node-images"} {

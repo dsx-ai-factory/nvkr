@@ -8,25 +8,28 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/documentpath"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
 	// MaxSchemaBytes bounds schema bytes read or compiled.
 	MaxSchemaBytes = 4 << 20
 
-	// SchemaDialect is the single dialect CompileSchema admits. It is a
-	// placeholder until NVKE publishes its schema; ADR-33 section 3 admits
-	// exactly one dialect, chosen to match that schema. The schema document
-	// itself must declare it in $schema; the lock pins only the exact bytes.
+	// SchemaDialect is the single dialect CompileSchema admits (ADR-33 section 3).
+	// The JSON or YAML schema document must declare it in $schema; the lock
+	// pins only the exact source bytes.
 	SchemaDialect = "https://json-schema.org/draft/2020-12/schema"
 
 	// schemaResourceURL names the root schema inside the compiler. Nothing is
@@ -55,7 +58,7 @@ type Schema struct {
 func (schema *Schema) SHA256() string { return schema.sha256 }
 
 // CompileSchema checks raw against source.SHA256 before parsing it, then
-// compiles it offline under the package's single admitted dialect, which the
+// decodes JSON or YAML and compiles it offline under the single admitted dialect, which the
 // schema must declare in $schema. Remote and external references, and every
 // external or metaschema load, are refused. source names where the bytes came
 // from: exactly one of Pin or File, which Fill later compares to the spec.
@@ -77,16 +80,13 @@ func CompileSchema(raw []byte, source SchemaRef) (*Schema, error) {
 	if got != wantSHA256 {
 		return nil, e.New(e.CodeFetchFailed, "release export schema bytes do not match the pinned SHA-256")
 	}
-	if err := canonical.ValidateJSONDocument(raw); err != nil {
-		return nil, e.Wrap(e.CodeInvalidCatalog, err, "release export schema is not a valid JSON document")
-	}
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	document, err := decodeSchemaDocument(raw)
 	if err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing release export schema")
 	}
 	root, ok := document.(map[string]any)
 	if !ok {
-		return nil, e.New(e.CodeInvalidCatalog, "release export schema must be a JSON object")
+		return nil, e.New(e.CodeInvalidCatalog, "release export schema must be an object")
 	}
 	if declared, _ := root["$schema"].(string); declared != SchemaDialect {
 		return nil, e.New(e.CodeInvalidCatalog, "release export schema must declare $schema %q", SchemaDialect)
@@ -108,6 +108,61 @@ func CompileSchema(raw []byte, source SchemaRef) (*Schema, error) {
 		return nil, e.New(e.CodeInvalidCatalog, "release export schema requires an external load")
 	}
 	return &Schema{compiled: compiled, sha256: got, source: source, loader: loader}, nil
+}
+
+// decodeSchemaDocument preserves the existing JSON path. YAML uses the same
+// bounded, strict decoder and exact JSON projection as export templates; neither
+// duplicate keys nor YAML references can disappear during conversion.
+func decodeSchemaDocument(raw []byte) (any, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if json.Valid(raw) || bytes.HasPrefix(trimmed, []byte("{")) || bytes.HasPrefix(trimmed, []byte("\xef\xbb\xbf")) {
+		if err := canonical.ValidateJSONDocument(raw); err != nil {
+			return nil, err
+		}
+	} else {
+		node, err := documentpath.Decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateSchemaNumbers(node); err != nil {
+			return nil, err
+		}
+		value, err := project(node)
+		if err != nil {
+			return nil, err
+		}
+		raw, err = json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+}
+
+// validateSchemaNumbers rejects YAML number spellings with different JSON
+// meanings and plain strings that Go's numeric parser recognizes as numbers.
+func validateSchemaNumbers(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		switch node.Tag {
+		case "!!int", "!!float":
+			if !json.Valid([]byte(node.Value)) {
+				return e.New(e.CodeInvalidCatalog, "schema number %q must use JSON decimal syntax", node.Value)
+			}
+		case "!!str":
+			if node.Style == 0 {
+				_, err := strconv.ParseFloat(node.Value, 64)
+				if err == nil || errors.Is(err, strconv.ErrRange) {
+					return e.New(e.CodeInvalidCatalog, "schema string %q looks like a number; quote it", node.Value)
+				}
+			}
+		}
+	}
+	for _, child := range node.Content {
+		if err := validateSchemaNumbers(child); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refuseExternalRefs checks dialect declarations and references in every branch.
@@ -197,7 +252,7 @@ func RequirePinnedSchema(spec *Spec) error {
 }
 
 // LocalSchema reads the schema file named by the spec from the spec's own
-// directory and compiles it under the provisional dialect. The name is a plain
+// directory and compiles it under the admitted dialect. The name is a plain
 // base name and must be a regular file, not a symlink.
 func LocalSchema(ctx context.Context, specPath string, spec *Spec) (*Schema, error) {
 	if spec == nil || spec.schema.File == "" {

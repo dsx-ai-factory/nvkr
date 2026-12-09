@@ -38,8 +38,8 @@ environment:
   GOTOOLCHAIN: local
   GOWORK: "off"
   HOME: /tmp
-  NVKECTL: ${inputs.executable.path}
-  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+  NVKECTL_ARTIFACT: ${inputs.executable.path}
+  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}
 # At exit zero, pass only complete, unskipped go test -json results with a
 # passing top-level test in the contract package.
 results:

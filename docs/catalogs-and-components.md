@@ -83,6 +83,8 @@ exportFiles:
   nvke-install-schema: {source: nvke-install, path: install/export/schema.json}
 ```
 
+The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
+
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
 The spec names the schema pin; the root Definition selects the spec:
 
@@ -537,8 +539,8 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.24.0`,
-`.ModuleTag` is `v0.24.0`; `.Version` is `0.24.0`.
+These are build inputs, not labels added after the build. For the pinned tag `v0.24.1`,
+`.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:
