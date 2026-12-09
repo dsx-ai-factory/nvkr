@@ -278,6 +278,10 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 			t.Fatal("GitLab acquired a GitHub shared-store member")
 		}
 	}
+	rootPath := filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath())
+	if err := os.WriteFile(rootPath, []byte(gitlabTestSingleRoot), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +307,8 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 	if err := CheckGenerated(t.Context(), plan, EngineGitLab, root); err == nil {
 		t.Fatal("changed transport accepted")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); !os.IsNotExist(err) {
-		t.Fatal("generator wrote operator root")
+	if raw, err := os.ReadFile(rootPath); err != nil || string(raw) != gitlabTestSingleRoot {
+		t.Fatalf("generator changed operator root: %q, %v", raw, err)
 	}
 	assertFactoryErrorCode(t, func() error { _, err := RenderGitHub(t.Context(), plan); return err }(), e.CodeEngineCapability)
 }

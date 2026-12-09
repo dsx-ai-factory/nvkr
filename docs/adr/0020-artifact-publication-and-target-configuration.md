@@ -45,6 +45,15 @@ package and uses the same inventory projection as release export to emit one reg
 `bundle-oci` packaging emits a deterministic gzip archive with one regular `artifacts/inventory.yaml` file.
 It reads neither the registry nor the Release.
 
+Standalone inventory packaging derives `dev.nvkr.inventory.file.digest` from the held archive and records
+that exact file digest in the OCI manifest's JSON annotations. Metadata-only inspection requires this
+manifest-bound digest to match the producer's file subject without transporting the archive. Packaging,
+full layout inspection and checked payload acquisition also recompute it from the preserved archive;
+a self-consistent manifest cannot authorize a false file claim. Any metadata inspection, including
+description of a complete local layout, rejects standalone inventories packaged before this change
+without the binding; repackage those inventories to migrate. Full payload inspection still accepts
+these older inventories. Public CI metadata carriers remain JSON-only with their existing size limits.
+
 A publication block is mandatory; missing publication and development attempt relocation fail capability
 admission before work. The destination must be fixed at Plan compilation. A different prefix requires a new
 derivation, Build Digest, evidence and publication; copying or rewriting an old inventory does not authorize

@@ -165,7 +165,7 @@ func populatePublishedImageIndex(ctx context.Context, object PublishedObject, cl
 		return file, nil
 	}
 	for _, child := range index.Manifests {
-		if child.MediaType != MediaOCIManifest || child.ArtifactType != "" || child.Platform == nil {
+		if !runnableImageMediaType(child.MediaType) || child.ArtifactType != "" || child.Platform == nil {
 			return nil, e.New(e.CodeVerifyFailed, "publication image index requires native image children with explicit platforms")
 		}
 		file, err := capture(child.Descriptor, 8<<20)

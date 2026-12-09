@@ -147,7 +147,11 @@ func writeDerivedInventoryArtifact(ctx context.Context, plan *Plan, output Artif
 	if err := writeFactoryFile(ctx, path, archive, 0o600); err != nil {
 		return err
 	}
-	_, err = delivery.BuildBundleArtifactWithRepresentation(ctx, output.Path, output.Name, path, pipeline.FileDigest(archive), publicationOCIRepresentation(plan))
+	build := delivery.BuildBundleArtifactWithRepresentation
+	if planNode(plan, output.Producer).Derived == nil {
+		build = delivery.BuildInventoryArtifactWithRepresentation
+	}
+	_, err = build(ctx, output.Path, output.Name, path, pipeline.FileDigest(archive), publicationOCIRepresentation(plan))
 	return err
 }
 

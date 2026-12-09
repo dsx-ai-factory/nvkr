@@ -99,6 +99,9 @@ func TestGitLabDiskGeneration(t *testing.T) {
 					t.Fatal(err)
 				}
 				root := t.TempDir()
+				if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte(gitlabTestSingleRoot), 0644); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 					t.Fatal(err)
 				}
@@ -918,6 +921,9 @@ func TestGitLabDiskBuildOnlyWithoutAcquisitionArchive(t *testing.T) {
 				t.Fatalf("fixture did not omit acquisition archive: %v", err)
 			}
 			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte(gitlabTestSingleRoot), 0644); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 				t.Fatal(err)
 			}

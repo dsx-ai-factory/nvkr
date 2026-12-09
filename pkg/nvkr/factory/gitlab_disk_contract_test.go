@@ -415,10 +415,10 @@ func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, boots
 	}
 	f.job = GitLabJobContext{ProjectID: 123, PipelineID: 2, JobID: self.ID, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
 	t.Chdir(t.TempDir())
-	if _, err := Generate(t.Context(), f.plan, EngineGitLab, ".", false); err != nil {
+	if err := os.WriteFile(f.plan.Environment.GitLab.EffectiveCIConfigPath(), []byte(gitlabTestSingleRoot), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(".gitlab-ci.yml", []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0644); err != nil {
+	if _, err := Generate(t.Context(), f.plan, EngineGitLab, ".", false); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("FF_GIT_URLS_WITHOUT_TOKENS", "true")

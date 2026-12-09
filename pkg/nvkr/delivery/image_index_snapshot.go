@@ -79,7 +79,7 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 	seenPlatforms, seenManifests, visited := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	children := make([]ImageIndexChild, 0, len(platforms))
 	for _, descriptor := range index.Manifests {
-		if descriptor.MediaType != MediaOCIManifest || descriptor.ArtifactType != "" || seenManifests[descriptor.Digest] ||
+		if !runnableImageMediaType(descriptor.MediaType) || descriptor.ArtifactType != "" || seenManifests[descriptor.Digest] ||
 			(requirePlatform && descriptor.Platform == nil) {
 			return nil, e.New(e.CodeVerifyFailed, "runnable image index has a duplicate or non-image descriptor or missing platform")
 		}
@@ -121,7 +121,7 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 			return nil, e.New(e.CodeVerifyFailed, "runnable image descriptor platform differs from its config")
 		}
 		seenPlatforms[platform], visited[descriptor.Digest] = true, true
-		children = append(children, ImageIndexChild{Platform: platform, ManifestDigest: descriptor.Digest,
+		children = append(children, ImageIndexChild{Platform: platform, MediaType: descriptor.MediaType, ManifestDigest: descriptor.Digest,
 			Size: descriptor.Size, Entrypoint: config.Config.Entrypoint, Command: config.Config.Cmd})
 	}
 	if len(visited) != len(closure.blobs) {
@@ -129,6 +129,10 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 	}
 	sort.Slice(children, func(i, j int) bool { return children[i].Platform < children[j].Platform })
 	return children, nil
+}
+
+func runnableImageMediaType(media string) bool {
+	return media == MediaOCIManifest || media == MediaDockerManifest
 }
 
 func captureImageClosure(ctx context.Context, root string) (*imageIndexClosure, error) {

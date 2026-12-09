@@ -205,6 +205,8 @@ packages in the same Run. Its logical identity binds the schema, publication pre
 exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
 Ordinary composite-owned outputs select the root and its complete material closure. The standalone
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Its JSON manifest binds the preserved file digest for metadata inspection; payload inspection recomputes
+that digest from the exact archive. The archive does not enter public metadata carriers.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
 [ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also defines implemented catalog-file capture and nested
 material staging for consuming tools.
@@ -665,6 +667,7 @@ Plan. Rendering, local previews, canonical statements, a private signing call an
 verification are implemented and contract-tested. The hosted release job, registry push and discovery are not
 implemented; no external export acceptance Run has been recorded. Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
+Schemas may be JSON or YAML under the syntax and limits in ADR-33.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
