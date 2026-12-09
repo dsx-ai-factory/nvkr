@@ -6,6 +6,7 @@
 package factory
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -70,9 +71,11 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 			defer server.Close()
 			root, definition, environment := snapshotFixture(t)
 			t.Chdir(root)
-			git := func(directory string, args ...string) string {
+			git := func(ctx context.Context, directory string, args ...string) string {
 				t.Helper()
-				command := exec.CommandContext(t.Context(), "git", append([]string{"-C", directory}, args...)...)
+				ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				command := exec.CommandContext(ctx, "git", append([]string{"-C", directory}, args...)...)
 				command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
 				raw, err := command.CombinedOutput()
 				if err != nil {
@@ -81,13 +84,13 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 				return strings.TrimSpace(string(raw))
 			}
 			checkout := t.TempDir()
-			git(checkout, "init", "-q")
+			git(t.Context(), checkout, "init", "-q")
 			if err := os.WriteFile(filepath.Join(checkout, "input"), []byte("pinned source\n"), 0644); err != nil {
 				t.Fatal(err)
 			}
-			git(checkout, "add", "input")
-			git(checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--no-gpg-sign", "-qm", "source")
-			sourceCommit, tree := git(checkout, "rev-parse", "HEAD"), git(checkout, "rev-parse", "HEAD^{tree}")
+			git(t.Context(), checkout, "add", "input")
+			git(t.Context(), checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--no-gpg-sign", "-qm", "source")
+			sourceCommit, tree := git(t.Context(), checkout, "rev-parse", "HEAD"), git(t.Context(), checkout, "rev-parse", "HEAD^{tree}")
 			// Compile two exact selections against a deliberately unreachable source.
 			// A fetch/clone trap below also detects any attempted network fallback.
 			for _, directory := range []string{"catalog", "override"} {
@@ -156,6 +159,9 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 			if _, err := (pipeline.Local{}).ExecNode(instruction, pipeline.RunOptions{Ctx: t.Context(), SourceRoot: sourceRoot}); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte(gitlabTestSingleRoot), 0644); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := Generate(t.Context(), plan, EngineGitLab, ".", false); err != nil {
 				t.Fatal(err)
 			}
@@ -205,10 +211,10 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 			if err := os.Rename(".nvkr", filepath.Join(t.TempDir(), "producer-workspace")); err != nil {
 				t.Fatal(err)
 			}
-			git(root, "init", "-q")
-			git(root, "add", ".gitlab-ci.yml", ".gitlab", "config", "catalog", "override")
-			git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--no-gpg-sign", "-qm", "runner inputs")
-			commit = git(root, "rev-parse", "HEAD")
+			git(t.Context(), root, "init", "-q")
+			git(t.Context(), root, "add", ".gitlab-ci.yml", ".gitlab", "config", "catalog", "override")
+			git(t.Context(), root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--no-gpg-sign", "-qm", "runner inputs")
+			commit = git(t.Context(), root, "rev-parse", "HEAD")
 			outcome.Commit = commit
 			if scenario == "bad outcome" {
 				outcome.Plan = "wrong-plan"

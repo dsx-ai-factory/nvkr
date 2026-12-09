@@ -48,7 +48,7 @@ func (publication *Publication) ExportImage(ctx context.Context, objectName, ref
 		descriptor = Descriptor{}
 		for _, child := range children {
 			if child.Platform == platform {
-				descriptor = Descriptor{Digest: child.ManifestDigest, Size: child.Size, MediaType: MediaOCIManifest}
+				descriptor = Descriptor{Digest: child.ManifestDigest, Size: child.Size, MediaType: child.MediaType}
 			}
 		}
 		if descriptor.Digest == "" {

@@ -354,6 +354,10 @@ func TestGitLabNodeExportReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
+			if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
+				t.Fatal(err)
+			}
 			// Replay remains a data contract; GitLab export workflow generation is refused.
 			writeSnapshotFixtureDocument(t, root, GitLabPlanPath, plan)
 			plan, err = LoadPlanContext(t.Context(), filepath.Join(root, GitLabPlanPath))
@@ -932,6 +936,10 @@ func TestExportProgressReusesEngineBundle(t *testing.T) {
 				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
 				plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "test (deadbeef)", CompileOptions{Exports: []ExportPlan{capture}})
 				if err != nil {
+					t.Fatal(err)
+				}
+				writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
+				if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
 					t.Fatal(err)
 				}
 				// Persist only captures for this compiler/progress replay contract.

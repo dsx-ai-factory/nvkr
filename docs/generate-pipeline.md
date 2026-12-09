@@ -560,6 +560,7 @@ and `file@project` are not allowed. The provider project's `ci_config_path` must
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
 Any other value returns `verify-failed`.
 
+Create the selected operator-owned root before the first generation, including for the default layout.
 Select the root layout with `gitlab.rootLayout`. The default `single-include` layout remains valid unchanged
 and requires no migration. Keep its root with only one local include of `.gitlab/nvkr-run/pipeline.yml`.
 For `bridge`, keep repository jobs and add exactly one bridge. Root admission refuses another job or template

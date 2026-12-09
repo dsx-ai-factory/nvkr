@@ -165,6 +165,7 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		gitlab bool
+		refuse bool
 		plain  bool
 		mutate func(*testing.T)
 		code   e.Code
@@ -172,7 +173,9 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 		{name: "unchanged export with unreachable repository"},
 		{name: "PrepareFiles unchanged", plain: true},
 		{name: "PrepareFiles stale", plain: true, code: e.CodePipelineDrift, mutate: staleLifecycleExportCapture},
-		{name: "GitLab export generation refused", gitlab: true},
+		{name: "GitLab export generation refused", gitlab: true, refuse: true},
+		{name: "GitLab captured preparation refused", gitlab: true, code: e.CodeEngineCapability},
+		{name: "PrepareFiles GitLab committed capture with unreachable repository", gitlab: true, plain: true},
 		{name: "changed lock", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				pin := lock.ExportFiles["install-schema"]
@@ -198,12 +201,25 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if err := os.WriteFile(authored.GitLabDefaultCIConfigPath, []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := factory.AdmitGitLabRoot(t.Context(), plan, "."); err != nil {
+					t.Fatal(err)
+				}
 				_, err = factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false)
 				assertCode(t, err, e.CodeEngineCapability)
 				if _, err := os.Stat(factory.GitLabPlanPath); !os.IsNotExist(err) {
 					t.Fatalf("refused generation wrote a Plan: %v", err)
 				}
-				return
+				if tc.refuse {
+					return
+				}
+				// Replay uses captured data without generating an unsupported workflow.
+				writeCanonicalTestFile(t, factory.GitLabPlanPath, plan)
+				if err := os.Rename(factory.FactoryPlanPath, "saved-github-plan.json"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.mutate != nil {
 				tc.mutate(t)

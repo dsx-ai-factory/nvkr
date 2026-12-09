@@ -141,9 +141,21 @@ Nothing is implemented.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
-proposes an `observation` owner using AICR Go APIs and sharing NVKR's OCI identity rules. These
-remain unsigned descriptive diagnostics with explicit access and coverage limits. No standalone collector,
-test execution, signed runtime report or qualification capability is implemented.
+defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
+proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
+explicit access and coverage limits. No standalone command, test execution, signed runtime report or
+qualification capability is implemented.
+The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
+requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
+installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+private descriptive text or JSON; neither it nor the comparison is a release gate.
+Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
+absence. All imports remain unverified for target identity and cannot establish an overall match, even
+with caller-supplied scope, UID or live metadata. Only the live collector issues in-process provenance;
+serialization does not preserve it. Confirmed artifact mismatches remain visible. Placement counts use
+distinct Pod UIDs rather than container rows. A complete live capture with only non-applicable outputs
+and no expected UID reports explicitly non-applicable overall. Comparison acceptance is pending.
+An import scope input remains a proposed ADR-29 follow-up.
 
 ## Assumptions {#assumptions}
 
@@ -485,6 +497,9 @@ and cannot restore a live verification capability. Artifact-publication verifica
 and policy checks; authenticity applies signature/evidence policy to the metadata closure. Acquisition uses
 at most 16 member workers and an expendable root-digest-keyed cache that re-verifies blob hashes, sizes and
 closure before reuse. Cache contents never restore policy or signature acceptance.
+Standalone inventories carry their preserved file digest in the JSON manifest. Metadata inspection checks
+that binding against the producer subject; full payload inspection recomputes it from the exact archive.
+Missing bindings fail metadata-only admission, so public CI controls never need the archive bytes.
 [Release navigation](release-navigation.md) documents the registry and local entry points and
 their validation scope.
 
