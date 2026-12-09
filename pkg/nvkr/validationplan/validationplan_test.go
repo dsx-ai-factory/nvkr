@@ -921,6 +921,7 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"1helper::opaque-secret", "remote-helper"},
 		{"0::opaque-secret", "remote-helper"},
 		{"x:y://user:synthetic@example.test/org/nvke.git", "hierarchical"},
+		{"example.test:a@b:c", "scp-style"},
 		{"example.test:org/nvke.git?token=synthetic", "scp-style"},
 		{"git@example.test:org/nvke.git#synthetic", "scp-style"},
 		{"synthetic@example.test:org/nvke.git", "scp-style"},
@@ -990,7 +991,7 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 			}
 		})
 	}
-	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "/tmp/local/repo", "tmp@v1/repo"} {
+	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "example.test:repo@v1", "///tmp/local/repo", "/tmp/local/repo", "tmp@v1/repo"} {
 		t.Run("valid "+repo, func(t *testing.T) {
 			if _, err := plan(repo).Encode(); err != nil {
 				t.Fatalf("Encode(%q) = %v, want a plan", repo, err)

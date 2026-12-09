@@ -348,11 +348,14 @@ the `none` authority are repeated at every surface that prints one.
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
     because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
     URL or a network-path reference that starts with two slashes must parse, be hierarchical, name a host unless it is a
-    `file` URL, and have no userinfo, query or fragment. A URL carries no userinfo at all, including the user `git`,
-    while the scp form below accepts `git@host:path`, the form Git hosts publish. A Git remote-helper address,
+    `file` URL, and have no userinfo, query or fragment. A value that starts with three slashes names no host and is
+    a local path. A URL carries no userinfo at all, including the user `git`, while the scp form below accepts
+    `git@host:path`, the form Git hosts publish. A Git remote-helper address,
     `<transport>::<address>`, is refused whatever its address holds, because the helper and not NVKR reads the address.
     A value with no scheme is a local path or, when a colon appears in its first slash-delimited segment, an scp-style
-    address, `[user@]host:path`, whose user, when it names one, is `git` and which has no query or fragment. The
+    address, `[user@]host:path`, whose user, when it names one, is `git` and which has no query or fragment. An scp-style
+    address with no user whose pathname holds both an at sign and a colon, such as `host:a@b:c`, is refused, because
+    it is shaped like userinfo with a password. The
     origin must match a source the release records by repository, commit
     and tree hash, with the repository compared in its canonical spelling, and by tag only when the origin supplies
     one, because the tag informs and does not pin. An origin that names no release component, or a component of

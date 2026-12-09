@@ -589,7 +589,10 @@ func TestAwaitStoppedEndsAtItsDeadlineEvenWithAStalledPS(t *testing.T) {
 	dir := t.TempDir()
 	stalled := filepath.Join(dir, "ps")
 	started := filepath.Join(dir, "started")
-	if err := os.WriteFile(stalled, []byte("#!/bin/sh\necho started > '"+started+"'\nexec sleep 30\n"), 0o700); err != nil {
+	// The marker path reaches the script through the environment, so a temporary
+	// directory with spaces or apostrophes in its name is still one word.
+	t.Setenv("PS_STARTED", started)
+	if err := os.WriteFile(stalled, []byte("#!/bin/sh\necho started > \"$PS_STARTED\"\nexec sleep 30\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	live := exec.CommandContext(t.Context(), "sleep", "30")
@@ -654,7 +657,8 @@ func TestPSStoppedDoesNotWaitForAPipeAChildHolds(t *testing.T) {
 	dir := t.TempDir()
 	child := filepath.Join(dir, "child")
 	wrapper := filepath.Join(dir, "ps")
-	script := "#!/bin/sh\nsleep 8 &\necho $! > '" + child + "'\nwait\n"
+	t.Setenv("PS_CHILD", child)
+	script := "#!/bin/sh\nsleep 8 &\necho $! > \"$PS_CHILD\"\nwait\n"
 	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
