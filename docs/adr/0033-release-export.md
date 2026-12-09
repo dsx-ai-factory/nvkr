@@ -219,8 +219,8 @@ the artifact. The file uses
 SBOM attestations, `application/vnd.dev.sigstore.bundle.v0.3+json`. The file's artifact digest depends only on
 the file bytes, so a re-run pushes the same file reference.
 
-The bundle's manifest also has an OCI `subject` that points at the file's manifest. The registry lists the bundle
-as a referrer of the file, so the file reference alone finds it. Each signing re-run adds another bundle for the same
+The bundle's manifest also has an OCI `subject` that points at the file's manifest. Verify can discover the bundle
+as a referrer of the file. Each signing re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
 Before any fallback-tag PUT, NVKR bounds the actual outgoing index to 4 MiB and 256 descriptors,
@@ -239,8 +239,8 @@ path uses the registry's own referrer handling. A later concurrent writer can ov
 after a successful check. Read-back verification provides no atomic merge or permanent retention.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
-The NVKR Run record is final, so they are not added to it. A consumer can keep the file reference and discover
-its bundles within the verification bounds in section 5.
+The NVKR Run record is final, so they are not added to it. A consumer can discover bundles from the file reference
+within the verification bounds in section 5, if the registry still lists them.
 
 The supported production registries for export push are `ghcr.io` and `registry.gitlab.com`, with exact
 HTTPS token realms `https://ghcr.io/token` and `https://gitlab.com/jwt/auth`. Registry selection does not
@@ -348,15 +348,16 @@ bundle's reference, Run and attempt. A candidate's signature, subject or signer 
 later one, because only a bundle from the trusted signer for this file and Release can pass. Tool, policy and deadline failures stop discovery:
 `UNPINNED-INPUT`, `ENGINE-CAPABILITY`, `TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
 If no candidate passes and no stop failure occurs, the last candidate failure determines the code. A file
-with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
-list the file's referrers with any OCI client to find a bundle reference for `--bundle`.
+with no bundle is `NVKR-E-VERIFY-FAILED`. The operator can also list the file's referrers with an OCI client
+to find a bundle reference for `--bundle`, if the registry still lists it.
 
 The consumer must check each pulled bundle against the digest in the verified file. This is an NVKE
 acceptance requirement, not an implemented NVKR installer check. The generated workflow uploads the file
 and signature bundle after signing and keeps that artifact for seven days. With `push: false`, the operator
-archives them with the deployment. When push is on, the file reference finds the file and its bundles after
-the Run artifact expires, for as long as the Environment owner keeps the repository, within the 32-candidate
-search budget. For a bundle beyond that budget, the operator passes `--bundle`.
+archives them with the deployment. When push is on, the operator keeps both references from the job summary.
+The file reference retrieves the file while the repository retains it. Bundle discovery can fail if a later
+writer overwrites the fallback index or the bundle is beyond the 32-candidate search budget. Pass the retained
+bundle reference with `--bundle` in either case, while the repository retains the bundle.
 
 ### 6. Local preview
 
@@ -387,9 +388,8 @@ Without `--spec`, `release export` returns the generic Release description.
   signed it. NVKE can use this once its contract and Release outputs are available.
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to generic `release export` output.
-- By default on the supported GitHub keyless production push route, the file reference is enough to find and
-  verify the file after the Run artifact expires within the 32-candidate search budget. For a bundle beyond
-  that budget, the operator passes `--bundle`.
+- On the supported GitHub keyless production push route, retained file and bundle references allow verification
+  after the Run artifact expires, while the repository retains both artifacts.
 
 **Negative**
 

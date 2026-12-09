@@ -662,7 +662,8 @@ _Avoid_: Mutable tag, clearance, separately authored product object
 
 **ReleaseExport** (custom-formatted release metadata output; decision proposed, implementation contract-tested):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
-consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
+consumer defines and filled with facts from one verified Release. Offline previews instead read an unverified
+Release description and produce unverified output. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 default to registry push by digest only on the supported GitHub keyless production route, to GHCR or
