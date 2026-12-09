@@ -6,6 +6,7 @@ package factory
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"sort"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
@@ -14,6 +15,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -75,6 +77,9 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	if err := admitBuildNetwork(graph, environment.Runtime.BuildNetworkPolicy); err != nil {
 		return nil, err
 	}
+	if err := bindBuildKitProfiles(graph, environment.Runtime.BuildKitProfiles); err != nil {
+		return nil, err
+	}
 	selected := make(map[string]bool, len(resolved.Components))
 	for _, component := range resolved.Components {
 		selected[component.Name] = true
@@ -83,6 +88,23 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 		return nil, e.Wrap(e.CodeEngineCapability, err, "build cannot satisfy execution requirements")
 	}
 	return graph, nil
+}
+
+func bindBuildKitProfiles(graph *ir.Graph, allowed []string) error {
+	if err := execution.ValidateBuildKitProfiles(allowed); err != nil {
+		return err
+	}
+	for i := range graph.Nodes {
+		node := &graph.Nodes[i]
+		if node.BuildKitProfile == "" {
+			continue
+		}
+		if !slices.Contains(allowed, node.BuildKitProfile) {
+			return e.New(e.CodeEngineCapability, "Environment does not allow BuildKit profile %q for %s", node.BuildKitProfile, node.Component)
+		}
+		node.BuildKitProfileGrant = node.BuildKitProfile
+	}
+	return nil
 }
 
 func admitBuildNetwork(graph *ir.Graph, policy string) error {

@@ -40,6 +40,8 @@ type LogicalNode struct {
 	ExecutableArchive       *ExecutableArchive `json:"executableArchive,omitempty"`
 	Component               string             `json:"component,omitempty"`
 	BuilderType             string             `json:"builderType,omitempty"`
+	BuildKitProfile         string             `json:"buildKitProfile,omitempty"`
+	BuildKitProfileGrant    string             `json:"buildKitProfileGrant,omitempty"`
 	Tool                    string             `json:"tool,omitempty"`
 	FlakeOutput             string             `json:"flakeOutput,omitempty"`
 	FlakeLockDigest         string             `json:"flakeLockDigest,omitempty"`
@@ -108,6 +110,8 @@ var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"ExecutableArchive":       includeLogicalValueInBuildIdentity,
 	"Component":               includeLogicalValueInBuildIdentity,
 	"BuilderType":             includeLogicalValueInBuildIdentity,
+	"BuildKitProfile":         includeLogicalValueInBuildIdentity,
+	"BuildKitProfileGrant":    includeLogicalValueInBuildIdentity,
 	"Tool":                    includeLogicalValueInBuildIdentity,
 	"FlakeRef":                excludeTransportFromBuildIdentity,
 	"FlakeOutput":             includeLogicalValueInBuildIdentity,
@@ -229,6 +233,7 @@ func (g Graph) logicalGraph() LogicalGraph {
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,
 			ExecutableArchive: cloneExecutableArchive(node.ExecutableArchive),
 			Component:         node.Component, BuilderType: node.BuilderType, Tool: node.Tool,
+			BuildKitProfile: node.BuildKitProfile, BuildKitProfileGrant: node.BuildKitProfileGrant,
 			FlakeOutput: node.FlakeOutput, FlakeLockDigest: node.FlakeLockDigest,
 			Toolchain: imageDigestID(node.Toolchain), ToolchainPlatform: node.ToolchainPlatform,
 			Platform: node.Platform,

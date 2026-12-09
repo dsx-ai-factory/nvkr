@@ -439,6 +439,26 @@ image manifest, platform, config and compressed/uncompressed layer identities. N
 signed production predicate claim hermeticity, independent reproduction, or qualified execution. Qualified
 and direct in-container execution reject this mode before source work.
 
+The versioned `rootless-nested-build-v1` exception is restricted to the native
+`qcow-imager-amd64` and `qcow-imager-arm64` executable producers. The catalog must
+request it and the Environment must independently allow it; both the request and
+matched grant enter logical Build identity, and the Environment enters Plan identity.
+Unknown, omitted or unmatched grants cannot enable the exception. Before source
+fetching, the executor authenticates the pinned rootless service on a same-architecture
+Linux Docker daemon and probes user/mount namespaces with networking disabled.
+An opaque process-local receipt binds the exact instruction and observed image/runtime;
+the build boundary repeats admission and launch reauthenticates the image without pulling.
+
+**Security boundary:** this profile permits the BuildKit inner `security.insecure`
+entitlement, which grants more inner capabilities than namespace creation alone.
+The unchanged outer rootless UID/GID 1000 container is the isolation boundary.
+There is no outer privileged flag, host runtime socket, device, credential or sysctl
+grant. Source and output retain their private bounded transport. The declared regular
+EFI file is inspected by the imager package owner before consumption. Tool construction
+remains inside the Run; the producer must authenticate the full pinned package closure,
+bound acquisition retries and run its final build offline. Namespace probes and contract
+tests alone do not demonstrate a cold EFI build or boot on either architecture.
+
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,
 preserving that exact order. Fetch privately held inputs first using a read-only credential; no credential may

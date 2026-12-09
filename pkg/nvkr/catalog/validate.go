@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -206,6 +207,14 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if c.BuildKitProfile != "" {
+		if !c.FromSource || c.BuilderType != BuilderBuildKit || len(c.Platforms) != 1 || c.ToolchainTool != "" {
+			return e.New(e.CodeEngineCapability, "component %q has an unsupported nested BuildKit declaration", name)
+		}
+		if err := execution.ValidateNestedBuildRequest(c.BuildKitProfile, name, c.Platforms[0], c.OutputType); err != nil {
+			return err
+		}
+	}
 	if err := validateSourcePreparationComponent(c); err != nil {
 		return err
 	}
@@ -344,8 +353,8 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeEngineCapability, "component %q: native Go requires an unpatched host package, installed SDK identity, Go argv and declared host network", name)
 		}
 	case BuilderBuildKit:
-		if c.Flake != nil || c.OutputType != "oci-image" {
-			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output and no flake", name)
+		if c.Flake != nil || c.OutputType != "oci-image" && c.BuildKitProfile == "" {
+			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output or an explicit imager profile, and no flake", name)
 		}
 	case "", BuilderOCIHermetic: // empty defaults to oci-hermetic (the loader also fills it)
 		if c.Flake != nil {

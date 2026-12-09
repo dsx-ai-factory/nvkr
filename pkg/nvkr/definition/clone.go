@@ -58,6 +58,7 @@ func (input Definition) Clone() Definition {
 
 // Clone transfers ownership without changing the authored environment's identity.
 func (input Environment) Clone() Environment {
+	input.Runtime.BuildKitProfiles = slices.Clone(input.Runtime.BuildKitProfiles)
 	if input.Tekton != nil {
 		value := *input.Tekton
 		value.Smoke = value.Smoke.Clone()

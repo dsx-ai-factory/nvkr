@@ -12,6 +12,13 @@ import (
 )
 
 func admitBuildKit(node ir.Node, opts RunOptions) error {
+	if node.BuildKitProfile != "" {
+		if err := opts.NestedBuild.require(node, opts.Runtime); err != nil {
+			return err
+		}
+	} else if opts.NestedBuild != nil {
+		return e.New(e.CodeEngineCapability, "undeclared nested-build admission")
+	}
 	if node.BuilderType != ir.BuilderBuildKit {
 		return nil
 	}

@@ -223,6 +223,8 @@ type NativeToolchain struct {
 }
 
 type Runtime struct {
+	// BuildKitProfiles independently allows versioned rootless inner-build privileges.
+	BuildKitProfiles    []string                   `json:"buildKitProfiles,omitempty"`
 	NativeToolchains    map[string]NativeToolchain `json:"nativeToolchains,omitempty"`
 	PodmanStorageDriver PodmanStorageDriver        `json:"podmanStorageDriver,omitempty"`
 	Runtime             string                     `json:"runtime,omitempty"`
@@ -667,6 +669,9 @@ func (profile Runtime) validate() error {
 		return e.New(e.CodeEngineCapability, "runtime.toolchainRegistry is retired; declare exact runtime.imageLocations source/repository bindings")
 	}
 	if err := validateImageLocations(profile.ImageLocations); err != nil {
+		return err
+	}
+	if err := execution.ValidateBuildKitProfiles(profile.BuildKitProfiles); err != nil {
 		return err
 	}
 	if profile.BuildNetworkPolicy != "" && profile.BuildNetworkPolicy != BuildNetworkOfflineOnly &&

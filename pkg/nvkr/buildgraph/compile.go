@@ -369,6 +369,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories
 			Requirements:            execution.Clone(nc.BuildRequirements),
 			Component:               nc.Name,
 			BuilderType:             builderType,
+			BuildKitProfile:         nc.BuildKitProfile,
 			FlakeRef:                flakeRef,
 			FlakeOutput:             flakeOutput,
 			FlakeLockDigest:         flakeLock,

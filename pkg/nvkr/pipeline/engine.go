@@ -86,6 +86,8 @@ type RunOptions struct {
 	// NativeGo is a process-local receipt over installed SDK/compiler bytes.
 	// It admits only explicitly declared local native-go producers.
 	NativeGo *NativeGoToolchain
+	// NestedBuild binds the explicit imager profile to native namespace admission.
+	NestedBuild *NestedBuildAdmission
 }
 
 func requireRunContext(ctx context.Context, operation string) error {
