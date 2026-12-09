@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -447,15 +448,62 @@ func TestToolchainAPTUpdateFailsOnAnyFetchError(t *testing.T) {
 	}
 	updates := 0
 	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.Contains(line, "apt-get update") {
+		if strings.Contains(line, "apt_get update") || strings.Contains(line, "apt-get update") {
 			updates++
-			if !strings.Contains(line, "apt-get update --error-on=any") {
-				t.Fatalf("APT stage permits degraded update: %s", line)
+			if !strings.Contains(line, "&& apt_get update --error-on=any") {
+				t.Fatalf("APT stage permits degraded or unretried update: %s", line)
 			}
 		}
 	}
 	if updates != 2 {
 		t.Fatalf("strict APT update boundaries=%d want=2", updates)
+	}
+}
+
+// Both APT stages define the same retrying apt_get and call no bare apt-get.
+func TestToolchainAPTStagesRetryWholeCommands(t *testing.T) {
+	raw, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	definitions := regexp.MustCompile(`apt_get\(\) \{[^\n]*done; \}`).FindAllString(text, -1)
+	if len(definitions) != 2 || definitions[0] != definitions[1] {
+		t.Fatalf("apt_get definitions=%q", definitions)
+	}
+	if strings.Count(text, "apt_get install --yes --no-install-recommends") != 2 ||
+		strings.Count(text, "/usr/bin/apt-get") != 2 || regexp.MustCompile(`(^|[^/])apt-get (update|install)`).MatchString(text) {
+		t.Fatal("an APT stage bypasses apt_get")
+	}
+	runAPTRetry(t, definitions[0])
+}
+
+// runAPTRetry executes an authored apt_get against a stand-in APT that fails a
+// set number of times; the wait is shortened, the retry bound is not.
+func runAPTRetry(t *testing.T, definition string) {
+	t.Helper()
+	for _, tc := range []struct {
+		failures, calls int
+		ok              bool
+	}{{0, 1, true}, {2, 3, true}, {3, 3, false}} {
+		dir := t.TempDir()
+		fake := filepath.Join(dir, "apt-get")
+		script := "#!/bin/sh\nn=$(cat \"$0.n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$0.n\"\n" +
+			"[ \"$DEBIAN_FRONTEND\" = noninteractive ] || exit 9\n[ \"$n\" -gt " + fmt.Sprint(tc.failures) + " ] || exit 100\n"
+		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		body := strings.ReplaceAll(strings.ReplaceAll(definition, "/usr/bin/apt-get", fake), "sleep ", "true ")
+		err := exec.CommandContext(t.Context(), "sh", "-c", "set -eu; "+body+"; apt_get update --error-on=any").Run()
+		count, readErr := os.ReadFile(fake + ".n")
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		var exit *exec.ExitError
+		if strings.TrimSpace(string(count)) != fmt.Sprint(tc.calls) || (err == nil) != tc.ok ||
+			(!tc.ok && (!errors.As(err, &exit) || exit.ExitCode() != 100)) {
+			t.Fatalf("failures=%d: calls=%s err=%v", tc.failures, count, err)
+		}
 	}
 }
 

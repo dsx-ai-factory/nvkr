@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -140,5 +141,27 @@ func TestNativeBuildAndMeasurementInstructions(t *testing.T) {
 		if !strings.Contains(readme, required) {
 			t.Fatalf("local measurement instructions omit %q", required)
 		}
+	}
+}
+
+// The inspector's APT stage uses the packer toolchain's retrying apt_get, whose
+// behavior that package's test executes, and calls no bare apt-get.
+func TestInspectorAPTStageRetriesWholeCommands(t *testing.T) {
+	definition := regexp.MustCompile(`apt_get\(\) \{[^\n]*done; \}`)
+	var found []string
+	for _, path := range []string{"Dockerfile", "../nvkr-packer/Dockerfile"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found = append(found, definition.FindAllString(string(raw), -1)...)
+		if path == "Dockerfile" && (strings.Count(string(raw), "apt_get update --error-on=any;") != 1 ||
+			strings.Count(string(raw), "apt_get install --yes --no-install-recommends") != 1 ||
+			regexp.MustCompile(`(^|[^/])apt-get (update|install)`).Match(raw)) {
+			t.Fatal("the inspector APT stage bypasses apt_get")
+		}
+	}
+	if len(found) != 3 || found[0] != found[1] || found[1] != found[2] {
+		t.Fatalf("apt_get definitions=%q", found)
 	}
 }
