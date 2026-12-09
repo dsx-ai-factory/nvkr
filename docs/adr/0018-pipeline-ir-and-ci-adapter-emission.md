@@ -217,9 +217,10 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-The implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+For source instructions without source preparation, the implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
 repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
-platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+platform, using the GitHub shared source seed keys. Instructions with source preparation, including pinned-submodule
+preparation, fetch independently and are outside this sharing scope. Each owner keeps its own admission. The fetch owner publishes
 the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
 bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
 against the Plan before use.
