@@ -30,7 +30,7 @@ func verifyReleaseEvidence(ctx context.Context, root string, publication Publica
 // sources receives descriptions from the same exact subject documents checked
 // for release membership. This full path checks every slot before returning.
 func verifyReleaseEvidenceSources(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource) error {
-	return verifySelectedReleaseEvidenceSources(ctx, root, publication, sources, nil)
+	return verifyReleaseEvidenceScope(ctx, root, publication, sources, nil, false)
 }
 
 // A non-nil selection limits physical document checks, never logical membership
@@ -39,6 +39,10 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 // Unselected evidence receives no source description: omission means unchecked,
 // not a verified statement that the evidence has no source-built subject.
 func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource, selection metadataSelection) error {
+	return verifyReleaseEvidenceScope(ctx, root, publication, sources, selection, true)
+}
+
+func verifyReleaseEvidenceScope(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource, selection metadataSelection, metadataOnly bool) error {
 	if publication.Release == nil {
 		return nil
 	}
@@ -138,7 +142,11 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 			case outputFormatHelm, outputFormatBundle:
 				if standaloneInventory(output) {
 					if selection.includes(o) {
-						if err := verifyInventoryFileSubject(ctx, root, o, subject); err != nil {
+						verify := verifyInventoryFileSubject
+						if metadataOnly {
+							verify = verifyInventoryMetadataSubject
+						}
+						if err := verify(ctx, root, o, subject); err != nil {
 							return err
 						}
 					}
