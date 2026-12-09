@@ -628,7 +628,8 @@ private/internal source repository. Operators disable inherited access and grant
 not Admin, in Manage Actions access; provider APIs do not expose these settings, so they remain operator
 obligations rather than machine-verified admission. ADR-20 owns the corresponding destination policy.
 This opt-in complements destination staging and changes neither its migration order nor payload integrity.
-The optional qualification bundle retains dedicated carrier credentials. Hosted support for this opt-in
+Qualification generation refuses this carrier profile with `NVKR-E-ENGINE-CAPABILITY` before compilation
+or output; its reader requires the dedicated unlinked carrier. Hosted support for this opt-in
 is unproven until a private/internal repository Run with no stored credentials is recorded as
 external evidence; local contract tests do not establish hosted support.
 

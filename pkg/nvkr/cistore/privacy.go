@@ -96,6 +96,9 @@ func (b *backend) checkPrivacy(ctx context.Context, request Request, source repo
 func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request, opts Options) (bool, error) {
 	source, err := b.source(ctx, request.Repository, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, err
+		}
 		return false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token carrier source metadata is unavailable")
 	}
 	if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
@@ -104,6 +107,9 @@ func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request
 	packageName := strings.ToLower(strings.Split(request.Repository, "/")[1]) + "/ci-artifacts"
 	record, exists, err := b.lookupPackage(ctx, packageName, source, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, err
+		}
 		return false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token carrier package metadata is unavailable")
 	}
 	if !exists {

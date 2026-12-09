@@ -73,10 +73,10 @@ func admitGitHubCIUserEnvironment(plan *Plan, documents map[string]*yamlv3.Node,
 
 // Credentials remain explicit transfer inputs under either profile. Complete
 // sequence sharing compares their bindings before sharing executable steps.
-func githubCISequenceArgumentLength(node *yamlv3.Node) int {
+func githubCISequenceArgumentLength(plan *Plan, node *yamlv3.Node) int {
 	length := githubYAMLLength(node)
 	for _, key := range []string{githubCIReadInput, githubCIStorageInput} {
-		if githubYAMLValue(node, key) == githubCICredential(key, true) || githubYAMLValue(node, key) == "${{ github.token }}" {
+		if githubYAMLValue(node, key) == githubCICredentialFor(plan, key, true) {
 			length -= 2
 		}
 	}
@@ -388,16 +388,18 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 				githubYAMLMap("name", githubYAMLString("Build private transport helper"), "shell", githubYAMLString("bash"), "env", githubYAMLMap("GOTOOLCHAIN", githubYAMLString("local")), "run", githubYAMLString(githubCIBootstrapBuildCommand(linker, release))))
 		}
 		steps.Content = append(steps.Content, githubYAMLMap("name", githubYAMLString("Create a fresh locator directory"), "id", githubYAMLString("directory"), "shell", githubYAMLString("bash"), "run", githubYAMLString("set -eu\ndirectory=$(mktemp -d \"$RUNNER_TEMP/nvkr-ci-index.XXXXXX\")\nprintf 'path=%s\\n' \"$directory\" >> \"$GITHUB_OUTPUT\"")))
-		username := "${{ env.NVKR_CI_STORAGE_READ_USER }}"
-		if mode == "upload" {
-			username = "${{ env.NVKR_CI_STORAGE_WRITE_USER }}"
-		}
-		env := githubYAMLMap("NVKR_CI_STORAGE_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"), "NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"), "NVKR_CI_STORAGE_USER", githubYAMLString(username))
+		var env *yamlv3.Node
 		if plan.Environment.GitHubCarrier != "" {
 			env = githubYAMLMap("NVKR_CI_CARRIER_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"),
 				"NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"),
 				"NVKR_CI_CARRIER_USER", githubYAMLString("${{ github.actor }}"),
 				"NVKR_CI_CARRIER_PROFILE", githubYAMLString(plan.Environment.GitHubCarrier))
+		} else {
+			username := "${{ env.NVKR_CI_STORAGE_READ_USER }}"
+			if mode == "upload" {
+				username = "${{ env.NVKR_CI_STORAGE_WRITE_USER }}"
+			}
+			env = githubYAMLMap("NVKR_CI_STORAGE_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"), "NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"), "NVKR_CI_STORAGE_USER", githubYAMLString(username))
 		}
 		outputs := githubYAMLMap()
 		if mode == "upload" {
@@ -548,33 +550,24 @@ func githubCISetPermissions(job *yamlv3.Node, permissions map[string]string) {
 	githubYAMLSet(job, "permissions", fields)
 }
 
-func githubCITransferPermissions(base map[string]string, transfer githubCITransfer) map[string]string {
-	// Locator downloads use the authenticated Actions API. Registry access still
-	// belongs only to dedicated package credentials, never the repository token.
-	if !transfer.download {
+func githubCITransferPermissions(plan *Plan, base map[string]string, transfer githubCITransfer) map[string]string {
+	platformToken := plan.Environment.GitHubCarrier != ""
+	if !transfer.download && (!platformToken || !transfer.upload) {
 		return base
 	}
 	permissions := maps.Clone(base)
 	if permissions == nil {
 		permissions = map[string]string{"contents": "read"}
 	}
-	permissions["actions"] = "read"
-	return permissions
-}
-
-func githubCITransferPermissionsFor(plan *Plan, base map[string]string, transfer githubCITransfer) map[string]string {
-	permissions := githubCITransferPermissions(base, transfer)
-	if plan.Environment.GitHubCarrier == "" || !transfer.upload && !transfer.download {
-		return permissions
+	if transfer.download {
+		permissions["actions"] = "read"
 	}
-	permissions = maps.Clone(permissions)
-	if permissions == nil {
-		permissions = map[string]string{"contents": "read"}
-	}
-	if transfer.upload {
-		permissions["packages"] = "write"
-	} else if permissions["packages"] != "write" {
-		permissions["packages"] = "read"
+	if platformToken {
+		if transfer.upload {
+			permissions["packages"] = "write"
+		} else if permissions["packages"] != "write" {
+			permissions["packages"] = "read"
+		}
 	}
 	return permissions
 }
@@ -591,12 +584,12 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 	if githubYAMLField(root, "env") != nil {
 		return nil, nil, e.New(e.CodeEngineCapability, "private transport workflow account bindings conflict with an existing environment")
 	}
-	userEnvironment := githubYAMLMap()
-	accounts := githubCIUserEnvironment()
-	for _, key := range sortedKeys(accounts) {
-		githubYAMLSet(userEnvironment, key, githubYAMLString(accounts[key]))
-	}
 	if plan.Environment.GitHubCarrier == "" {
+		userEnvironment := githubYAMLMap()
+		accounts := githubCIUserEnvironment()
+		for _, key := range sortedKeys(accounts) {
+			githubYAMLSet(userEnvironment, key, githubYAMLString(accounts[key]))
+		}
 		githubYAMLSet(root, "env", userEnvironment)
 	}
 	if err := admitGitHubCIUserEnvironment(plan, documents, entry); err != nil {
@@ -694,7 +687,7 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 				return nil, nil, e.Wrap(e.CodePipelineDrift, err, "decode generated permission policy")
 			}
 		}
-		githubCISetPermissions(job, githubCITransferPermissionsFor(plan, base, transfer))
+		githubCISetPermissions(job, githubCITransferPermissions(plan, base, transfer))
 	}
 	if err := anchorGitHubPreflight(plan, jobs, actions); err != nil {
 		return nil, nil, err
@@ -765,7 +758,7 @@ func materializeGitHubPrivateTransfers(plan *Plan, workflow []byte, files map[st
 			}
 		}
 		base := basePermissions[id]
-		if !maps.Equal(actual, githubCITransferPermissionsFor(plan, base, transfer)) {
+		if !maps.Equal(actual, githubCITransferPermissions(plan, base, transfer)) {
 			return nil, nil, e.New(e.CodeEngineCapability, "job %s changes private transport permission scope", id)
 		}
 		githubCISetPermissions(job, base)

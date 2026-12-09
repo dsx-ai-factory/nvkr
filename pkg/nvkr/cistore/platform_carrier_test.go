@@ -4,6 +4,7 @@
 package cistore
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -163,6 +164,29 @@ func TestPlatformTokenCarrierRechecksBeforeFirstWrite(t *testing.T) {
 			assertCode(t, err, e.CodeTrustPolicyMissing)
 			if f.transport.calls.Load() != 0 {
 				t.Fatal("privacy changed before upload but registry was contacted")
+			}
+		})
+	}
+}
+
+func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
+	for _, endpoint := range []string{"source", "package"} {
+		t.Run(endpoint, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f := platformCarrierFixture(t, func(requested string, _ int) (int, any) {
+				if requested == endpoint {
+					cancel()
+				}
+				if requested == "source" {
+					return 200, platformCarrierRepository()
+				}
+				return 200, platformCarrierPackage()
+			})
+			_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, Options{Token: "test-secret", PlatformTokenCarrier: true})
+			assertCode(t, err, e.CodeTimeout)
+			if f.transport.calls.Load() != 0 {
+				t.Fatal("canceled admission reached payload storage")
 			}
 		})
 	}

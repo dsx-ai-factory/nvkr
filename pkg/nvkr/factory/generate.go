@@ -49,9 +49,9 @@ func ValidateGenerationEngine(engine string) error {
 	}
 }
 
-// rejectLocalPublicationGeneration keeps the local publication profile out of
-// every generated engine (ADR-18 §8): it is a local execution selection only.
-func rejectLocalPublicationGeneration(plan *Plan, engine string) error {
+// admitGenerationEnvironment checks provider-specific Environment selections
+// before generation. Local publication has no generated-engine projection.
+func admitGenerationEnvironment(plan *Plan, engine string) error {
 	if plan != nil {
 		if err := plan.Environment.ValidateGitHubCarrier(engine); err != nil {
 			return err
@@ -77,7 +77,7 @@ func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, e
 	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
 		return nil, err
 	}
-	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
 		return nil, err
 	}
 	if plan != nil && plan.Environment.GitLab != nil &&
@@ -120,7 +120,7 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 	if err := admitReleaseExports(plan, engine); err != nil {
 		return err
 	}
-	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
 		return err
 	}
 	if plan != nil && plan.Environment.GitLab != nil &&
@@ -151,7 +151,7 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 // adapter through WithProjectionAdapter; no generated command can select one.
 func Generate(ctx context.Context, plan *Plan, engine, root string, check bool) (string, error) {
 	if strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
-		if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
+		if err := admitGenerationEnvironment(plan, engine); err != nil {
 			return "", err
 		}
 		if err := ValidateGitLabPlan(ctx, plan); err != nil {

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	yamlv3 "go.yaml.in/yaml/v3"
@@ -215,12 +216,85 @@ func TestGitHubCarrierLeastPrivilege(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := maps.Clone(tc.base)
-			if got := githubCITransferPermissionsFor(plan, tc.base, tc.transfer); !maps.Equal(got, tc.want) {
+			if got := githubCITransferPermissions(plan, tc.base, tc.transfer); !maps.Equal(got, tc.want) {
 				t.Fatalf("permissions = %v, want %v", got, tc.want)
 			}
 			if !maps.Equal(before, tc.base) {
 				t.Fatal("carrier changed base permission policy")
 			}
 		})
+	}
+}
+
+func TestGitHubCarrierRuntimeProfileMismatch(t *testing.T) {
+	for _, selected := range []bool{false, true} {
+		for _, operation := range []string{"upload", "restore"} {
+			name := operation + "/dedicated"
+			if selected {
+				name = operation + "/platform-token"
+			}
+			t.Run(name, func(t *testing.T) {
+				plan := buildOnlyPlan(t, "ubuntu-24.04")
+				if selected {
+					selectPlatformCarrier(t, plan)
+				}
+				options := cistore.Options{PlatformTokenCarrier: !selected}
+				request := cistore.Request{Repository: "Example/Source", RunID: "123", Attempt: "1", Name: "carrier"}
+				var err error
+				if operation == "upload" {
+					_, err = UploadGitHubCarrier(t.Context(), plan, cistore.GitHubUpload{
+						Request: request, Options: options, Root: filepath.Join(t.TempDir(), "absent"), Paths: "payload",
+					})
+				} else {
+					err = RestoreGitHubPrivateInputs(t.Context(), plan, "missing-stage", request, "", options, GitHubStepOptions{})
+				}
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if !strings.Contains(err.Error(), "credential profile does not match") {
+					t.Fatalf("wrong admission boundary: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestGitHubCarrierAdmissionBoundaries(t *testing.T) {
+	plan := &Plan{Environment: definition.Environment{GitHubCarrier: definition.GitHubCarrierPlatformToken}}
+	for _, engine := range []string{EngineGitLab, EngineTekton} {
+		t.Run(engine, func(t *testing.T) {
+			assertFactoryErrorCode(t, admitGenerationEnvironment(plan, engine), e.CodeEngineCapability)
+		})
+	}
+	for _, binding := range []bool{false, true} {
+		root := githubYAMLMap()
+		if binding {
+			githubYAMLSet(root, "env", githubYAMLMap("NVKR_CI_CARRIER_TOKEN", githubYAMLString("${{ github.token }}")))
+		}
+		documents := map[string]*yamlv3.Node{"workflow": {Kind: yamlv3.DocumentNode, Content: []*yamlv3.Node{root}}}
+		err := admitGitHubCIUserEnvironment(plan, documents, "workflow")
+		if binding {
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestGitHubCarrierSequenceArgumentLength(t *testing.T) {
+	for _, profile := range []string{"", definition.GitHubCarrierPlatformToken} {
+		for _, input := range []string{githubCIReadInput, githubCIStorageInput} {
+			for _, token := range []string{githubCICredential(input, true), "${{ github.token }}"} {
+				t.Run(profile+"/"+input+"/"+token, func(t *testing.T) {
+					plan := &Plan{Environment: definition.Environment{GitHubCarrier: profile}}
+					node := githubYAMLMap("parameters", githubYAMLString("{}"), input, githubYAMLString(token))
+					want := 4
+					if (profile == "" && token == githubCICredential(input, true)) || (profile != "" && token == "${{ github.token }}") {
+						want = 2
+					}
+					if got := githubCISequenceArgumentLength(plan, node); got != want {
+						t.Fatalf("argument length = %d, want %d", got, want)
+					}
+				})
+			}
+		}
 	}
 }

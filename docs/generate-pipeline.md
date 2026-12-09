@@ -155,7 +155,8 @@ is passed only to transfer steps, but its package grant lasts for the whole job 
 that grants the repository access. Repository package readers can read carrier payloads. Public source
 repositories are refused even when publication permits public destinations. Use this profile without
 publication or with `publication.credentialRef: github:GITHUB_TOKEN`; independent publication credentials
-and non-GitHub engines are refused. The optional qualification bundle retains dedicated credentials.
+and non-GitHub engines are refused. Qualification generation is unsupported with this carrier profile
+and fails admission before compilation or output because its reader requires the dedicated unlinked carrier.
 Destination staging remains a separate migration.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
