@@ -233,8 +233,10 @@ Run-built runtime admission limits the encoded OCI archive, each decoded archive
 the total decoded member sizes to 64 MiB (67,108,864 bytes) each. The encoded limit includes
 tar headers and padding. Each image layer is limited to 256 MiB (268,435,456 bytes) after
 decompression. The held-file input bound and archive reader share the same 64 MiB limit;
-an oversized file is refused before snapshot hashing. Each size refusal reports the
-applicable byte limit and observed size, using "at least" when a bounded read stops early.
+an oversized file is refused before snapshot hashing. Refusals at the 64 MiB archive,
+member and decoded-total bounds and the 256 MiB layer bound report the applicable byte
+limit and observed size, using "at least" when a bounded read stops early. Archives are
+also limited to 1,024 members.
 These are current admission limits, not configurable capacity settings.
 The loader first imports the held OCI archive and accepts its exact config or original manifest ID,
 which binds the authenticated config and layers, on the native platform. If the OCI `load` command

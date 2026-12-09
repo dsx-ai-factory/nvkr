@@ -450,9 +450,10 @@ Run-built runtime OCI archives are limited to 64 MiB (67,108,864 bytes) for the
 whole encoded archive, each decoded archive member, and the sum of decoded
 member sizes. Each image layer may expand to at most 256 MiB (268,435,456 bytes).
 The archive limit includes tar headers and padding. These limits are fixed;
-oversized runtimes fail verification before consumer execution. Size errors name
+oversized runtimes fail verification before consumer execution. Refusals at the
+64 MiB archive, member and decoded-total bounds and the 256 MiB layer bound name
 the applicable limit and observed size; a bounded stream reports the size as
-"at least" when reading stops before its end.
+"at least" when reading stops before its end. Archives are also limited to 1,024 members.
 
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.

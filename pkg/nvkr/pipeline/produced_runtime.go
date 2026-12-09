@@ -110,7 +110,7 @@ func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir
 	// Enforce the archive bound before receipt capture hashes the producer file.
 	archive, err := heldfile.OpenContext(ctx, result.AbsPath, heldfile.Options{Label: "produced runtime", MaxBytes: ociclosure.MaxRuntimeArchiveBytes, ExpectedDigest: result.SHA256})
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime")
+		return nil, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime"), "holding produced runtime")
 	}
 	accepted := false
 	defer func() {

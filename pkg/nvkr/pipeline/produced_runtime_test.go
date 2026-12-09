@@ -181,7 +181,7 @@ func TestProducedRuntimeAdmission(t *testing.T) {
 }
 
 func TestProducedRuntimeReceiptRevocation(t *testing.T) {
-	for _, change := range []string{"exact", "changed archive", "replaced inode", "closed copy", "zero receipt"} {
+	for _, change := range []string{"exact", "changed archive", "replaced inode", "closed copy", "zero receipt", "canceled", "deadline"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -198,7 +198,24 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
 				Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
 				AbsPath: payload, SHA256: FileDigest(raw), Size: int64(len(raw)), InputDigest: FileDigest([]byte("source"))}
-			receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+			ctx := t.Context()
+			switch change {
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "deadline":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Unix(0, 0))
+				defer cancel()
+			}
+			receipt, err := captureProducedRuntime(ctx, mustGraphDigest(t, graph), node, result, opts)
+			if change == "canceled" || change == "deadline" {
+				if receipt != nil || code(err) != e.CodeTimeout || !errors.Is(err, ctx.Err()) {
+					t.Fatalf("canceled capture lost its code or cause: receipt=%v error=%v", receipt, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

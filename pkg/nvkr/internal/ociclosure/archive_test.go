@@ -216,11 +216,22 @@ func TestRuntimeArchiveMemberRefusals(t *testing.T) {
 		{"unsafe", "../index.json", "unexpected runtime archive member", 0, false},
 		{"unclean", "blobs/../index.json", "unsafe runtime archive member", 0, false},
 		{"repeated", "index.json", "repeated runtime archive member", 0, true},
+		{"member count", "index.json", "runtime archive member count 1025 exceeds 1024-member limit", 0, false},
+		{"trailing bytes", "index.json", "nonzero trailing runtime archive data", 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := sparseRuntimeMember(t, tc.member, tc.size)
 			if tc.repeat {
 				raw = append(raw, raw...)
+			}
+			switch tc.name {
+			case "member count":
+				for i := range 1024 {
+					raw = append(raw, sparseRuntimeMember(t, fmt.Sprintf("blobs/sha256/%064x", i), 0)...)
+				}
+			case "trailing bytes":
+				raw = append(raw, make([]byte, 1024)...)
+				raw = append(raw, []byte("hidden")...)
 			}
 			result, err := InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), "linux/amd64")
 			var coded *e.Error
