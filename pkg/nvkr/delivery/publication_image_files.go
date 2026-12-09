@@ -72,7 +72,7 @@ func (publication *Publication) ExtractImageFiles(ctx context.Context, objectNam
 		for _, child := range children {
 			if child.Platform == platform {
 				native.DescriptorDigest, native.BlobDigest, native.Size = child.ManifestDigest, child.ManifestDigest, child.Size
-				native.ArtifactType = MediaOCIManifest
+				native.ArtifactType = child.MediaType
 				native.OS, native.Arch, _ = strings.Cut(platform, "/")
 			}
 		}

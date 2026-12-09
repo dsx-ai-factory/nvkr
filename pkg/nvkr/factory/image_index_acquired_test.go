@@ -125,3 +125,38 @@ func TestAcquiredImageIndexPackagingAndObservation(t *testing.T) {
 		})
 	}
 }
+
+func TestAcquiredImageIndexRetainedPublication(t *testing.T) {
+	plan, node, artifacts := acquiredIndexFixture(t)
+	if err := executePackage(t.Context(), plan, node, artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	held, digest, err := captureRetainedOrdinaryPublication(t.Context(), plan, artifacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	root := filepath.Join(t.TempDir(), "retained")
+	if err := held.WriteLayout(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := delivery.Inspect(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inspection.RootDigest != digest {
+		t.Fatal("retained publication changed identity")
+	}
+	seen := map[string]bool{}
+	for _, object := range inspection.Root.Objects {
+		if binding := object.Evidence; binding != nil {
+			if binding.InspectionInputDigest != "" || binding.SubjectKind != "oci-manifest" || seen[binding.Platform] {
+				t.Fatalf("acquired image evidence has a substituted subject: %+v", binding)
+			}
+			seen[binding.Platform] = true
+		}
+	}
+	if len(seen) != 2 || !seen["linux/amd64"] || !seen["linux/arm64"] {
+		t.Fatalf("missing native evidence: %v", seen)
+	}
+}

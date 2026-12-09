@@ -152,24 +152,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	defer consumerGit.Close()
 	opts := RunOptions{Ctx: ctx, SourceRoot: consumerRoot, fetchWorkspace: root, fetchDirectory: consumerDirectory,
 		fetchGitDirectory: consumerGit, fetchRepository: consumer.Repo, SourceGitEnvironment: environment}
-	if err := restoreSeedGitObjects(ctx, seedGit, consumerGit, consumerPath, consumer.Commit, opts, failureCode); err != nil {
-		return err
-	}
-	// Authenticate the pinned revision in fresh metadata before inspecting the
-	// carrier: seed transport deliberately excludes its HEAD and index.
-	for _, args := range [][]string{{"read-tree", consumer.Commit}, {"update-ref", "--no-deref", "HEAD", consumer.Commit}} {
-		if _, err := sourceFetchGitOut(opts, consumerPath, args...); err != nil {
-			return e.Wrap(failureCode, err, "binding shared source Git revision")
-		}
-	}
-	if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
-		return err
-	}
-	metadata, err := sourceFetchDescriptorPath(3)
-	if err != nil {
-		return err
-	}
-	if err := verifySeedClosureWithCode(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, environment, failureCode, consumerGit); err != nil {
+	if err := authenticateSourceSeed(ctx, seedGit, seedDescriptor, seed, seedVendor, receipt, consumerPath, opts, failureCode); err != nil {
 		return err
 	}
 	if !reuseClosure {
@@ -213,6 +196,34 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 		return err
 	}
 	return writeSourceReceiptContext(ctx, consumerReceiptPath, receipt, receipts)
+}
+
+// Both fetch consumers and the seed owner's build authenticate the same pinned
+// revision and closure through fresh metadata. Boundary refusal codes survive
+// the caller's choice of fetch/build/verification failure code.
+func authenticateSourceSeed(ctx context.Context, seedGit *os.File, source string, pinned ir.Node, vendor string, receipt sourceReceipt, private string, opts RunOptions, failureCode e.Code) error {
+	if err := restoreSeedGitObjects(ctx, seedGit, opts.fetchGitDirectory, private, pinned.Commit, opts, failureCode); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"read-tree", pinned.Commit}, {"update-ref", "--no-deref", "HEAD", pinned.Commit}} {
+		if _, err := sourceFetchGitOut(opts, private, args...); err != nil {
+			if sourceGitBoundaryError(err) {
+				return err
+			}
+			return e.Wrap(failureCode, err, "binding source seed Git revision")
+		}
+	}
+	if err := (Local{}).verifyTree(private, pinned, opts); err != nil {
+		if sourceGitBoundaryError(err) {
+			return err
+		}
+		return e.Wrap(failureCode, err, "authenticating source seed Git revision")
+	}
+	metadata, err := sourceFetchDescriptorPath(3)
+	if err != nil {
+		return err
+	}
+	return verifySeedClosureWithCode(ctx, pinned, source, vendor, receipt, metadata, opts.SourceGitEnvironment, failureCode, opts.fetchGitDirectory)
 }
 
 // gitDirectory selects only freshly reconstructed, integrity-checked pinned
@@ -340,6 +351,9 @@ func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, p
 	}
 	for _, args := range [][]string{{"init", "-q", "--template="}, {"fsck", "--full", "--no-reflogs", "--no-dangling", commit}} {
 		if _, err := sourceFetchGitOut(opts, path, args...); err != nil {
+			if sourceGitBoundaryError(err) {
+				return err
+			}
 			return e.Wrap(failureCode, err, "authenticating shared source Git objects")
 		}
 	}

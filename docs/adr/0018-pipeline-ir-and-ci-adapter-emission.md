@@ -1483,7 +1483,10 @@ Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed 
 preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
 submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
 verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
-retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata,
+including when the seed owner's own build consumes the carrier. Objects-only metadata is copied into a
+private Git database and authenticated against the build's commit and tree before checking descriptor
+correspondence and closure bytes. The build rehashes its private snapshot; the shared seed is not changed.
 Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
