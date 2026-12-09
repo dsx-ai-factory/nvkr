@@ -152,6 +152,9 @@ type Environment struct {
 	// GitHubARC explicitly selects the trusted native KVM pool policy. It is
 	// configuration, not provider isolation or runtime-capacity evidence.
 	GitHubARC string `json:"githubARC,omitempty"`
+	// GitHubCarrier selects the explicit job-token carrier policy; omission
+	// preserves dedicated storage credentials and the unlinked package policy.
+	GitHubCarrier string `json:"githubCarrier,omitempty"`
 	// DiskEvidence selects the NVKE producer-evidence contract; empty requires deep inspection.
 	DiskEvidence string `json:"diskEvidence,omitempty"`
 	// DiskEvidenceOverrides selects an explicit evidence contract for an exact disk output.
@@ -368,6 +371,9 @@ func (definition Definition) Digest() (string, error) {
 func (environment Environment) Validate() error {
 	if (environment.APIVersion != EnvironmentAPIVersion && environment.APIVersion != EnvironmentObjectStoresAPIVersion && environment.APIVersion != EnvironmentBootAPIVersion) || environment.Kind != EnvironmentKind || !namePattern.MatchString(environment.Metadata.Name) {
 		return e.New(e.CodeInvalidCatalog, "environment has unsupported apiVersion/kind or invalid name")
+	}
+	if err := environment.ValidateGitHubCarrier(""); err != nil {
+		return err
 	}
 	if err := environment.validateObjectStores(); err != nil {
 		return err

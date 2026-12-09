@@ -52,6 +52,11 @@ func ValidateGenerationEngine(engine string) error {
 // rejectLocalPublicationGeneration keeps the local publication profile out of
 // every generated engine (ADR-18 §8): it is a local execution selection only.
 func rejectLocalPublicationGeneration(plan *Plan, engine string) error {
+	if plan != nil {
+		if err := plan.Environment.ValidateGitHubCarrier(engine); err != nil {
+			return err
+		}
+	}
 	if plan != nil && plan.Environment.LocalPublication != nil {
 		return e.New(e.CodeEngineCapability, "%s generation cannot lower Environment.localPublication; use local execution", engine)
 	}

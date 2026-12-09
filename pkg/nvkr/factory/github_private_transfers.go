@@ -37,10 +37,14 @@ func githubCIUserEnvironment() map[string]string {
 // Composite action manifests cannot resolve the workflow-only vars context.
 // Bind the public account names once in the entry workflow; only the leaf
 // transfer command selects its account. Tokens remain explicit step inputs.
-func admitGitHubCIUserEnvironment(documents map[string]*yamlv3.Node, entry string) error {
+func admitGitHubCIUserEnvironment(plan *Plan, documents map[string]*yamlv3.Node, entry string) error {
 	root := documents[entry].Content[0]
 	expected := githubCIUserEnvironment()
-	if !githubInterfaceEnvironmentEqual(githubYAMLField(root, "env"), expected) {
+	if plan.Environment.GitHubCarrier != "" {
+		if githubYAMLField(root, "env") != nil {
+			return e.New(e.CodeEngineCapability, "platform-token carrier requires no workflow account bindings")
+		}
+	} else if !githubInterfaceEnvironmentEqual(githubYAMLField(root, "env"), expected) {
 		return e.New(e.CodeEngineCapability, "private transport requires its exact workflow account bindings")
 	}
 	var visit func(*yamlv3.Node) error
@@ -67,12 +71,12 @@ func admitGitHubCIUserEnvironment(documents map[string]*yamlv3.Node, entry strin
 	return nil
 }
 
-// Credentials are distinct explicit inputs and never add package authority to
-// the repository token. Complete sequence sharing compares both bindings.
+// Credentials remain explicit transfer inputs under either profile. Complete
+// sequence sharing compares their bindings before sharing executable steps.
 func githubCISequenceArgumentLength(node *yamlv3.Node) int {
 	length := githubYAMLLength(node)
 	for _, key := range []string{githubCIReadInput, githubCIStorageInput} {
-		if githubYAMLValue(node, key) == githubCICredential(key, true) {
+		if githubYAMLValue(node, key) == githubCICredential(key, true) || githubYAMLValue(node, key) == "${{ github.token }}" {
 			length -= 2
 		}
 	}
@@ -87,6 +91,13 @@ func githubCICredential(input string, caller bool) string {
 		return "${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}"
 	}
 	return "${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}"
+}
+
+func githubCICredentialFor(plan *Plan, input string, caller bool) string {
+	if caller && plan.Environment.GitHubCarrier != "" {
+		return "${{ github.token }}"
+	}
+	return githubCICredential(input, caller)
 }
 
 func (t githubCITransfer) inputs() []string {
@@ -354,7 +365,11 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 		if mode == "upload" {
 			credentialInput = githubCIStorageInput
 		}
-		inputs := githubYAMLMap(credentialInput, githubActionInput("Dedicated private CI storage credential, scoped only to transfer steps"))
+		description := "Dedicated private CI storage credential, scoped only to transfer steps"
+		if plan.Environment.GitHubCarrier != "" {
+			description = "Job token, scoped only to carrier transfer steps"
+		}
+		inputs := githubYAMLMap(credentialInput, githubActionInput(description))
 		if mode == "upload" {
 			githubYAMLSet(inputs, githubCIAlwaysInput, githubYAMLMap("description", githubYAMLString("Preserve the caller's admitted always-run upload through cancellation"), "required", &yamlv3.Node{Kind: yamlv3.ScalarNode, Tag: "!!bool", Value: "false"}, "default", githubYAMLString("false")))
 		}
@@ -378,6 +393,12 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 			username = "${{ env.NVKR_CI_STORAGE_WRITE_USER }}"
 		}
 		env := githubYAMLMap("NVKR_CI_STORAGE_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"), "NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"), "NVKR_CI_STORAGE_USER", githubYAMLString(username))
+		if plan.Environment.GitHubCarrier != "" {
+			env = githubYAMLMap("NVKR_CI_CARRIER_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"),
+				"NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"),
+				"NVKR_CI_CARRIER_USER", githubYAMLString("${{ github.actor }}"),
+				"NVKR_CI_CARRIER_PROFILE", githubYAMLString(plan.Environment.GitHubCarrier))
+		}
 		outputs := githubYAMLMap()
 		if mode == "upload" {
 			githubYAMLSet(steps.Content[0], "if", githubYAMLString(githubCIUploadCondition))
@@ -541,6 +562,23 @@ func githubCITransferPermissions(base map[string]string, transfer githubCITransf
 	return permissions
 }
 
+func githubCITransferPermissionsFor(plan *Plan, base map[string]string, transfer githubCITransfer) map[string]string {
+	permissions := githubCITransferPermissions(base, transfer)
+	if plan.Environment.GitHubCarrier == "" || !transfer.upload && !transfer.download {
+		return permissions
+	}
+	permissions = maps.Clone(permissions)
+	if permissions == nil {
+		permissions = map[string]string{"contents": "read"}
+	}
+	if transfer.upload {
+		permissions["packages"] = "write"
+	} else if permissions["packages"] != "write" {
+		permissions["packages"] = "read"
+	}
+	return permissions
+}
+
 // Project after logical action sharing. Each provider artifact becomes a locator
 // index; no original payload path is forwarded to a provider upload action.
 func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]byte, actions githubActionRefs) ([]byte, map[string][]byte, error) {
@@ -558,8 +596,10 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 	for _, key := range sortedKeys(accounts) {
 		githubYAMLSet(userEnvironment, key, githubYAMLString(accounts[key]))
 	}
-	githubYAMLSet(root, "env", userEnvironment)
-	if err := admitGitHubCIUserEnvironment(documents, entry); err != nil {
+	if plan.Environment.GitHubCarrier == "" {
+		githubYAMLSet(root, "env", userEnvironment)
+	}
+	if err := admitGitHubCIUserEnvironment(plan, documents, entry); err != nil {
 		return nil, nil, err
 	}
 	exempt := githubExportTransferExemptions(plan, documents[entry])
@@ -616,7 +656,11 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 				if githubYAMLField(inputs, key) != nil {
 					return nil, nil, e.New(e.CodeEngineCapability, "generated action conflicts with private transport input")
 				}
-				githubYAMLSet(inputs, key, githubActionInput("Dedicated private CI credential, forwarded only to its transfer steps"))
+				description := "Dedicated private CI credential, forwarded only to its transfer steps"
+				if plan.Environment.GitHubCarrier != "" {
+					description = "Job token, forwarded only to carrier transfer steps"
+				}
+				githubYAMLSet(inputs, key, githubActionInput(description))
 			}
 		}
 		if err := githubCIWalkSteps(document, func(step *yamlv3.Node) error {
@@ -630,7 +674,7 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 				githubYAMLSet(step, "with", with)
 			}
 			for _, key := range selected.inputs() {
-				githubYAMLSet(with, key, githubYAMLString(githubCICredential(key, name == entry)))
+				githubYAMLSet(with, key, githubYAMLString(githubCICredentialFor(plan, key, name == entry)))
 			}
 			return nil
 		}); err != nil {
@@ -650,7 +694,7 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 				return nil, nil, e.Wrap(e.CodePipelineDrift, err, "decode generated permission policy")
 			}
 		}
-		githubCISetPermissions(job, githubCITransferPermissions(base, transfer))
+		githubCISetPermissions(job, githubCITransferPermissionsFor(plan, base, transfer))
 	}
 	if err := anchorGitHubPreflight(plan, jobs, actions); err != nil {
 		return nil, nil, err
@@ -696,7 +740,7 @@ func materializeGitHubPrivateTransfers(plan *Plan, workflow []byte, files map[st
 		return nil, nil, err
 	}
 	entry := githubLayoutFor(plan).workflowPath
-	if err := admitGitHubCIUserEnvironment(documents, entry); err != nil {
+	if err := admitGitHubCIUserEnvironment(plan, documents, entry); err != nil {
 		return nil, nil, err
 	}
 	githubYAMLRemove(documents[entry].Content[0], "env")
@@ -721,7 +765,7 @@ func materializeGitHubPrivateTransfers(plan *Plan, workflow []byte, files map[st
 			}
 		}
 		base := basePermissions[id]
-		if !maps.Equal(actual, githubCITransferPermissions(base, transfer)) {
+		if !maps.Equal(actual, githubCITransferPermissionsFor(plan, base, transfer)) {
 			return nil, nil, e.New(e.CodeEngineCapability, "job %s changes private transport permission scope", id)
 		}
 		githubCISetPermissions(job, base)
@@ -756,7 +800,7 @@ func materializeGitHubPrivateTransfers(plan *Plan, workflow []byte, files map[st
 					}
 					continue
 				}
-				if token.Kind != yamlv3.ScalarNode || token.Value != githubCICredential(key, name == entry) {
+				if token.Kind != yamlv3.ScalarNode || token.Value != githubCICredentialFor(plan, key, name == entry) {
 					return e.New(e.CodeEngineCapability, "private transfer changes its fixed credential binding")
 				}
 				githubYAMLRemove(with, key)
