@@ -1,0 +1,169 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package cistore
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+func platformCarrierRepository() map[string]any {
+	return map[string]any{"id": 1, "full_name": "Example/Source", "private": true, "visibility": "private",
+		"owner": map[string]any{"login": "Example", "type": "Organization"}}
+}
+
+func platformCarrierPackage() map[string]any {
+	p := privatePackage()
+	p["repository"] = platformCarrierRepository()
+	return p
+}
+
+func platformCarrierFixture(t *testing.T, policy func(string, int) (int, any)) *storageFixture {
+	t.Helper()
+	f := newStorageFixture(t, admittedPolicy)
+	counts := map[string]int{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-secret" {
+			t.Error("carrier did not use its explicit job token")
+		}
+		endpoint := "package"
+		switch r.URL.EscapedPath() {
+		case "/repos/Example/Source":
+			endpoint = "source"
+		case "/orgs/Example/packages/container/source%2Fci-artifacts":
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.EscapedPath())
+		}
+		counts[endpoint]++
+		status, body := policy(endpoint, counts[endpoint])
+		w.WriteHeader(status)
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(api.Close)
+	f.b.api, f.b.client = api.URL, api.Client()
+	return f
+}
+
+func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		status   int
+		edit     func(map[string]any)
+	}{
+		{"unlinked", "package", 200, func(p map[string]any) { delete(p, "repository") }},
+		{"null link", "package", 200, func(p map[string]any) { p["repository"] = nil }},
+		{"wrong repository ID", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
+		{"wrong repository name", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/Other" }},
+		{"public link", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
+		{"unknown link", "package", 200, func(p map[string]any) { p["repository"] = map[string]any{} }},
+		{"public package", "package", 200, func(p map[string]any) { p["visibility"] = "public" }},
+		{"unknown package", "package", 200, func(p map[string]any) { p["visibility"] = "unknown" }},
+		{"wrong package", "package", 200, func(p map[string]any) { p["name"] = "other/ci-artifacts" }},
+		{"missing package", "package", 404, func(map[string]any) {}},
+		{"inaccessible package", "package", 403, func(map[string]any) {}},
+		{"public source", "source", 200, func(p map[string]any) { p["private"], p["visibility"] = false, "public" }},
+		{"unknown source", "source", 200, func(p map[string]any) { delete(p, "private") }},
+		{"unknown source visibility", "source", 200, func(p map[string]any) { p["visibility"] = "unknown" }},
+		{"wrong source identity", "source", 200, func(p map[string]any) { p["full_name"] = "Example/Other" }},
+		{"inaccessible source", "source", 403, func(map[string]any) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reject := false
+			f := platformCarrierFixture(t, func(endpoint string, _ int) (int, any) {
+				body := platformCarrierPackage()
+				if endpoint == "source" {
+					body = platformCarrierRepository()
+				}
+				if reject && endpoint == tc.endpoint {
+					tc.edit(body)
+					return tc.status, body
+				}
+				return 200, body
+			})
+			opts := Options{Token: "test-secret", RepositoryToken: "test-secret", Username: "actor", PlatformTokenCarrier: true}
+			root := t.TempDir()
+			writePayload(t, root, "payload", "private payload", 0600)
+			locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reject = true
+			calls := f.transport.calls.Load()
+			_, err = f.b.upload(t.Context(), testRequest, filepath.Join(root, "absent"), []string{"payload"}, opts)
+			assertCode(t, err, e.CodeTrustPolicyMissing)
+			destination := filepath.Join(root, "download")
+			assertCode(t, f.b.download(t.Context(), testRequest, locator, destination, opts), e.CodeTrustPolicyMissing)
+			if f.transport.calls.Load() != calls {
+				t.Fatal("refused transfer touched registry payloads or seeded a package")
+			}
+			if _, err := os.Stat(destination); !os.IsNotExist(err) {
+				t.Fatal("refused download created output")
+			}
+		})
+	}
+}
+
+func TestPlatformTokenCarrierRoundTrip(t *testing.T) {
+	for _, visibility := range []string{"private", "internal"} {
+		t.Run(visibility, func(t *testing.T) {
+			f := platformCarrierFixture(t, func(endpoint string, _ int) (int, any) {
+				body := platformCarrierPackage()
+				if endpoint == "source" {
+					body = platformCarrierRepository()
+				} else {
+					body["repository"].(map[string]any)["visibility"] = visibility
+				}
+				body["visibility"] = visibility
+				return 200, body
+			})
+			opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
+			root := t.TempDir()
+			writePayload(t, root, "payload", "private payload", 0600)
+			locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			destination := filepath.Join(root, "download")
+			if err := f.b.download(t.Context(), testRequest, locator, destination, opts); err != nil {
+				t.Fatal(err)
+			}
+			if raw, err := os.ReadFile(filepath.Join(destination, "payload")); err != nil || string(raw) != "private payload" {
+				t.Fatalf("payload = %q, %v", raw, err)
+			}
+		})
+	}
+}
+
+func TestPlatformTokenCarrierRechecksBeforeFirstWrite(t *testing.T) {
+	for _, endpoint := range []string{"source", "package"} {
+		t.Run(endpoint, func(t *testing.T) {
+			f := platformCarrierFixture(t, func(requested string, count int) (int, any) {
+				body := platformCarrierPackage()
+				if requested == "source" {
+					body = platformCarrierRepository()
+				}
+				if requested == endpoint && count > 1 {
+					body["visibility"] = "public"
+				}
+				return 200, body
+			})
+			root := t.TempDir()
+			writePayload(t, root, "payload", "private payload", 0600)
+			_, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, Options{Token: "test-secret", PlatformTokenCarrier: true})
+			assertCode(t, err, e.CodeTrustPolicyMissing)
+			if f.transport.calls.Load() != 0 {
+				t.Fatal("privacy changed before upload but registry was contacted")
+			}
+		})
+	}
+}
