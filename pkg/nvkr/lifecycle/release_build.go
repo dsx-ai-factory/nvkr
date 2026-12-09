@@ -236,13 +236,36 @@ func rootOutputs(listed []delivery.PublicationOutput, evidence []delivery.Public
 	return outputs, nil
 }
 
+// The evidence stages and subject kinds evidenceSources tells apart. A bundle or
+// Helm bundle output keeps a source-build stage for the archive it was built from
+// and a packaging stage for the packaged files.
+const (
+	evidenceStageSourceBuild  = "source-build"
+	evidenceStagePackaging    = "packaging"
+	evidenceSubjectBundle     = "bundle"
+	evidenceSubjectHelmBundle = "helm-bundle"
+)
+
+// packagedFilesStage reports whether binding is the packaging stage of a bundle or
+// Helm bundle. That stage describes the packaged files, and the source of what
+// they were built from is recorded by the source-build stage.
+func packagedFilesStage(binding delivery.EvidenceBinding) bool {
+	return binding.Stage == evidenceStagePackaging &&
+		(binding.SubjectKind == evidenceSubjectBundle || binding.SubjectKind == evidenceSubjectHelmBundle)
+}
+
 // evidenceSources reads the source each from-source component of each output
 // resolved from the SBOMs the root binds to that output. The same component can
 // resolve to another source in a sibling output's build, and in another platform
 // child of one image index, so a source is kept per output and platform and never
 // merged across either. A component's SBOM appears once for each evidence stage,
 // and the stages of one output, platform and component must agree, including on
-// whether the component was built from a source at all. It reads a complete
+// whether the component was built from a source at all. There is one exception.
+// The packaging stage of a bundle or Helm bundle output describes the packaged
+// files and records no source by design, while its source-build stage records
+// the source of the archive it was built from. That silence is accepted only when
+// the source comes from the source-build stage, and any other stage that records
+// none, or any other source, is still a disagreement. It reads a complete
 // inspection, in which an evidence object with no source describes a component
 // that was not built from one, and not evidence that was left unchecked.
 func evidenceSources(listed []delivery.PublicationOutput, evidence []delivery.PublicationEvidence) (map[string][]PublishedSource, error) {
@@ -251,23 +274,26 @@ func evidenceSources(listed []delivery.PublicationOutput, evidence []delivery.Pu
 		names[o.Name] = true
 	}
 	type slot struct{ output, platform, component string }
-	// recorded is what one stage says about a slot. A stage that records no
+	// recorded is what the stages of one slot say. A stage that records no
 	// source is kept, so a slot whose stages disagree about having one is refused.
 	type recorded struct {
-		built  bool
-		source PublishedSource
+		built           bool
+		source          PublishedSource
+		fromSourceBuild bool // a stage that records the source is the source-build stage
+		differ          bool // two stages record different sources
+		bare            bool // a stage records no source and is not a packaging stage of a bundle
+		packaged        bool // a packaging stage of a bundle records no source, as it does by design
 	}
-	found := map[slot]recorded{}
+	found := map[slot]*recorded{}
 	for _, item := range evidence {
 		component, platform := item.Binding.Component, item.Binding.Platform
-		var stage recorded
+		var source PublishedSource
 		if item.Source != nil {
-			stage = recorded{built: true, source: PublishedSource{
+			source = PublishedSource{
 				Component: component, Platform: platform,
 				Repo: item.Source.Repo, Tag: item.Source.Tag, Commit: item.Source.Commit, TreeHash: item.Source.TreeHash,
-			}}
-			s := stage.source
-			if component == "" || s.Repo == "" || s.Tag == "" || s.Commit == "" || s.TreeHash == "" {
+			}
+			if component == "" || source.Repo == "" || source.Tag == "" || source.Commit == "" || source.TreeHash == "" {
 				return nil, e.New(e.CodeProvenanceMissing, "the SBOM of component %q does not record its source repository, tag, commit and tree hash", component)
 			}
 		}
@@ -276,16 +302,47 @@ func evidenceSources(listed []delivery.PublicationOutput, evidence []delivery.Pu
 				return nil, e.New(e.CodeVerifyFailed, "the SBOM of component %q is bound to output %q, which the release does not list", component, output)
 			}
 			key := slot{output, platform, component}
-			if prior, ok := found[key]; ok && prior != stage {
-				return nil, e.New(e.CodeVerifyFailed, "output %q has two SBOMs for component %q on platform %q that disagree about the source it was built from", output, component, platform)
+			state := found[key]
+			if state == nil {
+				state = &recorded{}
+				found[key] = state
 			}
-			found[key] = stage
+			switch {
+			case item.Source != nil:
+				if state.built && state.source != source {
+					state.differ = true
+				}
+				state.built, state.source = true, source
+				state.fromSourceBuild = state.fromSourceBuild || item.Binding.Stage == evidenceStageSourceBuild
+			case packagedFilesStage(item.Binding):
+				state.packaged = true
+			default:
+				state.bare = true
+			}
 		}
 	}
+	// The slots are checked in order, so the same evidence is refused for the same slot.
+	keys := make([]slot, 0, len(found))
+	for key := range found {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].output != keys[j].output {
+			return keys[i].output < keys[j].output
+		}
+		if keys[i].component != keys[j].component {
+			return keys[i].component < keys[j].component
+		}
+		return keys[i].platform < keys[j].platform
+	})
 	out := map[string][]PublishedSource{}
-	for key, stage := range found {
-		if stage.built {
-			out[key.output] = append(out[key.output], stage.source)
+	for _, key := range keys {
+		state := found[key]
+		if state.differ || (state.built && state.bare) || (state.built && state.packaged && !state.fromSourceBuild) {
+			return nil, e.New(e.CodeVerifyFailed, "output %q has two SBOMs for component %q on platform %q that disagree about the source it was built from", key.output, key.component, key.platform)
+		}
+		if state.built {
+			out[key.output] = append(out[key.output], state.source)
 		}
 	}
 	for _, list := range out {

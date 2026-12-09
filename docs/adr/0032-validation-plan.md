@@ -93,9 +93,13 @@ A source is kept for the output and platform whose SBOM names it. The same compo
 source in a sibling output, such as a variant that overlays a different pin, and in another platform child of one
 image index, so sources are never merged across outputs or platforms. A component's SBOM appears once for each
 evidence stage, and the stages of one output, platform and component must agree, including on whether the
-component was built from a source at all. The reading fails closed when a from-source SBOM lacks any of the four
-properties, which is how a release built before SBOMs recorded the tag presents, when an SBOM is bound to an
-output the release does not list, and when two stages of one component disagree.
+component was built from a source at all. One stage is exempt: the packaging stage of a bundle or Helm bundle
+output describes the packaged files and records no source, while the output's source-build stage records the
+source of the archive it was built from (ADR-25). That silence is accepted only when the source comes from the
+source-build stage, and no other stage may record none beside a source. The reading fails closed when a
+from-source SBOM lacks any of the four properties, which is how a release built before SBOMs recorded the tag
+presents, when an SBOM is bound to an output the release does not list, and when two stages of one component
+disagree beyond that exemption.
 
 The reading is split by ownership. `lifecycle` authenticates the root and returns the outputs the root lists, each
 with its sources read from its SBOMs. Planning groups and orders them as it needs. The reading is an in-process

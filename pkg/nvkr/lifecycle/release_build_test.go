@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -424,6 +425,96 @@ func TestEvidenceSourcesRefusesStagesThatDisagreeAboutHavingASource(t *testing.T
 	if err != nil || len(got) != 0 {
 		t.Fatalf("a component built from no source produced %+v, %v", got, err)
 	}
+}
+
+// evidenceAt places evidence at an evidence stage and subject kind.
+func evidenceAt(ev delivery.PublicationEvidence, stage, subjectKind string) delivery.PublicationEvidence {
+	ev.Binding.Stage, ev.Binding.SubjectKind = stage, subjectKind
+	return ev
+}
+
+// silentEvidence is evidence for a component that records no source.
+func silentEvidence(component, stage, subjectKind string, outputs ...string) delivery.PublicationEvidence {
+	return evidenceAt(delivery.PublicationEvidence{Binding: delivery.EvidenceBinding{Component: component, Outputs: outputs}}, stage, subjectKind)
+}
+
+// A bundle's source-build stage records the source of its archive, and its
+// packaging stage describes the packaged files and records none. The producer
+// writes the two stages that way, so the pair is one source and not a disagreement.
+func TestEvidenceSourcesAcceptsABundlesPackagingStageThatRecordsNoSource(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}}
+	for _, kind := range []string{"bundle", "helm-bundle"} {
+		built := evidenceAt(evidenceFor("chart", "v1.0.0", "one"), "source-build", "source-archive")
+		packaged := silentEvidence("chart", "packaging", kind, "one")
+		for name, evidence := range map[string][]delivery.PublicationEvidence{
+			"the source stage first":    {built, packaged},
+			"the packaging stage first": {packaged, built},
+		} {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				got, err := evidenceSources(listed, evidence)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got["one"]) != 1 || got["one"][0].Tag != "v1.0.0" || got["one"][0].Repo != "https://example.test/chart" {
+					t.Fatalf("sources = %+v, want the source-build stage's source", got)
+				}
+			})
+		}
+	}
+	t.Run("a bundle with no source anywhere has none", func(t *testing.T) {
+		got, err := evidenceSources(listed, []delivery.PublicationEvidence{silentEvidence("chart", "packaging", "bundle", "one")})
+		if err != nil || len(got) != 0 {
+			t.Fatalf("a bundle built from no source produced %+v, %v", got, err)
+		}
+	})
+}
+
+// The exception is the packaging stage of a bundle beside a source-build stage that
+// records the source, and nothing wider. Every other way two stages can disagree
+// about the source is still refused.
+func TestEvidenceSourcesStillRefusesDisagreementOutsideABundlesPackagingStage(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}}
+	built := evidenceAt(evidenceFor("chart", "v1.0.0", "one"), "source-build", "source-archive")
+	tests := []struct {
+		name     string
+		evidence []delivery.PublicationEvidence
+	}{
+		{"a silent packaging stage of another subject kind", []delivery.PublicationEvidence{built, silentEvidence("chart", "packaging", "oci-layout", "one")}},
+		{"a silent packaging stage with no subject kind", []delivery.PublicationEvidence{built, silentEvidence("chart", "packaging", "", "one")}},
+		{"a silent stage that is not packaging", []delivery.PublicationEvidence{built, silentEvidence("chart", "build-output", "bundle", "one")}},
+		{"a silent source-build stage", []delivery.PublicationEvidence{built, silentEvidence("chart", "source-build", "source-archive", "one")}},
+		{"a stage with no stage name", []delivery.PublicationEvidence{built, silentEvidence("chart", "", "bundle", "one")}},
+		{"a silent packaging stage beside a source that no source-build stage recorded", []delivery.PublicationEvidence{
+			evidenceAt(evidenceFor("chart", "v1.0.0", "one"), "build-output", "oci-layout"), silentEvidence("chart", "packaging", "bundle", "one")}},
+		{"a packaging stage that records another source", []delivery.PublicationEvidence{
+			built, evidenceAt(evidenceFor("chart", "v1.0.1", "one"), "packaging", "bundle")}},
+		{"a silent packaging stage and another silent stage beside the source", []delivery.PublicationEvidence{
+			built, silentEvidence("chart", "packaging", "bundle", "one"), silentEvidence("chart", "build-output", "bundle", "one")}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := evidenceSources(listed, tc.evidence)
+			if err == nil {
+				t.Fatalf("sources were returned: %+v", got)
+			}
+			assertCode(t, err, e.CodeVerifyFailed)
+			// The order the stages arrive in does not decide the outcome.
+			reversed := slices.Clone(tc.evidence)
+			slices.Reverse(reversed)
+			if _, err := evidenceSources(listed, reversed); err == nil {
+				t.Fatal("the reversed stages were accepted")
+			}
+		})
+	}
+	t.Run("a sibling output's silent packaging stage does not excuse this output", func(t *testing.T) {
+		two := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}, {Output: delivery.Output{Name: "two"}}}
+		_, err := evidenceSources(two, []delivery.PublicationEvidence{
+			built, silentEvidence("chart", "packaging", "bundle", "two"), silentEvidence("chart", "build-output", "bundle", "one")})
+		if err == nil {
+			t.Fatal("a silent stage of output one was excused by the packaging stage of output two")
+		}
+		assertCode(t, err, e.CodeVerifyFailed)
+	})
 }
 
 func TestEvidenceSourcesFailsClosed(t *testing.T) {
