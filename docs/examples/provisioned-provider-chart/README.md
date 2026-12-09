@@ -9,8 +9,9 @@ output.
 ## Run on Linux ARM64
 
 Use the NVKE commit containing the provider chart and its packaging target.
-Run the example from a native Linux ARM64 host with Docker and the pinned
-Go toolchain:
+Run the example from a native Linux ARM64 host with Docker's containerd image
+store and the pinned Go toolchain. Keep the checkout and Run workspace on a
+filesystem that supports atomic moves without replacing the destination.
 
 ```sh
 mkdir -p .nvkr
