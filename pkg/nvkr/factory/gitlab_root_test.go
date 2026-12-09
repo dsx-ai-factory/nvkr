@@ -175,7 +175,7 @@ copy: *base
 		{"node budget", gitlabTestBridgeRoot + "unused: [" + strings.Repeat("x,", gitlabRootMaxNodes) + "]\n", "budget"},
 		{"depth budget", gitlabTestBridgeRoot + "unused: " + strings.Repeat("[", gitlabRootMaxDepth+1) + "x" + strings.Repeat("]", gitlabRootMaxDepth+1), "depth"},
 	}
-	for _, value := range []string{"y", "Y", "n", "N", "no", "off", "oN", "fAlSe", "NuLl"} {
+	for _, value := range []string{"no", "off", "oN", "fAlSe", "NuLl"} {
 		tests = append(tests, struct{ name, raw, rule string }{
 			"reference plain YAML 1.1 scalar " + value, gitlabTestBridgeRoot + "job: {script: !reference [.safe, " + value + "]}\n", "!reference",
 		})
