@@ -16,7 +16,7 @@ import (
 
 func bootBundleDescription() BinaryBundle {
 	return BinaryBundle{SchemaVersion: BinaryBootSchemaVersion, OS: "linux", Arch: "amd64", Purpose: "imager-amd64",
-		Boot:    &BinaryBootBinding{Member: "qcow-imager.efi", Profile: "test-profile-v1"},
+		Boot:    &BinaryBootBinding{Member: "qcow-imager.efi", Profile: "test-profile-v1", Inspection: ImagerInspectionVersion},
 		Entries: []BinaryEntry{{Name: "qcow-imager.efi", InstallPath: "/efi/qcow-imager.efi", Mode: 0o644, SHA256: digestBytes([]byte("synthetic bytes")), Size: 15}}}
 }
 
@@ -36,6 +36,7 @@ func TestBinaryBootOriginalBinding(t *testing.T) {
 		{"unsupported architecture", func(b *BinaryBundle) { b.Arch = "riscv64" }, e.CodeInvalidCatalog},
 		{"wrong profile", func(b *BinaryBundle) { b.Boot.Profile = "test-profile-v2" }, e.CodeVerifyFailed},
 		{"missing profile", func(b *BinaryBundle) { b.Boot.Profile = "" }, e.CodeInvalidCatalog},
+		{"unknown inspection", func(b *BinaryBundle) { b.Boot.Inspection = "unchecked-v99" }, e.CodeVerifyFailed},
 		{"missing member", func(b *BinaryBundle) { b.Boot.Member = "missing.efi" }, e.CodeVerifyFailed},
 		{"same bytes sibling member", func(b *BinaryBundle) { b.Boot.Member, b.Entries[0].Name = "other.efi", "other.efi" }, e.CodeVerifyFailed},
 		{"ambiguous member", func(b *BinaryBundle) { b.Entries = append(b.Entries, b.Entries[0]) }, e.CodeVerifyFailed},
@@ -128,8 +129,26 @@ func TestBinaryBootV2CanonicalBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"arch":"amd64","boot":{"member":"qcow-imager.efi","profile":"test-profile-v1"},"entries":[{"installPath":"/efi/qcow-imager.efi","mode":420,"name":"qcow-imager.efi","sha256":"` + digestBytes([]byte("synthetic bytes")) + `","size":15}],"os":"linux","purpose":"imager-amd64","schemaVersion":"nvkr.dev/binary-bundle/v2"}`
+	want := `{"arch":"amd64","boot":{"inspection":"pe-uki-v1","member":"qcow-imager.efi","profile":"test-profile-v1"},"entries":[{"installPath":"/efi/qcow-imager.efi","mode":420,"name":"qcow-imager.efi","sha256":"` + digestBytes([]byte("synthetic bytes")) + `","size":15}],"os":"linux","purpose":"imager-amd64","schemaVersion":"nvkr.dev/binary-bundle/v2"}`
 	if string(raw) != want {
 		t.Fatal("v2 original member/profile wire bytes changed")
 	}
+}
+
+func TestBinaryBootLegacyBindingIsNotInspected(t *testing.T) {
+	bundle := bootBundleDescription()
+	bundle.Boot.Inspection = ""
+	// Legacy metadata remains readable for diagnostics; selected consumption
+	// must refuse it unless this is the explicitly test-only mock binary.
+	if err := bundle.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := bundle.BootMember(definition.BootImager{Output: "imager-amd64", Member: "qcow-imager.efi", Platform: "linux/amd64", Profile: "test-profile-v1"})
+	if mockBootBinding {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	assertRegistryCode(t, err, e.CodeEngineCapability)
 }

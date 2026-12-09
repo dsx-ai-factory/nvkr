@@ -78,6 +78,9 @@ signing; selective extraction
 does not issue a replacement signature. `delivery.BuildImagerBundle` supplies the capture/inspection/package
 boundary; ordinary `BuildBinaryBundle` refuses boot bindings in production. The existing
 `nvkrbootmock` test-only build can still synthesize bindings and establishes no inspection claim.
+Successful inspection writes `inspection: pe-uki-v1` into the original signed v2 boot metadata.
+Selected boot consumption rejects an absent or unknown inspection marker; legacy uninspected
+metadata remains readable for diagnostics. A caller's marker cannot replace inspection.
 The boundary has synthetic structural tests for both architectures, malformed sections and post-inspection
 pathname substitution. It checks the [PE header](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 and a single-profile [UKI layout](https://uapi-group.org/specifications/specs/unified_kernel_image/), requiring

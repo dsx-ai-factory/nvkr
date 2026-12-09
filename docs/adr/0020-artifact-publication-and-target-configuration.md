@@ -462,6 +462,13 @@ NVKE owns CRD compatibility, iPXE/template conventions and downstream registrati
 profile/source admission remains with [#516](https://github.com/dsx-ai-factory/nvkr/issues/516) after mkosi
 step 3 and [NVKE #2365](https://github.com/dsx-ai-factory/nvke/issues/2365), followed by recorded amd64/arm64
 boot evidence. [#517](https://github.com/dsx-ai-factory/nvkr/issues/517) remains open for those integrations.
+The delivery constructor records `inspection: pe-uki-v1` in the original binary-bundle v2 boot
+metadata only after checking the same captured bytes it packages: bounded PE/UKI layout, executable
+stub, kernel architecture magic and an initrd. Selected boot consumption requires that marker;
+legacy uninspected metadata remains readable only as a description. The marker is a producer claim
+authenticated with the original subject, not a caller-issued receipt, firmware trust, profile
+compatibility or boot evidence. The existing `nvkrbootmock` test-only binary permits uninspected
+synthetic bindings without adding the marker; production binaries do not.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 

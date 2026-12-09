@@ -83,6 +83,9 @@ func buildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 		InventoryDigest: request.InventoryDigest, Entries: make([]BinaryEntry, 0, len(files))}
 	if request.Boot != nil {
 		bundle.SchemaVersion, bundle.Boot = BinaryBootSchemaVersion, request.Boot.clone()
+		// Caller descriptions cannot assert that inspection happened. Only the
+		// package-owned capture inspector can issue the marker below.
+		bundle.Boot.Inspection = ""
 	}
 	for index, input := range files {
 		if index > 0 && files[index-1].Name == input.Name {
@@ -105,6 +108,9 @@ func buildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 		}
 		bundle.Entries = append(bundle.Entries, BinaryEntry{Name: input.Name, InstallPath: input.InstallPath,
 			Mode: input.Mode, SHA256: held.Digest(), Size: held.Size()})
+	}
+	if bundle.Boot != nil && inspect != nil {
+		bundle.Boot.Inspection = ImagerInspectionVersion
 	}
 	if err := bundle.Validate(); err != nil {
 		return Result{}, err

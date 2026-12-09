@@ -81,7 +81,7 @@ func TestBuildImagerBundleChecksCapturedArchitectureAndLayout(t *testing.T) {
 						t.Fatal(err)
 					}
 					bundle, checked, err := InspectBinaryBundle(t.Context(), out)
-					if err != nil || checked != result {
+					if err != nil || checked != result || bundle.Boot == nil || bundle.Boot.Inspection != ImagerInspectionVersion {
 						t.Fatalf("bundle inspection = %+v, %v", checked, err)
 					}
 					entry, err := bundle.BootMember(definition.BootImager{Output: "imager-" + arch, Member: "qcow-imager.efi", Platform: "linux/" + arch, Profile: "synthetic-test-v1"})
@@ -272,10 +272,16 @@ func TestBinaryBundleBootRequiresImagerConstructor(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := filepath.Join(t.TempDir(), "bundle")
-			_, err := BuildBinaryBundle(t.Context(), out, imagerRequest(input, "amd64"))
+			request := imagerRequest(input, "amd64")
+			request.Boot.Inspection = ImagerInspectionVersion
+			_, err := BuildBinaryBundle(t.Context(), out, request)
 			if mockBootBinding {
 				if err != nil {
 					t.Fatal(err)
+				}
+				bundle, _, err := InspectBinaryBundle(t.Context(), out)
+				if err != nil || bundle.Boot == nil || bundle.Boot.Inspection != "" {
+					t.Fatalf("mock accepted caller inspection claim: %+v, %v", bundle.Boot, err)
 				}
 				return
 			}
