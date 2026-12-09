@@ -38,13 +38,15 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 		t.Fatal("toolchain-only recording must not mask a failed or skipped toolchain build")
 	}
 	image := "sha256:" + strings.Repeat("a", 64)
-	foreign := "sha256:" + strings.Repeat("c", 64)
+	archive := "sha256:" + strings.Repeat("b", 64)
+	manifest := "sha256:" + strings.Repeat("c", 64)
+	foreign := "sha256:" + strings.Repeat("d", 64)
 	planDigest := "sha256:" + strings.Repeat("e", 64)
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			plan, buildDigest, component := committedDiskRuntimePlan(t, arch)
-			observation := `{"schemaVersion":"nvkr.dev/factory-local-run/v1","planDigest":"` + planDigest + `","workspace":".nvkr/runs/gha-` + arch + `-fixture","diskRuntimeImages":{"disk":{"buildDigest":"` + buildDigest + `","component":"` + component + `","platform":"linux/` + arch + `","archiveDigest":"` + foreign + `","manifestDigest":"` + foreign + `","localImageDigest":"` + image + `","configDigest":"` + image + `"}}}`
-			containerdObservation := strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+foreign+`"`, 1)
+			observation := `{"schemaVersion":"nvkr.dev/factory-local-run/v1","planDigest":"` + planDigest + `","workspace":".nvkr/runs/gha-` + arch + `-fixture","diskRuntimeImages":{"disk":{"buildDigest":"` + buildDigest + `","component":"` + component + `","platform":"linux/` + arch + `","archiveDigest":"` + archive + `","manifestDigest":"` + manifest + `","localImageDigest":"` + image + `","configDigest":"` + image + `"}}}`
+			containerdObservation := strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+manifest+`"`, 1)
 			var duplicate struct {
 				Builds []json.RawMessage `json:"builds"`
 			}
@@ -65,7 +67,8 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "failure before disk result", outcome: "failure", plan: plan, wantOutput: "No disk runtime observation"},
 				{name: "failure after disk result", outcome: "failure", plan: plan, observation: observation, image: image, wantImage: true},
 				{name: "successful lifecycle retains observed ID", outcome: "success", plan: plan, observation: observation, image: image, wantImage: true},
-				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: containerdObservation, image: foreign, address: foreign, wantImage: true},
+				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: containerdObservation, image: manifest, address: manifest, wantImage: true},
+				{name: "archive-only local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+archive+`"`, 1), image: archive, address: archive, wantError: true, wantOutput: "Disk runtime observation must match the exact Plan selection"},
 				{name: "unbound local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"sha256:`+strings.Repeat("d", 64)+`"`, 1), wantError: true},
 				{name: "missing local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`",`, "", 1), wantError: true},
 				{name: "foreign Plan identity with same runtime selection", outcome: "success", plan: plan, observation: strings.Replace(observation, planDigest, foreign, 1), wantError: true},
@@ -80,7 +83,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "foreign output", outcome: "success", plan: plan, observation: strings.Replace(observation, `"disk":`, `"foreign":`, 1), wantError: true},
 				{name: "foreign attempt", outcome: "success", plan: plan, observation: strings.Replace(observation, "-fixture", "-other", 1), wantError: true},
 				{name: "foreign runtime platform", outcome: "success", plan: plan, observation: strings.Replace(observation, "linux/"+arch, "linux/s390x", 1), wantError: true},
-				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(containerdObservation, `"configDigest":"`+image+`"`, `"configDigest":"mutable:tag"`, 1), image: foreign, address: foreign, wantError: true},
+				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(containerdObservation, `"configDigest":"`+image+`"`, `"configDigest":"mutable:tag"`, 1), image: manifest, address: manifest, wantError: true},
 				{name: "mismatched Docker image", outcome: "failure", plan: plan, observation: observation, image: foreign, wantError: true, wantOutput: "Docker image does not match"},
 				{name: "missing Docker image", outcome: "failure", plan: plan, observation: observation, missingImage: true, wantError: true, wantOutput: "runtime image is not available locally"},
 			} {

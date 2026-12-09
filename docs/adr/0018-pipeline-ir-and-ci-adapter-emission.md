@@ -686,8 +686,9 @@ If the catalog selects a private pin set, existing catalog-source credentials re
 final catalog-recompilation step; they are not passed to recovery or disk execution.
 The pool's configured scratch capacity is not a provider reservation or an observed finalizer capacity proof.
 Maintained disk jobs build and load their selected Packer runtime in the same Run. Any separately selected
-private execution image reads only the Environment-declared private roots with its independently declared
-reader; its temporary read-only credential remains outside producer execution. This mode does not use publication configuration
+private execution image is pulled by image preparation, which reads only the Environment-declared private
+roots with the independently declared reader. Its temporary read-only credential remains outside producer
+execution. This build-only diagnostic mode does not use publication configuration
 as a surrogate for build credentials. Real native FDE execution is acceptance evidence recorded separately.
 
 The operator must provision ephemeral single-job runners and restrict pool access to reviewed workflows and

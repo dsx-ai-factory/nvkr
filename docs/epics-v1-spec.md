@@ -18,7 +18,9 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   or installed composition; the NVKE OS image build team owns embedded software correctness and runtime validation.
 - V1 production acceptance retains its AMD64-only product floor. NVKE requires producer provenance; M3 adds
   authenticated build/evidence checks while preserving the selected disk-evidence scope. Maintained disks add
-  producer-reported guest inventory before shutdown; provenance-only evidence remains a fallback.
+  producer-reported guest inventory before shutdown. The evidence mode is selected before execution;
+  an omitted selection defaults to provenance-only evidence. Guest-inventory collection failures or
+  missing or malformed reports fail the Run rather than switching to the provenance-only fallback.
   Independent final-disk inspection and material reconciliation remain deferred; scope approval is not organizational ADR ratification.
   ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.

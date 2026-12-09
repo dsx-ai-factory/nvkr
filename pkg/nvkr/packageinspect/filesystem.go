@@ -117,8 +117,11 @@ const maxFilesystemMembers = 200000
 
 // Validate Debian data exports without retaining a second inventory or hashing
 // every member. Only the package reader may pair empty data with its metadata.
-func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int64, maxHeaders int) (int, error) {
-	if ctx == nil || file == nil || maxBytes <= 0 || maxHeaders <= 0 {
+// maxMembers counts decoded members returned by tar.Reader.Next, including
+// directories. Per-file PAX headers are consumed by Next; maxBytes separately
+// bounds the physical archive, including those extension headers.
+func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int64, maxMembers int) (int, error) {
+	if ctx == nil || file == nil || maxBytes <= 0 || maxMembers <= 0 {
 		return 0, e.New(e.CodeEngineCapability, "filesystem inventory requires context, archive and byte/member budgets")
 	}
 	info, err := file.Stat()
@@ -128,7 +131,7 @@ func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int6
 	reader := tar.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(io.NewSectionReader(file, 0, info.Size()))})
 	seen := make(map[string]bool)
 	remaining := maxBytes
-	headers := 0
+	members := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return 0, e.Wrap(e.CodeTimeout, err, "filesystem inventory canceled")
@@ -148,8 +151,8 @@ func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int6
 			return 0, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its logical byte budget")
 		}
 		remaining -= header.Size
-		headers++
-		if headers > maxHeaders {
+		members++
+		if members > maxMembers {
 			return 0, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its member budget")
 		}
 		filename := strings.TrimPrefix(header.Name, "./")

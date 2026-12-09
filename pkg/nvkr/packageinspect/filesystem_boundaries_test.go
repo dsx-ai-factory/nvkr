@@ -81,10 +81,11 @@ func TestFilesystemMemberBoundaries(t *testing.T) {
 	}
 }
 
-func TestFilesystemHeaderBudget(t *testing.T) {
+func TestFilesystemDecodedMemberBudget(t *testing.T) {
 	file := tar.Header{Name: "file", Typeflag: tar.TypeReg}
 	other := tar.Header{Name: "other", Typeflag: tar.TypeReg}
 	dir := tar.Header{Name: "directory/", Typeflag: tar.TypeDir}
+	pax := tar.Header{Name: "pax-file", Typeflag: tar.TypeReg, Format: tar.FormatPAX, PAXRecords: map[string]string{"NVKR.fixture": "decoded-member"}}
 	for _, tc := range []struct {
 		name    string
 		headers []tar.Header
@@ -97,6 +98,8 @@ func TestFilesystemHeaderBudget(t *testing.T) {
 		{"file then directory at limit", []tar.Header{file, dir}, 1, ""},
 		{"directory then files exceed limit", []tar.Header{dir, file, other}, 0, e.CodeEngineCapability},
 		{"files then directory exceed limit", []tar.Header{file, other, dir}, 0, e.CodeEngineCapability},
+		{"PAX member and directory at limit", []tar.Header{pax, dir}, 1, ""},
+		{"PAX member and directory exceed limit", []tar.Header{pax, dir, other}, 0, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "archive.tar")
