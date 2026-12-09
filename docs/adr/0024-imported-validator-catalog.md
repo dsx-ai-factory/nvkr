@@ -1,6 +1,7 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
-- **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
+- **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
+  acceptance stage 2) are proposed and outside that acceptance.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations and the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare; the earlier provisional slice is
@@ -44,7 +45,8 @@ executor, `container-command/v1`, admits each registration's:
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
-| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input) or `${inputs.<role>.version}` (the producer's expected version) |
+| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the producer's expected version) or `${parameters.<name>}` (a run-scoped value) |
+| Parameters | The names of the run-scoped values the commands read, each with an optional default (§3) |
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
 | Credential and network requirements | Logical credentials and their delivery; destinations and ports, declared separately for acquisition and test |
@@ -54,11 +56,12 @@ Isolation is executor-owned: the schema has no fields for mounts, devices, privi
 host paths, so a registration cannot weaken it. The baseline is the `container-command/v1` executor's isolated
 command (non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
 inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
-`acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}`; each
-reference is replaced with the bound input's text before the container starts, without shell evaluation, and any
-other `${` text fails loading. Optional fields are added to `v1` once the executor can enforce or apply them:
-`results`, which names a result interpreter, exists now; credential and network fields come later, and until
-then suites needing them cannot be registered. An older reader refuses such a field as
+`acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}` and
+`${parameters.<declared name>}`. Each reference is replaced in one pass with the bound text before the container
+starts, without shell evaluation, so substituted text is never expanded again; any other `${` text fails loading.
+Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
+interpreter, exists now, then `parameters`; credential and network fields come later, and until then suites
+needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
 ### 2. Discover registrations by repository, suite group and suite
@@ -69,8 +72,8 @@ shipped catalog by default; `--validator-catalog <dir>` selects a complete repla
 and `--data` keeps its producer-catalog meaning. Loading is strict and bounded: any unexpected entry, symlink,
 duplicate ID, unknown field or invalid document fails the whole catalog, even when unselected. Readers dispatch
 on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys and
-multi-document streams. A registration has at most 64 input roles, platforms and capabilities, and at most 256
-command arguments and environment bindings.
+multi-document streams. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
+most 256 command arguments and environment bindings.
 
 ```yaml
 apiVersion: nvkr.dev/validator-registration/v1
@@ -115,6 +118,42 @@ composite Runs stay deferred under ADR-26.
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
   --test-env local nvke/nvkectl/contract
 ```
+
+A suite may also read run-scoped parameters: values only the suite interprets, such as how far an end-to-end run
+goes, the Kubernetes version it installs or the OS image it boots. Its registration declares each name its
+commands read, with an optional default, and `--parameters <name>=<value>`, repeatable, supplies the values for
+one invocation. NVKE's site controller suite, for example, reads these as environment variables of its
+qualification script and assembles its own `-e2e.versions` from them and the bound versions:
+
+```yaml
+parameters:
+  stage: {default: full}
+  dryRun: {default: "false"}
+  kube: {}
+  osImageAmd64Url: {}
+  osImageBootloaderAmd64Url: {}
+environment:
+  SITE_STAGE: ${parameters.stage}
+  DRY_RUN: ${parameters.dryRun}
+  KUBERNETES_VERSION: ${parameters.kube}
+  OS_IMAGE_AMD64: ${parameters.osImageAmd64Url}
+  OS_IMAGE_BOOTLOADER_AMD64: ${parameters.osImageBootloaderAmd64Url}
+  SITE_NVKE_CONTROLLER_VERSION: ${inputs.controller.version}
+  CLI_VERSION: ${inputs.cli.version}
+```
+
+```sh
+nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parameters kube=1.36 \
+  --parameters osImageAmd64Url="$URL" --parameters osImageBootloaderAmd64Url="$LOADER_URL" nvke/e2e/site
+```
+
+A flag splits at its first `=`, so a value may contain `=` and commas. A name is a lowercase letter followed by
+at most 62 letters and digits. A name no selected suite declares, a name given twice, a value with a NUL byte or
+over 4 KiB, and a declared name with neither a value nor a default are refused before any build, because a
+misspelled name would otherwise run the suite on its default without notice. Each selected suite receives only
+the names it declares and applies its own defaults. NVKR does not interpret a value: the suite owns its meaning
+and validation, so NVKR neither fetches nor checks a URL it passes. Parameters are not credentials, which reach a
+suite only through its TestEnvironment's credential bindings (§5).
 
 ### 4. Derive the test origin from the artifact's build source
 
@@ -173,10 +212,10 @@ Four records carry an invocation from input to result:
 
 | Record | Contents |
 |---|---|
-| ValidationRequest | Selections, catalog, input mode, TestEnvironment |
+| ValidationRequest | Selections, catalog, input mode, TestEnvironment, parameter values |
 | PreparedValidation | Ordered suites, admitted registrations and their file digests, the admitted TestEnvironment, build inputs or Run locator (frozen) |
 | BoundValidation | Completed Run identity, exact artifact bindings, resolved test origins |
-| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, test origin, image, reports, timing and cleanup |
+| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, parameter values each suite received, test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
@@ -205,8 +244,8 @@ no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
 
 ### 8. Keep Build identity unchanged
 
-Registration and TestEnvironment edits never change Build Digests or a Plan. Results are not reused because
-Build Digests match. Raw SHA-256 records exact file integrity only; no new digest family or receipt is added.
+Registration and TestEnvironment edits and parameter values never change Build Digests or a Plan. Results are
+not reused because Build Digests match. Raw SHA-256 records exact file integrity only; no new digest family or receipt is added.
 
 ### 9. Migrate in stages
 
@@ -218,8 +257,8 @@ declared the CLI result interpreter, the index, `nvkr.dev/validator/v1` entries,
 reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
-Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`; unknown
-selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output
+Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, and a
+refused parameter is `usage`; unknown selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output
 whose format differs from the registration, `engine-capability`; missing or ambiguous outputs and subjects and
 producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source acquisition `fetch-failed`; a
 failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation `timeout`.
@@ -255,6 +294,8 @@ pass, which is why completeness stays unknown.
 | Group by deployment, conformance or performance | Reject: repository and suite group are the navigation keys |
 | Copy AICR's schema and Job runtime | Reject: no artifact roles; imposes cluster execution on CLI checks |
 | Copy upstream tests into NVKR | Reject: duplicates assertion ownership |
+| Parameters without a declaration | Reject: a misspelled name would run the suite on its default without notice |
+| A type or pattern for each parameter | Reject: the suite owns its values' meaning; NVKR bounds, records and substitutes them without a shell |
 
 ## Acceptance and follow-ups
 
@@ -265,7 +306,9 @@ Each stage has its own acceptance.
    broken or wrong-version executable, changed bytes, unknown or ambiguous output, incomplete Run, missing
    entrypoint, unsupported capability, timeout and signals.
 2. **Multiple inputs and a cluster:** enforced test-phase access confined to the suite's own kind cluster, then
-   one suite consuming two named inputs with teardown after failure, timeout and cancellation.
+   one suite consuming two named inputs and run-scoped parameters with teardown after failure, timeout and
+   cancellation. Parameter negatives include an undeclared, repeated, oversized or missing name, and a value
+   containing `${` reaching the suite unexpanded.
 3. **CI:** hosted Run capture first, then the same registrations on generator-owned workflows.
 4. **Hardware:** a supported provider integration with resource ownership and cleanup.
 
