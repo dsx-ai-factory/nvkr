@@ -115,7 +115,7 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					want = e.CodeEngineCapability
 				case "stalled git":
 					original := sourceFetchAttemptTimeout
-					sourceFetchAttemptTimeout = 500 * time.Millisecond
+					sourceFetchAttemptTimeout = 2 * time.Second
 					t.Cleanup(func() { sourceFetchAttemptTimeout = original })
 					tools := t.TempDir()
 					stalledPID = filepath.Join(tools, "pid")
@@ -145,6 +145,11 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					want = e.CodeTimeout
 				}
 				for range 2 {
+					if stalledPID != "" {
+						if err := os.Remove(stalledPID); err != nil && !os.IsNotExist(err) {
+							t.Fatal(err)
+						}
+					}
 					after, err := materializeSource(build, opts)
 					if stalledParent != nil {
 						if stalledParent.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
@@ -186,7 +191,8 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 						t.Fatalf("build modified shared seed metadata: %v", err)
 					}
 				}
-				if scenario == "cached" && strings.Count(progress.String(), "source preparation complete in ") != 2 {
+				if scenario == "cached" && (strings.Count(progress.String(), "source preparation complete in ") != 2 ||
+					strings.Count(progress.String(), "reused the run's exact verified private snapshot") != 1) {
 					t.Fatalf("each materialization must report its total, including cache reuse: %s", progress.String())
 				}
 			})

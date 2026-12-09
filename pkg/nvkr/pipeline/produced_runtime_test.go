@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -260,7 +262,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "oversized stderr", "nonprintable stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
+	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "fallback canceled", "oversized stderr", "nonprintable stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -317,6 +319,9 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 			if change == "load failure" {
 				loadFailure = fmt.Sprintf("if tar -tf %q | grep -qx manifest.json; then printf 'DOCKER-FALLBACK-STDERR\\n' >&2; else printf 'OCI-LOAD-STDERR\\n' >&2; fi; exit 17", filepath.Join(dir, "loaded"))
 			}
+			if change == "fallback canceled" {
+				loadFailure = fmt.Sprintf("if tar -tf %q | grep -qx manifest.json; then : > %q; exec /bin/sleep 30; fi; printf 'OCI-LOAD-STDERR\\n' >&2; exit 17", filepath.Join(dir, "loaded"), filepath.Join(dir, "fallback-started"))
+			}
 			if change == "oversized stderr" {
 				loadFailure = "head -c 1048577 /dev/zero | tr '\\000' x >&2; exit 17"
 			}
@@ -334,6 +339,39 @@ run|create) exit 0;;
 esac
 `, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), loadFailure, filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
+			if change == "fallback canceled" {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				done := make(chan struct{})
+				var prepared *PreparedImage
+				var prepareErr error
+				go func() {
+					defer close(done)
+					prepared, prepareErr = receipt.prepare(ctx, binary, digest, node.Component, node.Platform)
+				}()
+				defer func() { cancel(); <-done }()
+				ticker := time.NewTicker(time.Millisecond)
+				defer ticker.Stop()
+				for {
+					if _, err := os.Stat(filepath.Join(dir, "fallback-started")); err == nil {
+						break
+					} else if !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					select {
+					case <-done:
+						t.Fatalf("load returned before fallback started: %v", prepareErr)
+					case <-ctx.Done():
+						t.Fatal("fallback did not start before the test deadline")
+					case <-ticker.C:
+					}
+				}
+				cancel()
+				<-done
+				if prepared != nil || code(prepareErr) != e.CodeTimeout || !errors.Is(prepareErr, context.Canceled) {
+					t.Fatalf("canceled fallback issued a receipt or lost cancellation: %v, %v", prepared, prepareErr)
+				}
+				return
+			}
 			if change == "unsupported runtime" {
 				unsupported := filepath.Join(dir, "unsupported")
 				if err := os.Rename(binary, unsupported); err != nil {
