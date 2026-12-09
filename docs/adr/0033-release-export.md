@@ -5,7 +5,8 @@
   validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
   unexported lifecycle signing call and local-file signature verification. The hosted release job (#6),
   registry push (#8) and registry discovery are not implemented.
-- **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers; opt-in
+- **Acceptance-test maturity:** Contract-tested only, including the root and bootstrap forms of NVKE's
+  proposed InstallManifest schema against its example and an export fixture. Tests use fake runners and verifiers; opt-in
   pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
   hosted keyless signing or end-to-end export acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
@@ -125,8 +126,11 @@ The consumer publishes the spec and the schema in its own repository and declare
 `registry.yaml`. Catalog pin and bump resolve each file at its source's pinned commit and record an
 `export-file/v1` entry in `pins.lock.yaml` (ADR-22). The schema declares its dialect in `$schema`; the lock
 has no dialect field. The schema may be JSON or YAML. Compilation admits only JSON Schema 2020-12 in v1.
-YAML schemas use the same strict, bounded decoder as export specs: duplicate keys, anchors, aliases,
-merge keys, custom tags, non-string keys and extra documents are refused before conversion to JSON.
+Documents beginning with `{` after whitespace must be strict JSON; a UTF-8 BOM is refused. YAML schemas
+use the same strict decoder as export specs, with a maximum depth of 64 and 65,536 nodes. Duplicate keys,
+anchors, aliases, merge keys, custom tags, non-string keys and extra documents are refused before conversion
+to JSON. YAML numbers must use JSON decimal syntax; plain strings recognized as numbers by Go's float
+parser must be quoted. JSON and YAML schemas are limited to 4 MiB.
 The pin covers the exact source bytes before decoding. Schema resolution is offline, and a remote `$ref`
 is refused. NVKE publishing a pinnable schema is a dependency for acceptance.
 

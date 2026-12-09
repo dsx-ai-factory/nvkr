@@ -10,13 +10,29 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/documentpath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 const nvkeContract = "nvke/v1alpha1/"
+const nvkeSchemaDigest = "sha256:77fe13446d2ec623226ab3f2d931743b596a9be639e0e6c016954180cf590803"
+const nvkeExampleDigest = "sha256:f3098e17a44179260ff2bff26a5a0a7d601d685420b349d767df7ba8e9b4ad3d"
+
+func TestNVKEVendoredBytes(t *testing.T) {
+	for _, tc := range []struct{ name, digest string }{
+		{"install-manifest.schema.yaml", nvkeSchemaDigest},
+		{"install-manifest.yaml", nvkeExampleDigest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sumOf(readFile(t, nvkeContract+tc.name)); got != tc.digest {
+				t.Fatalf("digest = %s, want %s", got, tc.digest)
+			}
+		})
+	}
+}
 
 func TestReleaseExportNVKEInstallManifest(t *testing.T) {
 	raw := readFile(t, nvkeContract+"install-manifest.schema.yaml")
-	source := SchemaRef{Pin: "nvke-install-schema", SHA256: sumOf(raw)}
+	source := SchemaRef{Pin: "nvke-install-schema", SHA256: nvkeSchemaDigest}
 	schema, err := CompileSchema(raw, source)
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +105,47 @@ func TestReleaseExportNVKEInstallManifest(t *testing.T) {
 	}
 }
 
+func TestNVKEBootstrapSchema(t *testing.T) {
+	raw := readFile(t, nvkeContract+"install-manifest.schema.yaml")
+	document, err := decodeSchemaDocument(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(&denyLoader{})
+	if err := compiler.AddResource(schemaResourceURL, document); err != nil {
+		t.Fatal(err)
+	}
+	bootstrap, err := compiler.Compile(schemaResourceURL + "#bootstrap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := string(readFile(t, nvkeContract+"nvke-install.golden.yaml"))
+	for _, tc := range []struct {
+		name, document string
+		valid          bool
+	}{
+		{"upstream example", string(readFile(t, nvkeContract+"install-manifest.yaml")), true},
+		{"filled golden", golden, true},
+		{"null literal", strings.Replace(golden, "value: 250m", "value: null", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node, err := documentpath.Decode([]byte(tc.document))
+			if err != nil {
+				t.Fatal(err)
+			}
+			instance, err := project(node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = bootstrap.Validate(instance)
+			if (err == nil) != tc.valid {
+				t.Fatalf("bootstrap validation = %v; valid = %t", err, tc.valid)
+			}
+		})
+	}
+}
+
 func TestReleaseExportYAMLSchema(t *testing.T) {
 	const head = "$schema: " + testDialect + "\n"
 	for _, tc := range []struct {
@@ -98,6 +155,12 @@ func TestReleaseExportYAMLSchema(t *testing.T) {
 		{"valid", "type: object\n", ""},
 		{"same document reference", "$defs:\n  text: {type: string}\nproperties:\n  name: {$ref: '#/$defs/text'}\n", ""},
 		{"JSON projection", "const: {count: 2, fraction: 0.5, enabled: true, optional: null}\n", ""},
+		{"octal", "maxLength: 010\n", e.CodeInvalidCatalog},
+		{"binary", "const: 0b11\n", e.CodeInvalidCatalog},
+		{"underscores", "const: 1_000\n", e.CodeInvalidCatalog},
+		{"overflow string", "const: 1e400\n", e.CodeInvalidCatalog},
+		{"quoted number string", "const: '1e400'\n", ""},
+		{"decimal number", "const: 1.5\n", ""},
 		{"malformed", "properties: [\n", e.CodeInvalidCatalog},
 		{"duplicate key", "type: object\ntype: string\n", e.CodeInvalidCatalog},
 		{"nested duplicate key", "properties:\n  name: {type: string, type: number}\n", e.CodeInvalidCatalog},

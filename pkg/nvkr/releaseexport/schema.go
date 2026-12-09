@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/internal/documentpath"
@@ -19,6 +20,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -112,13 +114,17 @@ func CompileSchema(raw []byte, source SchemaRef) (*Schema, error) {
 // bounded, strict decoder and exact JSON projection as export templates; neither
 // duplicate keys nor YAML references can disappear during conversion.
 func decodeSchemaDocument(raw []byte) (any, error) {
-	if json.Valid(raw) {
+	trimmed := bytes.TrimSpace(raw)
+	if json.Valid(raw) || bytes.HasPrefix(trimmed, []byte("{")) || bytes.HasPrefix(trimmed, []byte("\xef\xbb\xbf")) {
 		if err := canonical.ValidateJSONDocument(raw); err != nil {
 			return nil, err
 		}
 	} else {
 		node, err := documentpath.Decode(raw)
 		if err != nil {
+			return nil, err
+		}
+		if err := validateSchemaNumbers(node); err != nil {
 			return nil, err
 		}
 		value, err := project(node)
@@ -131,6 +137,32 @@ func decodeSchemaDocument(raw []byte) (any, error) {
 		}
 	}
 	return jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+}
+
+// validateSchemaNumbers rejects YAML number spellings with different JSON
+// meanings and plain strings that Go's numeric parser recognizes as numbers.
+func validateSchemaNumbers(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		switch node.Tag {
+		case "!!int", "!!float":
+			if !json.Valid([]byte(node.Value)) {
+				return e.New(e.CodeInvalidCatalog, "schema number %q must use JSON decimal syntax", node.Value)
+			}
+		case "!!str":
+			if node.Style == 0 {
+				_, err := strconv.ParseFloat(node.Value, 64)
+				if err == nil || errors.Is(err, strconv.ErrRange) {
+					return e.New(e.CodeInvalidCatalog, "schema string %q looks like a number; quote it", node.Value)
+				}
+			}
+		}
+	}
+	for _, child := range node.Content {
+		if err := validateSchemaNumbers(child); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refuseExternalRefs checks dialect declarations and references in every branch.
