@@ -673,7 +673,7 @@
         "bash",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-installer-sources/build@0d531d2f41f5.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-installer-sources/build@2f32fc2add3e.sh"
         }
       ],
       "builderType": "oci-hermetic",

@@ -37,7 +37,7 @@ The scheduled `catalog refresh` workflow retains its existing selected-source be
 
 The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
 Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
-and module CLI consumers. The separately pinned local-site Helm and NKTP sources remain outside this family. All selected roots must have identical repository,
+and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
