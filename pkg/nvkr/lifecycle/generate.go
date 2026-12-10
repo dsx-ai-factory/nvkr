@@ -170,6 +170,9 @@ func generationExportOptions(ctx context.Context, definitionPath, environmentPat
 	if err != nil {
 		return factory.CompileOptions{}, err
 	}
+	if err := environment.ValidateQualificationResults(engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
 	if err := environment.ValidateGitHubCarrier(engine); err != nil {
 		return factory.CompileOptions{}, err
 	}

@@ -727,14 +727,19 @@ writes none. Use a fresh, attempt-specific path, as the generated job does; a ca
 compare the record's qualifier Run ID and attempt before treating it as the current attempt's record. The
 generated job uploads the record as
 `nvkr-qualification-outcome-<run>-<attempt>`, kept seven days, for any result except a canceled job, and exports
-`outcome-written`. The upload is best effort: its failure never fails the job, and `outcome-written` reports only
+`outcome-attempt` and `outcome-written` from one report step. The upload is best effort: its failure never fails the job, and `outcome-written` reports only
 that the command wrote the file. No record exists for an attempt that ends before the command runs (such as a
 failed setup step or an empty source credential), that the command refuses before qualification, whose
 command times out before writing it (a caller's work deadline, or the runner stopping the step at its
 timeout), or whose record cannot be written; `outcome-written` is then `false`. A canceled job writes none
 either, and its `outcome-written` is empty because the presence step does not run. An outcome is a
 description: it grants no qualification, manifest or release authority. The `nvkr-results-publish` helper
-publishes outcomes to the results index of ADR-31, but no generated job runs it yet.
+publishes outcomes to the results index of [ADR-31](adr/0031-qualification-results-index.md).
+The production Environment's optional `qualificationResults` declaration generates a separate
+`publish-results` job in the dedicated `nvkr-results` GitHub Environment. It selects every recorded
+attempt, retains any built errored outcome before store authentication, then publishes with short-lived OIDC.
+A publish failure fails the workflow without changing the qualification verdict. The job and declaration
+are contract-tested; there is no real publish run yet. ADR-31 owns the secret references and onboarding.
 
 Add `--qualification-policy qualification.yaml` to the normal `run generate` invocation to generate the
 qualifier and its native smoke worker alongside the producer. The worker is a generated reusable GitHub

@@ -17,6 +17,11 @@ pins:
     sourceDateEpoch: 1792708538
     tag: v1.15.0
     treeHash: b9c85948e417d42d7529d2306f1b80db61c629ae
+  results-auth:
+    commit: 7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+    sourceDateEpoch: 1756407100
+    tag: v3.0.0
+    treeHash: ece40691ea64742d2101d601614149f4f6c65356
   setup-go:
     commit: b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
     sourceDateEpoch: 1784170069

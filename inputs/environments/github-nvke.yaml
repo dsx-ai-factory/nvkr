@@ -6,6 +6,11 @@ kind: Environment
 metadata:
   description: Signed NVKE composite candidate publication in its own partitioned workflow and registry namespace. Native disks retain build provenance; deep inspection and material reconciliation remain deferred.
   name: nvke-github
+qualificationResults:
+  githubEnvironment: nvkr-results
+  bucketRef: github:NVKR_RESULTS_BUCKET
+  workloadIdentityProviderRef: github:NVKR_RESULTS_IDENTITY_PROVIDER
+  serviceAccountRef: github:NVKR_RESULTS_SERVICE_ACCOUNT
 githubBundle: nvke
 githubExecutionPartitions: true
 githubARC: native-kvm-v1

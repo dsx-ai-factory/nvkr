@@ -136,9 +136,9 @@ test, signing or qualification capability.
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
 
 [ADR-31: Qualification results index](adr/0031-qualification-results-index.md) publishes each production
-qualification attempt, failures included, as an unsigned outcome and a TestGrid build. The selection, projection
-and separate publisher helper are implemented and contract-tested only; the generated publish job is not
-implemented, and nothing has been published.
+qualification attempt, failures included, as an unsigned outcome and a TestGrid build. The selection, projection,
+publisher helper, generated publish job and Environment declaration are implemented and contract-tested
+only. There is no real publish run yet.
 
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
 as a list of targets in lane none. It is proposed and not implemented.

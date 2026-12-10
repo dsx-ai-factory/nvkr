@@ -1078,7 +1078,15 @@ independently loaded qualification policy selects the expected signer and policy
 qualification-only. The production qualifier also writes an unsigned qualification outcome with `--out` for
 each attempt it qualifies and uploads it, failed and errored attempts included; it points at the
 evidence and manifest by digest and grants no authority. A separate helper, `nvkr-results-publish`, selects and
-publishes outcomes to the ADR-31 TestGrid results index; no generated job runs it yet. Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
+publishes outcomes to the ADR-31 TestGrid results index. Environment `qualificationResults`, outside artifact
+publication, opts into a generated `publish-results` job that needs `qualify`. It admits the selector's
+producer events and conclusions, passes the original qualify attempt/report, selects every recorded outcome
+and retains any built errored outcome before requesting store credentials. Its dedicated `nvkr-results`
+Environment provides secret references for the bucket and workload identity; permissions are only contents
+read and OIDC minting. Registry credentials stay with qualification. Publish failure makes the
+workflow fail without changing the qualification verdict. Generation and selection have contract coverage;
+there is no real publish run yet, and cloud provisioning and TestGrid consumption remain unproved.
+Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
 incomplete or wrong-signer verdict prevents issuance. The immutable definition/commit tag remains proposed, and the mutable channel tag is
 deferred beyond the MVP.
 

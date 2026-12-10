@@ -53,6 +53,9 @@ func ValidateGenerationEngine(engine string) error {
 // before generation. Local publication has no generated-engine projection.
 func admitGenerationEnvironment(plan *Plan, engine string) error {
 	if plan != nil {
+		if err := plan.Environment.ValidateQualificationResults(engine); err != nil {
+			return err
+		}
 		if err := plan.Environment.ValidateGitHubCarrier(engine); err != nil {
 			return err
 		}
