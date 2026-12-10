@@ -63,6 +63,12 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 			base.Components[name] = producer
 			doc.Outputs[0].Components = []string{name}
 			stack, err := catalog.ApplyStack(base)
+			if scenario == "host package without profile" {
+				if factoryErrorCode(err) != e.CodeInvalidCatalog {
+					t.Fatalf("catalog alone did not refuse undeclared host-package BuildKit: %v", err)
+				}
+				return
+			}
 			var plan *Plan
 			if err == nil {
 				plan, err = Compile(t.Context(), doc, environment, stack, "test")

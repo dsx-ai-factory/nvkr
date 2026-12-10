@@ -26,8 +26,9 @@ func ValidateNestedBuildRequest(profile, component, platform, outputType string)
 	if profile == "" {
 		return nil
 	}
-	if profile != RootlessNestedBuildProfile || outputType != "host-package" ||
-		(platform != "linux/amd64" && platform != "linux/arm64") || component != "qcow-imager-"+platform[len("linux/"):] {
+	nativeImager := (platform == "linux/amd64" && component == "qcow-imager-amd64") ||
+		(platform == "linux/arm64" && component == "qcow-imager-arm64")
+	if profile != RootlessNestedBuildProfile || outputType != "host-package" || !nativeImager {
 		return e.New(e.CodeEngineCapability, "rootless nested-build profile requires a native qcow-imager executable producer")
 	}
 	return nil

@@ -450,7 +450,7 @@ reviewed and bound into Build identity, not policed: a command can configure its
 BuildKit daemon or invoke rootlesskit without this profile. This declarative gate
 does not contain those capabilities.
 
-The profile supports native Linux Docker execution, locally or on an admitted hosted
+The profile is admitted for native Linux Docker execution, locally or on an admitted hosted
 runner. Podman is refused at compilation. Before source fetching, the executor
 authenticates the pinned service on a same-architecture daemon, then probes user,
 mount and network namespaces with networking disabled. The service image may be
