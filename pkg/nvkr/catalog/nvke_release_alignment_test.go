@@ -69,6 +69,8 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 					// The release composer ignores this extra binding. Its source
 					// predates the package, so sysconfig has an independent exact pin.
+					// Remove the exception once the release source includes the package;
+					// track its introduction at https://github.com/dsx-ai-factory/nvkr/pull/812.
 					if directory == "node-images" && name == "nvke-node-sysconfig-source" {
 						tag, commit = "311ece44506be3e38da87596a956dd5f239986eb", "311ece44506be3e38da87596a956dd5f239986eb"
 						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983

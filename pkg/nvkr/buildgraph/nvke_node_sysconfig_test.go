@@ -114,6 +114,7 @@ func TestNVKENodeSysconfigArchive(t *testing.T) {
 			{"wrong architecture", "Package: nvke-node-sysconfig\nArchitecture: " + arch + "\nVersion: 0.1.0\n", false, false},
 			{"wrong version", "Package: nvke-node-sysconfig\nArchitecture: all\nVersion: 9.0.0\n", false, false},
 			{"extra package", "Package: nvke-node-sysconfig\nArchitecture: all\nVersion: 0.1.0\n", true, false},
+			{"symlinked package", "Package: nvke-node-sysconfig\nArchitecture: all\nVersion: 0.1.0\n", false, false},
 			{"missing package", "", false, false},
 		} {
 			t.Run(arch+"/"+tc.name, func(t *testing.T) {
@@ -127,6 +128,9 @@ func TestNVKENodeSysconfigArchive(t *testing.T) {
 				// Substitute only the upstream package builder and control reader.
 				// The catalog's admission and tar commands execute unchanged.
 				builder := "#!/bin/bash\nset -eu\nmkdir -p \"$1\"\nif [ -n \"$FIXTURE_CONTROL\" ]; then printf '%s' \"$FIXTURE_CONTROL\" >\"$1/nvke-node-sysconfig_0.1.0_all.deb\"; fi\nif [ \"$FIXTURE_EXTRA\" = true ]; then touch \"$1/extra.deb\"; fi\n"
+				if tc.name == "symlinked package" {
+					builder += "mv \"$1/nvke-node-sysconfig_0.1.0_all.deb\" \"$FIXTURE_ROOT/package\"\nln -s \"$FIXTURE_ROOT/package\" \"$1/nvke-node-sysconfig_0.1.0_all.deb\"\n"
+				}
 				for path, body := range map[string]string{
 					filepath.Join(packaging, "build-deb.sh"): builder,
 					filepath.Join(root, "bin/dpkg-deb"):      "#!/bin/sh\n[ \"$1\" = --field ] || exit 2\nsed -n \"s/^$3: //p\" \"$2\"\n",
