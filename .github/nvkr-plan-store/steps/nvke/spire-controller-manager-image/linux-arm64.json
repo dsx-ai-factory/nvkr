@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:7b4a4c1229fc0cca304ac02ea00b289ed5c56e45e7f84686f394f0322215f739",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-controller-manager-image"
   ],

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -961,5 +962,39 @@ func TestExportProgressReusesEngineBundle(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReleaseExportLoopbackPushRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name, host      string
+		anonymous, want bool
+	}{
+		{"localhost", "localhost:5000", true, true},
+		{"IPv4 loopback", net.JoinHostPort(net.IPv4(127, 0, 0, 1).String(), "5000"), true, true},
+		{"IPv6 loopback", net.JoinHostPort(net.IPv6loopback.String(), "5000"), true, true},
+		{"authenticated localhost", "localhost:5000", false, false},
+		{"authenticated loopback", net.JoinHostPort(net.IPv4(127, 0, 0, 1).String(), "5000"), false, false},
+		{"non-loopback address", net.JoinHostPort(net.IPv4(192, 0, 2, 1).String(), "5000"), true, false},
+		{"non-loopback name", "registry.example:5000", true, false},
+		{"localhost suffix", "localhost.example:5000", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{
+				RepositoryPrefix: tc.host + "/project", PlainHTTP: true, Anonymous: tc.anonymous,
+			}}
+			if got := releaseExportPushRoute(env); got != tc.want {
+				t.Fatalf("route=%t want=%t", got, tc.want)
+			}
+			push := true
+			got, err := effectiveExportPush([]authored.Export{{Name: "install", Push: &push}}, env)
+			if !tc.want {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				return
+			}
+			if err != nil || !got["install"] {
+				t.Fatalf("push=%v error=%v", got, err)
+			}
+		})
 	}
 }

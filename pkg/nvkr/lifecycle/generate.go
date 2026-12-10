@@ -166,16 +166,19 @@ func freezeRuntimeGeneration(ctx context.Context, plan *factory.Plan, root, defi
 }
 
 func generationExportOptions(ctx context.Context, definitionPath, environmentPath, engine, root string, reuse bool) (factory.CompileOptions, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if err := environment.ValidateGitHubCarrier(engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
 	input, err := LoadDefinitionInput(ctx, definitionPath)
 	if err != nil {
 		return factory.CompileOptions{}, err
 	}
 	if len(input.Definition.Exports) == 0 {
 		return factory.CompileOptions{FetchExports: !reuse}, nil
-	}
-	environment, err := LoadEnvironment(ctx, environmentPath)
-	if err != nil {
-		return factory.CompileOptions{}, err
 	}
 	if engine == "" {
 		engine = factory.EngineGitHub

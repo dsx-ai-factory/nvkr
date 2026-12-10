@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:2109a543e60774fd2829e1bfff07b7362efe9ac7b90626b2248fdc5556976b0f",
-  "catalogDigest": "sha256:b92cd02561a00fb2791936aabfff851da77e2167c2da8e22c5745584d267f548",
   "components": [
     "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
   ],

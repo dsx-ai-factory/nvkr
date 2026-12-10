@@ -632,7 +632,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's JSON or YAML schema. CI signs the file after publish. Push defaults on for GitHub keyless production publication to GHCR or registry.gitlab.com, unless the export opts out. Other routes default off and refuse an explicit enabled push before export fetches; anonymous loopback HTTP supports diagnostics. The operator checks the signature and signer before using it. Rendering, local previews, canonical statements, a private signing call, the hosted push operation and local/OCI verify with bounded discovery are implemented; generated hosted signing and push jobs are contract-tested. Only the platform-token profile has a separate push job whose push-only retries retain the successful signer's artifact and signing attempt. Scoped production and anonymous profiles push in the signing job, so retrying that job after a push failure signs again. Development and build-only GitHub Plans capture exports without signing or push jobs and report that limit. Generation admits the production keyless route before fetching exports and in check mode. Signed exports are provider Run artifacts retained for seven days across admitted credential profiles | Contract tests and opt-in cosign interoperation tests exist; acceptance still needs one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned templates produce schema-checked files from a verified Release. Offline previews read an unverified Release description and produce unverified output. Rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
 
 ## Current support boundary
 
@@ -881,7 +881,11 @@ and one or two uncontrolled node calls. Expansion restores independent nodes bef
 job's parameters; an earlier new anchor owner may change presentation while preserving expanded jobs.
 The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
-Private carriers use Go-owned, digest-verified chunks in an unlinked private/internal GHCR package; Actions
+Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
+The opt-in `githubCarrier: platform-token-v1` instead requires an operator-created private/internal
+carrier linked to the exact private/internal publishing repository, with job-token access scoped to
+transfer steps and package permissions at job scope. Missing carriers fail without seeding. This profile
+retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider
 digests and downstream artifact authentication remain required. Metadata-only transfers use workflow
@@ -896,8 +900,8 @@ of the newest source attempt; ties within an attempt fail closed. Explicit cross
 release and qualification owners retain their separate invocation/evidence checks. Release finalizers use
 a bounded two-hour budget for setup, transport, authentication and final record uploads.
 Carrier and GHCR publication admission use the automatic repository token for source metadata, separately
-from the credential that accesses package metadata and registry bytes. Producers receive neither through
-these admission paths.
+from package operations. The dedicated carrier uses an independent package credential; the opted-in
+carrier uses the job token for both. Producers receive no token through these admission paths.
 Admission bounds expanded YAML parsing events as well as file bytes. The default flat projection adds no
 global cross-output barrier; the admitted source and image groups retain their explicit dependencies.
 Redundant dependency edges are removed only with the full

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -31,6 +32,13 @@ func toolchainFixtureDir(t *testing.T, root string) string {
 	}
 	here := filepath.Join(root, "toolchains", "nvkr-packer")
 	if err := os.MkdirAll(here, 0700); err != nil {
+		t.Fatal(err)
+	}
+	helper, err := os.ReadFile("ubuntu-sources.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(here, "ubuntu-sources.sh"), helper, 0600); err != nil {
 		t.Fatal(err)
 	}
 	return here
@@ -265,10 +273,14 @@ func TestToolchainDockerExportAndLoad(t *testing.T) {
 		loadExit     string
 		wantError    bool
 		localInputs  bool
+		mirror       bool
+		archive      bool
 		nightly      bool
 		emptyArchive bool
 		wantExit     int
 	}{
+		{name: "snapshot mirror stays a secret", buildExit: "0", loadExit: "0", mirror: true},
+		{name: "archive mode is explicit diagnostic", buildExit: "0", loadExit: "0", archive: true},
 		{name: "archive loaded before validation", buildExit: "0", loadExit: "0"},
 		{name: "nightly Packer and plugin reach build and smoke", buildExit: "0", loadExit: "0", nightly: true},
 		{name: "local archives and build CA", buildExit: "0", loadExit: "0", localInputs: true},
@@ -315,6 +327,9 @@ esac
 			defer cancel()
 			arch := runtime.GOARCH
 			args := []string{"build.sh", "--arch", arch}
+			if tc.archive {
+				args = append(args, "--diagnostic-local")
+			}
 			if tc.nightly {
 				arch = "amd64"
 				args = []string{"build.sh", "--arch", arch, "--nightly", "--diagnostic-local"}
@@ -330,6 +345,13 @@ esac
 				"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"NVKR_BUILD_ARCHIVES=", "NVKR_BUILD_CA_BUNDLE=", "TMPDIR="+dir,
 				fmt.Sprintf("TEST_EMPTY_ARCHIVE=%t", tc.emptyArchive))
+			cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SOURCE=", "NVKR_UBUNTU_SNAPSHOT_BASE_URL=")
+			if tc.mirror {
+				cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SNAPSHOT_BASE_URL=https://mirror.example/synthetic-token")
+			}
+			if tc.archive {
+				cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SOURCE=archive")
+			}
 			if tc.localInputs {
 				cmd.Env = append(cmd.Env, "NVKR_BUILD_ARCHIVES="+dir, "NVKR_BUILD_CA_BUNDLE="+fake)
 			}
@@ -346,6 +368,23 @@ esac
 			calls, err := os.ReadFile(log)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if strings.Contains(string(output), "snapshot mirror override in use") != tc.mirror {
+				t.Fatalf("mirror notice mismatch: %s", output)
+			}
+			secret := "--secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL"
+			if strings.Contains(string(calls), secret) != tc.mirror || strings.Contains(string(calls)+string(output), "synthetic-token") {
+				t.Fatal("mirror secret missing or disclosed", string(calls), string(output))
+			}
+			source := "snapshot"
+			if tc.archive {
+				source = "archive"
+				if !strings.Contains(string(output), "non-reproducible") {
+					t.Fatal("archive build omitted diagnostic warning")
+				}
+			}
+			if !strings.Contains(string(calls), "--build-arg UBUNTU_SOURCE="+source) {
+				t.Fatal("Ubuntu source mode not bound to the build", string(calls))
 			}
 			if tc.localInputs {
 				for _, flag := range []string{"--build-context nvkr_archives=" + dir, "--build-arg NVKR_ARCHIVE_MODE=local", "--secret id=nvkr_ca_bundle,src=" + fake} {
@@ -447,15 +486,75 @@ func TestToolchainAPTUpdateFailsOnAnyFetchError(t *testing.T) {
 	}
 	updates := 0
 	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.Contains(line, "apt-get update") {
+		if strings.Contains(line, "nvkr_ubuntu_apt update") || strings.Contains(line, "apt_get update") || strings.Contains(line, "apt-get update") {
 			updates++
-			if !strings.Contains(line, "apt-get update --error-on=any") {
-				t.Fatalf("APT stage permits degraded update: %s", line)
+			if !strings.Contains(line, "&& nvkr_ubuntu_apt update --error-on=any") {
+				t.Fatalf("APT stage permits degraded or unredacted update: %s", line)
 			}
 		}
 	}
 	if updates != 2 {
 		t.Fatalf("strict APT update boundaries=%d want=2", updates)
+	}
+}
+
+// Both APT stages define the same retrying apt_get, called through the redaction
+// helper, and call no bare apt-get.
+func TestToolchainAPTStagesRetryWholeCommands(t *testing.T) {
+	raw, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	definitions := regexp.MustCompile(`apt_get\(\) \{[^\n]*done; \}`).FindAllString(text, -1)
+	if len(definitions) != 2 || definitions[0] != definitions[1] {
+		t.Fatalf("apt_get definitions=%q", definitions)
+	}
+	if strings.Count(text, "nvkr_ubuntu_apt install --yes --no-install-recommends") != 2 ||
+		strings.Count(text, "/usr/bin/apt-get") != 2 || regexp.MustCompile(`(^|[^/])apt-get (update|install)`).MatchString(text) {
+		t.Fatal("an APT stage bypasses apt_get")
+	}
+	helper, err := os.ReadFile("ubuntu-sources.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(helper), `apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1 || apt_status=$?`) {
+		t.Fatal("APT redaction helper bypasses apt_get or exposes retry output")
+	}
+	runAPTRetry(t, definitions[0])
+}
+
+// runAPTRetry executes an authored apt_get against a stand-in APT that fails a
+// set number of times; the wait is shortened, the retry bound is not.
+func runAPTRetry(t *testing.T, definition string) {
+	t.Helper()
+	for _, tc := range []struct {
+		failures, calls int
+		ok              bool
+	}{{0, 1, true}, {2, 3, true}, {3, 3, false}} {
+		dir := filepath.Join(t.TempDir(), "path with spaces")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(dir, "apt-get")
+		script := "#!/bin/sh\nn=$(cat \"$0.n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$0.n\"\n" +
+			"[ \"$DEBIAN_FRONTEND\" = noninteractive ] || exit 9\n[ \"$n\" -gt " + fmt.Sprint(tc.failures) + " ] || exit 100\n"
+		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		body := strings.ReplaceAll(strings.ReplaceAll(definition, "/usr/bin/apt-get", `"$TEST_APT"`), "sleep ", "true ")
+		command := exec.CommandContext(t.Context(), "sh", "-c", "set -eu; "+body+"; apt_get update --error-on=any")
+		command.Env = append(os.Environ(), "TEST_APT="+fake)
+		err := command.Run()
+		count, readErr := os.ReadFile(fake + ".n")
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		var exit *exec.ExitError
+		if strings.TrimSpace(string(count)) != fmt.Sprint(tc.calls) || (err == nil) != tc.ok ||
+			(!tc.ok && (!errors.As(err, &exit) || exit.ExitCode() != 100)) {
+			t.Fatalf("failures=%d: calls=%s err=%v", tc.failures, count, err)
+		}
 	}
 }
 

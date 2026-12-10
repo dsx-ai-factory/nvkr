@@ -41,6 +41,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOTOOLCHAIN=local \
   go build -trimpath -buildvcs=false \
   -o bin/nvkr-disk-inspect-arm64 ./cmd/nvkr-disk-inspect
 podman build --platform linux/arm64 --build-arg TARGETARCH=arm64 \
+  --build-arg "UBUNTU_SNAPSHOT=$(jq -er '.ubuntuSnapshot' toolchains/nvkr-disk-inspect/toolchain.lock.json)" \
   -f toolchains/nvkr-disk-inspect/Dockerfile \
   -t localhost/nvkr-disk-inspect:local-arm64 .
 ```
@@ -52,6 +53,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local \
   go build -trimpath -buildvcs=false \
   -o bin/nvkr-disk-inspect-amd64 ./cmd/nvkr-disk-inspect
 podman build --platform linux/amd64 --build-arg TARGETARCH=amd64 \
+  --build-arg "UBUNTU_SNAPSHOT=$(jq -er '.ubuntuSnapshot' toolchains/nvkr-disk-inspect/toolchain.lock.json)" \
   -f toolchains/nvkr-disk-inspect/Dockerfile \
   -t localhost/nvkr-disk-inspect:local-amd64 .
 ```
@@ -75,6 +77,31 @@ context containing the official release filenames, including
 before extraction and never falls back to downloading a missing local archive.
 `NVKR_BUILD_CA_BUNDLE` supplies trusted public CA certificates through an ephemeral
 secret readable by APT's downloader. Archive bytes are not secret mounts.
+Set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` when running native preparation (`scripts/prepare-native-toolchains.sh`) to use a reachable mirror.
+That script validates the URL, passes the `nvkr_ubuntu_snapshot_base` BuildKit secret, reads `ubuntuSnapshot` from this image's lock, and supplies `UBUNTU_SNAPSHOT`.
+For a direct mirror build, use Docker Buildx from the repository root:
+
+```sh
+export NVKR_UBUNTU_SNAPSHOT_BASE_URL=https://mirror.example/ubuntu
+docker buildx build --platform linux/arm64 --build-arg TARGETARCH=arm64 \
+  --build-arg "UBUNTU_SNAPSHOT=$(jq -er '.ubuntuSnapshot' toolchains/nvkr-disk-inspect/toolchain.lock.json)" \
+  --secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL \
+  --load -f toolchains/nvkr-disk-inspect/Dockerfile \
+  -t localhost/nvkr-disk-inspect:local-arm64 .
+```
+
+Use `amd64` for both architecture arguments and the tag on an AMD64 host.
+The direct Podman commands above use the public snapshot without a mirror secret.
+See [Ubuntu sources](../README.md#ubuntu-sources-for-native-toolchains) for URL validation rules and how the mirror URL and source label affect image identity.
+
+For an emergency diagnostic build, add `--build-arg UBUNTU_SOURCE=archive`
+to a direct build and omit the snapshot mirror secret.
+This uses live packages, including newer versions of the listed package names.
+Only snapshot mode enforces the locked Ubuntu package versions.
+The non-reproducible result carries `dev.nvkr.toolchain.ubuntu-source=archive`.
+Native preparation, candidate description and publication refuse archive mode.
+Do not use that image for release or production.
+
 Preparation checks native tool versions, helper argument admission and an isolated
 libguestfs appliance filesystem round trip before retaining the image archive.
 It does not publish images or issue approved profiles. The full NVKR inspection
