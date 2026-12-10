@@ -804,6 +804,45 @@ func TestFailedRunDoesNotInventSiblingOutputFailure(t *testing.T) {
 	}
 }
 
+func TestOutputSummaryIgnoresSkippedPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, status, output, build, packaging, want string
+	}{
+		{"native queued", "local", "pending", "required", "queued", "queued", "Waiting"},
+		{"native between steps", "local", "pending", "required", "completed", "queued", "Waiting"},
+		{"native finished", "local", "pending", "required", "completed", "completed", "Check pending"},
+		{"ordinary non-publish running", "local", "pending", "required", "running", "queued", "Building"},
+		{"ordinary non-publish finished", "local", "pending", "required", "completed", "completed", "Check pending"},
+		{"ordinary dry-run", "dry-run", "pending", "required", "queued", "queued", "Waiting"},
+		{"partial observed", "local", "partial", "observed", "completed", "completed", "Observed"},
+		{"partial missing observation", "local", "partial", "required", "completed", "completed", "Skipped"},
+		{"partial foreign producer", "local", "partial", "required", "skipped", "skipped", "Skipped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := progress.Snapshot{Mode: tc.mode, Status: tc.status,
+				Outputs: []progress.Output{{Name: "cli", State: tc.output, Operations: []string{"cli/build", "package/cli"}}},
+				Operations: []progress.Operation{
+					{ID: "cli/build", Kind: "build", State: tc.build},
+					{ID: "package/cli", Kind: "package", State: tc.packaging},
+				}}
+			for _, kind := range []string{"publish", "sign", "verify-publication", "attest-evidence", "package", "assemble-release"} {
+				id := kind + "/release"
+				state.Operations = append(state.Operations, progress.Operation{ID: id, Kind: kind, State: "skipped"})
+				state.Outputs[0].Operations = append(state.Outputs[0].Operations, id)
+			}
+			view := NewView(true, true)
+			view.update(state)
+			label, stage, failed := view.outputSummary(state.Outputs[0])
+			if label != tc.want || failed {
+				t.Fatalf("output summary = %q / %q / failed=%v; want %q", label, stage, failed, tc.want)
+			}
+			if tc.status == "partial" && tc.output == "required" && stage != "No observation in final Run record" {
+				t.Fatal("partial result lost its final observation state")
+			}
+		})
+	}
+}
+
 func TestSelectedRowsRemainVisibleAcrossPaging(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {60, 16}, {180, 40}} {
 		screen := sim(t, size[0], size[1])

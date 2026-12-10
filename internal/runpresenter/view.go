@@ -161,9 +161,16 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 	state, stage = "Waiting", output.Stage
 	completed := 0
 	skipped := 0
+	required := len(output.Operations)
 	canceledStage := ""
 	for _, id := range output.Operations {
 		if operation, ok := v.operations[id]; ok {
+			// These downstream steps inherit output membership for navigation,
+			// but they are not requirements for producing the output's bytes.
+			if outputFinalization(operation) {
+				required--
+				continue
+			}
 			switch operation.State {
 			case "failed":
 				return "Producer failed", operation.Kind + " " + operation.ID, true
@@ -187,16 +194,30 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 		}
 		return "Not retained", "No observation in final Run record", false
 	}
+	if v.snapshot.Status == "partial" && output.State == "required" {
+		return "Skipped", "No observation in final Run record", false
+	}
 	if output.State == "observing" {
 		return "Observing", output.Stage, false
 	}
 	if skipped > 0 && state != "Building" {
 		return "Skipped", "Required operations did not run", false
 	}
-	if len(output.Operations) > 0 && completed == len(output.Operations) {
+	if required > 0 && completed == required {
 		return "Check pending", "Producer finished", false
 	}
 	return state, stage, false
+}
+
+func outputFinalization(operation progress.Operation) bool {
+	switch operation.Kind {
+	case "publish", "sign", "verify-publication", "attest-evidence", "assemble-release":
+		return true
+	case "package":
+		return operation.ID == "package/release"
+	default:
+		return false
+	}
 }
 
 func (v *View) selectedOutput() (progress.Output, bool) {
