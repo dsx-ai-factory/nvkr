@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	stderrors "errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,26 +83,53 @@ func withGitOutput(err error, output string) error {
 // versions are those of the source the release was built from. The caller calls
 // the returned function to delete the directory.
 //
-// It uses the ordinary developer source policy: one commit is fetched, and Git
-// is given the caller's PATH and the credential configuration that policy
-// projects into the fetch alone.
-func acquireTree(ctx context.Context, environment []string, source validationplan.BuiltSource) (string, func(), error) {
+// extra are further commits of the same repository the lock strategies read
+// package locks at. Each is fetched into the directory beside the checked-out
+// commit and verified against its tree hash, so reading a lock at it needs no
+// second directory and the checked-out files stay those of source.
+//
+// It uses the ordinary developer source policy: each commit is fetched alone,
+// and Git is given the caller's PATH and the credential configuration that
+// policy projects into the fetch alone.
+func acquireTree(ctx context.Context, environment []string, source validationplan.BuiltSource, extra ...validationplan.BuiltSource) (string, func(), error) {
 	if source.Repo == "" || source.Commit == "" || source.TreeHash == "" {
 		return "", nil, e.New(e.CodeProvenanceMissing, "the release's SBOMs record no repository, commit and tree hash to resolve against")
+	}
+	for _, more := range extra {
+		if more.Commit == "" || more.TreeHash == "" {
+			return "", nil, e.New(e.CodeProvenanceMissing, "the release's SBOMs record no commit and tree hash for a commit the lock files are read at")
+		}
 	}
 	parent, err := os.MkdirTemp("", "nvkr-plan-tree-")
 	if err != nil {
 		return "", nil, e.Wrap(e.CodeFetchFailed, err, "creating the directory for the source tree")
 	}
 	cleanup := func() { _ = os.RemoveAll(parent) }
-	ctx, cancel := context.WithTimeout(ctx, treeTimeout)
-	defer cancel()
 	dir := filepath.Join(parent, "tree")
-	var gitErr boundedWriter
-	gitErr.limit = gitStderrLimit
-	if err := sourcegit.ImportLocal(ctx, environment, dir, source.Repo, source.Commit, source.TreeHash, &gitErr); err != nil {
+	// Each commit gets the whole timeout, because it is one fetch.
+	fetch := func(do func(context.Context, io.Writer) error) error {
+		ctx, cancel := context.WithTimeout(ctx, treeTimeout)
+		defer cancel()
+		var gitErr boundedWriter
+		gitErr.limit = gitStderrLimit
+		if err := do(ctx, &gitErr); err != nil {
+			return withGitOutput(err, gitErr.String())
+		}
+		return nil
+	}
+	if err := fetch(func(ctx context.Context, stderr io.Writer) error {
+		return sourcegit.ImportLocal(ctx, environment, dir, source.Repo, source.Commit, source.TreeHash, stderr)
+	}); err != nil {
 		cleanup()
-		return "", nil, withGitOutput(err, gitErr.String())
+		return "", nil, err
+	}
+	for _, more := range extra {
+		if err := fetch(func(ctx context.Context, stderr io.Writer) error {
+			return sourcegit.ImportLocalCommit(ctx, environment, dir, more.Commit, more.TreeHash, stderr)
+		}); err != nil {
+			cleanup()
+			return "", nil, err
+		}
 	}
 	return dir, cleanup, nil
 }

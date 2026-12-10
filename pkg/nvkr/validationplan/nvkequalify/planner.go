@@ -86,10 +86,11 @@ func (p Planner) Plan(ctx context.Context, in validationplan.Input) (validationp
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "choosing the source tree from %q", cfg.treeInput())
 	}
-	if err := checkLockCommits(registry, in.Release, source); err != nil {
+	lockSources, err := checkLockCommits(registry, in.Release, source)
+	if err != nil {
 		return validationplan.Result{}, err
 	}
-	tree, cleanup, err := acquireTree(ctx, p.sourceEnvironment(), source)
+	tree, cleanup, err := acquireTree(ctx, p.sourceEnvironment(), source, lockSources...)
 	if err != nil {
 		return validationplan.Result{}, err
 	}
@@ -549,30 +550,28 @@ func singleSource(built validationplan.Output, components []string) (validationp
 	return validationplan.BuiltSource{}, nil
 }
 
-// checkLockCommits fails when the components the registry reads package locks
-// at were built at more than one commit, or at a commit other than the one the
-// source tree is fetched at. NVKE's lock strategies read one tree, so a release
-// whose roles disagree would fail inside the tree, or give an image a package
-// version that its own commit does not lock.
-func checkLockCommits(registry *qualification.Registry, release validationplan.Release, tree validationplan.BuiltSource) error {
-	type pin struct{ repo, commit string }
-	var first pin
-	var firstWhat string
-	have := false
-	note := func(what string, repo, commit string) error {
-		p := pin{repoKey(repo), commit}
-		if !have {
-			first, firstWhat, have = p, what, true
-			return nil
-		}
-		if p != first {
-			return e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and %s at commit %s of %s, but the lock files are read from one tree", what, commit, redactRepo(repo), firstWhat, first.commit, redactRepo(first.repo))
-		}
-		return nil
-	}
-	if err := note("the source tree", tree.Repo, tree.Commit); err != nil {
-		return err
-	}
+// checkLockCommits checks the sources the registry reads package locks at against the source tree, and returns the
+// commits the tree has to gain before the lock strategies can read them.
+//
+// NVKE's lock strategies run git in the one tree, at the ref of the component they name. That tree is imported at the
+// commit of the component the configuration names as the source tree, which is often another commit than the one the
+// node images were built from, because the images are built from components at their own commits. Reading a lock at a
+// commit the tree does not hold fails, and reading it at the wrong commit gives an image a package version its own
+// commit does not lock. So:
+//
+//   - every component the registry reads locks at must come from the tree's repository, because only that
+//     repository's history is in the tree, and from one commit, because one commit is what the lock strategies read for
+//     all of them;
+//   - when that commit is not the tree's own, it is returned, and the caller fetches it into the tree.
+//
+// Anything else is refused as ambiguous, before any fetch.
+func checkLockCommits(registry *qualification.Registry, release validationplan.Release, tree validationplan.BuiltSource) ([]validationplan.BuiltSource, error) {
+	treeRepo := repoKey(tree.Repo)
+	var (
+		read     validationplan.BuiltSource
+		readWhat string
+		have     bool
+	)
 	for _, c := range registry.Spec.Components {
 		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
 			if rule == nil || rule.With[withOutput] == "" {
@@ -590,18 +589,29 @@ func checkLockCommits(registry *qualification.Registry, release validationplan.R
 			}
 			built, err := release.Output(rule.With[withOutput])
 			if err != nil {
-				return e.Wrap(e.CodeUsage, err, "reading the source of %s", c.Name)
+				return nil, e.Wrap(e.CodeUsage, err, "reading the source of %s", c.Name)
 			}
 			source, err := singleSource(built, []string{component})
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if err := note(fmt.Sprintf("component %q of output %q", component, built.Name), source.Repo, source.Commit); err != nil {
-				return err
+			what := fmt.Sprintf("component %q of output %q", component, built.Name)
+			if repoKey(source.Repo) != treeRepo {
+				return nil, e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and the source tree is commit %s of %s, but the lock files are read from one tree", what, source.Commit, redactRepo(source.Repo), tree.Commit, redactRepo(tree.Repo))
+			}
+			if !have {
+				read, readWhat, have = source, what, true
+				continue
+			}
+			if source.Commit != read.Commit {
+				return nil, e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and %s at commit %s of %s, but the lock files are read from one tree", what, source.Commit, redactRepo(source.Repo), readWhat, read.Commit, redactRepo(read.Repo))
 			}
 		}
 	}
-	return nil
+	if have && read.Commit != tree.Commit {
+		return []validationplan.BuiltSource{read}, nil
+	}
+	return nil, nil
 }
 
 // componentOutput returns the release output a registry component takes its

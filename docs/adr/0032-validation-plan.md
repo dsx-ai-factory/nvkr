@@ -172,7 +172,9 @@ so is a registry that pairs one output's version with another's location.
 
 A registry decides where a plan reads its values from, so the NVKE planner admits only the strategies that read
 the release or the source tree it fetched. A published release is planned from the source it was built from, and
-a tree named by the caller is not accepted.
+a tree named by the caller is not accepted. Package locks are read at the commit the node images were built from. When
+that is another commit of the tree's own repository, the planner fetches it into the same directory and verifies its
+tree hash. A node image from another repository, or node images at different commits, fail the plan before any fetch.
 
 ### 7. The validator catalog is one executor of a plan
 

@@ -252,7 +252,10 @@ tests from another repository are another target.
 
 The `nvke-qualify` planner needs no NVKE checkout for a published release. It imports the source the release was
 built from, at the repository, commit and tree hash the release's SBOMs record for it, into a private directory that it deletes afterwards,
-and NVKE's strategies read tool pins and package locks from it. This needs `git` and network access, and the plan always
+and NVKE's strategies read tool pins and package locks from it. A node image's package locks are read at the commit
+the node image was built from. When that is another commit of the same repository than the one imported, it is fetched
+into the same directory and checked against its recorded tree hash, and a node image from another repository, or node
+images built at different commits, are refused before anything is fetched. This needs `git` and network access, and the plan always
 reads the source the release was built from. The planner admits only the registry
 strategies that read the source tree or the release, which are `makeVar` without a `path`, `lockedPackage`, `url` and
 its own release strategies, and refuses a registry that names another of NVKE's strategies. Source import refuses

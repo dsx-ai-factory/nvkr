@@ -57,9 +57,14 @@ the repository, commit and tree hash from the SBOMs the release's signed root bi
 verifies its tree hash and deletes the directory when planning ends. `kind`, `clusterctl` and `nerdctl` are read from
 `make/tool-versions.mk` there. `kube` and `cni-ovn` are read from the lock files under `os-image/packages` at the
 commit, through the `os-image` component, whose version is the module tag of the source that built the node image and
-whose ref is that commit. The node image's lock files are what it carries, and NVKE reads them at its `os-image` tag, which
-is the same commit when the tag points there. The component named by `sourceTree` has to be built from the same
-repository at the same commit as the node image, and a pair that differs in either is refused as ambiguous before anything is fetched, because the lock files are read from one tree. This configuration
+whose ref is that commit. The node image's lock files are what it carries, so they are read at the commit the node image
+was built from, and NVKE reads them at its `os-image` tag, which is the same commit when the tag points there. The
+component named by `sourceTree` and the node images are often built at different commits, because a node image is built
+from components at their own commits. The two must be one repository. When the node images' commit is not the tree's, it
+is fetched into the same private directory beside the tree's commit and its tree hash is verified, so the locks are read
+at it while `kind`, `clusterctl` and `nerdctl` stay those of the tree's own commit. The node images must all be built at
+one commit. Node images from another repository than the tree, or at different commits from each other, are refused as
+ambiguous before anything is fetched, because the lock files are read from one tree. This configuration
 is separate from `testOrigin`, although both read the release's recorded sources.
 
 Fetching needs `git`, network access and a repository readable with the credential configuration NVKR's ordinary
