@@ -5,12 +5,10 @@ package delivery
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -108,19 +106,13 @@ func holdExecutableJSON(ctx context.Context, value any) (*heldfile.File, error) 
 // Takes ownership of file on both success and failure.
 func addExecutableBlob(closure *imageIndexClosure, file *heldfile.File, media string) (Descriptor, error) {
 	descriptor := Descriptor{MediaType: media, Digest: file.Digest(), Size: file.Size()}
-	if previous := closure.blobs[descriptor.Digest]; previous != nil {
+	held, err := closure.admit(descriptor.Digest, file)
+	if held || err != nil {
 		_ = file.Close()
-		if previous.Size() != descriptor.Size {
-			return Descriptor{}, e.New(e.CodeVerifyFailed, "executable index has conflicting blob sizes")
-		}
-		return descriptor, nil
 	}
-	if len(closure.blobs) >= maxDeliveryObjects*8 || descriptor.Size > maxDeliveryFileBytes-closure.bytes {
-		_ = file.Close()
-		return Descriptor{}, e.New(e.CodeVerifyFailed, "executable index closure exceeds bounds")
+	if err != nil {
+		return Descriptor{}, err
 	}
-	closure.blobs[descriptor.Digest] = file
-	closure.bytes += descriptor.Size
 	return descriptor, nil
 }
 
@@ -134,11 +126,10 @@ func buildExecutableLayer(ctx context.Context, captures []capturedBinary, epoch 
 	}
 	defer func() { _ = output.Close() }()
 	compressed := &executableLayerWriter{writer: output.OSFile(), remaining: maxDeliveryFileBytes}
-	gz, err := gzip.NewWriterLevel(compressed, gzip.BestCompression)
+	gz, err := newBinaryLayerCompressor(compressed)
 	if err != nil {
 		return nil, "", e.Wrap(e.CodeInternal, err, "creating executable layer compressor")
 	}
-	gz.OS = 255
 	defer func() { _ = gz.Close() }()
 	diff := sha256.New()
 	tw := tar.NewWriter(io.MultiWriter(gz, diff))
@@ -147,8 +138,7 @@ func buildExecutableLayer(ctx context.Context, captures []capturedBinary, epoch 
 		if err := deliveryContext(ctx); err != nil {
 			return nil, "", err
 		}
-		header := &tar.Header{Name: capture.input.Name, Mode: int64(capture.input.Mode), Size: capture.file.Size(),
-			ModTime: time.Unix(epoch, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+		header := binaryLayerHeader(capture, "", epoch)
 		if err := tw.WriteHeader(header); err != nil {
 			return nil, "", e.Wrap(e.CodeVerifyFailed, err, "writing executable layer header")
 		}

@@ -27,7 +27,7 @@ import (
 func executableRequest(t *testing.T) ExecutableIndexRequest {
 	t.Helper()
 	request := ExecutableIndexRequest{Identity: ExecutableIndexIdentity{Purpose: "cli", SourcePolicy: ExecutableSourceIncluded,
-		Sources: []ExecutableSourceIdentity{{Repository: "https://example.com/project", Tag: "v1.2.3", Commit: strings.Repeat("a", 40), SourceDateEpoch: 123}}},
+		Sources: []ExecutableSourceIdentity{{Repository: "https://example.com/project", Tag: "v1.2.3", Commit: strings.Repeat("a", 40), SourceDateEpoch: 456}}},
 		RequiredPlatforms: []string{"linux/amd64", "linux/arm64"}, Epoch: 123}
 	for _, platform := range request.RequiredPlatforms {
 		dir := t.TempDir()
@@ -76,11 +76,11 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 	golden := map[string]struct{ diffID, manifest string }{
 		"amd64": {
 			"sha256:2d9b6a79fdb39f358b16c76c359024c0e5308b519b076308e54d4bc4492dde26",
-			"sha256:5cc5bc22a93d618fba363f7c9d043d21758029272e97b51e8a972b9339ed954e",
+			"sha256:cfc32df675e4e41fb8a30e2e4f327e90e93059007f89ac88e934ebcf2845b04d",
 		},
 		"arm64": {
 			"sha256:ce9b49bf610ac7281209351cd7b4ba23354c03a8c5900221b5dee78d61a7de07",
-			"sha256:5959e0cd53585345cf403326a52931c0cab03a53928a332e4e9540ac1ea026a0",
+			"sha256:270f781a4e00c65718c33fd6f13708f6a9a7277c0f3fcf1604880eae4210f591",
 		},
 	}
 	for _, count := range []int{1, 2} {
@@ -198,13 +198,16 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 
 func TestExecutableIndexAnnotations(t *testing.T) {
 	for _, test := range []struct {
-		name                    string
-		omit, multiple, sources bool
+		name                              string
+		omit, multiple, sources, untagged bool
 	}{
-		{name: "single with companion"}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true},
+		{name: "single with companion"}, {name: "untagged shared source", untagged: true}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := executableRequest(t)
+			if test.untagged {
+				request.Identity.Sources[0].Tag = ""
+			}
 			if test.omit {
 				request.Identity.SourcePolicy = ExecutableSourceOmitted
 			}
@@ -237,13 +240,22 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				t.Fatal("incorrect source omission")
 			}
 			_, hasVersion := annotations[ociIdentityPrefix+"version"]
-			if hasVersion == test.sources {
+			if hasVersion == (test.sources || test.untagged) {
 				t.Fatal("incorrect source identity selection")
 			}
-			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:02:03Z") {
+			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:07:36Z") {
 				t.Fatal("pinned identity changed")
 			}
+			for _, key := range []string{"revision", "created"} {
+				if _, present := annotations[ociIdentityPrefix+key]; present == test.sources {
+					t.Fatalf("%s presence = %t with distinct sources = %t", key, present, test.sources)
+				}
+			}
+			if _, present := wire.Annotations[executablePathAnnotation]; present {
+				t.Fatal("index carries a binary path annotation")
+			}
 			for i, d := range wire.Manifests {
+
 				var manifest ociManifest
 				if err := decodeExecutableBlob(context.Background(), index.storage.closure, d.Descriptor, &manifest); err != nil {
 					t.Fatal(err)
@@ -255,7 +267,20 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				if d.Annotations[executablePathAnnotation] != path || manifest.Annotations[executablePathAnnotation] != path || wire.Annotations[executablePathAnnotation] != "" {
 					t.Fatal("wrong binary path rule")
 				}
+				for _, got := range []map[string]string{d.Annotations, manifest.Annotations} {
+					if _, present := got[executablePathAnnotation]; present != (path != "") {
+						t.Fatal("binary path key presence differs from the single-executable rule")
+					}
+				}
+				wantAnnotations := maps.Clone(annotations)
+				if path != "" {
+					wantAnnotations[executablePathAnnotation] = path
+				}
+				if !maps.Equal(manifest.Annotations, wantAnnotations) {
+					t.Fatal("child identity differs from index")
+				}
 				semantic, _ := description.Children[i].Record.Digest()
+
 				if d.Annotations["dev.nvkr.semantic.digest"] != semantic {
 					t.Fatal("missing semantic binding")
 				}
@@ -290,7 +315,20 @@ func TestExecutableIndexRejectsBeforeIO(t *testing.T) {
 		}, e.CodeInvalidCatalog},
 		{"missing source", func(r *ExecutableIndexRequest) { r.Identity.Sources = nil }, e.CodeInvalidCatalog},
 		{"invalid title encoding", func(r *ExecutableIndexRequest) { r.Identity.Purpose = string([]byte{0xff}) }, e.CodeInvalidCatalog},
-		{"invalid filename encoding", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Name = string([]byte{0xff}) }, e.CodeVerifyFailed},
+		{"invalid filename encoding", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli." + string([]byte{0xff}) }, e.CodeVerifyFailed},
+		{"invalid install path encoding", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].InstallPath = "/usr/local/bin/" + string([]byte{0xff})
+		}, e.CodeVerifyFailed},
+		{"epoch beyond year 9999", func(r *ExecutableIndexRequest) { r.Epoch = 253402300800 }, e.CodeInvalidCatalog},
+		{"unsorted executables", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].Mode = 0o755
+			r.Children[1].Executables = []string{"cli.sigstore.json", "cli"}
+		}, e.CodeVerifyFailed},
+		{"duplicate executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"cli", "cli"} }, e.CodeVerifyFailed},
+		{"whiteout file", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].Name = ".wh.cli.sigstore.json"
+			r.Children[1].Files[0], r.Children[1].Files[1] = r.Children[1].Files[1], r.Children[1].Files[0]
+		}, e.CodeVerifyFailed},
 		{"duplicate file", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli" }, e.CodeVerifyFailed},
 		{"parent file", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Name = ".." }, e.CodeVerifyFailed},
 		{"missing executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"absent"} }, e.CodeVerifyFailed},
@@ -518,6 +556,39 @@ func TestExecutableIndexRejectsChangedImageSemantics(t *testing.T) {
 			i.Manifests[0].Annotations["dev.nvkr.semantic.digest"] = "sha256:" + strings.Repeat("0", 64)
 			return nil
 		}},
+		{"index media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.MediaType = MediaOCIManifest
+			return nil
+		}},
+		{"index schema version", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.SchemaVersion = 1
+			return nil
+		}},
+		{"child descriptor media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.Manifests[0].MediaType = MediaDockerManifest
+			return nil
+		}},
+		{"manifest media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.MediaType = MediaDockerManifest
+			return nil
+		}},
+		{"manifest schema version", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.SchemaVersion = 1
+			return nil
+		}},
+		{"config artifact type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.Config.ArtifactType = MediaBinaryBundle
+			return nil
+		}},
+		{"layer artifact type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.Layers[0].ArtifactType = MediaBinaryBundle
+			return nil
+		}},
+		{"config os", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte { c.OS = "windows"; return nil }},
+		{"rootfs type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			c.RootFS.Type = "other"
+			return nil
+		}},
 		{"wrong binary path", func(_ *runnableIndex, m *ociManifest, _ *executableImageConfig) []byte {
 			m.Annotations[executablePathAnnotation] = "/usr/local/bin/cli"
 			return nil
@@ -576,7 +647,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -609,6 +680,16 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 							h.Name = "files/cli"
 						case "mode":
 							h.Mode = 0o644
+						case "uid":
+							h.Uid = 1000
+						case "gid":
+							h.Gid = 1000
+						case "user name":
+							h.Uname = "root"
+						case "group name":
+							h.Gname = "root"
+						case "xattr":
+							h.Format, h.PAXRecords = tar.FormatPAX, map[string]string{"SCHILY.xattr.security.capability": "x"}
 						case "content":
 							payload[0] ^= 1
 						}
@@ -734,4 +815,29 @@ func corruptExecutableChild(t *testing.T, index *ExecutableIndex, expected Execu
 	closure.index = newIndex
 	expected.Digest, expected.Size = newIndex.Digest(), newIndex.Size()
 	return expected
+}
+
+func TestExecutableIndexEncodingBounds(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		epoch    int64
+		filename string
+	}{
+		{"long path", 123, strings.Repeat("a", 200)},
+		{"maximum epoch", 253402300799, "cli"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := executableRequest(t)
+			request.Epoch = test.epoch
+			for i := range request.Children {
+				request.Children[i].Files = request.Children[i].Files[:1]
+				request.Children[i].Files[0].Name = test.filename
+				request.Children[i].Executables = []string{test.filename}
+			}
+			index, description := builtExecutableIndex(t, request)
+			if err := verifyExecutableIndex(t.Context(), index.storage.closure, description); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
