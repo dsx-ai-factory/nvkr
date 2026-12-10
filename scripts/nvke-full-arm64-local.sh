@@ -23,7 +23,7 @@ usage() {
     'all: one Run with 32 outputs; components: 22; os: one disk; providers: two source-built images.' \
     'simulator: one executable bundle with the source-built Linux ARM64 NICoSim server and CLI.' \
     'simulator bootstraps the same pinned Go/GCC Docker toolchain.' \
-    'site: five source-aligned installer outputs (controller, profiles image, CLI, controller chart and NKTP chart).' \
+    'site: four source-aligned installer outputs (controller, profiles image, CLI and controller chart) plus the acquired NGC NKTP chart.' \
     'tools: one source-built Linux ARM64 bundle (Helm, kubectl, clusterctl, ORAS and Kind).' \
     'profiles: one native OCI image containing diagnostic ARM64 plain Ubuntu 26.04 NICoSim profiles, not fleet profiles.' \
     'This subset is NOT a full source-built NVKE distribution.' \

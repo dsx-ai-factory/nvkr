@@ -192,7 +192,7 @@
         "base": "../../catalogs/nvke"
       },
       "components": [
-        "nktp-chart"
+        "nktp-chart-ngc"
       ],
       "format": "helm-oci"
     },

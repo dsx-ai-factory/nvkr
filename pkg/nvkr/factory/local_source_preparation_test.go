@@ -230,13 +230,18 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			}{scope.Outputs, substitution.Components, substitution.From})
 		}
 	}
-	sharedCharts := false
+	// NKTP is acquired from NGC, so only the source-built controller chart
+	// takes the site chart toolchain.
+	siteCharts := false
 	for _, scope := range scopes {
-		if slices.Contains(scope.Outputs, "controller-chart") && slices.Contains(scope.Outputs, "nktp") {
-			sharedCharts = true
+		if slices.Contains(scope.Outputs, "nktp") {
+			t.Fatal("acquired NKTP chart joined a source toolchain cohort")
+		}
+		if slices.Contains(scope.Outputs, "controller-chart") {
+			siteCharts = true
 		}
 	}
-	if len(scopes) != 3 || !sharedCharts {
+	if len(scopes) != 3 || !siteCharts {
 		t.Fatal("native source preparation split the site chart toolchain cohort")
 	}
 	cohorts := make(map[string]string)
