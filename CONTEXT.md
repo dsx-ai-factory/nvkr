@@ -73,6 +73,10 @@ _Avoid_: Delivery profile, component catalog, build identity
 
 **Run**:
 One execution attempt against frozen inputs and required outputs, recording progress, observed artifacts, evidence, and failures.
+An opt-in host-native local Run records `partial` when its selected operations succeed. It retains the full
+Plan identity and required outputs, records skipped operations, and has no content subject. It is never
+`complete`, even if all outputs are observed, and cannot satisfy complete-Run consumers or be joined with
+another host's partial Run. A native-only preview stays `pending` and creates no attempt.
 Live progress and file-recorded inspection are descriptive views. Producer completion,
 activity and terminal presentation do not establish retained output membership,
 release verification or runtime health; the owning result and error remain separate.

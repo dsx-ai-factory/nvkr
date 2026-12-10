@@ -67,6 +67,13 @@ perform unrelated cleanup.
 Linux-only authority paths must remain Linux-only. Explain capability errors and supported alternatives
 without silently substituting a platform, provider, builder or evidence lane.
 
+For a request to check only the Linux host's operations of a multi-platform Definition, follow
+[native-only local execution](../../../docs/lifecycle.md#run-this-hosts-native-operations). Preview with
+`--native-only --dry-run`, preserve both platforms and the full inputs, and inspect per-platform
+`utilityContainers` before execution. Report successful execution as `partial`, with skipped operations and
+unobserved outputs; require `complete` for downstream qualification or release. Separate hosts' partial Runs
+cannot be joined. Preserve the documented publication, VM/disk and non-Linux refusals.
+
 For GitLab generation, follow the [native GitLab guide](../../../docs/generate-pipeline.md#native-gitlab-execution).
 Require explicit native runner/bootstrap and API-reader policy. Keep same-project registry job-token access
 separate from API-reader permissions. The bounded route stays unsigned and `static-unqualified`, including

@@ -299,7 +299,7 @@ Admission runs before acquisition, packaging or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `static-unqualified` |
+| `run local` | Executable-index outputs remain unimplemented. Once admitted, `--native-only` must apply ADR-18 §8's execution selection to the full Plan and record `partial` under ADR-17 §6; a missing child blocks index assembly and observation. The flag does not enable executable-index support or shrink its platform set. |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |

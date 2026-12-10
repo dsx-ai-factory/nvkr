@@ -1392,7 +1392,7 @@ executes no producer code or signature verifier and retains a static-unqualified
 container isolation or runtime authentication. Disk observation retains its original held-owner path, and
 hosted utility jobs are unchanged.
 
-Local execution schedules the whole Run graph once in bounded ready batches, retains source receipts
+By default, local execution schedules the whole Run graph once in bounded ready batches, retains source receipts
 through `pipeline.NodeSession`, and cancels and joins pending operations on failure. Local scheduling, hosted build
 and utility steps and `factory execute-node` dispatch each exact operation through one factory ordinary-operation
 session.
@@ -1401,6 +1401,38 @@ Placement chooses only the producer runtime, workspace and whether an offline ut
 complete-Plan execute-node admission. Hosted source fetch delegates through a private factory source owner to the
 same producer primitive. Neither path converts a whole producer report into a second scheduling result model.
 Source receipts remain reusable; result slots and completeness still belong to each exact named output.
+
+`run local --native-only` opts into build-only execution on `linux/amd64` or `linux/arm64`.
+Factory validates the full unchanged Plan before computing a pure selection for the host. Invalid records in
+skipped branches still fail validation. `Plan.ExecutionFor` is the only owner of execution platform, including
+cross-target producers whose output platform differs from their toolchain platform. Classification applies in
+this order:
+
+| Class | Rule | Execution |
+|---|---|---|
+| Publication | Publish, sign, verify-publication or attest-sboms operation | Skipped; publication is disabled |
+| Foreign | Nonempty execution platform differs from the host | Skipped; reason names the required and host platforms |
+| Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the first blocking operation by ID |
+| Native | Execution platform matches the host or is empty, and no input is blocked | Runs through the ordinary operation owner |
+
+The result is sorted by operation ID. Host admission and helper preparation cover only native operations;
+the scheduler marks every other operation skipped before its first batch. Container producers still require
+their native runtime even if all utility helpers are skipped. A Run-built runtime and its consumers remain
+on their declared platform in the same process. Toolchains are built inside the Run; selection introduces
+neither prebuilt toolchain images nor emulation. The full Plan, Build Digests and generated bundles do not change.
+
+Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
+hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads
+alone do not count as a producer. Dry-run applies these selection refusals too, then lists every operation as
+run or skipped with its reason without execution or attempt storage. Successful execution records ADR-17 §6's
+`partial` status and reports the host, counts by class and unobserved outputs. It grants no release authority.
+
+Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
+another host can execute a producer while its observation, SBOM or packaging stays foreign. Such an output is
+not observed. An aggregate that requires a missing child and any dependent package remain blocked; neither the
+aggregate's declared platform set nor its required output is reduced. These selection, scheduling and record
+rules are implemented and contract-tested. Native producer execution on both architectures remains separate
+external acceptance work.
 
 Authenticated source patches are checked, applied and reverse-checked by Git in the private build snapshot.
 Each Git child uses a fixed creation mask of `022`, without changing the parent process's mask, so newly
