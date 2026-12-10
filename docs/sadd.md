@@ -873,7 +873,11 @@ and one or two uncontrolled node calls. Expansion restores independent nodes bef
 job's parameters; an earlier new anchor owner may change presentation while preserving expanded jobs.
 The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
-Private carriers use Go-owned, digest-verified chunks in an unlinked private/internal GHCR package; Actions
+Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
+The opt-in `githubCarrier: platform-token-v1` instead requires an operator-created private/internal
+carrier linked to the exact private/internal publishing repository, with job-token access scoped to
+transfer steps and package permissions at job scope. Missing carriers fail without seeding. This profile
+retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider
 digests and downstream artifact authentication remain required. Metadata-only transfers use workflow
@@ -888,8 +892,8 @@ of the newest source attempt; ties within an attempt fail closed. Explicit cross
 release and qualification owners retain their separate invocation/evidence checks. Release finalizers use
 a bounded two-hour budget for setup, transport, authentication and final record uploads.
 Carrier and GHCR publication admission use the automatic repository token for source metadata, separately
-from the credential that accesses package metadata and registry bytes. Producers receive neither through
-these admission paths.
+from package operations. The dedicated carrier uses an independent package credential; the opted-in
+carrier uses the job token for both. Producers receive no token through these admission paths.
 Admission bounds expanded YAML parsing events as well as file bytes. The default flat projection adds no
 global cross-output barrier; the admitted source and image groups retain their explicit dependencies.
 Redundant dependency edges are removed only with the full

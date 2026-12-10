@@ -5,7 +5,9 @@ package cistore
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -29,7 +31,7 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		}
 		response, err := b.client.Do(req)
 		if err != nil {
-			return nil, safeIOError(ctx, e.CodeFetchFailed, "CI storage admission request failed")
+			return nil, safeIOError(ctx, admissionFailureCode(err), "CI storage admission request failed")
 		}
 		if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusNotModified || response.StatusCode == http.StatusNotFound {
 			return response, nil
@@ -44,6 +46,10 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 			}
 		}
 		_ = response.Body.Close()
+		if err != nil {
+			return nil, safeIOError(ctx, admissionFailureCode(err),
+				fmt.Sprintf("reading CI storage admission HTTP %d diagnostic", response.StatusCode))
+		}
 		if ctx.Err() != nil {
 			return nil, safeIOError(ctx, e.CodeTimeout, "CI storage admission response canceled")
 		}
@@ -71,4 +77,26 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		}
 	}
 	return nil, e.New(e.CodeInternal, "CI storage admission retry state invalid")
+}
+
+// Admission rejects TLS protocol alerts before headers and during body reads.
+// Chunk transfers retain their separate retry rule.
+func admissionFailureCode(err error) e.Code {
+	budget := maxChunkDiagnosticNodes
+	diagnostic := classifyChunkCause(err, &budget)
+	if diagnostic.category == "network-failure" {
+		// crypto/tls wraps alerts in remote/local operation errors. Traverse
+		// wrappers within the same bound used by the general classifier.
+		for cause, remaining := err, maxChunkDiagnosticNodes; cause != nil && remaining > 0; remaining-- {
+			if networkErr, ok := cause.(*net.OpError); ok && (networkErr.Op == "remote error" || networkErr.Op == "local error") {
+				return e.CodeFetchFailed
+			}
+			wrapped, ok := cause.(interface{ Unwrap() error })
+			if !ok {
+				break
+			}
+			cause = wrapped.Unwrap()
+		}
+	}
+	return diagnostic.code
 }

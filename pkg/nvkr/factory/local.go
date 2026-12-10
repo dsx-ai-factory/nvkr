@@ -813,6 +813,9 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if plan.Environment.GitHubDevelopment {
 		return e.New(e.CodeEngineCapability, "local execution does not support Environment.githubDevelopment")
 	}
+	if err := plan.Environment.ValidateGitHubCarrier("local"); err != nil {
+		return err
+	}
 	if len(plan.Environment.GitHubDispatchBranches) > 0 {
 		return e.New(e.CodeEngineCapability, "local execution does not support Environment.githubDispatchBranches")
 	}
