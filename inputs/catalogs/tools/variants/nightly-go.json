@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-tools-go-1-27-4",
-  "requiresCatalogDigest": "sha256:aef9de4a368dcd6392483c4f474628d52353c8c2b97cee313afdac37fb5707f7",
+  "requiresCatalogDigest": "sha256:86157c02dc2e9b051557e36382cd8d614d49e09aefaed3834464076b53fb3e4f",
   "components": {
     "nvke-installer-sources": {
       "component": {
@@ -17,7 +17,7 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+        "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
         "outputType": "tarball",
         "buildCommand": [
           "bash",
@@ -45,7 +45,7 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+        "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
         "outputType": "host-package",
         "buildCommand": [
           "bash",
@@ -70,8 +70,8 @@
   "toolchainSubstitutions": [
     {
       "arch": "amd64",
-      "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-      "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+      "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "components": [
         "nico-sim",
         "nico-sim-runtime-assets",
