@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-site-go-1-27-4",
-  "requiresCatalogDigest": "sha256:d0e58b50d4246459c079e5ceb80279a0d336f003a901fd4a59469cfe7eac9561",
+  "requiresCatalogDigest": "sha256:b5d99f9a0f8ba516a8cce3e07a5893197d034b8265dd6f314fb3abf2656ab11a",
   "components": {
     "nvke-controller-native-site": {
       "component": {
@@ -70,7 +70,7 @@
   "toolchainSubstitutions": [
     {
       "arch": "amd64",
-      "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
       "components": [
         "nvke-controller-chart-native-site"
