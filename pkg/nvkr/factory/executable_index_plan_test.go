@@ -162,7 +162,6 @@ func TestExecutableIndexQualificationAdmission(t *testing.T) {
 	if !strings.Contains(err.Error(), "executable index qualification") {
 		t.Fatalf("development qualification was refused for another reason: %v", err)
 	}
-
 }
 
 func TestExecutableIndexSingletonTektonAdmission(t *testing.T) {
