@@ -85,18 +85,36 @@ func admissionFailureCode(err error) e.Code {
 	budget := maxChunkDiagnosticNodes
 	diagnostic := classifyChunkCause(err, &budget)
 	if diagnostic.category == "network-failure" {
-		// crypto/tls wraps alerts in remote/local operation errors. Traverse
-		// wrappers within the same bound used by the general classifier.
-		for cause, remaining := err, maxChunkDiagnosticNodes; cause != nil && remaining > 0; remaining-- {
-			if networkErr, ok := cause.(*net.OpError); ok && (networkErr.Op == "remote error" || networkErr.Op == "local error") {
-				return e.CodeFetchFailed
-			}
-			wrapped, ok := cause.(interface{ Unwrap() error })
-			if !ok {
-				break
-			}
-			cause = wrapped.Unwrap()
+		budget = maxChunkDiagnosticNodes
+		if hasAdmissionTLSAlert(err, &budget) {
+			return e.CodeFetchFailed
 		}
 	}
 	return diagnostic.code
+}
+
+// crypto/tls wraps alerts in remote/local operation errors. Bound traversal of
+// both wrappers and joined children without formatting provider errors.
+func hasAdmissionTLSAlert(cause error, remaining *int) bool {
+	if *remaining == 0 {
+		return false
+	}
+	*remaining--
+	if networkErr, ok := cause.(*net.OpError); ok && (networkErr.Op == "remote error" || networkErr.Op == "local error") {
+		return true
+	}
+	if joined, ok := cause.(interface{ Unwrap() []error }); ok {
+		children := joined.Unwrap()
+		if len(children) > *remaining {
+			return false
+		}
+		for _, child := range children {
+			if hasAdmissionTLSAlert(child, remaining) {
+				return true
+			}
+		}
+	} else if wrapped, ok := cause.(interface{ Unwrap() error }); ok {
+		return hasAdmissionTLSAlert(wrapped.Unwrap(), remaining)
+	}
+	return false
 }
