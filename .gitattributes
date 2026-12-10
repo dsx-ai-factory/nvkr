@@ -9,6 +9,7 @@ inputs/catalogs/nicosim/patches/version-interface.patch -whitespace
 inputs/catalogs/local-path-provisioner/patches/chart-image-digest.patch -whitespace
 inputs/catalogs/nico/patches/core-cargo-jobs.patch -whitespace
 inputs/catalogs/tools/packer-runtime/patches/apt-budget.patch whitespace=-blank-at-eol,-space-before-tab
+inputs/catalogs/node-images/patches/guest-syft.patch whitespace=-blank-at-eol
 
 # Generated workflow bundles collapse in pull request diffs. Regenerate them;
 # never edit them by hand. nvkr-regenerate is also the merge-main reset inventory.
