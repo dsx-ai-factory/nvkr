@@ -347,9 +347,11 @@ the `none` authority are repeated at every surface that prints one.
     records one. The version must be one that the output's sources record. A component with no reference and no
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
     because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
-    URL or a network-path reference that starts with two slashes must parse, be hierarchical, name a host unless it is a
-    `file` URL, and have no userinfo, query or fragment. A value that starts with three slashes names no host and is
-    a local path. A URL carries no userinfo at all, including the user `git`, while the scp form below accepts
+    value is read as a URL when it contains `://` or starts with two slashes. It must parse, be hierarchical, name a
+    host, where a port alone is not one, unless it is a `file` URL, and have no userinfo, query or fragment. A value
+    that starts with three slashes is a local path and is not read as a URL, so a `?` or `#` in it is part of the
+    path, as in `/tmp/repo?version`. An scp-style address such as `host:path` has no `://`, so it is never read as a
+    URL. A URL carries no userinfo at all, including the user `git`, while the scp form below accepts
     `git@host:path`, the form Git hosts publish. A Git remote-helper address,
     `<transport>::<address>`, is refused whatever its address holds, because the helper and not NVKR reads the address.
     A value with no scheme is a local path or, when a colon appears in its first slash-delimited segment, an scp-style

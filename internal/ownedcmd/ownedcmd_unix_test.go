@@ -490,7 +490,6 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 	tests := []struct {
 		name        string
 		script      string
-		ctx         func(*testing.T) context.Context
 		wantStopped bool
 		wantErr     bool
 		wantStarted bool // the fake wrote its start marker, so the deadline reached a running probe
@@ -501,18 +500,10 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 		{name: "an exit status of 1", script: "exit 1", wantErr: true},
 		{name: "no output", script: "exit 0", wantErr: true},
 		{name: "a stalled ps and a parent with no deadline", script: `echo started > "$PS_MARK"; exec sleep 30`, wantErr: true, wantStarted: true},
-		{name: "a stalled ps and a canceled context", script: `echo started > "$PS_MARK"; exec sleep 30`, wantErr: true, wantStarted: true, ctx: func(t *testing.T) context.Context {
-			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-			t.Cleanup(cancel)
-			return ctx
-		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			if tc.ctx != nil {
-				ctx = tc.ctx(t)
-			}
 			mark := filepath.Join(t.TempDir(), "started")
 			t.Setenv("PS_MARK", mark)
 			start := time.Now()
@@ -631,19 +622,20 @@ func TestAwaitStoppedEndsAtItsDeadlineEvenWithAStalledPS(t *testing.T) {
 // observed. That is reported as the cancellation and not as a process that is
 // still running.
 func TestAwaitStoppedReportsACanceledContextAsUnobserved(t *testing.T) {
-	live := exec.CommandContext(t.Context(), "sleep", "30")
-	if err := live.Start(); err != nil {
-		t.Fatal(err)
+	var signals int
+	probe := processProbe{
+		kill:    func(int) error { signals++; return nil },
+		procDir: t.TempDir(),
+		ps:      "ps",
 	}
-	defer func() {
-		_ = live.Process.Kill()
-		_ = live.Wait()
-	}()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := defaultProbe.await(ctx, live.Process.Pid, time.Second)
+	err := probe.await(ctx, 12345, time.Second)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if signals != 0 {
+		t.Fatalf("the process was signaled %d times, but the context was canceled before the first probe", signals)
 	}
 	if strings.Contains(err.Error(), "still running") {
 		t.Fatalf("err = %v, which asserts a state that was not observed", err)
@@ -681,5 +673,56 @@ func TestPSStoppedDoesNotWaitForAPipeAChildHolds(t *testing.T) {
 	}
 	if !fileExists(child) {
 		t.Fatal("the wrapper never started its child, so the test did not hold a pipe")
+	}
+}
+
+// A caller's cancellation ends a stalled ps before the probe's own two-second
+// bound does. The probe is started first, its marker is awaited under a
+// watchdog, and only then is the context canceled, so the time between
+// preparing the fake and canceling cannot decide the outcome.
+func TestPSStoppedEndsWhenTheCallerCancelsBeforeItsOwnBound(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "started")
+	t.Setenv("PS_MARK", mark)
+	stalled := filepath.Join(t.TempDir(), "ps")
+	if err := os.WriteFile(stalled, []byte("#!/bin/sh\necho started > \"$PS_MARK\"\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	type outcome struct {
+		stopped bool
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		stopped, err := psStopped(ctx, stalled, 12345)
+		done <- outcome{stopped, err}
+	}()
+	watchdog := time.Now().Add(5 * time.Second)
+	for !fileExists(mark) {
+		if time.Now().After(watchdog) {
+			cancel()
+			<-done
+			t.Fatal("the fake ps never started, so there was no running probe to cancel")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	canceledAt := time.Now()
+	cancel()
+	select {
+	case got := <-done:
+		if got.stopped || got.err == nil {
+			t.Fatalf("psStopped = (%t, %v), want an unknown", got.stopped, got.err)
+		}
+		if !strings.Contains(got.err.Error(), "could not report") {
+			t.Fatalf("err = %v, want the probe's own failure to report", got.err)
+		}
+		// One second is above the wait delay and below the two seconds psStopped
+		// allows on its own, so only the cancellation can have ended it.
+		if elapsed := time.Since(canceledAt); elapsed > time.Second {
+			t.Fatalf("psStopped took %s to stop after the caller canceled it", elapsed)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("psStopped did not return after the caller canceled it")
 	}
 }

@@ -210,10 +210,12 @@ The plan also holds a release component to the release it was given. A component
 digest names exactly one output, carries that output's payload digest (and may leave it out only when the output
 records none), and carries a version, when it has one, that sources of that output record. A component that supplies
 neither, such as a version read from a source's tag, carries a version that some output or source of the release
-records. A test origin repository carries no credentials: a URL or a network-path reference that starts with two
-slashes must parse, be hierarchical, name a host unless it is a `file` URL, and have no userinfo, query or fragment.
-A value that starts with three slashes names no host and is a local path. A URL carries no userinfo at all, including
-the user `git`, while the scp form below accepts `git@host:path`. A Git
+records. A test origin repository carries no credentials. A value is read as a URL when it contains `://` or starts
+with two slashes. It must parse, be hierarchical, name a host, where a port alone is not one, unless it is a `file`
+URL, and have no userinfo, query or fragment. A value that starts with three slashes is a local path and is not read as
+a URL, so a `?` or `#` in it is part of the path, as in `/tmp/repo?version`. An scp-style address such as `host:path`
+has no `://`, so it is never read as a URL. A URL carries no userinfo at all, including the user `git`, while the scp
+form below accepts `git@host:path`. A Git
 remote-helper address, `<transport>::<address>`, is refused whatever its address holds. A value with no scheme is a
 local path or, when a colon appears in its first slash-delimited segment, an scp-style address, `[user@]host:path`,
 whose user, when it names one, is `git` and which has no query or fragment. An scp-style address with no user whose

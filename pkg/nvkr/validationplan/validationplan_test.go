@@ -900,6 +900,14 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"tmp@v1/repo", ""},
 		{"dir@v1/sub:dir", ""},
 		{"///tmp/local/repo", ""},
+		{"///tmp/repo?version", ""},
+		{"/tmp/repo?version", ""},
+		{"///tmp/dir@version/repo", ""},
+		{"https://:443/org/nvke.git", "host"},
+		{"http://:8080/org/nvke.git", "host"},
+		{"//", "host"},
+		{"//:443/org/nvke.git", "host"},
+		{"file:///tmp/repo?token=synthetic", "query"},
 		{"http:///user:synthetic@example.test/org/nvke.git", "host"},
 		{"https:///user:synthetic@example.test/org/nvke.git", "host"},
 		{"HTTPS:///user:synthetic@example.test/org/nvke.git", "host"},
@@ -971,6 +979,8 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 		"https://user:pa/ss@example.test/nvke.git",
 		"http:///user:synthetic@example.test/nvke.git",
 		"https:///user:synthetic@example.test/nvke.git",
+		"https://:443/nvke.git",
+		"//:443/nvke.git",
 		"//user:synthetic@example.test/nvke.git",
 		"https::https://user:synthetic@example.test/nvke.git",
 		"helper::repo?token=synthetic",
@@ -991,7 +1001,7 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 			}
 		})
 	}
-	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "example.test:repo@v1", "///tmp/local/repo", "/tmp/local/repo", "tmp@v1/repo"} {
+	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "example.test:repo@v1", "///tmp/local/repo", "///tmp/repo?version", "/tmp/repo?version", "/tmp/local/repo", "tmp@v1/repo"} {
 		t.Run("valid "+repo, func(t *testing.T) {
 			if _, err := plan(repo).Encode(); err != nil {
 				t.Fatalf("Encode(%q) = %v, want a plan", repo, err)

@@ -140,9 +140,11 @@ func validPlannerName(name string) bool { return plannerNamePattern.MatchString(
 // slashes, must parse and be hierarchical, because a value that does not parse,
 // or whose remainder is opaque, cannot be shown to hold no credential. It must
 // have no userinfo, query or fragment, which are where a token travels, and
-// must name a host unless it is a file URL, because Git reads the path of an
-// empty-host URL such as "http:///user:secret@host/x" as userinfo. A
-// scheme-less value is a local path unless a colon appears in its first
+// name a host, where a port alone is not one, unless it is a file URL, because
+// Git reads the path of an empty-host URL such as "http:///user:secret@host/x" as
+// userinfo. A value that starts with three slashes is a local path and is not
+// read as a URL, so a "?" or "#" in it is part of the path, as in "/tmp/repo?v".
+// A scheme-less value is a local path unless a colon appears in its first
 // slash-delimited segment, which makes it an scp-style address, "[user@]host:path".
 // The text before the first colon is the authority and the rest is the
 // pathname, so an "@" in the pathname is not a user. A user, when the authority
@@ -151,6 +153,9 @@ func validPlannerName(name string) bool { return plannerNamePattern.MatchString(
 func repoCredentialProblem(repo string) string {
 	if remoteHelperPattern.MatchString(repo) {
 		return "must not be a Git remote-helper address, because the helper reads the address and it can carry a credential in a form this check cannot read"
+	}
+	if strings.HasPrefix(repo, "///") {
+		return ""
 	}
 	if strings.Contains(repo, "://") || strings.HasPrefix(repo, "//") {
 		u, err := url.Parse(repo)
@@ -161,7 +166,7 @@ func repoCredentialProblem(repo string) string {
 			return "must be a hierarchical URL, because an opaque one such as a Git remote-helper address cannot be shown to carry no credentials"
 		case u.User != nil:
 			return "must not carry userinfo"
-		case u.Scheme != "" && !strings.EqualFold(u.Scheme, "file") && u.Host == "":
+		case u.Hostname() == "" && (strings.HasPrefix(repo, "//") || (u.Scheme != "" && !strings.EqualFold(u.Scheme, "file"))):
 			return "must name a host unless it is a file URL, because Git can read the path of an empty-host URL as userinfo"
 		case u.RawQuery != "" || u.ForceQuery:
 			return "must not carry a query, because a token can travel in one"
