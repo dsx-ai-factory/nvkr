@@ -244,7 +244,7 @@ func printSafeLocalFailure(c *cli.Context, prepared *lifecycle.PreparedRun, run 
 	status, observed := "unavailable", 0
 	if run != nil {
 		switch run.Status {
-		case lifecycle.RunFailed, lifecycle.RunPending, lifecycle.RunPartial:
+		case lifecycle.RunFailed, lifecycle.RunPending:
 			status = run.Status
 		}
 		observed = len(run.Observed)

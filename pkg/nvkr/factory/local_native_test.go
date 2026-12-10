@@ -295,10 +295,19 @@ func TestNativePlanKindsRejectsVMProducerWithoutDiskOutput(t *testing.T) {
 }
 
 func TestNativeSelectionHintMatchesHost(t *testing.T) {
-	for _, host := range []string{"linux", "darwin", "windows"} {
-		if got := strings.Contains(nativeSelectionHint(host), "--native-only"); got != (host == "linux") {
-			t.Fatalf("incorrect hint for %s", host)
-		}
+	for _, tc := range []struct {
+		platform string
+		want     bool
+	}{
+		{"linux/amd64", true}, {"linux/arm64", true},
+		{"linux/386", false}, {"linux/ppc64le", false},
+		{"darwin/arm64", false}, {"windows/amd64", false}, {"linux", false},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			if got := strings.Contains(nativeSelectionHint(tc.platform), "--native-only"); got != tc.want {
+				t.Fatalf("hint present=%v; want %v", got, tc.want)
+			}
+		})
 	}
 }
 

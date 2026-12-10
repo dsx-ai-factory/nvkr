@@ -812,6 +812,7 @@ func TestOutputSummaryIgnoresSkippedPublication(t *testing.T) {
 		{"native queued", "local", "pending", "required", "queued", "queued", "Waiting"},
 		{"native between steps", "local", "pending", "required", "completed", "queued", "Waiting"},
 		{"native finished", "local", "pending", "required", "completed", "completed", "Check pending"},
+		{"native packaging skipped", "local", "pending", "required", "completed", "skipped", "Skipped"},
 		{"ordinary non-publish running", "local", "pending", "required", "running", "queued", "Building"},
 		{"ordinary non-publish finished", "local", "pending", "required", "completed", "completed", "Check pending"},
 		{"ordinary dry-run", "dry-run", "pending", "required", "queued", "queued", "Waiting"},

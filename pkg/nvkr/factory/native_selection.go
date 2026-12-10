@@ -107,8 +107,8 @@ func validateNativeHost(hostPlatform string) error {
 	return nil
 }
 
-func nativeSelectionHint(hostOS string) string {
-	if hostOS != "linux" {
+func nativeSelectionHint(hostPlatform string) string {
+	if validateNativeHost(hostPlatform) != nil {
 		return ""
 	}
 	return "; use --native-only to select this Linux host's operations"
