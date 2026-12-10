@@ -801,6 +801,12 @@ disallowed; that ambiguity is what makes forgotten-regen drift possible.
 Native Packer/inspector maintenance is a separate authored hosted workflow. It reuses native preparation,
 retains exact source/archive/image/executable measurements, and requires a reviewed main-branch per-image
 candidate exception with approver, scope, expiry and license/security review references before publication.
+Candidate description and native publication require the image label
+`dev.nvkr.toolchain.ubuntu-source=snapshot`; missing, empty, archive and unknown values
+fail with `NVKR-E-GATE-UNMET`. This native maintenance gate is implemented; admission
+by other release or production consumers remains deferred. A snapshot mirror is secret
+transport, with URL-free use recorded in a retained preparation source log; Ubuntu signatures
+do not prove the mirror served the locked snapshot. Archive mode is local diagnostic only.
 Publication rejects changed build inputs between the preparation commit and the current main revision.
 The guarded set is the union of the static inspector's module-local Go dependency package directories
 at both revisions, resolved with `go list -deps` for Linux AMD64 and ARM64 with CGO disabled, plus

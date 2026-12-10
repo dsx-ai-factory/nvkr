@@ -48,6 +48,9 @@ func TestUbuntuSnapshotBaseAdmission(t *testing.T) {
 		{"mirror", "https://mirror.example:443/ubuntu/", true},
 		{"length boundary", "https://mirror.example/" + strings.Repeat("a", 2025), true},
 		{"too long", "https://mirror.example/" + strings.Repeat("a", 2026), false},
+		{"accented host", "https://hé/x", false},
+		{"accented path", "https://h/é", false},
+		{"full width path", "https://h/ａ", false},
 		{"empty", "", false}, {"http", "http://mirror.example/ubuntu", false},
 		{"missing host", "https:///ubuntu", false},
 		{"credentials", "https://user:synthetic@mirror.example/ubuntu", false},
@@ -62,10 +65,13 @@ func TestUbuntuSnapshotBaseAdmission(t *testing.T) {
 		{"backslash", "https://mirror.example/a\\b", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; nvkr_validate_ubuntu_snapshot_base "$2"`, "test", ubuntuHelper(t, nil), tc.value)
-			out, err := cmd.CombinedOutput()
-			if (err == nil) != tc.valid || (len(tc.value) > 0 && strings.Contains(string(out), tc.value)) {
-				t.Fatalf("admission valid=%t, error=%v, output=%s", tc.valid, err, out)
+			for _, shell := range []string{"sh", "/bin/bash"} {
+				cmd := exec.CommandContext(t.Context(), shell, "-ec", `. "$1"; nvkr_validate_ubuntu_snapshot_base "$2"`, "test", ubuntuHelper(t, nil), tc.value)
+				cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
+				out, err := cmd.CombinedOutput()
+				if (err == nil) != tc.valid || (len(tc.value) > 0 && strings.Contains(string(out), tc.value)) {
+					t.Fatalf("shell=%s admission valid=%t, error=%v, output=%s", shell, tc.valid, err, out)
+				}
 			}
 		})
 	}
@@ -112,6 +118,8 @@ func TestUbuntuSources(t *testing.T) {
 		{"unknown arch", "archive", "riscv64", "noble", "", nil, nil, true},
 		{"unknown suite", "archive", "amd64", "unknown", "", nil, nil, true},
 		{"missing timestamp", "snapshot", "amd64", "noble", "", nil, nil, true},
+		{"prefixed timestamp", "snapshot", "amd64", "noble", "x20261109T000000Z", nil, nil, true},
+		{"short timestamp", "snapshot", "amd64", "noble", "2026110T000000Z", nil, nil, true},
 		{"invalid timestamp", "snapshot", "amd64", "noble", "latest", nil, nil, true},
 		{"empty secret", "snapshot", "amd64", "noble", "20261109T000000Z", &empty, nil, true},
 		{"invalid secret", "snapshot", "amd64", "noble", "20261109T000000Z", &bad, nil, true},
@@ -139,24 +147,38 @@ func TestUbuntuSources(t *testing.T) {
 	}
 }
 
-func TestUbuntuAPTDoesNotDiscloseMirror(t *testing.T) {
-	for _, status := range []string{"0", "42"} {
-		t.Run(status, func(t *testing.T) {
-			helper := ubuntuHelper(t, nil)
-			stub := filepath.Join(filepath.Dir(helper), "apt-get")
-			if err := os.WriteFile(stub, []byte("#!/bin/sh\necho https://mirror.example/synthetic-token >&2\nexit "+status+"\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; apt_get() { apt-get "$@"; }; nvkr_ubuntu_apt update`, "test", helper)
-			cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(helper)+":"+os.Getenv("PATH"))
-			out, err := cmd.CombinedOutput()
-			if (err != nil) != (status != "0") || strings.Contains(string(out), "synthetic-token") {
-				t.Fatalf("APT status=%s error=%v output=%s", status, err, out)
-			}
-			if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
-				t.Fatalf("APT log retained: %v", err)
-			}
-		})
+func TestUbuntuAPTDiagnostics(t *testing.T) {
+	mirror := "https://mirror.example/synthetic-token"
+	for _, secret := range []*string{nil, &mirror} {
+		for _, status := range []int{0, 42} {
+			t.Run(strconv.FormatBool(secret != nil)+"/"+strconv.Itoa(status), func(t *testing.T) {
+				helper := ubuntuHelper(t, secret)
+				cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; apt_get() { echo 'APT stdout'; echo 'APT stderr' >&2; return "$2"; }; nvkr_ubuntu_apt update "$2"`, "test", helper, strconv.Itoa(status))
+				out, err := cmd.CombinedOutput()
+				got := 0
+				if err != nil {
+					exit, ok := err.(*exec.ExitError)
+					if !ok {
+						t.Fatal(err)
+					}
+					got = exit.ExitCode()
+				}
+				if got != status {
+					t.Fatalf("status=%d want=%d: %s", got, status, out)
+				}
+				for _, stream := range []string{"APT stdout", "APT stderr"} {
+					if strings.Contains(string(out), stream) != (secret == nil) {
+						t.Fatalf("secret=%t output=%s", secret != nil, out)
+					}
+				}
+				if secret != nil && status != 0 && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
+					t.Fatalf("missing redacted error: %s", out)
+				}
+				if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
+					t.Fatalf("APT log retained: %v", err)
+				}
+			})
+		}
 	}
 }
 
@@ -216,8 +238,8 @@ func TestUbuntuDockerfileAcquisition(t *testing.T) {
 shift 6
 printf '%s\n' "$*" >>"$TEST_ROOT/calls"
 cat "$TEST_ROOT/etc/apt/sources.list.d/ubuntu.sources" >>"$TEST_ROOT/sources"
-echo https://mirror.example/synthetic-token
-echo https://mirror.example/synthetic-token >&2
+echo "$TEST_DIAGNOSTIC"
+echo "$TEST_DIAGNOSTIC" >&2
 n=$(cat "$TEST_ROOT/$1.count" 2>/dev/null || echo 0)
 n=$((n+1)); printf '%s\n' "$n" >"$TEST_ROOT/$1.count"
 if [ "$1" = "$TEST_FAILURE" ] && [ "$n" -le "$TEST_FAILURES" ]; then exit 100; fi
@@ -237,13 +259,19 @@ sleep() { :; }
 					cmd := exec.CommandContext(t.Context(), "sh", "-ec", prelude+body)
 					cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "UBUNTU_SOURCE="+tc.mode, "TARGETARCH="+tc.arch,
 						"UBUNTU_SNAPSHOT=20261201T000000Z", "TEST_ROOT="+dir, "TEST_HELPER="+helper, "TEST_FAILURE="+tc.failure,
-						"TEST_FAILURES="+strconv.Itoa(tc.failures))
+						"TEST_FAILURES="+strconv.Itoa(tc.failures), "TEST_DIAGNOSTIC="+map[bool]string{true: mirror, false: "public APT diagnostic"}[secret != nil])
 					out, err := cmd.CombinedOutput()
 					exhausted := tc.failure != "" && tc.failures == 3
 					if (err != nil) != (exhausted || tc.mode == "unknown") || strings.Contains(string(out), "synthetic-token") {
 						t.Fatalf("error=%v, output=%s", err, out)
 					}
-					if exhausted && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
+					if strings.Contains(string(out), "snapshot mirror override in use") != (secret != nil) {
+						t.Fatalf("mirror notice mismatch: %s", out)
+					}
+					if tc.mode == "archive" && !strings.Contains(string(out), "public APT diagnostic") {
+						t.Fatalf("missing public diagnostics: %s", out)
+					}
+					if exhausted && secret != nil && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
 						t.Fatalf("missing redacted failure: %s", out)
 					}
 					if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
@@ -302,5 +330,36 @@ sleep() { :; }
 		if stages != want {
 			t.Fatalf("%s secret-mounted APT stages=%d, want %d", image, stages, want)
 		}
+	}
+}
+
+func TestUbuntuInspectorMissingSnapshot(t *testing.T) {
+	raw, err := os.ReadFile("../nvkr-disk-inspect/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var command string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.Contains(line, "nvkr_ubuntu_sources ") {
+			command = strings.TrimSuffix(strings.TrimSpace(line), `; \`)
+		}
+	}
+	if command == "" {
+		t.Fatal("missing source acquisition command")
+	}
+	for _, mode := range []string{"snapshot", "archive"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "sources")
+			body := strings.ReplaceAll(command, "/etc/apt/sources.list.d/ubuntu.sources", `"$3"`)
+			cmd := exec.CommandContext(t.Context(), "sh", "-euc", `. "$1"; unset UBUNTU_SNAPSHOT; UBUNTU_SOURCE="$2"; TARGETARCH=amd64; `+body, "test", ubuntuHelper(t, nil), mode, path)
+			out, err := cmd.CombinedOutput()
+			if mode == "snapshot" {
+				if err == nil || !strings.Contains(string(out), "invalid Ubuntu snapshot timestamp") {
+					t.Fatalf("error=%v output=%s", err, out)
+				}
+			} else if err != nil {
+				t.Fatalf("error=%v output=%s", err, out)
+			}
+		})
 	}
 }
