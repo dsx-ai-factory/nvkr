@@ -48,12 +48,14 @@ Their authored release constraints remain unchanged. Routine bumping refuses
 commit-mode pins; moving either source requires explicit `catalog pin --commit`
 or `catalog pin --tag` intent before resuming release-family maintenance.
 
-The provisioned-provider chart and its packaging tool share the independent
-`nvke-provisioned-provider` commit pin. It selects the merged
-[NVKE chart change](https://github.com/dsx-ai-factory/nvke/pull/2639), which
-landed after v0.24.1. The release-family alignment test checks the full
-commit, tree, and source timestamp for this source. Revisit the separate pin
-when the maintained NVKE release includes the chart.
+In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
+independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
+[the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
+This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
+at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks the repository, both
+consumer bindings and the lock's commit, tree and source timestamp. Once the maintained
+release includes the target, move both consumers to the release source and retire the
+independent pin and its test exception.
 
 Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
 

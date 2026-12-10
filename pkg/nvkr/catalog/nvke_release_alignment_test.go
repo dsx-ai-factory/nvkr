@@ -22,6 +22,7 @@ const (
 
 // NVKE #2639 added the provisioned-provider chart after v0.24.1.
 const (
+	nvkeProvisionedChartSource = "nvke-provisioned-provider"
 	nvkeProvisionedChartCommit = "b3a5d1721227e55843417fd172f32b8da1b1dfb5"
 	nvkeProvisionedChartTree   = "56b5afce6b05805053aba6b553fccbdc54c37c28"
 	nvkeProvisionedChartEpoch  = int64(1796853640)
@@ -62,6 +63,16 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if directory == "nvke" {
+				const runtime = "provisioned-provider-chart-runtime"
+				source := registry.Sources[nvkeProvisionedChartSource]
+				chart := registry.Components["cluster-api-provider-provisioned-chart"]
+				tool := registry.Components[runtime]
+				if strings.TrimSuffix(source.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" ||
+					chart.Source != nvkeProvisionedChartSource || tool.Source != nvkeProvisionedChartSource || chart.ToolchainTool != runtime {
+					t.Fatalf("provisioned chart binding: repo=%q chart.source=%q tool.source=%q chart.toolchainTool=%q", source.Repo, chart.Source, tool.Source, chart.ToolchainTool)
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
@@ -76,13 +87,13 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
 					// Revisit this source pin when the maintained release includes the chart.
-					if directory == "nvke" && name == "nvke-provisioned-provider" {
+					if directory == "nvke" && name == nvkeProvisionedChartSource {
 						constraint = ""
 						tag, commit = nvkeProvisionedChartCommit, nvkeProvisionedChartCommit
 						tree, epoch = nvkeProvisionedChartTree, nvkeProvisionedChartEpoch
 					}
 					if source.Constraint != constraint || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
-						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
+						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++

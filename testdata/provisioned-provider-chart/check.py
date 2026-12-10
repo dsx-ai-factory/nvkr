@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Run the maintained provisioned-provider chart producer on a native Linux host."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+
+import yaml
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=("amd64", "arm64"))
+    parser.add_argument("--dry-run", action="store_true", help="compile the selection only")
+    args = parser.parse_args()
+
+    fixture = Path(__file__).resolve().parent
+    root = fixture.parents[1]
+    workspace = root / ".nvkr"
+    workspace.mkdir(exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="provider-chart-", dir=workspace))
+    definition = yaml.safe_load((fixture / "definition.yaml").read_text())
+    for output in definition["internalTools"] + definition["outputs"]:
+        output["platform"] = f"linux/{args.arch}"
+    selected = scratch / "definition.yaml"
+    selected.write_text(yaml.safe_dump(definition))
+    environment = f"docs/examples/nvke-tutorial/environment-local-{args.arch}.yaml"
+    command = [
+        "bin/nvkr", "run", "local", "--definition", str(selected.relative_to(root)),
+        "--environment", environment, "--attempt", "check", "--attempts-root",
+        str(scratch.relative_to(root) / "runs"),
+    ]
+    if args.dry_run:
+        command.append("--dry-run")
+    subprocess.run(command, cwd=root, check=True)
+    if args.dry_run:
+        return
+
+    component = "cluster-api-provider-provisioned-chart"
+    catalog = root / "inputs/catalogs/nvke"
+    recipe = yaml.safe_load((catalog / "registry.yaml").read_text())["components"][component]
+    pin = yaml.safe_load((catalog / "pins.lock.yaml").read_text())["pins"][recipe["source"]]
+    expected = (recipe["sourceRecipe"]["commitVersion"], pin["commit"])
+    output = scratch / "runs/check/provisioned-provider-chart/out" / component
+    archive, = output.glob("*.tgz")
+    with tarfile.open(archive, "r:gz") as chart:
+        metadata = yaml.safe_load(chart.extractfile("cluster-api-provider-provisioned/Chart.yaml"))
+    actual = (metadata["version"], metadata["appVersion"])
+    if actual != expected:
+        raise SystemExit(f"{archive}: expected version/appVersion {expected}, found {actual}")
+    print(f"Verified {archive}: version={actual[0]}, appVersion={actual[1]}")
+
+
+if __name__ == "__main__":
+    main()

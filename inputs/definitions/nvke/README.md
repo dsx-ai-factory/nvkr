@@ -32,6 +32,15 @@ tool builds the packaging environment inside the Run.
 [Management bundle integration](https://github.com/dsx-ai-factory/nvkr/issues/624) owns selection
 of the chart and provider image in the release composite.
 
+The [chart diagnostic Definition](../../../testdata/provisioned-provider-chart/definition.yaml)
+selects just this chart and its Run-built tool from the maintained catalog. From the repository
+root, run `make build`, then `python3 testdata/provisioned-provider-chart/check.py amd64` on
+native Linux AMD64 or use `arm64` on native Linux ARM64. The check requires Python 3 with
+PyYAML and Docker with the containerd image store. It runs the upstream packaging target,
+compares the packaged chart version and appVersion with the catalog stream and locked source
+commit, and prints the retained chart path under `.nvkr/`. Add `--dry-run` to compile either
+platform selection on a developer workstation.
+
 ## Working Definitions for an NVKE GPU site
 
 | Member | Outputs | Scope |
@@ -175,8 +184,8 @@ This includes init containers, install/upgrade Jobs and cert-manager's dynamical
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
 `spire-test-toolkit-image`, bringing the selected set to 20 images.
 
-The provisioned-provider and configuration chart outputs are deferred to NVKE's chart owners.
-Provisioned-platform and site-configuration bundles wait on them. Seed PostgreSQL remains a separate
+The provisioned-platform bundle still needs to select the catalog's provider chart.
+The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
 NVKE chart choice. No replacement chart source or configuration profile is authored here.
 
 ### Additional release members and their source contracts
