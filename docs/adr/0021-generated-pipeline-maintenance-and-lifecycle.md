@@ -269,8 +269,8 @@ the canonical build. A missing root digest, a digest without a snapshot, or a st
 the digest fails admission. V4 retains step ownership of that field. A catalog edit that leaves a
 build's resolved inputs and overlay pins unchanged can change its root binding without rewriting
 its step. Overlay builds retain `appliedOverlays` input and output catalog digests in their steps.
-Any change to a build's base catalog digest changes its overlay pins and rewrites its step, even
-when its selected producers are unchanged. Canonical Plan bytes, Plan
+For a build with applied overlays, a change to its base catalog digest changes its overlay pins and
+rewrites its step, even when its selected producers are unchanged. Canonical Plan bytes, Plan
 Digest and every Build Digest retain their existing contracts; overlay predecessor pins are unchanged.
 Structured top-level fields are shared records too. Environment-specific graph fields, including runners,
 execution bindings, utility containers/platforms and derived publication prefixes, are reconstructed by
