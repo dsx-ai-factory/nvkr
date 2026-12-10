@@ -96,6 +96,12 @@ sources:
     - |
       make -C os-image/packages/spire-agent bundle nfpm \
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
+  nvke-node-sysconfig-source:
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    constraint: v0.24.1
+    toolchainImagesByArch:
+      amd64: sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd
+      arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
   nvke-doca-ovs-source:
     repo: https://github.com/dsx-ai-factory/nvke.git
     constraint: v0.24.1
@@ -119,6 +125,38 @@ sources:
       mkdir os-image/packages/doca-ovs/nvkr-debs
       cp "$bundle_root/debs/"*.deb os-image/packages/doca-ovs/nvkr-debs/
 components:
+  nvke-node-sysconfig:
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-sysconfig-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      mkdir -p /src/nvkr-output/work/os-image/packages /src/nvkr-output/sysconfig
+      cp -a os-image/packages/nvke-node-sysconfig /src/nvkr-output/work/os-image/packages/
+      cp -a os-image/files /src/nvkr-output/work/os-image/
+      DEB_VERSION=0.1.0 NFPM_BIN=/usr/local/bin/nfpm \
+        /src/nvkr-output/work/os-image/packages/nvke-node-sysconfig/packaging/build-deb.sh \
+        /src/nvkr-output/sysconfig
+      packages=(/src/nvkr-output/sysconfig/*.deb)
+      test "${#packages[@]}" -eq 1
+      package=/src/nvkr-output/sysconfig/nvke-node-sysconfig_0.1.0_all.deb
+      test -f "$package"
+      test ! -L "$package"
+      test "$(dpkg-deb --field "$package" Package)" = nvke-node-sysconfig
+      test "$(dpkg-deb --field "$package" Architecture)" = all
+      test "$(dpkg-deb --field "$package" Version)" = 0.1.0
+      # Only .debs enter the composer; exclude indexes and staging directories.
+      cd /src/nvkr-output/sysconfig
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner \
+        -cf /src/nvkr-output/nvke-node-sysconfig.tar -- *.deb
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-sysconfig.tar
   nvke-doca-ovs:
     platforms:
     - linux/amd64
@@ -159,6 +197,7 @@ components:
       agent: nvke-agent
       calico: nvke-cni-calico
       kubeadm-distro: nvke-kubeadm-distro
+      nvke-node-sysconfig: nvke-node-sysconfig
       ovn: nvke-cni-ovn
       spire-agent: nvke-spire-agent
       doca-ovs: nvke-doca-ovs

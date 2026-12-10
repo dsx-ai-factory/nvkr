@@ -67,6 +67,12 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
+					// The release composer ignores this extra binding. Its source
+					// predates the package, so sysconfig has an independent exact pin.
+					if directory == "node-images" && name == "nvke-node-sysconfig-source" {
+						tag, commit = "311ece44506be3e38da87596a956dd5f239986eb", "311ece44506be3e38da87596a956dd5f239986eb"
+						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983
+					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
 					}

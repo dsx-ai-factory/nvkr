@@ -23,11 +23,11 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@0770140e2e66.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@4f2d8a3ebf75.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@fc5097c958bb.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@8e99c2dc4b3b.json"
     },
     {
       "mode": 420,
@@ -328,6 +328,10 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-nico-reference-profiles/build@4d76ee144899.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-node-sysconfig/build@86465ff77f8c.sh"
     },
     {
       "mode": 420,

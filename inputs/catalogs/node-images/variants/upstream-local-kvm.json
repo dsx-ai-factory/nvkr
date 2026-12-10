@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-arm64-upstream-local-kvm",
-  "requiresCatalogDigest": "sha256:a9299f0bb132ee32cfb5b61fb13051881be06ef504d25fe4d359acad675b7641",
+  "requiresCatalogDigest": "sha256:e49087e5d42cc39cb91d99c2d9a058c7b26a0ed3d789370793cf156cb72d5512",
   "components": {
     "nvke-node-image": {
       "component": {

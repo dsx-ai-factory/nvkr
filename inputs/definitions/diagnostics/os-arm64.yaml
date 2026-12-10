@@ -20,6 +20,7 @@ outputs:
   - nvke-image-inputs-diagnostic
   - nvke-kubeadm-distro-diagnostic
   - nvke-node-image-diagnostic
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu-diagnostic

@@ -225,6 +225,7 @@
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
         "nvke-node-image",
+        "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
         "nvke-spire-agent",
         "ovn-kube-ubuntu",

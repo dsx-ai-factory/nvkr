@@ -24,6 +24,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-fde-arm64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu

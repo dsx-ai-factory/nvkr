@@ -234,42 +234,42 @@
       "name": "nvke-controller/linux/arm64"
     },
     {
-      "catalogDigest": "sha256:377a3aaf3395fd8a806512a473b09bffd409661d8e047836a62a6ee36a7aa0f7",
+      "catalogDigest": "sha256:79469054b0b4a32b4212500be3749c5afd399e7ed92ba842933cd7132449e8e7",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-amd64/linux-amd64.json",
       "name": "nvke-node-fde-amd64"
     },
     {
-      "catalogDigest": "sha256:377a3aaf3395fd8a806512a473b09bffd409661d8e047836a62a6ee36a7aa0f7",
+      "catalogDigest": "sha256:79469054b0b4a32b4212500be3749c5afd399e7ed92ba842933cd7132449e8e7",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-arm64/linux-arm64.json",
       "name": "nvke-node-fde-arm64"
     },
     {
-      "catalogDigest": "sha256:14679b84caa5f8f0bcc8eeeb3cef03ffa637a4710a9ca6183bdadf701d7fd909",
+      "catalogDigest": "sha256:5799a4ce4b8b593c095af254b6aa057d4125d4326e28fe8ef806e777b1d01e0a",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
       "name": "nvke-node-fde-ubuntu24-amd64"
     },
     {
-      "catalogDigest": "sha256:14679b84caa5f8f0bcc8eeeb3cef03ffa637a4710a9ca6183bdadf701d7fd909",
+      "catalogDigest": "sha256:5799a4ce4b8b593c095af254b6aa057d4125d4326e28fe8ef806e777b1d01e0a",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
       "name": "nvke-node-fde-ubuntu24-arm64"
     },
     {
-      "catalogDigest": "sha256:377a3aaf3395fd8a806512a473b09bffd409661d8e047836a62a6ee36a7aa0f7",
+      "catalogDigest": "sha256:79469054b0b4a32b4212500be3749c5afd399e7ed92ba842933cd7132449e8e7",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-amd64/linux-amd64.json",
       "name": "nvke-node-image-amd64"
     },
     {
-      "catalogDigest": "sha256:377a3aaf3395fd8a806512a473b09bffd409661d8e047836a62a6ee36a7aa0f7",
+      "catalogDigest": "sha256:79469054b0b4a32b4212500be3749c5afd399e7ed92ba842933cd7132449e8e7",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-arm64/linux-arm64.json",
       "name": "nvke-node-image-arm64"
     },
     {
-      "catalogDigest": "sha256:14679b84caa5f8f0bcc8eeeb3cef03ffa637a4710a9ca6183bdadf701d7fd909",
+      "catalogDigest": "sha256:5799a4ce4b8b593c095af254b6aa057d4125d4326e28fe8ef806e777b1d01e0a",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
       "name": "nvke-node-image-ubuntu24-amd64"
     },
     {
-      "catalogDigest": "sha256:14679b84caa5f8f0bcc8eeeb3cef03ffa637a4710a9ca6183bdadf701d7fd909",
+      "catalogDigest": "sha256:5799a4ce4b8b593c095af254b6aa057d4125d4326e28fe8ef806e777b1d01e0a",
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
       "name": "nvke-node-image-ubuntu24-arm64"
     },
@@ -474,10 +474,10 @@
       "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@0770140e2e66.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@4f2d8a3ebf75.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@fc5097c958bb.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@8e99c2dc4b3b.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-nvke@88dc95f1c767.json"
@@ -495,7 +495,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release.json"
   },
-  "definitionDigest": "sha256:d099af16cee7a3c370700a507ddfd3fd938c1fa2aecc91717224389cd2454d1a",
+  "definitionDigest": "sha256:0a794921ce633582571766985b19bef4296c7399f7c5c6ffd6a9f8f372254dab",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-github-nvkr-run-nvke.json"
