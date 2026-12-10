@@ -20,6 +20,13 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
+// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+const (
+	nvkeProvisionedChartCommit = "b3a5d1721227e55843417fd172f32b8da1b1dfb5"
+	nvkeProvisionedChartTree   = "56b5afce6b05805053aba6b553fccbdc54c37c28"
+	nvkeProvisionedChartEpoch  = int64(1796853640)
+)
+
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change.
 const (
@@ -60,6 +67,7 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
+					constraint := nvkeReleaseTag
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
@@ -67,7 +75,13 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
-					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
+					// Revisit this source pin when the maintained release includes the chart.
+					if directory == "nvke" && name == "nvke-provisioned-provider" {
+						constraint = ""
+						tag, commit = nvkeProvisionedChartCommit, nvkeProvisionedChartCommit
+						tree, epoch = nvkeProvisionedChartTree, nvkeProvisionedChartEpoch
+					}
+					if source.Constraint != constraint || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
