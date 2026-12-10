@@ -178,7 +178,7 @@ Generated GitHub transfers keep validated metadata in Actions artifacts using th
 Provenance, SBOMs, signing/verification records and control layouts must pass their exact schemas and
 complete file inventories; metadata layouts cannot contain output payload blobs. Their exact bytes and
 Run bindings remain verified. Binaries, tools, source archives, unknown/mixed contents and raw diagnostics
-use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. Configure separate repository secrets
+use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. By default, configure separate repository secrets
 `NVKR_CI_STORAGE_READ_TOKEN` and `NVKR_CI_STORAGE_WRITE_TOKEN` with access only to that private/internal
 storage package, plus repository variables `NVKR_CI_STORAGE_READ_USER` and `NVKR_CI_STORAGE_WRITE_USER`
 for the corresponding token owners. The package must have no linked repository; public, unknown, inaccessible or linked
@@ -186,6 +186,41 @@ policy fails closed. A missing package can receive a metadata-only seed before t
 There is no repository-token or public Actions payload fallback. The repository token separately authenticates
 repository metadata; storage credentials belong only to transfer operations and do not add package permissions
 to build jobs. Producer commands do not receive them.
+
+To opt into job-token carrier access, set `githubCarrier: platform-token-v1` in the GitHub Environment.
+Hosted support is unproven; the contract requires a private/internal publishing repository (the repository
+that runs the workflow) and the exact private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` package
+linked to it. Follow the numbered steps in [platform-token destination setup](#platform-token-destination-setup)
+for this carrier package. Before dispatch, a human package
+administrator creates the package, connects the publishing repository, disables inherited access, and
+grants that repository **Write**, not **Admin**, under **Manage Actions access**. Missing packages fail
+without a metadata seed. NVKR checks package identity, linkage and visibility; GitHub's API does not expose
+Actions roles or inheritance, so the operator owns those settings.
+
+This opt-in emits no `NVKR_CI_STORAGE_*` secrets or variables. Upload jobs receive `packages: write` and
+download-only jobs receive `packages: read` unless another admitted operation requires write. The token
+is passed only to transfer steps, but its package grant lasts for the whole job and includes every package
+that grants the repository access. Repository package readers can read carrier payloads. Public publishing
+repositories are refused even when publication permits public destinations. Use this profile without
+publication or with `publication.credentialRef: github:GITHUB_TOKEN`; independent publication credentials
+and non-GitHub engines are refused. Qualification generation is unsupported with this carrier profile
+and fails admission before output because its reader requires the dedicated unlinked carrier.
+Destination staging remains a separate migration.
+
+Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package and require opposite
+linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
+carrier, first inventory the workflows. Signed development requires an independent publication writer and
+cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
+development builds. Also retire or convert other workflows that require independent publication
+credentials. If any must remain, keep the dedicated carrier and do not link the package. Retire
+qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
+
+Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
+the repository's package readers gain access to those payloads too. Follow the numbered
+[package setup](#platform-token-destination-setup) to link the carrier, disable inheritance and grant
+Write Actions access without Admin. Set `githubCarrier: platform-token-v1` in each remaining authored
+Environment using that carrier, including unsigned development Environments, then regenerate each
+workflow bundle. Each Environment must satisfy the publication restrictions above.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
 framing around the held carrier, without another full archive on disk. Downloads extract directly from the
@@ -221,10 +256,11 @@ configs on each selected runner placement before producers can start. These poin
 download no layers and do not replace per-job pulls or runtime byte/platform checks. A failed reader
 check stops producer fan-out; source and publication credentials are never fallback readers.
 
-The following checklist applies to private CI-storage, execution-image and smoke-image packages, and to release
-destinations using the independent-credential publication profile. For `github:GITHUB_TOKEN` release
-destinations, follow [platform-token destination setup](#platform-token-destination-setup) instead:
-that profile requires the publishing-repository connection and a **Write** Actions grant.
+The following checklist applies to the default dedicated-credential CI-storage package, private execution-image
+and smoke-image packages, and release destinations using the independent-credential publication profile.
+For a `githubCarrier: platform-token-v1` carrier or `github:GITHUB_TOKEN` release destinations, follow
+[platform-token destination setup](#platform-token-destination-setup) instead: those profiles require the
+publishing-repository connection and a **Write** Actions grant.
 
 For each package covered by this checklist, an administrator must:
 
@@ -404,7 +440,7 @@ publication secrets. Private smoke-image and other selected private execution-im
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
-producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup.
+producer destination staging remains a separate migration. Choose either carrier profile described above.
 Maintained lanes retain their explicit independent credentials.
 Destinations default to internal/private visibility; an unexpected public package must stop publication.
 The Environment field `publication.allowPublicPackages: true` is the explicit public-visibility opt-in;
@@ -413,8 +449,10 @@ and checked for every output, evidence and release destination before payload wr
 package visibility. This opt-in is supported only for the GitHub platform-token GHCR profile;
 independent credentials continue to require private/internal packages.
 
-Before using the platform-token profile, a human package administrator must perform this one-time setup
-for each fixed destination package, including output, evidence and release packages:
+Before dispatch, a human package administrator must perform this one-time setup for each fixed destination
+package, including output, evidence and release packages, when using platform-token publication. Perform
+the same setup for the CI carrier whenever `githubCarrier: platform-token-v1` is selected, including without
+publication. Keep the carrier private/internal regardless of `publication.allowPublicPackages`:
 
 1. Create or initialize a missing package outside the generated workflow, using the human administrator's
    access. Do not rely on the producer workflow to create an already-admitted package.
@@ -428,7 +466,8 @@ for each fixed destination package, including output, evidence and release packa
    a human administrator and outside workflow credentials.
 
 Granting a public publishing repository access to a private package can expose that package to forks of
-the repository. The platform-token profile accepts this exposure; see
+the repository. The platform-token publication profile accepts this exposure; the job-token carrier
+requires a private/internal publishing repository. See
 [ADR-20's adopter-default policy](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#adopter-default-and-independent-credentials).
 
 Write-only Actions access and disabled inheritance are the operator's responsibility. The workflow's
@@ -442,9 +481,9 @@ still requires this package setup and does not replace private-image reader cred
 
 GitHub's [package REST schema](https://docs.github.com/en/rest/packages/packages#get-a-package-for-an-organization)
 does not expose Actions roles or inheritance. Its [Packages GraphQL API](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package#packages-api-support)
-does not support registries with granular permissions such as GHCR. Signed development
+does not support registries with granular permissions such as GHCR. Signed development publication
 uses the dedicated credential profile: its run/attempt-derived package names cannot be prepared before
-dispatch. Platform-token development remains deferred until per-attempt package setup is specified and implemented.
+dispatch. Platform-token development publication remains deferred until per-attempt package setup is specified and implemented.
 
 ## Tekton cluster execution
 

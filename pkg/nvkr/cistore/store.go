@@ -26,8 +26,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Upload checks package privacy before accessing payload files. A missing package
-// is seeded with metadata alone, then checked again; no binary fallback exists.
+// Upload checks package privacy before accessing payload files. The default
+// profile seeds missing packages with metadata alone, then checks again. The
+// platform-token profile requires operator setup; no binary fallback exists.
 func Upload(ctx context.Context, request Request, root string, paths []string, opts Options) (Locator, error) {
 	return newBackend().upload(ctx, request, root, paths, opts)
 }
@@ -38,13 +39,20 @@ func (b *backend) upload(ctx context.Context, request Request, root string, path
 		return Locator{}, err
 	}
 	defer cancel()
-	source, err := b.source(ctx, request.Repository, opts)
-	if err != nil {
-		return Locator{}, err
-	}
-	packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
-	if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, true); err != nil {
-		return Locator{}, err
+	var source repositoryRecord
+	if opts.PlatformTokenCarrier {
+		if _, err := b.checkPrivacy(ctx, request, source, opts); err != nil {
+			return Locator{}, err
+		}
+	} else {
+		source, err = b.source(ctx, request.Repository, opts)
+		if err != nil {
+			return Locator{}, err
+		}
+		packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
+		if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, true); err != nil {
+			return Locator{}, err
+		}
 	}
 	clean, prefix, err := uploadPaths(ctx, root, paths)
 	if err != nil {
@@ -148,9 +156,12 @@ func (b *backend) downloadRestored(ctx context.Context, request Request, l Locat
 	if err := l.Validate(request); err != nil {
 		return err
 	}
-	source, err := b.source(ctx, request.Repository, opts)
-	if err != nil {
-		return err
+	var source repositoryRecord
+	if !opts.PlatformTokenCarrier {
+		source, err = b.source(ctx, request.Repository, opts)
+		if err != nil {
+			return err
+		}
 	}
 	if ok, err := b.checkPrivacy(ctx, request, source, opts); err != nil {
 		return err

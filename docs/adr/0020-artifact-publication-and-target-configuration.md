@@ -905,7 +905,7 @@ project registry and job-scoped OIDC for release signing. This future signed pro
 ordinary unsigned GitLab extension in §2 and does not enable signing there. Tekton continues to require its explicit cluster keys and service-account
 separation; it does not inherit GitHub tokens or keyless identity.
 
-For the platform-token profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
+For the platform-token destination profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
 access can expose packages to forks of a public source repository; that exposure and the loss of independent
 package principals are accepted for this profile. This does not enable fork publication, PR signing or
 untrusted dispatch. Destination visibility is the staged payload's visibility; the platform-token profile does not promise binary
@@ -917,6 +917,16 @@ Environment. This boolean defaults to false when omitted, is bound into Environm
 and is enforced at every destination admission. This opt-in permits public visibility; it neither changes
 package visibility nor waives identity, signature or evidence checks. The independent GHCR credential profile retains
 its private/internal requirement regardless of this opt-in.
+
+ADR-18 separately admits `githubCarrier: platform-token-v1` for the residual CI carrier. That opt-in
+requires a private/internal source repository and a private/internal carrier linked to that exact
+repository; destination public-visibility opt-in never relaxes carrier admission. It is compatible with
+this platform-token publication profile or with no publication, and incompatible with independent
+publication credentials. The operator creates and links `ci-artifacts` once, using the same external
+package setup and Write-without-Admin obligations below; workflows never seed a missing carrier.
+This changes neither destination-staging migration nor release authority. Hosted carrier support is
+unproven pending an explicitly authorized private/internal repository proof Run with no stored
+credentials.
 
 The operator must disable inherited repository access and set the publishing repository's **Manage Actions
 access** role to **Write**, not **Admin**, on every destination package, including output, evidence and

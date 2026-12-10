@@ -366,12 +366,17 @@ and an identical YAML anchor may gain an earlier owner without changing expanded
 generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
-Payload carriers use an unlinked private/internal GHCR package with separate storage credentials.
+Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
+The opt-in `githubCarrier: platform-token-v1` uses the job token and an operator-created private/internal
+carrier linked to the exact private/internal publishing repository. It grants job-level package permissions
+to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
+and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
 inventories. Metadata delivery uses workflow identity, preserves exact bytes and grants no release authority.
 Unknown/mixed contents remain private; control layouts cannot carry output payload blobs.
 Carrier and GHCR publication admission use the automatic repository token for source metadata separately
-from package credentials; that token is not added to producer execution.
+from package operations. The dedicated profile uses independent package credentials; the opted-in
+carrier uses the same job token for both. Neither admission path adds a token to producer execution.
 Native build-only disk bundles can retain raw outputs and a static-unqualified Run without producing a Release.
 Development and production use separate fixed bundle layouts selected by their Environment, with the same
 compiler and independent ownership manifests. A development bundle is not a release authorization.
@@ -404,7 +409,13 @@ An Artifact format for an executable output that declares a `platforms` set: a s
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-not implemented.
+its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
+integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
+one executable also names its layer path; a multi-executable child names none. The signed file record lists
+every file. The deferred publication contract binds each child's sorted selected executable names separately
+in signed output metadata. Consumers must use that authenticated selection as their expected description;
+they cannot infer it from file modes or the OCI bytes.
+Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
 **Debian package**:
@@ -479,6 +490,13 @@ Diagnostic execution configuration declaring the provider, capabilities, credent
 network available to one validation invocation; the built-in `local` environment provides Docker. Distinct
 from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-imported-validator-catalog.md#5-admit-one-testenvironment-per-invocation)).
 _Avoid_: Environment, runner, provider credentials
+
+**Suite parameter**:
+Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
+default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
+the value; the suite owns its meaning. Never a credential
+([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
+_Avoid_: Capability, property, environment variable
 
 **Cluster observation**:
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR

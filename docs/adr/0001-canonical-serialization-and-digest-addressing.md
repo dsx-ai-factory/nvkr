@@ -168,6 +168,13 @@ binary-bundle v1 remain unchanged. Plain publication-root metadata and media use
 use v5 metadata with unchanged media types (ADR-26). Definition v4, Plan/artifact-graph v4 and
 Run/Release v3 are rejected rather than reinterpreted with aggregate membership.
 
+ADR-28's executable aggregate projection is `nvkr.dev/executable-index-build/v1` in the same
+`nvkr.build` family. It binds sorted `requiredPlatforms` and one child per platform, in the same order, containing
+`platform`, `buildDigest`
+and a sorted, nonempty `components` set shared by every child. OCI digests, annotations and packaging are
+absent. This pure projection is implemented independently of Definition admission; it does not enable
+executable platform sets or alter the image-index projection.
+
 Production SLSA build-type URIs use `/v2` for the replacement of compiler-handoff parameters by the original
 `definitionDigest` and `environmentDigest`. SLSA provenance/v1 and in-toto Statement/v1 remain unchanged.
 Historical production predicates are rejected rather than relabeled or re-signed under the current contract.
