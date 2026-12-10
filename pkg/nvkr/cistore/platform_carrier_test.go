@@ -229,9 +229,11 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "body timeout", bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
 			{name: "body reset", bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "forbidden body timeout", status: http.StatusForbidden, bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "forbidden body reset", status: http.StatusForbidden, bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "certificate failure", transportErr: x509.UnknownAuthorityError{}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "scheme mismatch", transportErr: http.ErrSchemeMismatch, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "opaque protocol error", transportErr: errors.New("synthetic protocol failure"), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "local TLS alert", transportErr: &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "redirect refusal", redirect: true, code: e.CodeTrustPolicyMissing, exit: 25},
 		} {
 			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
