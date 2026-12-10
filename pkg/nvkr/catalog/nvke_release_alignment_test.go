@@ -20,6 +20,9 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
+// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+const nvkeProvisionedChartSource = "nvke-provisioned-provider"
+
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change.
 const (
@@ -56,11 +59,37 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if directory == "nvke" {
+				const chart = "cluster-api-provider-provisioned-chart"
+				const runtime = "provisioned-provider-chart-runtime"
+				source := registry.Sources[nvkeProvisionedChartSource]
+				pin := lock.Pins[nvkeProvisionedChartSource]
+				if strings.TrimSuffix(source.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" ||
+					source.Constraint != "" || source.TagPrefix != "" || !fullSHA.MatchString(pin.Commit) || pin.Tag != pin.Commit {
+					t.Fatalf("%s must use an NVKE commit pin: source=%+v pin=%+v", nvkeProvisionedChartSource, source, pin)
+				}
+				var consumers []string
+				for name, component := range registry.Components {
+					if component.Source == nvkeProvisionedChartSource {
+						consumers = append(consumers, name)
+					}
+				}
+				slices.Sort(consumers)
+				if !slices.Equal(consumers, []string{chart, runtime}) {
+					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				}
+				if got := registry.Components[chart].ToolchainTool; got != runtime {
+					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
+					if directory == "nvke" && name == nvkeProvisionedChartSource {
+						break // The chart-only commit pin is checked above.
+					}
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
@@ -69,7 +98,7 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
-						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
+						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
