@@ -242,15 +242,17 @@ retains the full expected output set and sorted skip reasons. Add `--format json
 `nativeSelection` metadata alongside the usual status and output membership.
 
 A missing aggregate child blocks the index and any package that needs it. Successful child builds alone do
-not produce the declared index. A Run-built runtime stays on its declared platform; a foreign runtime blocks
-its consumers. Toolchains are built inside the Run, with no emulation or substitution from another platform.
+not produce the declared index. A Run-built runtime stays on its declared platform; a foreign runtime and
+its consumers are skipped. Toolchains are built inside the Run, with no emulation or substitution from
+another platform.
 
 `--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
 producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected
 operation failure still fails the Run. A retained partial Run has no content subject and cannot pass release,
 qualification or validation paths that require `complete`. Separate hosts' partial Runs cannot be joined or
 resumed. Use a hosted Run to build and assemble the full platform set. Older NVKR binaries reject the new
-`partial` status; invocations without the flag keep their existing behavior.
+`partial` status. Without the flag, execution and completion rules are unchanged; Linux foreign-platform
+refusals now suggest `--native-only`.
 
 Selection, scheduling and record behavior have contract tests. Native amd64 and arm64 producer executions of
 the same Definition still need separate external evidence.
@@ -314,8 +316,8 @@ notices go to stderr. Do not combine the old and new selectors.
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
 membership, status, lane, code, exit status and record/cleanup availability.
-Native-only results also include the selected platform, native operation count and sorted skipped operations
-with their classes and reasons.
+Partial native-only results and native-only previews also include the selected platform, native operation
+count and sorted skipped operations with their classes and reasons.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
 receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.

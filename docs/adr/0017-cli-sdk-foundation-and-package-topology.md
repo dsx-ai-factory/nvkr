@@ -539,7 +539,7 @@ selected operation produces a failed Run, not a successful partial Run.
 
 Native selection preserves the full Definition, Environment and Plan identities and every frozen required
 output, including each aggregate's platform set. Only outputs whose entire required production and observation
-closure completed can be observed. The record includes the host platform, native operation count and skipped
+closure completed can be observed. A partial record includes the host platform, native operation count and skipped
 operations sorted by ID, with their class and reason. These fields are descriptions, not execution receipts.
 A partial Run has no content subject and cannot pass release, qualification or validation paths that require
 `complete`. Persisted selection metadata cannot resume execution, and separate hosts' partial Runs cannot be

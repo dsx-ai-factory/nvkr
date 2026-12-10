@@ -1413,7 +1413,7 @@ this order:
 | Publication | Publish, sign, verify-publication or attest-sboms operation | Skipped; publication is disabled |
 | Foreign | Nonempty execution platform differs from the host | Skipped; reason names the required and host platforms |
 | Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the first blocking operation by ID |
-| Native | Execution platform matches the host or is empty, and no input is blocked | Runs through the ordinary operation owner |
+| Native | Execution platform matches the host or is empty, and no input comes from a skipped operation | Runs through the ordinary operation owner |
 
 The result is sorted by operation ID. Host admission and helper preparation cover only native operations;
 the scheduler marks every other operation skipped before its first batch. Container producers still require
