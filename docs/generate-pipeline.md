@@ -147,8 +147,8 @@ that runs the workflow) and the exact private/internal `ghcr.io/<owner>/<reposit
 linked to it. Uploads can initialize this package with fixed metadata alone, then confirm package identity,
 private/internal visibility and exact repository linkage before accessing payloads. Downloads never
 initialize a package. See [platform-token destination setup](#platform-token-destination-setup) for the
-verification sequence and accepted package-admin authority. NVKR does not require inheritance changes
-or a Write-only Actions role for private/internal publishing repositories.
+verification sequence. ADR-20 proposes accepting package-admin authority for private/internal publishing
+repositories. NVKR does not require inheritance changes or a Write-only Actions role for those repositories.
 
 This opt-in emits no `NVKR_CI_STORAGE_*` secrets or variables. Upload jobs receive `packages: write` and
 download-only jobs receive `packages: read` unless another admitted operation requires write. The token
@@ -171,7 +171,7 @@ qualification workflows before cutover too; their dedicated-carrier readers cann
 Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
 the repository's package readers gain access to those payloads too. Follow the
 [package setup](#platform-token-destination-setup) to link the existing carrier and grant workflow
-access. Inherited access and package-admin workflow authority are accepted for this profile.
+access. ADR-20 proposes accepting inherited access and package-admin workflow authority for this profile.
 Set `githubCarrier: platform-token-v1` in each remaining authored
 Environment using that carrier, including unsigned development Environments, then regenerate each
 workflow bundle. Each Environment must satisfy the publication restrictions above.

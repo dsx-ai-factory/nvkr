@@ -1406,8 +1406,8 @@ package principals or credential isolation from other packages accessible to the
 Only a release job that signs or attests holds `id-token: write`. The grant is at job scope, so that job's
 publication and verification steps share it (ADR-18 §8). For the dedicated-credential profile, the distinct
 default-branch cleanup environment holds the cleanup token; branch execution receives no deletion credential.
-Any future platform-token development profile requires its own deletion/restoration policy; the
-private/internal production profile above accepts package-admin workflow authority.
+Any future platform-token development profile requires its own deletion/restoration policy.
+ADR-20 proposes accepting package-admin workflow authority for the private/internal production profile above.
 
 Development qualification requires the dedicated development credential profile; the default platform-token
 publication profile does not authorize its qualifier/smoke pair.
