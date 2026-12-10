@@ -149,11 +149,13 @@ relative object path or digest reference, and ends by saying the qualification v
 
 | Condition | Code (exit status) |
 |---|---|
-| Missing or refused credentials, a bucket that does not exist, a disallowed signer or missing trust policy, or an event from outside the admitted producer | `CodeTrustPolicyMissing` (25) |
+| Missing or refused credentials, a bucket that does not exist, a missing trust policy, or an event from outside the admitted producer | `CodeTrustPolicyMissing` (25) |
+| A disallowed signer | `CodeUntrustedSigner` (24) |
 | An existing object differs or exceeds the read-back bound | `CodeImmutableViolation` (47) |
 | A 408, 429, or 5xx response, or none, from the store, registry, or token exchange after four attempts; any other store failure | `CodeUnavailable` (30) |
 | Deadline or cancellation | `CodeTimeout` (31) |
-| Invalid bundle, failed signature verification, invalid, foreign, or lost outcome, or a projected object too large to read back | `CodeVerifyFailed` (22) |
+| Failed signature verification | `CodeSignatureInvalid` (19) |
+| Invalid bundle, invalid, foreign, or lost outcome, or a projected object too large to read back | `CodeVerifyFailed` (22) |
 | No job environment or event | `CodeProvenanceMissing` (45) |
 | Invalid invocation, including an unset bucket or non-digest bundle reference | `CodeUsage` (2) |
 | Writing a local file failed | `CodeInternal` (1) |
