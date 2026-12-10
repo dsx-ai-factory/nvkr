@@ -89,8 +89,9 @@ chart's pinned archive as their `nktp` output through the NVKE pin set instead o
 The deploy step does not install that output: `nvke-deploy.sh` fetches NKTP from the repository
 and version in the installer's `deploy/nico/nktp/release.yaml` over the network, and nothing
 compares that chart with the pinned output's version or digest. The same holds for the PostgreSQL,
-SPIRE, SPIRE CRDs and Temporal charts. The demo uses its site-spec renderer and deployment entrypoint
-with the verified local controller chart and image digests. Tenant
+SPIRE, SPIRE CRDs and Temporal charts. Helm installs the controller chart bundled in the installer at
+`controller/deploy/charts/controller`, and nothing binds it to the selected `controller-chart` output.
+The demo uses its site-spec renderer and deployment entrypoint with verified image digests. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
 the observed profiles container and selected disk before requesting the tenant.
 Chart dependencies are acquired at exact archive digests before offline packaging,
