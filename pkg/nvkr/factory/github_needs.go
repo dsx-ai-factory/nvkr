@@ -57,7 +57,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 		if err != nil {
 			return nil, err
 		}
-		id := "build-runner-" + shortStableName(resolved.RunsOn)
+		id := githubBootstrapJobPrefix + shortStableName(resolved.RunsOn)
 		bootstrap[resolved.RunsOn] = id
 		full[id] = nil
 	}

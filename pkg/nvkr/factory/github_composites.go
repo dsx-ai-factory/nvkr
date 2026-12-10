@@ -46,7 +46,7 @@ func lowerGitHubActions(plan *Plan, raw []byte, actions githubActionRefs) ([]byt
 		id, job := jobs.Content[index].Value, jobs.Content[index+1]
 		// Frozen-source bootstraps contain first-attempt/retry controls before the
 		// helper exists. Keep this fixed coordinator protocol in the caller scope.
-		if len(plan.Environment.GitHubRuntimeSources) != 0 && strings.HasPrefix(id, "build-runner-") {
+		if len(plan.Environment.GitHubRuntimeSources) != 0 && strings.HasPrefix(id, githubBootstrapJobPrefix) {
 			continue
 		}
 		steps := githubYAMLField(job, "steps")
@@ -123,7 +123,7 @@ func lowerGitHubActions(plan *Plan, raw []byte, actions githubActionRefs) ([]byt
 				artifact.Style = 0
 				path := githubActionsDirectoryFor(plan) + "prepare-runner"
 				if shell == "sh -e {0}" {
-					path += "-container"
+					path += githubContainerSuffix
 				}
 				call, err := githubComposite(files, path, "Prepare NVKR runner", steps.Content[position:position+2], shell)
 				if err != nil {
@@ -215,8 +215,8 @@ func anchorGitHubPreflight(plan *Plan, jobs *yamlv3.Node, actions githubActionRe
 			switch {
 			case strings.HasPrefix(githubYAMLValue(step, "uses"), "./"+githubActionsDirectoryFor(plan)+"shared/prepare-stage"):
 				name = "prepare-stage-" + shortStableName(githubYAMLValue(githubYAMLField(step, "with"), "runner-artifact"))
-				if strings.HasSuffix(githubYAMLValue(step, "uses"), "-container") {
-					name += "-container"
+				if strings.HasSuffix(githubYAMLValue(step, "uses"), githubContainerSuffix) {
+					name += githubContainerSuffix
 				}
 			case githubYAMLValue(step, "uses") == actions.Checkout:
 				name = "checkout-workflow-source"

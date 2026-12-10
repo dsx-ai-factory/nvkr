@@ -241,7 +241,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		if err != nil {
 			return err
 		}
-		bootstrap[node.RunsOn] = "build-runner-" + shortStableName(node.RunsOn)
+		bootstrap[node.RunsOn] = githubBootstrapJobPrefix + shortStableName(node.RunsOn)
 	}
 	// Summaries are exact, optional diagnostics outside execution and credential
 	// admission. Remove only the two admitted steps before validating job work.
@@ -335,13 +335,13 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				continue
 			}
 			wantCatalogEnv := maps.Clone(catalogEnv)
-			if plan.Environment.GitHubRuntimeSource != nil && strings.HasPrefix(jobID, "build-runner-") && step.ID == "validate-catalog" {
+			if plan.Environment.GitHubRuntimeSource != nil && strings.HasPrefix(jobID, githubBootstrapJobPrefix) && step.ID == "validate-catalog" {
 				if wantCatalogEnv == nil {
 					wantCatalogEnv = make(map[string]string)
 				}
 				wantCatalogEnv["NVKR_RUNTIME_SOURCE_COMMIT"] = "${{ github.event.inputs.source_commit }}"
 			}
-			if len(wantCatalogEnv) > 0 && ((strings.HasPrefix(jobID, "build-runner-") && step.ID == "validate-catalog") || (jobID == "nvkr-lifecycle-run" && step.ID == "finalize-catalog")) {
+			if len(wantCatalogEnv) > 0 && ((strings.HasPrefix(jobID, githubBootstrapJobPrefix) && step.ID == "validate-catalog") || (jobID == "nvkr-lifecycle-run" && step.ID == "finalize-catalog")) {
 				if !reflect.DeepEqual(step.Env, wantCatalogEnv) {
 					return e.New(e.CodeEngineCapability, "catalog source environment differs")
 				}

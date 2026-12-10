@@ -260,7 +260,7 @@ func githubFinalizerJobs(plan *Plan, nodeJobs map[string]string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		jobs = append(jobs, job, "build-runner-"+shortStableName(resolved.RunsOn))
+		jobs = append(jobs, job, githubBootstrapJobPrefix+shortStableName(resolved.RunsOn))
 	}
 	return uniqueSorted(jobs), nil
 }

@@ -75,7 +75,7 @@ func shareGitHubActions(plan *Plan, raw []byte, files map[string][]byte, actions
 				continue
 			}
 			path := strings.TrimPrefix(uses, "./") + "/action.yml"
-			if strings.HasPrefix(jobID, "build-runner-") {
+			if strings.HasPrefix(jobID, githubBootstrapJobPrefix) {
 				if err := shareGitHubBootstrap(plan, files, path, call); err != nil {
 					return nil, err
 				}
@@ -195,10 +195,10 @@ func githubParameterExpression(key string) string {
 }
 
 func githubPrepareStage(plan *Plan, files map[string][]byte, helper *yamlv3.Node) (*yamlv3.Node, error) {
-	container := strings.HasSuffix(githubYAMLValue(helper, "uses"), "-container")
+	container := strings.HasSuffix(githubYAMLValue(helper, "uses"), githubContainerSuffix)
 	path, shell := githubActionsDirectoryFor(plan)+"shared/prepare-stage", "bash -e {0}"
 	if container {
-		path, shell = path+"-container", "sh -e {0}"
+		path, shell = path+githubContainerSuffix, "sh -e {0}"
 	}
 	artifact := githubYAMLField(githubYAMLField(helper, "with"), "runner-artifact")
 	if artifact == nil {

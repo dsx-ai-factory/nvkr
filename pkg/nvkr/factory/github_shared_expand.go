@@ -72,7 +72,7 @@ func materializeGitHubSharedActions(plan *Plan, raw []byte, files map[string][]b
 				return nil, nil, e.New(e.CodePipelineDrift, "shared action %q requires composite steps", path)
 			}
 			with := githubYAMLField(call, "with")
-			if uses == "./"+sharedDirectory+"prepare-stage" || uses == "./"+sharedDirectory+"prepare-stage-container" {
+			if uses == "./"+sharedDirectory+"prepare-stage" || uses == "./"+sharedDirectory+"prepare-stage"+githubContainerSuffix {
 				if prepared || githubYAMLValue(call, "id") != githubContextStepID || !githubYAMLOnlyFields(with, "runner-artifact") ||
 					!githubYAMLOnlyFields(githubYAMLField(body, "inputs"), "runner-artifact") || len(inner.Content) != 2 ||
 					!githubYAMLOnlyFields(githubYAMLField(inner.Content[1], "env"), "NVKR_ACTION") ||
