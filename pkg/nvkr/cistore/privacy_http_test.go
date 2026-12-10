@@ -43,6 +43,7 @@ func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T
 		{name: "secondary limit", status: 403, body: `{"message":"You have exceeded a secondary rate limit."}`, header: http.Header{"Retry-After": {"3"}}, calls: 2, waits: []time.Duration{3 * time.Second}},
 		{name: "secondary fallback", status: 403, body: `{"message":"secondary rate limit"}`, calls: 2, waits: []time.Duration{time.Minute}},
 		{name: "ordinary forbidden", status: 403, body: `{"message":"denied"}`, header: http.Header{"Retry-After": {"1"}}, calls: 1, code: e.CodeFetchFailed},
+		{name: "oversized secondary limit", status: 403, body: `{"message":"secondary rate limit"}` + strings.Repeat(" ", maxGitHubLocatorAPIBytes+1-len(`{"message":"secondary rate limit"}`)), calls: 1, code: e.CodeFetchFailed},
 		{name: "ambiguous forbidden", status: 403, body: `{"message":"denied","message":"secondary rate limit"}`, calls: 1, code: e.CodeFetchFailed},
 		{name: "unauthorized", status: 401, calls: 1, code: e.CodeFetchFailed},
 		{name: "not found", status: 404, calls: 1, code: e.CodeFetchFailed},

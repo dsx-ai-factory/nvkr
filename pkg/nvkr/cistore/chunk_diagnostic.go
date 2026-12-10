@@ -47,6 +47,7 @@ type chunkDiagnostic struct {
 	category  string
 	code      e.Code
 	transient bool
+	tlsAlert  bool // Admission-only signal; does not change chunk retry permission.
 }
 
 func (r *chunkReader) ioFailure(operation string, cause error) error {
@@ -124,7 +125,8 @@ func classifyChunkCause(cause error, remaining *int) chunkDiagnostic {
 	case *net.OpError:
 		diagnostic := classifyChunkCause(typed.Err, remaining)
 		if diagnostic.category == "unknown" {
-			return chunkDiagnostic{category: "network-failure", code: e.CodeUnavailable}
+			return chunkDiagnostic{category: "network-failure", code: e.CodeUnavailable,
+				tlsAlert: typed.Op == "remote error" || typed.Op == "local error"}
 		}
 		return diagnostic
 	case *e.Error:
@@ -151,9 +153,11 @@ func classifyChunkCause(cause error, remaining *int) chunkDiagnostic {
 			if diagnostic.category == "context-canceled" || diagnostic.category == "context-deadline" {
 				return diagnostic
 			}
+			tlsAlert := result.tlsAlert || diagnostic.tlsAlert
 			if result.category == "" || result.transient && !diagnostic.transient {
 				result = diagnostic
 			}
+			result.tlsAlert = tlsAlert
 		}
 		// Independent failures cannot jointly authorize replay, even when
 		// each individual cause would admit a fresh body read.

@@ -214,6 +214,10 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 	networkFailure := &net.OpError{Op: "read", Err: errors.New("synthetic network failure")}
 	joinedRemote := errors.Join(networkFailure, remoteAlert)
 	joinedLocal := errors.Join(networkFailure, localAlert)
+	var hiddenAlert error = remoteAlert
+	for range maxChunkDiagnosticNodes {
+		hiddenAlert = fmt.Errorf("wrapped: %w", hiddenAlert)
+	}
 	for _, endpoint := range []string{"source", "package"} {
 		for _, tc := range []struct {
 			name         string
@@ -257,6 +261,19 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "joined remote TLS alert", transportErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined local TLS alert", transportErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined TLS first", transportErr: errors.Join(remoteAlert, networkFailure), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined refused before TLS", transportErr: errors.Join(syscall.ECONNREFUSED, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined EOF before TLS", transportErr: errors.Join(io.EOF, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined closed before TLS", transportErr: errors.Join(net.ErrClosed, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded unavailable before TLS", transportErr: errors.Join(e.New(e.CodeUnavailable, "synthetic boundary"), remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded timeout before TLS", transportErr: errors.Join(e.New(e.CodeTimeout, "synthetic boundary"), remoteAlert), code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "joined TLS before refused", transportErr: errors.Join(remoteAlert, syscall.ECONNREFUSED), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before EOF", transportErr: errors.Join(remoteAlert, io.EOF), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before closed", transportErr: errors.Join(remoteAlert, net.ErrClosed), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before coded unavailable", transportErr: errors.Join(remoteAlert, e.New(e.CodeUnavailable, "synthetic boundary")), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded TLS boundary", transportErr: errors.Join(networkFailure, e.Wrap(e.CodeUnavailable, remoteAlert, "synthetic boundary")), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "joined coded TLS boundary first", transportErr: errors.Join(e.Wrap(e.CodeUnavailable, remoteAlert, "synthetic boundary"), networkFailure), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "joined coded deep sibling before TLS", transportErr: errors.Join(networkFailure, e.Wrap(e.CodeUnavailable, hiddenAlert, "synthetic boundary"), remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined remote operation reset", transportErr: errors.Join(networkFailure, &net.OpError{Op: "remote error", Err: syscall.ECONNRESET}), code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "body joined remote TLS alert", bodyErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "body joined local TLS alert", bodyErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "forbidden body joined remote TLS alert", status: http.StatusForbidden, bodyErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
@@ -483,15 +500,15 @@ func TestAdmissionTLSAlertTraversalBounds(t *testing.T) {
 		budget int
 		want   bool
 	}{
-		{"wrapped alert", fmt.Errorf("wrapped: %w", alert), 2, true},
-		{"joined alert", errors.Join(errors.New("other"), alert), 3, true},
+		{"wrapped alert", fmt.Errorf("wrapped: %w", alert), 3, true},
+		{"joined alert", errors.Join(errors.New("other"), alert), 4, true},
 		{"wrapper limit", fmt.Errorf("wrapped: %w", alert), 1, false},
-		{"joined width limit", errors.Join(alert, errors.New("other")), 2, false},
+		{"joined width limit", errors.Join(alert, errors.New("other"), errors.New("another")), 3, false},
 		{"joined depth limit", errors.Join(errors.Join(alert)), 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			remaining := tc.budget
-			if got := hasAdmissionTLSAlert(tc.cause, &remaining); got != tc.want || remaining < 0 {
+			if got := classifyChunkCause(tc.cause, &remaining).tlsAlert; got != tc.want || remaining < 0 {
 				t.Fatalf("bounded alert traversal = %v, remaining=%d; want %v", got, remaining, tc.want)
 			}
 		})
