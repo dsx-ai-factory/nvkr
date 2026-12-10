@@ -157,6 +157,24 @@ if [[ "${nightly}" -eq 1 ]]; then
   ' "${packer_lock}" >/dev/null
 fi
 
+# shellcheck source=toolchains/nvkr-packer/ubuntu-sources.sh
+source "${here}/ubuntu-sources.sh"
+ubuntu_source="${NVKR_UBUNTU_SOURCE:-snapshot}"
+case "${ubuntu_source}" in
+  snapshot) ;;
+  archive)
+    [[ "${diagnostic_local}" -eq 1 && "${nightly}" -eq 0 && -z "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]] || {
+      echo 'archive mode requires --diagnostic-local, refuses --nightly and snapshot mirror overrides' >&2; exit 1;
+    }
+    echo 'WARNING: live Ubuntu archive; non-reproducible diagnostic image, forbidden for release or production' >&2
+    ;;
+  *) echo 'unsupported Ubuntu source mode' >&2; exit 1 ;;
+esac
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  nvkr_validate_ubuntu_snapshot_base "${NVKR_UBUNTU_SNAPSHOT_BASE_URL}"
+  export NVKR_UBUNTU_SNAPSHOT_BASE_URL
+fi
+
 if [[ "${check_only}" -eq 1 ]]; then
   echo "Packer toolchain source lock is valid"
   exit 0
@@ -202,6 +220,10 @@ fi
 if [[ -n "${NVKR_BUILD_CA_BUNDLE:-}" ]]; then
   [[ -f "${NVKR_BUILD_CA_BUNDLE}" ]] || { echo 'build CA bundle is not a regular file' >&2; exit 1; }
   build_inputs+=(--secret "id=nvkr_ca_bundle,src=${NVKR_BUILD_CA_BUNDLE}")
+fi
+
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  build_inputs+=(--secret "id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL")
 fi
 
 uid="$(id -u)"
@@ -325,6 +347,7 @@ build_command+=(
   --build-arg "BASE_IMAGE=${base_image}" \
   --build-arg "DOWNLOAD_IMAGE=${download_image}" \
   --build-arg "UBUNTU_SNAPSHOT=${snapshot}" \
+  --build-arg "UBUNTU_SOURCE=${ubuntu_source}" \
   --build-arg "PACKER_VERSION=${packer_version}" \
   --build-arg "PACKER_ARCHIVE_SHA256=${packer_digest#sha256:}" \
   --build-arg "PACKER_BINARY_SHA256=${packer_binary_digest#sha256:}" \

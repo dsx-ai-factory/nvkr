@@ -28,10 +28,15 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=bind,from=nvkr_
 FROM ubuntu@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 
 ARG TARGETARCH
+ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
+LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=scanner /tmp/syft /usr/local/bin/syft
-# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
+# Retry the whole APT command; nvkr_ubuntu_apt suppresses diagnostics from every attempt.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=toolchains/nvkr-packer/ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
     case "${TARGETARCH}" in \
       amd64) qemu_package=qemu-system-x86 ;; \
       arm64) qemu_package=qemu-system-arm ;; \
@@ -42,21 +47,19 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
     if [ -r /run/secrets/nvkr_ca_bundle ]; then \
       printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' > /etc/apt/apt.conf.d/99bootstrap-ca; \
     fi; \
-    printf '%s\n' 'Types: deb' \
-      'URIs: https://snapshot.ubuntu.com/ubuntu/20261109T000000Z' \
-      'Suites: noble noble-updates noble-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      > /etc/apt/sources.list.d/ubuntu.sources; \
-    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
-    apt_get update --error-on=any; \
-    apt_get install --yes --no-install-recommends \
+    nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT}" > /etc/apt/sources.list.d/ubuntu.sources; \
+    nvkr_ubuntu_apt update --error-on=any; \
+    set -- \
       guestfs-tools=1.52.0-2ubuntu5 \
       guestfish=1:1.52.0-5ubuntu3 \
       libguestfs0t64=1:1.52.0-5ubuntu3 \
       linux-image-virtual=6.8.0-149.149 \
       "${qemu_package}=1:8.2.2+ds-0ubuntu1.18" \
       qemu-utils=1:8.2.2+ds-0ubuntu1.18; \
+    if [ "${UBUNTU_SOURCE}" = archive ]; then \
+      for package do set -- "$@" "${package%%=*}"; shift; done; \
+    fi; \
+    DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends "$@"; \
     chmod 0644 /boot/vmlinuz-*; \
     mkdir -p /usr/share/nvkr-disk-inspect; \
     dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\n' \

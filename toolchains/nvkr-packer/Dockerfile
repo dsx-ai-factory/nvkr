@@ -91,6 +91,7 @@ FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS fetch
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG PACKER_VERSION
 ARG PACKER_ARCHIVE_SHA256
 ARG PACKER_BINARY_SHA256
@@ -122,22 +123,18 @@ ARG ORAS_VERSION
 ARG ORAS_ARCHIVE_SHA256
 ARG ORAS_BINARY_SHA256
 
-# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
+# Retry the whole APT command; nvkr_ubuntu_apt suppresses diagnostics from every attempt.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
     printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt_get update --error-on=any \
-    && apt_get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         ca-certificates gzip tar unzip \
-    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca
+    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca /etc/apt/sources.list.d/ubuntu.sources
 
 RUN set -eux; \
     packer_archive="packer_${PACKER_VERSION}_linux_${TARGETARCH}.zip"; \
@@ -204,10 +201,13 @@ FROM ${BASE_IMAGE}
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG QEMU_PLUGIN_VERSION
+LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
+# Retry the whole APT command; nvkr_ubuntu_apt suppresses diagnostics from every attempt.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
     apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
 	case "${TARGETARCH}" in \
 	  amd64|arm64) ;; \
@@ -216,15 +216,9 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
     printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt_get update --error-on=any \
-    && apt_get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         bash \
         ca-certificates \
         cloud-image-utils \

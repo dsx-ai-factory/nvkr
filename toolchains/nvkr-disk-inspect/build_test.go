@@ -91,7 +91,9 @@ func TestDiagnosticDockerfileMatchesSourceLock(t *testing.T) {
 		"--max-time 300 --max-filesize 134217728",
 		"sha256sum /usr/bin/virt-inspector /usr/bin/qemu-img /usr/bin/guestfish /usr/bin/dpkg-deb /usr/local/bin/syft",
 		"USER 65534:65534",
-		"https://snapshot.ubuntu.com/ubuntu/" + lock.UbuntuSnapshot,
+		"ARG UBUNTU_SNAPSHOT",
+		`nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT}"`,
+		"nvkr_ubuntu_apt update --error-on=any",
 		"amd64) qemu_package=qemu-system-x86 ;;",
 		"arm64) qemu_package=qemu-system-arm ;;",
 		"chmod 0644 /boot/vmlinuz-*;",
@@ -155,8 +157,8 @@ func TestInspectorAPTStageRetriesWholeCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		found = append(found, definition.FindAllString(string(raw), -1)...)
-		if path == "Dockerfile" && (strings.Count(string(raw), "apt_get update --error-on=any;") != 1 ||
-			strings.Count(string(raw), "apt_get install --yes --no-install-recommends") != 1 ||
+		if path == "Dockerfile" && (strings.Count(string(raw), "nvkr_ubuntu_apt update --error-on=any;") != 1 ||
+			strings.Count(string(raw), "nvkr_ubuntu_apt install --yes --no-install-recommends") != 1 ||
 			regexp.MustCompile(`(^|[^/])apt-get (update|install)`).Match(raw)) {
 			t.Fatal("the inspector APT stage bypasses apt_get")
 		}
