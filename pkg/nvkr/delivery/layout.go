@@ -223,7 +223,7 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 			if root.Release == nil {
 				return Result{}, e.New(e.CodeEngineCapability, "executable index publication requires exact release membership")
 			}
-			if err := admitExecutableIndexInput(input); err != nil {
+			if _, err := admitExecutableIndexInput(input); err != nil {
 				return Result{}, err
 			}
 		}

@@ -79,7 +79,7 @@ type EvidenceBinding struct {
 func validateReleaseMetadata(root PublicationRoot) error {
 	if root.Release == nil {
 		for _, object := range root.Objects {
-			if object.Output != nil && (object.Output.ImageIndex != nil || object.Output.ExecutableIndex != nil) {
+			if hasIndexOutput(object.Output) {
 				return e.New(e.CodeVerifyFailed, "aggregate image requires exact release membership")
 			}
 		}

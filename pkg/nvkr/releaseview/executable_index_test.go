@@ -4,10 +4,12 @@
 package releaseview
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
@@ -31,5 +33,25 @@ func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
 	}
 	if (Options{Platform: "darwin/arm64"}).matches(description.Outputs[0]) {
 		t.Fatal("inferred unknown platform")
+	}
+}
+
+func TestExecutableIndexDescriptionRejectsIncompleteBuilds(t *testing.T) {
+	for _, builds := range [][]delivery.ExecutableIndexBuildBinding{nil, {{Platform: "linux/arm64"}}} {
+		description := delivery.PublicationDescription{Outputs: []delivery.PublicationOutput{{Output: delivery.Output{
+			Name: "cli", Kind: "executable", ExecutableIndex: &delivery.ExecutableIndexBinding{
+				Description: delivery.ExecutableIndexDescription{Children: []delivery.ExecutableIndexChildRecord{{Platform: "linux/amd64"}}},
+				Builds:      builds,
+			},
+		}}}}
+		var coded *e.Error
+		if _, err := Describe(description, Options{}); !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+			t.Fatalf("description accepted incomplete membership: %v", err)
+		}
+		for _, format := range []string{"json", "text", "mermaid"} {
+			if raw, err := Render(description, Options{Format: format}); !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || raw != nil {
+				t.Fatalf("render accepted incomplete membership: %s, %v", raw, err)
+			}
+		}
 	}
 }

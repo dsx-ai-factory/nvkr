@@ -17,6 +17,16 @@ func verifyExecutableIndex(ctx context.Context, closure *imageIndexClosure, expe
 	if err != nil {
 		return err
 	}
+	return verifyExecutablePayloads(ctx, closure, expected, manifests)
+}
+
+type executableControl struct {
+	ociManifest
+	diffID string
+}
+
+// Controls have already been checked against this held closure and expectation.
+func verifyExecutablePayloads(ctx context.Context, closure *imageIndexClosure, expected ExecutableIndexDescription, manifests []executableControl) error {
 	visited := map[string]bool{}
 	for i, manifest := range manifests {
 		child := expected.Children[i]
@@ -31,11 +41,7 @@ func verifyExecutableIndex(ctx context.Context, closure *imageIndexClosure, expe
 		}); err != nil {
 			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "checking executable image files"))
 		}
-		var config executableImageConfig
-		if err := decodeExecutableBlob(ctx, closure, manifest.Config, &config); err != nil {
-			return err
-		}
-		if err := verifyImageLayerFrom(ctx, layer, config.RootFS.DiffIDs[0], closure.open); err != nil {
+		if err := verifyImageLayerFrom(ctx, layer, manifest.diffID, closure.open); err != nil {
 			return err
 		}
 		for _, digest := range []string{child.ManifestDigest, manifest.Config.Digest, layer.Digest} {
@@ -50,7 +56,7 @@ func verifyExecutableIndex(ctx context.Context, closure *imageIndexClosure, expe
 
 // executableIndexControls checks metadata only. It does not open a layer or
 // establish payload integrity; the full verifier above owns that additional gate.
-func executableIndexControls(ctx context.Context, closure *imageIndexClosure, expected ExecutableIndexDescription) ([]ociManifest, error) {
+func executableIndexControls(ctx context.Context, closure *imageIndexClosure, expected ExecutableIndexDescription) ([]executableControl, error) {
 	if err := expected.validate(); err != nil {
 		return nil, err
 	}
@@ -65,15 +71,21 @@ func executableIndexControls(ctx context.Context, closure *imageIndexClosure, ex
 	if err := canonical.UnmarshalExact(raw, &index); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding executable index")
 	}
-	annotations, _ := expected.Identity.annotations()
+	annotations, err := expected.Identity.annotations()
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "invalid executable identity annotations")
+	}
 	if index.SchemaVersion != 2 || index.MediaType != MediaOCIIndex || index.ArtifactType != "" ||
 		!maps.Equal(index.Annotations, annotations) || len(index.Manifests) != len(expected.Children) {
 		return nil, e.New(e.CodeVerifyFailed, "executable index has invalid media, annotations or child membership")
 	}
-	manifests := make([]ociManifest, 0, len(expected.Children))
+	manifests := make([]executableControl, 0, len(expected.Children))
 	for i, descriptor := range index.Manifests {
 		child := expected.Children[i]
-		semantic, _ := child.Record.Digest()
+		semantic, err := child.Record.Digest()
+		if err != nil {
+			return nil, e.Wrap(e.CodeVerifyFailed, err, "invalid executable semantic record")
+		}
 		childAnnotations := maps.Clone(annotations)
 		descriptorAnnotations := map[string]string{"dev.nvkr.semantic.digest": semantic, executableTypeAnnotation: "binary"}
 		if len(child.Executables) == 1 {
@@ -110,7 +122,7 @@ func executableIndexControls(ctx context.Context, closure *imageIndexClosure, ex
 		if !isDigest(layer.Digest) || layer.Size <= 0 || layer.Size > maxDeliveryFileBytes {
 			return nil, e.New(e.CodeVerifyFailed, "executable layer exceeds its descriptor bounds")
 		}
-		manifests = append(manifests, manifest)
+		manifests = append(manifests, executableControl{ociManifest: manifest, diffID: config.RootFS.DiffIDs[0]})
 	}
 
 	return manifests, deliveryContext(ctx)

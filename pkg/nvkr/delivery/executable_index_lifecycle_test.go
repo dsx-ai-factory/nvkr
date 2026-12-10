@@ -24,7 +24,12 @@ import (
 
 func executablePublicationFixture(t *testing.T) (string, Result, *ExecutableIndexBinding) {
 	t.Helper()
-	index, description := builtExecutableIndex(t, executableRequest(t))
+	return executablePublicationFixtureWithRequest(t, executableRequest(t))
+}
+
+func executablePublicationFixtureWithRequest(t *testing.T, request ExecutableIndexRequest) (string, Result, *ExecutableIndexBinding) {
+	t.Helper()
+	index, description := builtExecutableIndex(t, request)
 	layout := filepath.Join(t.TempDir(), "index")
 	if err := index.WriteLayout(t.Context(), layout); err != nil {
 		t.Fatal(err)
@@ -72,6 +77,27 @@ func executablePublicationFixture(t *testing.T) (string, Result, *ExecutableInde
 		t.Fatal(err)
 	}
 	return out, result, binding
+}
+
+func TestExecutableIndexMemberRequiresSelectedRole(t *testing.T) {
+	request := executableRequest(t)
+	for i := range request.Children {
+		for j := range request.Children[i].Files {
+			request.Children[i].Files[j].Mode = 0o755
+		}
+	}
+	root, result, _ := executablePublicationFixtureWithRequest(t, request)
+	publication, err := OpenPublication(t.Context(), root, result.RootDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publication.Close()
+	var out bytes.Buffer
+	_, err = publication.WriteExecutablePlatformMember(t.Context(), "cli", "linux/amd64", "cli.sigstore.json", &out)
+	requireExecutableCode(t, err, e.CodeEngineCapability)
+	if out.Len() != 0 {
+		t.Fatal("unselected executable member was exposed")
+	}
 }
 
 func TestExecutableIndexPublicationRetainsEveryPlatform(t *testing.T) {
@@ -181,12 +207,44 @@ func TestExecutableIndexBindingRejectsSubstitution(t *testing.T) {
 		{"raw subject substitution", func(b *ExecutableIndexBinding) {
 			b.Builds[1].BuildSubjects[0].Digest = b.Builds[0].BuildSubjects[0].Digest
 		}},
-		{"companion role", func(b *ExecutableIndexBinding) { b.Description.Children[0].Executables = []string{"cli.sigstore.json"} }},
+		{"companion role", func(b *ExecutableIndexBinding) {
+			b.Description.Children[0].Record.Entries[1].Mode = 0o755
+			b.Description.Children[0].Executables = []string{"cli", "cli.sigstore.json"}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := binding.Clone()
 			tc.mutate(changed)
 			requireExecutableCode(t, changed.Validate(), e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestExecutableIndexOutputRejectsSubstitution(t *testing.T) {
+	root, result, _ := executablePublicationFixture(t)
+	publication, err := OpenPublication(t.Context(), root, result.RootDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publication.Close()
+	description, err := publication.Description("registry.example.test/release@" + result.RootDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Output)
+	}{
+		{"aggregate build", func(o *Output) { o.BuildDigest = digestBytes([]byte("different build")) }},
+		{"components", func(o *Output) { o.Components = []string{"other"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := description.Outputs[0].Output
+			if err := output.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(&output)
+			requireExecutableCode(t, output.Validate(), e.CodeVerifyFailed)
 		})
 	}
 }

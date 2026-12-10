@@ -290,9 +290,6 @@ func pullToStage(ctx context.Context, ref name.Digest, stage string, options Reg
 				continue
 			}
 			if hasIndexOutput(object.Output) {
-				if err := validateImageIndexObject(object); err != nil {
-					return err
-				}
 				index, err := fetchRegistryIndexForObject(ctx, child, object, remoteOptions)
 				if err != nil {
 					return err

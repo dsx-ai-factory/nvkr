@@ -159,6 +159,47 @@ func TestExecutableIndexQualificationAdmission(t *testing.T) {
 	assertFactoryErrorCode(t, AdmitDevelopmentQualification(plan), e.CodeEngineCapability)
 }
 
+func TestExecutableIndexSingletonTektonAdmission(t *testing.T) {
+	plan := tektonTestPlan(t)
+	for i := range plan.Definition.Outputs {
+		plan.Definition.Outputs[i].Platform = ""
+		plan.Definition.Outputs[i].Platforms = []string{"linux/amd64"}
+	}
+	plan = compileImageIndexFixture(t, plan, plan.Environment)
+	bundle, err := Render(t.Context(), plan, "tekton")
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if bundle != nil {
+		t.Fatal("unsupported index emitted a bundle")
+	}
+}
+
+func TestExecutableIndexPlanRejectsSiblingTarget(t *testing.T) {
+	plan := executableIndexTestPlan(t)
+	output := plan.LifecycleOutputs[0]
+	index := output.ExecutableIndex.Clone()
+	index.Children[1].BuildTarget = "other/linux/arm64"
+	assertFactoryErrorCode(t, index.ValidateFor(output.Name, output.BuildDigest, output.Components), e.CodeUnverifiedRef)
+}
+
+func TestExecutableIndexPackageRejectsMixedProducerKinds(t *testing.T) {
+	plan := executableIndexTestPlanFor(t, "operator-tools")
+	node := planNode(plan, "package/operator-tools")
+	_, artifacts := planIndex(plan)
+	var inputs []string
+	for _, child := range node.ExecutableIndex.Children {
+		for i, component := range child.Components {
+			id := "artifact/" + child.BuildTarget + "/" + component
+			if i == 1 {
+				artifact := artifacts[id]
+				artifact.Kind = "oci-image"
+				artifacts[id] = artifact
+			}
+			inputs = append(inputs, id)
+		}
+	}
+	assertFactoryErrorCode(t, validatePackageInputs(packageSpec{Name: "operator-tools", Kind: PackageBinaryBundle, ExecutableIndex: node.ExecutableIndex}, inputs, artifacts), e.CodeInvalidCatalog)
+}
+
 func TestExecutableIndexPackageProducerAdmission(t *testing.T) {
 	plan := executableIndexTestPlan(t)
 	node := planNode(plan, "package/nvkectl")

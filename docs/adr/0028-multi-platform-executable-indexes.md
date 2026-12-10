@@ -331,6 +331,7 @@ Admission runs before acquisition, packaging or output work.
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
 | `run local` | Implemented on the hosts that already admit each child's native executable output; `static-unqualified` |
 | `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
+| Tekton generation over an executable index, including a singleton | `engine-capability` until unit E7 |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
 | Qualified lane | Deferred; `engine-capability` |
@@ -445,9 +446,11 @@ Malformed platform, file, config, layer, annotation and semantic bindings fail w
 
 `pkg/nvkr/factory/executable_index_plan_test.go` and `executable_index_observed_test.go` cover native graph
 membership, byte-stable generation, producer/result/SBOM joins and retained publication. Delivery lifecycle
-tests cover local registry round trips, child SBOM attachments and extraction of both platform directories.
-Lifecycle tests reject missing native bindings and signatures. Qualification admission fails with
-`engine-capability` until E7 supplies native artifact checks.
+tests cover local registry round trips, both SBOM attestation handoffs, child SBOM attachments and extraction
+of both platform directories. `Consumer.Verify` tests reject missing index or child signatures, missing or
+invalid SBOM attestations, and verifiers without SBOM support. Qualification admission, including singleton
+Tekton indexes and local smoke-plan validation, fails with `engine-capability` until E7 supplies native
+artifact checks.
 
 This is local contract evidence only. Public executable-platform admission is enabled; no hosted
 executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,

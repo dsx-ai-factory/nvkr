@@ -809,9 +809,11 @@ and complete semantic file records. Media types and annotations cannot select th
 
 Publication signs and attests the index and every child manifest. Each native SBOM's OCI attachment subject
 is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
-membership and retain every platform before exposing file access. File extraction requires an explicit
-platform, while diagnostic `release pull` exports all platforms. Missing children or evidence fail closed.
-These paths have local contract tests; external hosted publication and qualification remain unexercised.
+membership and retain every platform before exposing file access. Delivery's retained-file API requires an
+explicit platform, while diagnostic `release pull` exports all platforms. The qualification and CLI consumers
+that select a native executable remain deferred to ADR-28 E7; this API alone does not admit those routes.
+Missing children or evidence fail closed. These paths have local contract tests; external hosted publication
+and qualification remain unexercised.
 
 ### Runnable image indexes — pipeline-attested lifecycle integration
 

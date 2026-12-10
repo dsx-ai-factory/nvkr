@@ -144,6 +144,18 @@ func selectView(description delivery.PublicationDescription, options Options) (v
 	if err := options.Validate(); err != nil {
 		return view{}, err
 	}
+	for _, output := range description.Outputs {
+		if index := output.ExecutableIndex; index != nil {
+			if len(index.Description.Children) != len(index.Builds) {
+				return view{}, e.New(e.CodeVerifyFailed, "executable description omits native build membership")
+			}
+			for i, child := range index.Description.Children {
+				if child.Platform != index.Builds[i].Platform {
+					return view{}, e.New(e.CodeVerifyFailed, "executable description changes native build platform")
+				}
+			}
+		}
+	}
 	selected := view{Inspection: "metadata inspection; payloads, signatures and policy not verified", SelectedOutput: options.Output,
 		SelectedKind: options.Kind, SelectedPlatform: options.Platform,
 		TotalOutputs: len(description.Outputs), PublicationDescription: description}

@@ -264,11 +264,9 @@ func describe(selected view) Description {
 			projected.ExecutableIndex = &ExecutableIndex{RequiredPlatforms: slices.Clone(index.Description.RequiredPlatforms)}
 			for i, child := range index.Description.Children {
 				native := ExecutableIndexChild{Platform: child.Platform, ManifestDigest: child.ManifestDigest, Size: child.Size, Executables: slices.Clone(child.Executables)}
-				if i < len(index.Builds) {
-					native.BuildDigest = index.Builds[i].BuildDigest
-					for _, subject := range index.Builds[i].BuildSubjects {
-						native.BuildSubjects = append(native.BuildSubjects, BuildSubject{Component: subject.Component, Digest: subject.Digest})
-					}
+				native.BuildDigest = index.Builds[i].BuildDigest
+				for _, subject := range index.Builds[i].BuildSubjects {
+					native.BuildSubjects = append(native.BuildSubjects, BuildSubject{Component: subject.Component, Digest: subject.Digest})
 				}
 				projected.ExecutableIndex.Children = append(projected.ExecutableIndex.Children, native)
 			}

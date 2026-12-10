@@ -20,12 +20,12 @@ import (
 func derivePublication(definition authored.Definition, environment authored.Environment, builds []BuildPlan) ([]packageSpec, map[string]Target, []Route, error) {
 	packages := make([]packageSpec, 0, len(definition.Outputs))
 	closureInputs := make([]string, 0, len(definition.Outputs))
+	byName := make(map[string]BuildPlan, len(builds))
+	for _, build := range builds {
+		byName[build.Name] = build
+	}
 	for _, output := range definition.Outputs {
 		if output.Derived != nil {
-			byName := make(map[string]BuildPlan, len(builds))
-			for _, build := range builds {
-				byName[build.Name] = build
-			}
 			required, err := allOutputRequirements(output, definition, environment, byName)
 			if err != nil {
 				return nil, nil, nil, err
@@ -90,10 +90,6 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 		switch output.Format {
 		case authored.OutputExecutable:
 			if len(output.Platforms) > 0 {
-				byName := make(map[string]BuildPlan, len(builds))
-				for _, build := range builds {
-					byName[build.Name] = build
-				}
 				required, err := outputRequirements(output, byName)
 				if err != nil {
 					return nil, nil, nil, err
@@ -103,10 +99,6 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 		case authored.OutputOCI:
 			spec.Kind = PackageImage
 			if len(output.Platforms) > 0 {
-				byName := make(map[string]BuildPlan, len(builds))
-				for _, build := range builds {
-					byName[build.Name] = build
-				}
 				required, err := outputRequirements(output, byName)
 				if err != nil {
 					return nil, nil, nil, err

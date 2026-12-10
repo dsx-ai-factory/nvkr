@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -55,7 +56,7 @@ func AdmitQualificationHandoff(plan *Plan) error {
 
 func admitExecutableIndexQualification(plan *Plan) error {
 	for _, output := range plan.Definition.Outputs {
-		if output.Format == "executable" && len(output.Platforms) > 0 {
+		if output.Format == authored.OutputExecutable && len(output.Platforms) > 0 {
 			return e.New(e.CodeEngineCapability, "executable index qualification requires native artifact checks")
 		}
 	}

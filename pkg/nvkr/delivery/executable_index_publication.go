@@ -28,12 +28,13 @@ func outputIndexDescriptors(output *OutputBinding) []Descriptor {
 	return descriptors
 }
 
-func admitExecutableIndexInput(input ObjectInput) error {
+func admitExecutableIndexInput(input ObjectInput) (PublishedObject, error) {
 	if input.Output == nil || input.Output.ExecutableIndex == nil || !input.Layout || input.Evidence != nil {
-		return e.New(e.CodeVerifyFailed, "executable index requires a layout and exact output binding")
+		return PublishedObject{}, e.New(e.CodeVerifyFailed, "executable index requires a layout and exact output binding")
 	}
-	return validateExecutableIndexObject(PublishedObject{Name: input.Name, Kind: input.Kind, ArtifactType: input.ArtifactType, Output: input.Output,
-		DescriptorDigest: input.BlobDigest, Size: input.Output.ExecutableIndex.Description.Size, BlobDigest: input.BlobDigest, SemanticDigest: input.SemanticDigest, OS: input.OS, Arch: input.Arch})
+	object := PublishedObject{Name: input.Name, Kind: input.Kind, ArtifactType: input.ArtifactType, Output: input.Output,
+		DescriptorDigest: input.BlobDigest, Size: input.Output.ExecutableIndex.Description.Size, BlobDigest: input.BlobDigest, SemanticDigest: input.SemanticDigest, OS: input.OS, Arch: input.Arch}
+	return object, validateExecutableIndexObject(object)
 }
 
 // This projection is used only by shared OCI transport. It does not choose a
@@ -47,15 +48,11 @@ func executableTransportDescription(description ExecutableIndexDescription) Imag
 }
 
 func (writer layoutWriter) importExecutableIndexLayout(ctx context.Context, input ObjectInput) (Descriptor, string, error) {
-	if err := admitExecutableIndexInput(input); err != nil {
+	object, err := admitExecutableIndexInput(input)
+	if err != nil {
 		return Descriptor{}, "", err
 	}
 	description := input.Output.ExecutableIndex.Description
-	object := PublishedObject{Name: input.Name, Kind: input.Kind, ArtifactType: input.ArtifactType, Output: input.Output,
-		DescriptorDigest: input.BlobDigest, Size: description.Size, BlobDigest: input.BlobDigest, SemanticDigest: input.SemanticDigest, OS: input.OS, Arch: input.Arch}
-	if err := validateExecutableIndexObject(object); err != nil {
-		return Descriptor{}, "", err
-	}
 	index, err := OpenExecutableIndex(ctx, input.Path, description)
 	if err != nil {
 		return Descriptor{}, "", err
@@ -68,7 +65,7 @@ func (writer layoutWriter) importExecutableIndexLayout(ctx context.Context, inpu
 // control bytes. No layer is opened here; metadata transport has no payload claim.
 func captureExecutableControls(ctx context.Context, object PublishedObject, closure *imageIndexClosure,
 	open func(Descriptor, int64) (*heldfile.File, error),
-) ([]ociManifest, error) {
+) ([]executableControl, error) {
 	if err := validateExecutableIndexObject(object); err != nil {
 		return nil, err
 	}
@@ -136,7 +133,7 @@ func populatePublishedExecutableIndex(ctx context.Context, object PublishedObjec
 			return nil, err
 		}
 	}
-	if err := verifyExecutableIndex(ctx, closure, object.Output.ExecutableIndex.Description); err != nil {
+	if err := verifyExecutablePayloads(ctx, closure, object.Output.ExecutableIndex.Description, manifests); err != nil {
 		return nil, err
 	}
 	return executableTransportDescription(object.Output.ExecutableIndex.Description).Children, nil

@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
@@ -132,5 +134,55 @@ func TestExecutableIndexPackagingRejectsMissingNativeResult(t *testing.T) {
 	assertFactoryErrorCode(t, executePackage(t.Context(), plan, node, artifacts, io.Discard), e.CodeReleaseIncomplete)
 	if _, err := os.Stat(artifacts[node.Outputs[0]].Path); !os.IsNotExist(err) {
 		t.Fatalf("partial output: %v", err)
+	}
+}
+
+func TestExecutableIndexObservationRejectsNativeBuildSubstitution(t *testing.T) {
+	plan, node, artifacts := executableObservationFixture(t)
+	index, binding, err := prepareExecutableIndex(t.Context(), plan, "nvkectl", node.ExecutableIndex, artifacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	expected := plan.LifecycleOutputs[0]
+	observed := LifecycleBoundOutput{Name: expected.Name, Kind: expected.Kind, Digest: binding.Description.Digest,
+		BuildDigest: expected.BuildDigest, Components: expected.Components, ExecutableIndex: binding}
+	if err := ValidateLifecycleOutputs([]LifecycleOutputPlan{expected}, []LifecycleBoundOutput{observed}); err != nil {
+		t.Fatal(err)
+	}
+	binding.Builds[1].BuildDigest = "sha256:" + strings.Repeat("f", 64)
+	var builds []ir.ExecutableIndexBuildChild
+	for _, native := range binding.Builds {
+		builds = append(builds, ir.ExecutableIndexBuildChild{Platform: native.Platform, BuildDigest: native.BuildDigest, Components: expected.Components})
+	}
+	observed.BuildDigest, err = ir.ExecutableIndexBuildDigest(binding.Description.RequiredPlatforms, builds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := observed.Validate(); err != nil {
+		t.Fatalf("substituted observation must remain self-consistent: %v", err)
+	}
+	err = ValidateLifecycleOutputs([]LifecycleOutputPlan{expected}, []LifecycleBoundOutput{observed})
+	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), "changes native executable build") {
+		t.Fatalf("native comparison did not reject the substitution: %v", err)
+	}
+}
+
+func TestExecutableIndexPreparationRejectsResultProducerSubstitution(t *testing.T) {
+	plan, node, artifacts := executableObservationFixture(t)
+	child := node.ExecutableIndex.Children[0]
+	id := "result/" + child.BuildTarget + "/" + child.Components[0]
+	record := artifacts[id]
+	record.Producer = "other-producer"
+	artifacts[id] = record
+	index, _, err := prepareExecutableIndex(t.Context(), plan, "nvkectl", node.ExecutableIndex, artifacts)
+	if index != nil {
+		_ = index.Close()
+		t.Fatal("substituted result produced an index")
+	}
+	assertFactoryErrorCode(t, err, e.CodeReleaseIncomplete)
+	if !strings.Contains(err.Error(), "omits exact native result") {
+		t.Fatalf("producer comparison did not reject the substitution: %v", err)
 	}
 }
