@@ -165,9 +165,9 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 	canceledStage := ""
 	for _, id := range output.Operations {
 		if operation, ok := v.operations[id]; ok {
-			// These downstream steps inherit output membership for navigation,
-			// but they are not requirements for producing the output's bytes.
-			if outputFinalization(operation) {
+			// Skipped downstream steps are not requirements for producing the
+			// output's bytes. Active publication still contributes its progress.
+			if outputFinalization(operation) && operation.State == "skipped" {
 				required--
 				continue
 			}

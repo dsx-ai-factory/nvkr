@@ -844,6 +844,40 @@ func TestOutputSummaryIgnoresSkippedPublication(t *testing.T) {
 	}
 }
 
+func TestOutputSummaryReportsPublicationWork(t *testing.T) {
+	for _, kind := range []string{factory.NodePublish, factory.NodeSign, factory.NodeVerifyPublication, factory.NodeAttestEvidence, factory.NodePackage, factory.NodeAssembleRelease} {
+		for _, tc := range []struct {
+			state, want string
+			failed      bool
+		}{
+			{"queued", "Waiting", false},
+			{"running", "Building", false},
+			{"failed", "Producer failed", true},
+			{"completed", "Check pending", false},
+		} {
+			t.Run(kind+"/"+tc.state, func(t *testing.T) {
+				id := kind + "/release"
+				state := progress.Snapshot{Mode: "local", Status: "pending",
+					Outputs: []progress.Output{{Name: "cli", State: "required", Operations: []string{"cli/build", "package/cli", id}}},
+					Operations: []progress.Operation{
+						{ID: "cli/build", Kind: "build", State: "completed"},
+						{ID: "package/cli", Kind: "package", State: "completed"},
+						{ID: id, Kind: kind, State: tc.state},
+					}}
+				view := NewView(true, true)
+				view.update(state)
+				label, stage, failed := view.outputSummary(state.Outputs[0])
+				if label != tc.want || failed != tc.failed {
+					t.Fatalf("summary=%q / %q / failed=%v; want %q / failed=%v", label, stage, failed, tc.want, tc.failed)
+				}
+				if (tc.state == "running" || tc.state == "failed") && stage != kind+" "+id {
+					t.Fatalf("publication stage=%q; want %q", stage, kind+" "+id)
+				}
+			})
+		}
+	}
+}
+
 func TestSelectedRowsRemainVisibleAcrossPaging(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {60, 16}, {180, 40}} {
 		screen := sim(t, size[0], size[1])

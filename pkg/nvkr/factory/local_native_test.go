@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -179,11 +180,16 @@ func TestNativeLocalSchedulerRunsOnlySelection(t *testing.T) {
 			return compileImageIndexFixture(t, base, env)
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) { testNativeLocalScheduler(t, tc.plan(t)) })
+		t.Run(tc.name, func(t *testing.T) {
+			plan := tc.plan(t)
+			for _, verbose := range []bool{false, true} {
+				t.Run(fmt.Sprintf("verbose=%v", verbose), func(t *testing.T) { testNativeLocalScheduler(t, plan, verbose) })
+			}
+		})
 	}
 }
 
-func testNativeLocalScheduler(t *testing.T, plan *Plan) {
+func testNativeLocalScheduler(t *testing.T, plan *Plan, verbose bool) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	host := "linux/" + runtime.GOARCH
@@ -192,7 +198,8 @@ func testNativeLocalScheduler(t *testing.T, plan *Plan) {
 		t.Fatal(err)
 	}
 	var executed []string
-	options := withLocalDefaults(LocalRunOptions{NativeOnly: true, Workspace: ".nvkr/native-test"})
+	var stdout bytes.Buffer
+	options := withLocalDefaults(LocalRunOptions{NativeOnly: true, Workspace: ".nvkr/native-test", Verbose: verbose, Stdout: &stdout})
 	result, err := runLocal(t.Context(), plan, options, localRunDeps{
 		prepareRunner: func(_ context.Context, _ *Plan, _ LocalRunOptions, platforms []string) (map[string]string, error) {
 			if !reflect.DeepEqual(platforms, []string{host}) {
@@ -227,6 +234,31 @@ func testNativeLocalScheduler(t *testing.T, plan *Plan) {
 	defer func() { _ = result.Close() }()
 	if len(executed) != selection.description.Native || len(result.Nodes) != len(plan.Graph.Nodes) {
 		t.Fatal("scheduler omitted selected work or skipped records")
+	}
+	for _, node := range result.Nodes {
+		operation := selection.operations[node.ID]
+		if node.Class != operation.Class || node.Reason != operation.Reason {
+			t.Fatalf("node %s recorded class=%q reason=%q; want class=%q reason=%q", node.ID, node.Class, node.Reason, operation.Class, operation.Reason)
+		}
+	}
+	var skipLines []string
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		if strings.HasPrefix(line, "[skipped] ") {
+			skipLines = append(skipLines, line)
+		}
+	}
+	if len(skipLines) != len(selection.description.Skipped) {
+		t.Fatalf("skip lines=%d; want %d", len(skipLines), len(selection.description.Skipped))
+	}
+	nodes, _ := planIndex(plan)
+	for i, operation := range selection.description.Skipped {
+		want := fmt.Sprintf("[skipped] %s: %s", localNodeLabel(plan, nodes[operation.ID], false), operation.Class)
+		if verbose {
+			want = fmt.Sprintf("[skipped] %s (%s): %s — %s", operation.ID, operation.Kind, operation.Class, operation.Reason)
+		}
+		if skipLines[i] != want {
+			t.Fatalf("skip line=%q; want %q", skipLines[i], want)
+		}
 	}
 	names, err := result.CompletedNativeOutputs(plan)
 	if err != nil {
