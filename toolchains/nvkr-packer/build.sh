@@ -173,6 +173,7 @@ esac
 if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
   nvkr_validate_ubuntu_snapshot_base "${NVKR_UBUNTU_SNAPSHOT_BASE_URL}"
   export NVKR_UBUNTU_SNAPSHOT_BASE_URL
+  echo 'snapshot mirror override in use' >&2
 fi
 
 if [[ "${check_only}" -eq 1 ]]; then

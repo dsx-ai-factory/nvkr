@@ -41,7 +41,13 @@ The URL must use HTTPS and be at most 2048 ASCII characters.
 Credentials, whitespace, quotes, escapes, queries and fragments are refused.
 Only letters, digits and `._~:/-` are allowed.
 APT still parses the URL and checks Ubuntu signatures.
-APT output is suppressed because it can expose the mirror URL passed through the BuildKit secret. Failures return a generic error.
+APT output is visible for public snapshot and archive sources. With a mounted mirror secret,
+APT output is suppressed because it can expose the URL; failures return a generic message
+and preserve the APT exit status. A URL-free `snapshot mirror override in use` notice appears
+in local build-script output, including on cache hits, and during uncached acquisition steps.
+Ubuntu signature checks
+do not establish that a mirror served the locked snapshot; the mirror operator must ensure that.
+The acquisition steps omit shell command tracing to keep mirror paths out of logs.
 Source files, APT indexes and the temporary log are removed in the acquisition step.
 There is no automatic fallback to a live archive.
 

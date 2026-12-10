@@ -369,6 +369,9 @@ esac
 			if err != nil {
 				t.Fatal(err)
 			}
+			if strings.Contains(string(output), "snapshot mirror override in use") != tc.mirror {
+				t.Fatalf("mirror notice mismatch: %s", output)
+			}
 			secret := "--secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL"
 			if strings.Contains(string(calls), secret) != tc.mirror || strings.Contains(string(calls)+string(output), "synthetic-token") {
 				t.Fatal("mirror secret missing or disclosed", string(calls), string(output))
@@ -515,7 +518,7 @@ func TestToolchainAPTStagesRetryWholeCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(helper), `if ! apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1; then`) {
+	if !strings.Contains(string(helper), `apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1 || apt_status=$?`) {
 		t.Fatal("APT redaction helper bypasses apt_get or exposes retry output")
 	}
 	runAPTRetry(t, definitions[0])
