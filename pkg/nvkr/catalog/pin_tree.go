@@ -6,6 +6,7 @@ package catalog
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -48,7 +49,64 @@ type gitPinnedTree struct {
 }
 
 func openPinnedTree(ctx context.Context, src Source, pin Pin) (pinnedTree, error) {
-	return openPinnedTreeWithLimit(ctx, src, pin, pinTreeObjectFileLimit)
+	return openPinnedTreeWithRetry(ctx, func(ctx context.Context) (pinnedTree, error) {
+		return openPinnedTreeWithLimit(ctx, src, pin, pinTreeObjectFileLimit)
+	}, waitPinTreeRetry)
+}
+
+// openPinnedTreeWithRetry repeats an acquisition whose fetch timed out or lost
+// the network. Each attempt fetches into a new repository with its own deadline;
+// a failed attempt leaves nothing behind.
+func openPinnedTreeWithRetry(ctx context.Context, open func(context.Context) (pinnedTree, error), wait func(context.Context, time.Duration) error) (pinnedTree, error) {
+	if err := pinContextError(ctx); err != nil {
+		return nil, err
+	}
+	delays := [...]time.Duration{5 * time.Second, 20 * time.Second}
+	for attempt := 0; ; attempt++ {
+		tree, err := open(ctx)
+		if err == nil || ctx.Err() != nil || attempt == len(delays) || !pinTreeFetchTransient(err) {
+			return tree, err
+		}
+		if waitErr := wait(ctx, delays[attempt]); waitErr != nil {
+			return nil, e.Wrap(e.CodeTimeout, waitErr, "pin-set git fetch retry canceled")
+		}
+	}
+}
+
+// pinTreeFetchTransient admits only the fetch step's deadline and git's own
+// network-failure reports; refusals, missing objects and admission failures are final.
+func pinTreeFetchTransient(err error) bool {
+	var failure *e.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	switch failure.Code {
+	case e.CodeTimeout:
+		return failure.Msg == "pin-set git fetch canceled"
+	case e.CodeFetchFailed:
+		if !strings.HasPrefix(failure.Msg, "pin-set git fetch: ") {
+			return false
+		}
+		message := strings.ToLower(failure.Msg)
+		for _, phrase := range []string{"could not resolve host", "failed to connect", "connection timed out",
+			"connection reset", "operation timed out", "early eof", "unexpected disconnect"} {
+			if strings.Contains(message, phrase) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func waitPinTreeRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func openPinnedTreeWithLimit(ctx context.Context, src Source, pin Pin, fileLimit int64) (pinnedTree, error) {
@@ -297,12 +355,12 @@ func pinTreeGitEnv() []string {
 		key, _, _ := strings.Cut(value, "=")
 		switch key {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-			"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE":
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "LC_ALL":
 			continue
 		}
 		env = append(env, value)
 	}
-	return env
+	return append(env, "LC_ALL=C")
 }
 
 type pinTreeBuffer struct {

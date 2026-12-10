@@ -14,7 +14,6 @@
     }
   ],
   "buildDigest": "sha256:919a05043802231c05461e4901d3862e176b2b0c73cd269208cdbbe04ba97ded",
-  "catalogDigest": "sha256:14679b84caa5f8f0bcc8eeeb3cef03ffa637a4710a9ca6183bdadf701d7fd909",
   "components": [
     "dsx-imds-node-attestor-agent",
     "nvke-agent",

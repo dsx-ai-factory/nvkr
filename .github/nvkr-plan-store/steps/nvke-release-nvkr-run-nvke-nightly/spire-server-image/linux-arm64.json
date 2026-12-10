@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:2832f5fa5e0f88211a4b7e7e3f6cfb02c629b4506a8da8a490700bce2705f97a",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-server-image"
   ],

@@ -4,7 +4,8 @@ name: Quick machinery E2E
 
 on:
   push:
-    branches: ['**']
+    # Merge queue branches already run the queue's own checks.
+    branches-ignore: ['gh-readonly-queue/**']
   workflow_dispatch:
 
 permissions:

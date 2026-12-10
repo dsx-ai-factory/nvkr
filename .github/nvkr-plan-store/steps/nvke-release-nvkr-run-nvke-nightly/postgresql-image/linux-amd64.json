@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:aae23a44336eb3561ab63062b982f1ba0bcefff084309fdb4421fa5f1820cf2a",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "postgresql-image"
   ],
