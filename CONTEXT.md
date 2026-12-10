@@ -482,6 +482,13 @@ network available to one validation invocation; the built-in `local` environment
 from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-imported-validator-catalog.md#5-admit-one-testenvironment-per-invocation)).
 _Avoid_: Environment, runner, provider credentials
 
+**Suite parameter**:
+Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
+default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
+the value; the suite owns its meaning. Never a credential
+([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
+_Avoid_: Capability, property, environment variable
+
 **Cluster observation**:
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
