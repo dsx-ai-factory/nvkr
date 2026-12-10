@@ -211,7 +211,7 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 
 func outputFinalization(operation progress.Operation) bool {
 	switch operation.Kind {
-	case "publish", "sign", "verify-publication", "attest-evidence", "assemble-release":
+	case "publish", "sign", "verify-publication", "attest-sboms", "assemble-release":
 		return true
 	case "package":
 		return operation.ID == "package/release"

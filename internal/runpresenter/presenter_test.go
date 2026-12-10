@@ -19,6 +19,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/gdamore/tcell/v2"
 	"golang.org/x/sys/unix"
@@ -825,7 +826,7 @@ func TestOutputSummaryIgnoresSkippedPublication(t *testing.T) {
 					{ID: "cli/build", Kind: "build", State: tc.build},
 					{ID: "package/cli", Kind: "package", State: tc.packaging},
 				}}
-			for _, kind := range []string{"publish", "sign", "verify-publication", "attest-evidence", "package", "assemble-release"} {
+			for _, kind := range []string{factory.NodePublish, factory.NodeSign, factory.NodeVerifyPublication, factory.NodeAttestEvidence, factory.NodePackage, factory.NodeAssembleRelease} {
 				id := kind + "/release"
 				state.Operations = append(state.Operations, progress.Operation{ID: id, Kind: kind, State: "skipped"})
 				state.Outputs[0].Operations = append(state.Outputs[0].Operations, id)
