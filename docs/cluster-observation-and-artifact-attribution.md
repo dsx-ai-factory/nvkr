@@ -475,11 +475,10 @@ the safety and no-replace checks. Explicitly empty verification flags are usage 
 maximum 2m). `--max-requests`, `--max-bytes`, `--page-size` and `--max-pages` use the library's
 bounded budgets; zero selects its defaults. After failed collection the library retains its
 bounded final comparison, and the command allows 5s to write partial diagnostics, even after
-cancellation. Pipe backpressure is deadline-bounded using readiness polling and writes of at most
-512 bytes, without changing shared descriptor status flags. The caller must lend the pipe's write end
-exclusively until output finishes; concurrent writers are unsupported. Stdout support requires Linux
-or macOS; other platforms return unsupported capability. Regular-file operations retain Go contexts'
-existing limitation that they cannot interrupt a kernel filesystem stall.
+cancellation. Live comparisons have a separate 30s comparison budget that can run after
+`--timeout` expires, followed by up to 5s for partial output; `--timeout` does not bound the full command duration.
+The final write to stdout is not interrupted by the timeout if the reader stops reading; use
+`--out-dir` when that matters.
 
 Completed diagnostics exit zero even when mismatched or unverified. Admission or collection
 failure preserves its code, including denied 57, missing 58, budget exhausted 59, usage 2,

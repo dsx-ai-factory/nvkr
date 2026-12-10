@@ -294,8 +294,7 @@ the local snapshot and profile when selected, and admit and retain the live kube
 when selected. Collection uses that retained target rather than reopening the input path. Profile
 requirements that depend on Release membership are admitted after authentication. Destination creation
 repeats the path, parent and no-replace checks to reject changes since initial admission.
-Pipe output borrows the write end exclusively and uses readiness polling with writes of at most
-512 bytes. It does not change shared descriptor status flags and owns no forwarding goroutine.
+The final stdout write is synchronous and cannot be interrupted by the timeout if the reader stops reading.
 
 ## Consequences
 
