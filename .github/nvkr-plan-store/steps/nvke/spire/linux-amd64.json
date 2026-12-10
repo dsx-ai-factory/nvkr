@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
-  "catalogDigest": "sha256:172efc41773ae41eac889602f90690dbc731d051f4b20dfaef961010a84db81c",
   "components": [
     "spire-chart"
   ],

@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:e19d08c488ce9c39b8c469aede39a2b9a0ec6e7f8630167856a52d240afd02a2",
-  "catalogDigest": "sha256:302e6a2ba055580f374c212bff8bf516f23cf9ae421a13ff930cc41182712c73",
   "components": [
     "dsx-imds-node-attestor-agent"
   ],

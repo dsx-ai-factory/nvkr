@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:aa75e30e75f0fa45526c8ca97a59e42a31e53731c094755fdd80d55a7ccf6a48",
-  "catalogDigest": "sha256:172efc41773ae41eac889602f90690dbc731d051f4b20dfaef961010a84db81c",
   "components": [
     "cluster-api-provider-provisioned"
   ],

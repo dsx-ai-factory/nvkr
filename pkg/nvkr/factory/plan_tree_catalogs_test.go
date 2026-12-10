@@ -110,10 +110,14 @@ func TestPathTreeCatalogReferenceOrdering(t *testing.T) {
 					if err := json.Unmarshal(files[FactoryPlanPath], &root); err != nil {
 						t.Fatal(err)
 					}
-					if string(root["storage"]) != `"nvkr-plan-tree-v4"` {
-						t.Fatal("writer did not emit Plan tree v4")
+					storage := rootCatalogPlanTreeStorage
+					if source == "explicit v4" {
+						storage = pathListPlanTreeStorage
 					}
-					catalogs, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+					if string(root["storage"]) != `"`+storage+`"` {
+						t.Fatal("writer did not emit expected Plan tree storage", storage)
+					}
+					catalogs, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, storage)
 					if err != nil {
 						t.Fatal("rendered snapshot order was rejected by its reader", err)
 					}

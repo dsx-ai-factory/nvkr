@@ -43,8 +43,11 @@ type Request struct {
 // Options supplies explicit credentials; ambient Docker credentials are unused.
 // Username defaults to the source repository owner when empty.
 type Options struct {
-	Token    string
-	Username string
+	// PlatformTokenCarrier selects linked private/internal repository admission.
+	// It describes policy only; the provider must authenticate every boundary.
+	PlatformTokenCarrier bool
+	Token                string
+	Username             string
 	// RepositoryToken authenticates source repository metadata independently of
 	// the package credential. When empty, Token supplies that explicit fallback.
 	RepositoryToken string

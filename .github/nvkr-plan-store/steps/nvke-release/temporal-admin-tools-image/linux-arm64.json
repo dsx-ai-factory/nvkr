@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:79b32d592e035fed3d5f04ac5b81b5664508907b9fbad2a0d8162783d5b2abed",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "temporal-admin-tools-image"
   ],

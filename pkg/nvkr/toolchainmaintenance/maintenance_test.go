@@ -139,7 +139,7 @@ func archiveFixture(t *testing.T, root string) Record {
 		}
 		m := measurement{SchemaVersion: "nvkr.dev/native-toolchain-measurement/v2", Scope: "unqualified-diagnostic", SourceCommit: r.SourceCommit, Platform: "linux/" + arch, Archives: map[string]string{}}
 		for _, kind := range []string{"inspector", "packer"} {
-			im, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: arch, Config: v1.Config{Labels: map[string]string{"kind": kind}}})
+			im, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: arch, Config: v1.Config{Labels: map[string]string{"kind": kind, "dev.nvkr.toolchain.ubuntu-source": "snapshot"}}})
 			if err != nil {
 				t.Fatal(err)
 			}

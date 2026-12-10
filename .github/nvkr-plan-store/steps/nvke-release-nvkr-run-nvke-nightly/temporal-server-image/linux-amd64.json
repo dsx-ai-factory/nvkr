@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:a2450673fa6c783b933c90f26061d52a74923e61127a755e5943d04ab5bceb03",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "temporal-server-image"
   ],
