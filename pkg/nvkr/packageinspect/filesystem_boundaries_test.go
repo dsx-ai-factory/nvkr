@@ -124,6 +124,46 @@ func TestFilesystemDecodedMemberBudget(t *testing.T) {
 	}
 }
 
+func TestFilesystemPAXPhysicalByteBudget(t *testing.T) {
+	raw := filesystemBoundaryTar(t, tar.Header{
+		Name: "pax-file", Typeflag: tar.TypeReg, Size: 3, Format: tar.FormatPAX,
+		PAXRecords: map[string]string{"NVKR.fixture": "physical-byte-budget"},
+	})
+	for _, tc := range []struct {
+		name  string
+		limit int64
+		count int
+		code  e.Code
+	}{
+		{"exact encoded length", int64(len(raw)), 1, ""},
+		{"one byte below encoded length", int64(len(raw)) - 1, 0, e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "archive.tar")
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			count, err := validateFilesystemMembers(t.Context(), file, tc.limit, 1)
+			if tc.code != "" {
+				assertDependencyCode(t, err, tc.code)
+				if !strings.Contains(err.Error(), "filesystem export is absent or oversized") {
+					t.Fatalf("expected physical size refusal: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if count != tc.count {
+				t.Fatalf("payload member count=%d; want %d", count, tc.count)
+			}
+		})
+	}
+}
+
 func TestFilesystemScannerLocationAndSchemaBoundaries(t *testing.T) {
 	for _, schema := range []string{"16.1.10", "16.1.13"} {
 		for _, field := range []string{"path", "accessPath", "fullPath"} {

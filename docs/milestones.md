@@ -15,7 +15,7 @@ not complete a milestone.
 NVKE disk delivery binds the exact produced disk and traced materials. Maintained disks add producer-reported
 guest inventory before shutdown. The evidence mode is selected before execution; an omitted selection
 defaults to provenance-only evidence. Guest-inventory collection failures or missing or malformed reports
-fail the Run rather than switching to the provenance-only fallback. Independent final-disk
+fail the Run rather than switching to provenance-only evidence. Independent final-disk
 inspection, material reconciliation, waivers, offline
 pull-request qualification, a dedicated verify-only dispatch and cross-run qualification reuse remain deferred. Authenticated
 partial retries within one producer or qualification workflow run preserve original evidence and attempt

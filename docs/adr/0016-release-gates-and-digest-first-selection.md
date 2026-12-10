@@ -614,9 +614,11 @@ must verify exact complete-set membership and all required signatures, provenanc
 evidence against the selected keys; signatures alone do not authenticate the inputs or payloads.
 Negative demonstrations use separate attempt-owned scratch publications, preserve the successful
 candidate, assert specific coded refusals and prove no qualification evidence was issued after a
-failed check. Local disk evidence binds the producer/material record (`nvkr.dev/local-disk-materials/v1`)
-in `disk-materials.json`; it does not independently inspect the final filesystem or supply the native ARC
-publication evidence modes. External runtime suites remain outside M3 MVP.
+failed check. Local disk evidence binds the canonical `nvkr.dev/local-run-materials/v1` envelope in
+`disk-materials.json`; its `disks` array contains `nvkr.dev/local-disk-materials/v1` producer/material records.
+It does not independently inspect the final filesystem or supply the hosted publication modes
+`guest-inventory-v1` and `build-provenance-v1` defined in [ADR-13](0013-supply-chain-evidence.md).
+External runtime suites remain outside M3 MVP.
 
 `run qualify-local` delegates to `lifecycle.QualifyLocalRun` for a completed captured attempt. The owning
 operation admits the policy, native platform and distinct private keys, signs checked build evidence,

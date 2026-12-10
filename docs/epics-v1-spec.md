@@ -20,7 +20,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   authenticated build/evidence checks while preserving the selected disk-evidence scope. Maintained disks add
   producer-reported guest inventory before shutdown. The evidence mode is selected before execution;
   an omitted selection defaults to provenance-only evidence. Guest-inventory collection failures or
-  missing or malformed reports fail the Run rather than switching to the provenance-only fallback.
+  missing or malformed reports fail the Run rather than switching to provenance-only evidence.
   Independent final-disk inspection and material reconciliation remain deferred; scope approval is not organizational ADR ratification.
   ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.
@@ -217,7 +217,7 @@ these named outputs to the exact delivered artifacts.
   commit and tree hash. Pushed as a single-layer artifact if the registry's blob limit permits,
   otherwise chunked, with the whole-image digest in the run record and provenance.
   NVKE binds those bytes to the successful producer and authenticated materials. M3 preserves the selected
-  producer-reported guest inventory or provenance-only fallback; independent final-filesystem inspection
+  producer-reported guest inventory or provenance-only evidence; independent final-filesystem inspection
   and reconciliation remain deferred. NVKE owns the correctness and runtime
   validation of embedded software; NVKR attests production and composition under the admitted evidence contract.
   Matching dependency or inventory evidence never promotes this wrapped disk to a reproduction claim.
@@ -227,7 +227,7 @@ these named outputs to the exact delivered artifacts.
   remain bound to production evidence. An embedded-component metadata declaration is optional. If
   authored, its complete member list, versions and known source pins must match the referenced upstream metadata
   at the pinned commit; omission is not applicable. This comparison does not apply build customizations or
-  establish installed contents. The provenance-only fallback reports inspection as not performed. Maintained
+  establish installed contents. Provenance-only evidence reports inspection as not performed. Maintained
   guest inventory reports the running guest before shutdown; independent final-disk inspection and material
   reconciliation remain deferred hardening.
 - **Image and blob publication.** Pushing container-image layouts by digest with the pinned digest preserved,
@@ -286,7 +286,7 @@ Successful qualification produces independently verifiable evidence under an ide
 builder. Release issuance requires successful qualification and evidence publication for the complete selected set.
 
 This specification records the current scope, including optional embedded-component
-metadata, producer-reported guest inventory with a provenance-only fallback, and the deferred capabilities described below. The
+metadata, producer-reported guest inventory or provenance-only evidence selected before execution, and the deferred capabilities described below. The
 implementation plan separates artifact
 authentication, delivered-tool smoke, independent evidence publication and acceptance demonstrations.
 Scope approval does not establish completed implementation or organizational ADR ratification. The reviewed
@@ -319,8 +319,8 @@ merge and repository tests do not satisfy those criteria.
 
 **Deferred scope.** Full disk-content inspection and material reconciliation, including embedded disk-content
 verification; waived verdicts; offline pull-request qualification; a dedicated verify-only dispatch; cross-run
-qualification reuse. Guest inventory describes the running guest before shutdown; the provenance-only
-fallback contains no inventory. Cluster end-to-end tests, boot validation,
+qualification reuse. Guest inventory describes the running guest before shutdown; provenance-only
+evidence contains no inventory. Cluster end-to-end tests, boot validation,
 vulnerability scanning and byte-identical reproduction are outside this MVP. External suites outside scope
 are explicitly reported as not evaluated, never passed. Any later required suite must supply authenticated
 results bound to exact artifact subjects; missing or failing required results block qualification.

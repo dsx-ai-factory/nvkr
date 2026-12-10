@@ -69,7 +69,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "successful lifecycle retains observed ID", outcome: "success", plan: plan, observation: observation, image: image, wantImage: true},
 				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: containerdObservation, image: manifest, address: manifest, wantImage: true},
 				{name: "archive-only local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+archive+`"`, 1), image: archive, address: archive, wantError: true, wantOutput: "Disk runtime observation must match the exact Plan selection"},
-				{name: "unbound local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"sha256:`+strings.Repeat("d", 64)+`"`, 1), wantError: true},
+				{name: "unbound local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+foreign+`"`, 1), image: foreign, address: foreign, wantError: true, wantOutput: "Disk runtime observation must match the exact Plan selection"},
 				{name: "missing local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`",`, "", 1), wantError: true},
 				{name: "foreign Plan identity with same runtime selection", outcome: "success", plan: plan, observation: strings.Replace(observation, planDigest, foreign, 1), wantError: true},
 				{name: "invalid Plan", outcome: "failure", plan: `{}`, wantError: true, wantOutput: "exactly one native disk runtime result"},
