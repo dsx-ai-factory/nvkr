@@ -1135,19 +1135,19 @@
             "fromSource": true,
             "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+            "tag": "v0.24.1",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
             "outputType": "tarball",
             "buildCommand": [
               "bash",
               "-euc",
-              "set -o pipefail\nexport LC_ALL=C\nprintf '%s\\n' \"${NKECTL_COMMIT:?}\" > bin/SOURCE_COMMIT\nunset CAPI_VERSION\nmake --no-print-directory -s -f make/tool-versions.mk \\\n  --eval='nvkr-capi-version: ; @printf \"%s\\n\" \"$(CAPI_VERSION)\"' \\\n  nvkr-capi-version > bin/CAPI_VERSION\n# NVKE releases before the in-tree NKTP chart's removal install it\n# from this path; later ones install the published chart instead.\nnktp_chart=\nif [ -d nktp/deploy/charts/nktp ]; then nktp_chart=nktp/deploy/charts/nktp; fi\n# Keep sibling charts together for source-owned file:// dependencies.\ncharts=(controller/deploy/charts/*/)\ntar --sort=name --format=ustar --mtime=\"@${SOURCE_DATE_EPOCH:?}\" \\\n  --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \\\n  -cf - make/tool-versions.mk deploy/nvke-deploy.sh deploy/lib deploy/nico \\\n  cli/internal/bootstrap/sitespec/template.yaml \\\n  \"${charts[@]%/}\" ${nktp_chart} \\\n  controller/hack/apply-capi-spiffe-exec-auth.sh \\\n  controller/deploy/k8s/capi-spiffe-exec-auth \\\n  controller/test/fixtures/releases \\\n  controller/nico-sim/internal/seed/default-seed.yaml controller/nico-sim/ui \\\n  -C bin SOURCE_COMMIT CAPI_VERSION | gzip -n > bin/nvke-installer-sources.tar.gz\n"
+              "set -o pipefail\nexport LC_ALL=C\nprintf '%s\\n' \"${NKECTL_COMMIT:?}\" > bin/SOURCE_COMMIT\nunset CAPI_VERSION\nmake --no-print-directory -s -f make/tool-versions.mk \\\n  --eval='nvkr-capi-version: ; @printf \"%s\\n\" \"$(CAPI_VERSION)\"' \\\n  nvkr-capi-version > bin/CAPI_VERSION\n# Keep sibling charts together for source-owned file:// dependencies.\ncharts=(controller/deploy/charts/*/)\ntar --sort=name --format=ustar --mtime=\"@${SOURCE_DATE_EPOCH:?}\" \\\n  --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \\\n  -cf - make/tool-versions.mk deploy/nvke-deploy.sh deploy/lib deploy/nico \\\n  cli/internal/bootstrap/sitespec/template.yaml \\\n  \"${charts[@]%/}\" \\\n  controller/hack/apply-capi-spiffe-exec-auth.sh \\\n  controller/deploy/k8s/capi-spiffe-exec-auth \\\n  controller/test/fixtures/releases \\\n  controller/nico-sim/internal/seed/default-seed.yaml controller/nico-sim/ui \\\n  -C bin SOURCE_COMMIT CAPI_VERSION | gzip -n > bin/nvke-installer-sources.tar.gz\n"
             ],
             "artifactPath": "bin/nvke-installer-sources.tar.gz",
             "writeDir": "bin",
-            "sourceDateEpoch": 1793236039,
+            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "NKECTL_COMMIT": "{{.Commit}}"
             }
@@ -1163,9 +1163,9 @@
             "fromSource": true,
             "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+            "tag": "v0.24.1",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
             "outputType": "host-package",
             "buildCommand": [
@@ -1180,7 +1180,7 @@
               "-euc",
               "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../management-engine/go.mod ../management-engine/go.sum)\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
             ],
-            "sourceDateEpoch": 1793236039,
+            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "NKECTL_COMMIT": "{{.Commit}}",
               "NKECTL_DATE": "{{.Date}}"
@@ -1215,9 +1215,9 @@
             "fromSource": true,
             "builderType": "buildkit-rootless",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+            "tag": "v0.24.1",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
             "outputType": "oci-image",
             "buildCommand": [
@@ -1227,7 +1227,7 @@
             ],
             "artifactPath": "bin/nvke-controller-image-{{.Arch}}.oci.tar",
             "writeDir": "bin",
-            "sourceDateEpoch": 1793236039,
+            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "BUILD_VERSION": "{{.Commit}}",
               "GIT_VERSION": "{{.Commit}}"
@@ -1243,9 +1243,9 @@
             "fromSource": true,
             "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+            "tag": "v0.24.1",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
             "outputType": "host-package",
             "buildCommand": [
@@ -1260,7 +1260,7 @@
               "-euc",
               "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# The source-owned charts module has no dependencies or go.sum.\ntest ! -e controller/deploy/charts/go.sum\npins=\"$(sha256sum cli/go.mod cli/go.sum controller/api/go.mod controller/api/go.sum controller/deploy/charts/go.mod management-engine/go.mod management-engine/go.sum)\"\ncd cli\ntimeout --kill-after=10s 540s go mod download\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\ncd ..\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\ntest ! -e controller/deploy/charts/go.sum\n"
             ],
-            "sourceDateEpoch": 1793236039,
+            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "NVKECTL_COMMIT": "{{.Commit}}",
               "NVKECTL_DATE": "{{.Date}}",
@@ -1275,7 +1275,6 @@
           "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
           "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
           "components": [
-            "nktp-chart-native-site",
             "nvke-controller-chart-native-site"
           ]
         }

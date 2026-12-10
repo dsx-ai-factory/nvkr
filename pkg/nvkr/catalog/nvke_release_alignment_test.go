@@ -38,9 +38,10 @@ const (
 )
 
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
-	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
-	// source. The maintained NVKE release installs NKTP 0.2.0 from NGC via its pin set.
-	buildsNKTP := map[string]int{"nvke": 4}
+	// Only management builds NKTP, from its independent 0.3.0 source. NVKE
+	// installs NKTP 0.2.0 from NGC, which its pin set acquires for the release
+	// and the demos.
+	buildsNKTP := map[string]int{"nvke": 1}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
 	} {
@@ -101,12 +102,11 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
-					if name == "management-nktp" {
-						if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
-							t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
-						}
-					} else if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
-						t.Fatalf("%s must select the complete NKTP nktp/v0.1.0 identity: %+v", name, pin)
+					if name != "management-nktp" {
+						t.Fatalf("%s builds NKTP from source; only management may, and NVKE installs NKTP from NGC", name)
+					}
+					if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
+						t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
 					}
 				default:
 					continue

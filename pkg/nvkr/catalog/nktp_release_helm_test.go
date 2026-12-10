@@ -19,7 +19,6 @@ func TestReleaseNKTPRetainsHelmForPackaging(t *testing.T) {
 	for _, selection := range []struct {
 		component, version, dependencies, packageArgs string
 	}{
-		{"nktp-chart-release", "0.1.0", "metrics-server-3.13.1 opentelemetry-kube-stack-0.25.1 prometheus-node-exporter-4.56.1", "package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/"},
 		{"management-nktp-chart", "0.3.0", "metrics-server-3.14.0 opentelemetry-kube-stack-0.27.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0", "package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"},
 	} {
 		t.Run(selection.component, func(t *testing.T) {
@@ -53,9 +52,6 @@ func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, pa
 		{name: "duplicate checksum filename", machine: "x86_64", failure: "duplicate-checksum"},
 		{name: "unexpected archive", machine: "x86_64", failure: "unexpected-archive"},
 	} {
-		if componentName != "management-nktp-chart" && (tc.target != "" || tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive") {
-			continue
-		}
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			write := func(name, body string, mode os.FileMode) {
