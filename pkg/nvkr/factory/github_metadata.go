@@ -50,6 +50,9 @@ func UploadGitHubCarrier(ctx context.Context, plan *Plan, input cistore.GitHubUp
 	if err != nil {
 		return "", err
 	}
+	if input.Options.PlatformTokenCarrier != (plan.Environment.GitHubCarrier != "") {
+		return "", e.New(e.CodeEngineCapability, "CI carrier credential profile does not match the Plan")
+	}
 	for _, id := range sortedKeys(artifacts) {
 		artifact := artifacts[id]
 		if githubArtifactName(id) != input.Request.Name {

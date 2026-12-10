@@ -20,6 +20,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
@@ -180,7 +181,7 @@ func TestProducedRuntimeAdmission(t *testing.T) {
 }
 
 func TestProducedRuntimeReceiptRevocation(t *testing.T) {
-	for _, change := range []string{"exact", "changed archive", "replaced inode", "closed copy", "zero receipt"} {
+	for _, change := range []string{"exact", "changed archive", "replaced inode", "grown archive", "replaced oversized", "closed copy", "zero receipt", "canceled", "deadline"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -197,7 +198,24 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
 				Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
 				AbsPath: payload, SHA256: FileDigest(raw), Size: int64(len(raw)), InputDigest: FileDigest([]byte("source"))}
-			receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+			ctx := t.Context()
+			switch change {
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "deadline":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Unix(0, 0))
+				defer cancel()
+			}
+			receipt, err := captureProducedRuntime(ctx, mustGraphDigest(t, graph), node, result, opts)
+			if change == "canceled" || change == "deadline" {
+				if receipt != nil || code(err) != e.CodeTimeout || !errors.Is(err, ctx.Err()) {
+					t.Fatalf("canceled capture lost its code or cause: receipt=%v error=%v", receipt, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,6 +261,22 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 				}
 			case "zero receipt":
 				receipt = &ProducedRuntime{}
+			case "grown archive", "replaced oversized":
+				if change == "replaced oversized" {
+					if err := os.Rename(payload, payload+"-original"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(payload, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Truncate(payload, ociclosure.MaxRuntimeArchiveBytes+1); err != nil {
+					t.Fatal(err)
+				}
+				_, err := captureBoundedProducedExecutableReceipt(t.Context(), mustGraphDigest(t, graph), node, result, opts, ociclosure.MaxRuntimeArchiveBytes)
+				if code(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "file size 67108865 bytes exceeds 67108864-byte limit") {
+					t.Fatalf("receipt capture did not enforce live size: %v", err)
+				}
 			}
 			binding, err := receipt.BindingContext(t.Context())
 			if change == "exact" {
@@ -252,7 +286,69 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			} else if code(err) != e.CodeVerifyFailed {
 				t.Fatalf("error=%v", err)
 			}
+			if (change == "grown archive" || change == "replaced oversized") && !strings.Contains(err.Error(), "file size 67108865 bytes exceeds 67108864-byte limit") {
+				t.Fatalf("receipt revalidation did not enforce live size: %v", err)
+			}
 		})
+	}
+}
+
+func TestProducedRuntimeArchiveLimit(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"at limit", "oversized", "stale recorded size"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
+				graph := sampleGraph()
+				node := graph.Nodes[0]
+				node.OutputType = "oci-image"
+				node.Platform = "linux/" + arch
+				raw := runtimeArchiveFixture(t, arch)
+				payload := artifactHostPath(opts, node)
+				if err := os.MkdirAll(filepath.Dir(payload), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(payload, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				// Sparse zero padding reaches the exact encoded limit without a large fixture.
+				size := ociclosure.MaxRuntimeArchiveBytes
+				if scenario != "at limit" {
+					size++
+				}
+				if err := os.Truncate(payload, size); err != nil {
+					t.Fatal(err)
+				}
+				digest := FileDigest([]byte("intentionally incorrect digest"))
+				if scenario == "at limit" {
+					var err error
+					digest, _, _, err = hashRegularBeneathContext(t.Context(), filepath.Dir(payload), filepath.Base(payload))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
+					Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
+					AbsPath: payload, SHA256: digest, Size: size, InputDigest: FileDigest([]byte("source"))}
+				if scenario == "stale recorded size" {
+					result.Size = int64(len(raw))
+				}
+				receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+				if scenario == "at limit" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := receipt.Close(); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				// The actual file size must win over the deliberately wrong digest.
+				if receipt != nil || code(err) != e.CodeVerifyFailed || !errors.Is(err, heldfile.ErrTooLarge) ||
+					!strings.Contains(err.Error(), "size 67108865 bytes exceeds its 67108864-byte bound") {
+					t.Fatalf("oversized runtime was not refused before hashing: receipt=%v error=%v", receipt, err)
+				}
+			})
+		}
 	}
 }
 
