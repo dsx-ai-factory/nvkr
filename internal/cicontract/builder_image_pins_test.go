@@ -19,21 +19,23 @@ import (
 // Bump them together with .go-version: every pin of these images under
 // builderPinRoots must use the selected digest for its tag.
 var selectedBuilderImages = map[string]string{
-	"golang:1.27.4":                  "sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-	"golang:1.27.4-bookworm":         "sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+	"golang:1.27.5":                  "sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+	"golang:1.27.5-bookworm":         "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
 	"moby/buildkit:v0.35.1-rootless": "sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
 }
 
 // builderPinExceptions are the documented pins that intentionally differ from
-// the selection, keyed by exact reference. A digest without a tag names no
-// version, so every untagged pin must be listed here.
+// the selection, keyed by exact reference or by "path reference" when only one
+// file may use it. A digest without a tag names no version, so every untagged
+// pin that is not a selected digest must be listed here.
 var builderPinExceptions = map[string]string{
-	"golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c":        "Go 1.27.4 local utility image and nightly Go substitution",
-	"golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b":        "Go 1.27.3 local AMD64 KVM utility Environment",
-	"golang@sha256:eef6a67266eeed3c86dd47fd01b32faa8bf0229eb83eb3d4d466e80391bd3820":        "NVSentinel upstream Go, amd64",
-	"golang@sha256:6c83d163c89d1dbe66f8fc466870d66fe6325d15bb5ad1730cdc0b482fab1eec":        "NVSentinel upstream Go, arm64",
-	"golang@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609":        "NICO upstream Go 1.26.4",
-	"golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf": "proposed GitLab harness pins its own index of the Go tag",
+	"golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c":                                            "earlier Go 1.27.4 build kept by the nightly Go substitutions",
+	"golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b":                                            "Go 1.27.3 local AMD64 KVM utility Environment",
+	"golang@sha256:eef6a67266eeed3c86dd47fd01b32faa8bf0229eb83eb3d4d466e80391bd3820":                                            "NVSentinel upstream Go, amd64",
+	"golang@sha256:6c83d163c89d1dbe66f8fc466870d66fe6325d15bb5ad1730cdc0b482fab1eec":                                            "NVSentinel upstream Go, arm64",
+	"golang@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609":                                            "NICO upstream Go 1.26.4",
+	"golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf":                                     "proposed GitLab harness pins its own index of the Go tag",
+	"inputs/catalogs/tools/registry.yaml golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5": "nvkr-site-identity builds a pinned revision that requires exactly Go 1.27.4",
 }
 
 // Authored inputs, toolchain sources and operator scripts. Generated plans and
@@ -69,11 +71,20 @@ func TestBuilderImagePinsMatchSelection(t *testing.T) {
 	selected := map[string]bool{}
 	excepted := map[string]bool{}
 	for _, pin := range pins {
-		if _, ok := builderPinExceptions[pin.reference]; ok {
-			excepted[pin.reference] = true
+		if key, ok := builderPinException(pin); ok {
+			excepted[key] = true
 			continue
 		}
 		digest, ok := selectedBuilderImages[pin.image]
+		if !ok && !strings.Contains(pin.image, ":") {
+			// An untagged pin of a selected digest is the selected image.
+			for image, selectedDigest := range selectedBuilderImages {
+				if strings.HasPrefix(image, pin.image+":") && selectedDigest == pin.digest {
+					digest, ok = selectedDigest, true
+					pin.image = image
+				}
+			}
+		}
 		switch {
 		case !ok:
 			t.Errorf("%s:%d pins %s, which is not a selected builder image", pin.file, pin.line, pin.reference)
@@ -122,6 +133,15 @@ func TestBuilderImagePinPattern(t *testing.T) {
 			t.Errorf("%q = %q, want %s@%s", tc.text, match, tc.image, digest)
 		}
 	}
+}
+
+func builderPinException(pin builderImagePin) (string, bool) {
+	for _, key := range []string{pin.file + " " + pin.reference, pin.reference} {
+		if _, ok := builderPinExceptions[key]; ok {
+			return key, true
+		}
+	}
+	return "", false
 }
 
 type builderImagePin struct {

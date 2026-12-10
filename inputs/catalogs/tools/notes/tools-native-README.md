@@ -32,7 +32,8 @@ the helper changes. Preserve the pinned commit when updating a PR branch. After 
 squash merge, re-pin it to that commit on `main` in a follow-up change so the helper
 has canonical-main provenance. A PR-branch self-pin does not establish that provenance.
 The selected canonical-main revision uses Go 1.27.4 and the `demos/nvke` module.
-Both dependency preparation and compilation require its exact `.go-version`.
+Both dependency preparation and compilation require its exact `.go-version`, so
+its toolchain image stays on that Go 1.27.4 index until the helper is re-pinned.
 Vendoring runs in that nested module and checks both module files and the root
 module files used by its local replacement before and after preparation. The
 build writes the helper to the repository-root `bin/` artifact path.
