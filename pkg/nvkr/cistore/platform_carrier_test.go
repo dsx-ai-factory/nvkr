@@ -25,6 +25,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"golang.org/x/net/http2"
 )
 
 func platformCarrierRepository() map[string]any {
@@ -230,6 +231,20 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "body reset", bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "forbidden body timeout", status: http.StatusForbidden, bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
 			{name: "forbidden body reset", status: http.StatusForbidden, bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "body remote TLS alert", bodyErr: &net.OpError{Op: "remote error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body local TLS alert", bodyErr: &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body remote TLS alert", status: http.StatusForbidden, bodyErr: &net.OpError{Op: "remote error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body local TLS alert", status: http.StatusForbidden, bodyErr: &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "HTTP2 peer protocol reset", transportErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeProtocol, Cause: errors.New("received from peer")}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "HTTP2 peer internal reset", transportErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("received from peer")}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "HTTP2 peer refused reset", transportErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeRefusedStream, Cause: errors.New("received from peer")}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "HTTP2 local stream error", transportErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("local failure")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "HTTP2 zero stream", transportErr: http2.StreamError{Code: http2.ErrCodeInternal, Cause: errors.New("received from peer")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "HTTP2 other peer error", transportErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeCancel, Cause: errors.New("received from peer")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body HTTP2 peer reset", bodyErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("received from peer")}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "body HTTP2 local error", bodyErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("local failure")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body HTTP2 peer reset", status: http.StatusForbidden, bodyErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("received from peer")}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "forbidden body HTTP2 local error", status: http.StatusForbidden, bodyErr: http2.StreamError{StreamID: 1, Code: http2.ErrCodeInternal, Cause: errors.New("local failure")}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "certificate failure", transportErr: x509.UnknownAuthorityError{}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "scheme mismatch", transportErr: http.ErrSchemeMismatch, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "opaque protocol error", transportErr: errors.New("synthetic protocol failure"), code: e.CodeTrustPolicyMissing, exit: 25},
@@ -311,6 +326,9 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 					}
 					if strings.Contains(err.Error(), f.b.api) || strings.Contains(err.Error(), "test-secret") || strings.Contains(err.Error(), privateMarker) {
 						t.Fatalf("provider failure exposed request details: %v", err)
+					}
+					if tc.status == http.StatusForbidden && tc.bodyErr != nil && !strings.Contains(err.Error(), "HTTP 403") {
+						t.Fatalf("diagnostic read failure lost its known status: %v", err)
 					}
 					if result.waits != tc.wantWaits {
 						t.Errorf("%s made %d retry waits, want %d", result.name, result.waits, tc.wantWaits)

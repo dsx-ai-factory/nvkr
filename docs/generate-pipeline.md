@@ -402,10 +402,10 @@ and checked for every output, evidence and release destination before payload wr
 package visibility. This opt-in is supported only for the GitHub platform-token GHCR profile;
 independent credentials continue to require private/internal packages.
 
-Before using platform-token publication, a human package administrator must perform this one-time setup
-for each fixed destination package, including output, evidence and release packages. Apply the same setup
-to the CI carrier package only when `githubCarrier: platform-token-v1` is selected. Keep the carrier
-private/internal regardless of `publication.allowPublicPackages`:
+Before dispatch, a human package administrator must perform this one-time setup for each fixed destination
+package, including output, evidence and release packages, when using platform-token publication. Perform
+the same setup for the CI carrier whenever `githubCarrier: platform-token-v1` is selected, including without
+publication. Keep the carrier private/internal regardless of `publication.allowPublicPackages`:
 
 1. Create or initialize a missing package outside the generated workflow, using the human administrator's
    access. Do not rely on the producer workflow to create an already-admitted package.

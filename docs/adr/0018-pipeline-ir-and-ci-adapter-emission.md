@@ -620,9 +620,14 @@ unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
-Certificate-verification failures, TLS handshake protocol alerts, redirect refusals, HTTP scheme mismatches and
-unrecognized protocol errors return permanent `NVKR-E-TRUST-POLICY-MISSING` refusals. Admitted HTTP/2
-stream resets retain the availability classification above.
+The 403 diagnostic read distinguishes secondary rate limits from ordinary forbidden responses: a
+complete body identifying a secondary rate limit receives bounded retries; an ordinary forbidden
+response is permanent. Diagnostic read failures retain the known HTTP status in their sanitized message.
+Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
+refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
+`NVKR-E-TRUST-POLICY-MISSING` refusals. Only typed HTTP/2 resets received from the peer on a nonzero
+stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability classification
+above; local stream errors and other stream reset categories remain permanent.
 The operator creates and links a missing carrier once outside the workflow; this profile never seeds it.
 Admission repeats immediately before the first payload write and before each private download.
 
