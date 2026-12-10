@@ -18,15 +18,15 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
 
-func TestInRunAPTBudget(t *testing.T) {
+func TestInRunAPTStallPolicy(t *testing.T) {
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	normal := resolved.Components["nvkr-packer-runtime"].Patches
 	nightly := resolved.Components["nvkr-packer-runtime-nightly"].Patches
-	if len(normal) != 1 || len(nightly) != 1 || normal[0] != nightly[0] || normal[0].Name != "patches/apt-budget.patch" {
-		t.Fatal("normal and nightly must select the same authenticated APT budget patch")
+	if len(normal) != 1 || len(nightly) != 1 || normal[0] != nightly[0] || normal[0].Name != "patches/apt-stall.patch" {
+		t.Fatal("normal and nightly must select the same authenticated APT stall policy")
 	}
 	root := t.TempDir()
 	source := filepath.Join(root, "toolchains/nvkr-packer")
@@ -60,18 +60,14 @@ func TestInRunAPTBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(dockerfile), "apt_get()") || strings.Count(string(dockerfile), "nvkr_ubuntu_apt update --error-on=any") != 2 || strings.Count(string(dockerfile), "nvkr_ubuntu_apt install --yes --no-install-recommends") != 2 {
-		t.Fatal("both Dockerfile APT stages must use the bounded helper without overriding it")
+		t.Fatal("both Dockerfile APT stages must use the shared helper without overriding it")
 	}
 	patched, err := os.ReadFile(filepath.Join(source, "ubuntu-sources.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	timeoutPath, err := exec.LookPath("timeout")
-	if err != nil {
-		timeoutPath, err = exec.LookPath("gtimeout")
-	}
-	if err != nil {
-		t.Fatal("GNU coreutils timeout is required for the APT process-lifetime contract")
+	if strings.Contains(string(patched), "timeout --") || strings.Contains(string(patched), "124|137") {
+		t.Fatal("whole-command timeout policy remains")
 	}
 	for _, step := range []string{"update", "install"} {
 		for _, mirror := range []bool{false, true} {
@@ -80,7 +76,8 @@ func TestInRunAPTBudget(t *testing.T) {
 				status, attempts int
 			}{
 				{"success", "success", 0, 1}, {"failure", "failure", 42, 3},
-				{"recovered", "recovered", 0, 3}, {"TERM timeout", "term", 124, 1}, {"KILL timeout", "kill", 137, 1},
+				{"recovered", "recovered", 0, 3}, {"APT stall", "stall", 100, 3},
+				{"status 124", "status124", 124, 3}, {"status 137", "status137", 137, 3},
 			} {
 				t.Run(fmt.Sprintf("%s/mirror=%t/%s", step, mirror, tc.name), func(t *testing.T) {
 					dir := t.TempDir()
@@ -89,11 +86,11 @@ func TestInRunAPTBudget(t *testing.T) {
 					if mirror {
 						secret = &location
 					}
-					// Redirect the actual package executable, not the timeout or retry logic.
+					// Redirect the package executable, retaining the actual retry logic.
 					helper := ubuntuHelperFrom(t, []byte(strings.ReplaceAll(string(patched), "/usr/bin/apt-get", `"$TEST_ROOT/apt-get"`)), secret)
 					apt := `#!/bin/sh
 [ "$DEBIAN_FRONTEND" = noninteractive ] || exit 90
-[ "$1 $2 $3 $4 $5 $6" = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30' ] || exit 91
+[ "$1 $2 $3 $4 $5 $6" = '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60' ] || exit 91
 shift 6
 [ "$1" = "$TEST_STEP" ] || exit 92
 printf '%s\n' "$1" >> "$TEST_ROOT/calls"
@@ -103,20 +100,15 @@ case "$TEST_BEHAVIOR" in
  success) exit 0 ;;
  failure) exit 42 ;;
  recovered) [ "$(wc -l < "$TEST_ROOT/calls")" -ge 3 ] && exit 0; exit 42 ;;
- term) trap 'exit 0' TERM; while :; do :; done ;;
- kill) trap '' TERM; while :; do :; done ;;
+ stall) echo 'Connection timed out' >&2; exit 100 ;;
+ status124) exit 124 ;;
+ status137) exit 137 ;;
 esac
 `
 					if err := os.WriteFile(filepath.Join(dir, "apt-get"), []byte(apt), 0700); err != nil {
 						t.Fatal(err)
 					}
-					// Assert shipped budgets, then scale only durations for real TERM/KILL tests.
 					body := `. "$1"
-timeout() {
- [ "$1 $2 $3" = '--signal=TERM --kill-after=10s 120s' ] || return 93
- shift 3
- "$TEST_TIMEOUT" --signal=TERM --kill-after=1s 1s "$@"
-}
 sleep() { printf '%s\n' "$1" >> "$TEST_ROOT/backoffs"; }
 nvkr_ubuntu_apt "$TEST_STEP"
 `
@@ -124,7 +116,7 @@ nvkr_ubuntu_apt "$TEST_STEP"
 					defer cancel()
 					cmd := exec.CommandContext(ctx, "sh", "-ec", body, "test", helper)
 					cmd.WaitDelay = time.Second
-					cmd.Env = append(os.Environ(), "TEST_ROOT="+dir, "TEST_TIMEOUT="+timeoutPath, "TEST_STEP="+step,
+					cmd.Env = append(os.Environ(), "TEST_ROOT="+dir, "TEST_STEP="+step,
 						"TEST_BEHAVIOR="+tc.behavior, "TEST_DIAGNOSTIC="+map[bool]string{true: location, false: "public acquisition"}[mirror])
 					out, err := cmd.CombinedOutput()
 					status := 0
@@ -147,8 +139,8 @@ nvkr_ubuntu_apt "$TEST_STEP"
 					if !strings.Contains(text, start) || !end.MatchString(text) {
 						t.Fatalf("missing step observations: %s", out)
 					}
-					if strings.Contains(text, "timed out") != (tc.status == 124 || tc.status == 137) {
-						t.Fatalf("timeout diagnosis mismatch: %s", out)
+					if strings.Contains(text, "Connection timed out") != (tc.status == 100 && !mirror) {
+						t.Fatalf("APT stall diagnostic mismatch: %s", out)
 					}
 					if strings.Contains(text, "synthetic-secret") || strings.Contains(text, "https://") {
 						t.Fatalf("mirror disclosure: %s", out)

@@ -16,8 +16,8 @@ components:
     fromSource: true
     outputType: oci-image
     patches:
-    - name: patches/apt-budget.patch
-      sha256: sha256:2dc3f11aaedc36ecd90fc4f360c099d38c356e0c8ae8a7e6d80fa907092deaab
+    - name: patches/apt-stall.patch
+      sha256: sha256:a2e2757b6121f6b5f308566cc386edcd918068a83d3ab9bed6d8882fa340d6ac
     platforms:
     - linux/amd64
     - linux/arm64
@@ -37,8 +37,8 @@ components:
     fromSource: true
     outputType: oci-image
     patches:
-    - name: patches/apt-budget.patch
-      sha256: sha256:2dc3f11aaedc36ecd90fc4f360c099d38c356e0c8ae8a7e6d80fa907092deaab
+    - name: patches/apt-stall.patch
+      sha256: sha256:a2e2757b6121f6b5f308566cc386edcd918068a83d3ab9bed6d8882fa340d6ac
     platforms:
     - linux/amd64
     source: nvkr-runtime

@@ -19,22 +19,21 @@ index c956e78d..b6b9a1c3 100644
  	  amd64|arm64) ;; \
  	  *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
 diff --git a/toolchains/nvkr-packer/ubuntu-sources.sh b/toolchains/nvkr-packer/ubuntu-sources.sh
-index 0806c061..c719e2d9 100644
+index 0806c061..a7ea1576 100644
 --- a/toolchains/nvkr-packer/ubuntu-sources.sh
 +++ b/toolchains/nvkr-packer/ubuntu-sources.sh
-@@ -50,9 +50,25 @@ nvkr_ubuntu_sources() {
+@@ -50,9 +50,24 @@ nvkr_ubuntu_sources() {
      esac
  }
  
-+# Each attempt gets 120s, then TERM and at most 10s before KILL. Three attempts
-+# plus 15s/30s backoffs cost at most 435s per command. A timeout fails immediately:
-+# do not retry an install whose package configuration may have been interrupted.
++# APT bounds connection/data inactivity, allowing slow transfers to progress.
++# Retry the complete command after APT exhausts its per-file acquisition retries.
++# The runtime producer deadline remains the total wall-clock backstop.
 +apt_get() {
 +    attempt=1
-+    until DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10s 120s /usr/bin/apt-get \
-+        -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do
++    until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get \
++        -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 "$@"; do
 +        status=$?
-+        case "$status" in 124|137) return "$status" ;; esac
 +        [ "$attempt" -lt 3 ] || return "$status"
 +        printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2
 +        sleep "$((attempt * 15))"
@@ -49,7 +48,7 @@ index 0806c061..c719e2d9 100644
      if [ ! -e /run/secrets/nvkr_ubuntu_snapshot_base ]; then
          apt_get "$@"
          return $?
-@@ -65,3 +81,19 @@ nvkr_ubuntu_apt() {
+@@ -65,3 +80,16 @@ nvkr_ubuntu_apt() {
      fi
      return "${apt_status}"
  }
@@ -64,8 +63,5 @@ index 0806c061..c719e2d9 100644
 +    nvkr_ubuntu_apt_output "$@" || result=$?
 +    elapsed=$(($(date +%s) - started))
 +    printf 'APT step=%s event=end elapsed_seconds=%s exit_status=%s\n' "$step" "$elapsed" "$result" >&2
-+    case "$result" in
-+        124|137) printf 'APT step=%s timed out (TERM after 120s; KILL after 10s)\n' "$step" >&2 ;;
-+    esac
 +    exit "$result"
 +)
