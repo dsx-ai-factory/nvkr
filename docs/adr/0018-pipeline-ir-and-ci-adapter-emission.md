@@ -1417,15 +1417,16 @@ this order:
 
 The result is sorted by operation ID. Host admission and helper preparation cover only native operations;
 the scheduler marks every other operation skipped before its first batch. Container producers still require
-their native runtime even if all utility helpers are skipped. A Run-built runtime and its consumers remain
-on their declared platform in the same process. Toolchains are built inside the Run; selection introduces
-neither prebuilt toolchain images nor emulation. The full Plan, Build Digests and generated bundles do not change.
+their native runtime even if all utility helpers are skipped. `--native-only` keeps each producer's declared
+toolchain or Run-built runtime on its declared platform and introduces neither runtime substitution nor
+emulation. A Run-built runtime and its consumers remain in the same process. The full Plan, Build Digests
+and generated bundles do not change.
 
 Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
 hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads
 alone do not count as a producer. Dry-run applies these selection refusals too, then lists every operation as
-run or skipped with its reason without execution or attempt storage. Successful execution records ADR-17 §6's
-`partial` status and reports the host, counts by class and unobserved outputs. It grants no release authority.
+run or skipped with its reason without execution or attempt storage. The local summary reports the host,
+counts by class and unobserved outputs; ADR-17 §6 owns the partial record and its authority limits.
 
 Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
 another host can execute a producer while its observation, SBOM or packaging stays foreign. Such an output is

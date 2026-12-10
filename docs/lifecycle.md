@@ -238,13 +238,13 @@ nvkr run local --definition definition.yaml --environment environment.yaml \
 The command returns 0 when the selected work, recording and cleanup succeed. The Run is `partial` on the
 `unqualified-local-execution` lane, even if all named outputs were observed. Its summary gives the host
 platform, counts of native, foreign, blocked and publication operations, and outputs not produced. The record
-retains the full expected output set and sorted skip reasons. Add `--format json` for the descriptive
+retains the full expected output set and skipped operations sorted by ID. Add `--format json` for the descriptive
 `nativeSelection` metadata alongside the usual status and output membership.
 
 A missing aggregate child blocks the index and any package that needs it. Successful child builds alone do
-not produce the declared index. A Run-built runtime stays on its declared platform; a foreign runtime and
-its consumers are skipped. Toolchains are built inside the Run, with no emulation or substitution from
-another platform.
+not produce the declared index. `--native-only` keeps each producer's declared toolchain or Run-built runtime
+on its declared platform and introduces neither runtime substitution nor emulation. A foreign Run-built
+runtime and its consumers are skipped.
 
 `--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
 producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected
@@ -254,8 +254,8 @@ resumed. Use a hosted Run to build and assemble the full platform set. Older NVK
 `partial` status. Without the flag, execution and completion rules are unchanged; Linux foreign-platform
 refusals now suggest `--native-only`.
 
-Selection, scheduling and record behavior have contract tests. Native amd64 and arm64 producer executions of
-the same Definition still need separate external evidence.
+The [native selection contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+states the contract-test coverage and remaining external acceptance work.
 
 ### Choose local Run presentation
 

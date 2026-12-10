@@ -547,8 +547,7 @@ joined into a complete Run. ADR-30's deferred authenticated reuse is a separate 
 
 Native-only dry-run stays `pending` and `static-unqualified`, describes each operation, and creates no attempt.
 Older binaries that do not recognize `partial` reject the record. Runs without native selection retain their
-existing records and completion rules. Native amd64 and arm64 producer executions of the same Definition
-still need separate external evidence; contract tests do not establish that acceptance.
+existing records and completion rules. ADR-18 §8 owns selection and its external acceptance limits.
 
 Each named output is an independent required use. Equal Build Digests do not merge producer jobs, restore
 results, terminal observations or evidence. Joins bind the exact output and selected target as well as the
