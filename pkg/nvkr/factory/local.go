@@ -503,11 +503,16 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	status := make(map[string]string, len(ordered))
 	options.Progress.SetPhase("execution")
 	if options.nativeSelection != nil {
+		nodes, _ := planIndex(plan)
 		for _, operation := range options.nativeSelection.description.Skipped {
 			status[operation.ID] = "skipped"
 			options.Progress.SetOperation(operation.ID, "skipped", "")
 			result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: "skipped", Class: operation.Class, Reason: operation.Reason})
-			fmt.Fprintf(options.Stdout, "[skipped] %s (%s): %s — %s\n", operation.ID, operation.Kind, operation.Class, operation.Reason)
+			if options.Verbose {
+				fmt.Fprintf(options.Stdout, "[skipped] %s (%s): %s — %s\n", operation.ID, operation.Kind, operation.Class, operation.Reason)
+			} else {
+				fmt.Fprintf(options.Stdout, "[skipped] %s: %s\n", localNodeLabel(plan, nodes[operation.ID], false), operation.Class)
+			}
 		}
 	}
 	for len(status) < len(ordered) {
