@@ -170,7 +170,8 @@ and workflow path. It stores no per-file hashes, Plan Digest or workflow digest.
 never lists itself. No self-referential identity is permitted.
 
 Phase 2 means the merge-friendly storage change defined in this section. This revision implements
-the v2 manifest and v5 Plan tree writers, legacy readers, on-demand `run index` command, merge-gate Plan identity report and
+the v2 manifest and v5 Plan tree readers and writers, legacy v1 manifest and v1–v4 tree readers,
+on-demand `run index` command, merge-gate Plan identity report and
 index artifact, merge-equivalence contracts, and removal of the committed navigation index and
 per-job index comments.
 The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) and
@@ -265,8 +266,10 @@ separate component, source or resolved-component pointer records. Loading never 
 V5 stores each build's `catalogDigest` in its root entry beside `file` and `name`, and omits it from
 the step record. The loader joins these fields before restoring the catalog snapshot and validating
 the canonical build. A missing root digest, a digest without a snapshot, or a step that also supplies
-the digest fails admission. V4 retains step ownership of that field. An unrelated catalog edit can
-therefore change the root binding without rewriting an unchanged step. Canonical Plan bytes, Plan
+the digest fails admission. V4 retains step ownership of that field. A catalog edit that leaves a
+build's resolved inputs and overlay pins unchanged can change its root binding without rewriting
+its step. Overlay builds retain `appliedOverlays` input and output catalog digests in their steps;
+changing those digests still rewrites the steps. Canonical Plan bytes, Plan
 Digest and every Build Digest retain their existing contracts; overlay predecessor pins are unchanged.
 Structured top-level fields are shared records too. Environment-specific graph fields, including runners,
 execution bindings, utility containers/platforms and derived publication prefixes, are reconstructed by

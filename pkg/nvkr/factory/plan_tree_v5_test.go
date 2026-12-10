@@ -6,6 +6,8 @@ package factory
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,6 +73,15 @@ func TestPlanTreeV5CatalogBinding(t *testing.T) {
 			joined, raw, err := joinPlanTree(t.Context(), planPath, files)
 			if mutation != "none" {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+				want := map[string]string{
+					"duplicate step digest": `Plan field "catalogDigest" has two owners`,
+					"step-only digest":      "differs from reconstructed Plan",
+					"missing root digest":   "reading catalogDigest",
+					"missing snapshot":      "missing Plan snapshot",
+				}[mutation]
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("wrong refusal: %v, want %q", err, want)
+				}
 				return
 			}
 			if err != nil || !bytes.Equal(raw, mustCanonical(t, plan)) {
@@ -115,13 +126,89 @@ func TestPlanTreeV5UnrelatedCatalogEditPreservesSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(old[planPath], fresh[planPath]) {
-		t.Fatal("catalog edit did not update root bindings")
+	var oldRoot, freshRoot struct {
+		Builds []struct{ CatalogDigest string }
 	}
+	if err := json.Unmarshal(old[planPath], &oldRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fresh[planPath], &freshRoot); err != nil {
+		t.Fatal(err)
+	}
+	if len(oldRoot.Builds) != len(before.Builds) || len(freshRoot.Builds) != len(after.Builds) {
+		t.Fatal("root bindings changed build membership")
+	}
+	moved := false
 	for i, build := range before.Builds {
+		if oldRoot.Builds[i].CatalogDigest != build.CatalogDigest || freshRoot.Builds[i].CatalogDigest != after.Builds[i].CatalogDigest {
+			t.Fatalf("root binding for %s does not match its compiled build", build.Name)
+		}
+		moved = moved || oldRoot.Builds[i].CatalogDigest != freshRoot.Builds[i].CatalogDigest
 		step := treeStepPath(t, planPath, old, i)
 		if step != treeStepPath(t, planPath, fresh, i) || !bytes.Equal(old[step], fresh[step]) {
 			t.Fatalf("unrelated catalog edit rewrote step %s", build.Name)
 		}
+	}
+	if !moved {
+		t.Fatal("catalog edit did not update any root binding")
+	}
+}
+
+func TestPlanTreePathFormatsRefuseStoredGraphDigest(t *testing.T) {
+	plan := githubRuntimePlanFixture(t)
+	planPath := githubLayoutFor(plan).planPath
+	for _, storage := range []string{pathListPlanTreeStorage, rootCatalogPlanTreeStorage} {
+		t.Run(storage, func(t *testing.T) {
+			files, err := renderPlanTreeFormat(t.Context(), plan, planPath, storage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var root planFields
+			if err := json.Unmarshal(files[planPath], &root); err != nil {
+				t.Fatal(err)
+			}
+			root["graphDigest"] = mustCanonical(t, "sha256:"+strings.Repeat("a", 64))
+			files[planPath], err = treeJSON(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = joinPlanTree(t.Context(), planPath, files)
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if want := "Plan storage " + storage + " cannot store graphDigest"; !strings.Contains(err.Error(), want) {
+				t.Fatalf("wrong refusal: %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestPlanTreeV4UpgradePreservesIdentity(t *testing.T) {
+	plan := githubRuntimePlanFixture(t)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := *bundle
+	legacy.Files = maps.Clone(bundle.Files)
+	oldTree, err := renderPlanTreeFormat(t.Context(), plan, bundle.PlanPath, pathListPlanTreeStorage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(legacy.Files, oldTree)
+	root := t.TempDir()
+	writePathBundleFixture(t, root, &legacy)
+	before, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
+	if err != nil || !bytes.Equal(mustCanonical(t, before), mustCanonical(t, plan)) {
+		t.Fatal("v4 baseline changed canonical Plan", err)
+	}
+	assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
+	if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+		t.Fatal("v4 to v5 upgrade failed", err)
+	}
+	if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+		t.Fatal("upgraded v5 bundle differs from generation", err)
+	}
+	after, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
+	if err != nil || !bytes.Equal(mustCanonical(t, before), mustCanonical(t, after)) {
+		t.Fatal("v4 to v5 upgrade changed canonical Plan", err)
 	}
 }

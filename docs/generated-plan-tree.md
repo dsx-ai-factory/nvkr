@@ -49,10 +49,13 @@ fails these guards is refused; inspect it and remove it manually before retrying
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
-Each root `builds` entry contains `catalogDigest`, `file` and `name`. The step omits
-`catalogDigest`, so an unrelated catalog edit does not rewrite that step. Loading restores the
-digest and snapshot on each canonical build. A missing root binding, missing snapshot or step that
-also supplies the digest is refused; moving the field changes neither Plan nor Build identity.
+In a v5 tree, each root `builds` entry contains `catalogDigest`, `file` and `name`. The step omits
+`catalogDigest`, so a catalog edit that leaves its resolved build inputs and overlay pins unchanged
+does not rewrite that step. Overlay builds still store `appliedOverlays` input and output catalog
+digests in their steps; changing those digests still rewrites the steps. Loading restores the digest
+and snapshot on each canonical build. A missing root `catalogDigest`, a digest without a stored
+snapshot, or a step that also supplies the digest is refused. Moving the field changes neither Plan
+nor Build identity.
 
 Generation emits a `nvkr.dev/generated-run/v2` manifest containing only
 the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v5` root omits
@@ -60,9 +63,11 @@ the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree
 derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
 check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
-Legacy v1 manifests and v1–v4 trees remain readable under their original checks. Regeneration
-retires obsolete stored graph objects. Graph omission changes neither the expanded canonical Plan size
-nor its 16 MiB limit.
+Legacy v1 manifests and v1–v4 trees remain readable under their original checks. With the v5 generator,
+the exact regeneration check and runtime-plan dispatch and bootstrap refuse a committed v4 baseline
+as generated-file drift until regenerated. Run `make workflows-generate` to upgrade all maintained
+bundles together. Regeneration also retires obsolete stored graph objects. Graph omission changes
+neither the expanded canonical Plan size nor its 16 MiB limit.
 
 For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared

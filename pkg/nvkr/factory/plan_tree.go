@@ -192,7 +192,7 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 	if err != nil {
 		return nil, err
 	}
-	if storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage {
+	if pathListStorage(storage) {
 		refs := make([]map[string]string, 0, len(catalogs))
 		for _, ref := range catalogs {
 			var decoded map[string]string
