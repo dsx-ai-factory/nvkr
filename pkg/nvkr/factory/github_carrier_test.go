@@ -205,6 +205,10 @@ func TestGitHubCarrierRejectsCredentialAndPermissionTampering(t *testing.T) {
 			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "jobs", bootstrap, "steps"), "name", "Prepare NVKR runner (ubuntu-24.04)")
 			githubTestYAMLField(t, step, "with", githubCIStorageInput).Value = "${{ secrets.UNRELATED }}"
 		}},
+		{"missing credential", bundle.WorkflowPath, func(root *yamlv3.Node) {
+			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "jobs", bootstrap, "steps"), "name", "Prepare NVKR runner (ubuntu-24.04)")
+			githubYAMLRemove(githubYAMLField(step, "with"), githubCIStorageInput)
+		}},
 		{"different carrier profile", githubCITransferPath(plan, "upload") + "/action.yml", func(root *yamlv3.Node) {
 			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "runs", "steps"), "id", "store")
 			githubTestYAMLField(t, step, "env", "NVKR_CI_CARRIER_PROFILE").Value = ""

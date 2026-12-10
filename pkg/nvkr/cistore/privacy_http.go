@@ -5,7 +5,9 @@ package cistore
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -29,7 +31,15 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		}
 		response, err := b.client.Do(req)
 		if err != nil {
-			return nil, safeIOError(ctx, e.CodeFetchFailed, "CI storage admission request failed")
+			code := e.CodeUnavailable
+			var networkError net.Error
+			if response != nil {
+				// A rejected redirect returns a response, already closed by http.Client.
+				code = e.CodeFetchFailed
+			} else if errors.As(err, &networkError) && networkError.Timeout() {
+				code = e.CodeTimeout
+			}
+			return nil, safeIOError(ctx, code, "CI storage admission request failed")
 		}
 		if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusNotModified || response.StatusCode == http.StatusNotFound {
 			return response, nil

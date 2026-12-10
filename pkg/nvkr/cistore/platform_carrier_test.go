@@ -6,11 +6,15 @@ package cistore
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -198,25 +202,52 @@ func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
 func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 	for _, endpoint := range []string{"source", "package"} {
 		for _, tc := range []struct {
-			status int
-			code   e.Code
-			exit   int
-			retry  bool
+			name         string
+			status       int
+			transportErr error
+			redirect     bool
+			code         e.Code
+			exit         int
+			retry        bool
+			wantWaits    int
 		}{
-			{http.StatusServiceUnavailable, e.CodeUnavailable, 30, true},
-			{http.StatusTooManyRequests, e.CodeUnavailable, 30, true},
-			{http.StatusForbidden, e.CodeTrustPolicyMissing, 25, false},
+			{name: "service unavailable", status: http.StatusServiceUnavailable, code: e.CodeUnavailable, exit: 30, retry: true, wantWaits: 3},
+			{name: "throttled", status: http.StatusTooManyRequests, code: e.CodeUnavailable, exit: 30, retry: true, wantWaits: 2},
+			{name: "forbidden", status: http.StatusForbidden, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "connect failure", transportErr: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "request timeout", transportErr: &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}, code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "redirect refusal", redirect: true, code: e.CodeTrustPolicyMissing, exit: 25},
 		} {
-			t.Run(endpoint+"/"+http.StatusText(tc.status), func(t *testing.T) {
+			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
 				reject := false
 				f := platformCarrierFixture(t, func(requested string, _ int) (int, any) {
-					if reject && requested == endpoint {
+					if reject && requested == endpoint && tc.status != 0 {
 						return tc.status, map[string]string{"message": "synthetic provider failure"}
 					}
 					if requested == "source" {
 						return 200, platformCarrierRepository()
 					}
 					return 200, platformCarrierPackage()
+				})
+				baseTransport := f.b.client.Transport
+				f.b.client.CheckRedirect = newBackend().client.CheckRedirect
+				f.b.client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
+					if request.URL.Path == "/refused-redirect" {
+						t.Error("admission followed a refused redirect")
+						return nil, syscall.ECONNREFUSED
+					}
+					source := request.URL.Path == "/repos/Example/Source"
+					if reject && source == (endpoint == "source") {
+						if tc.transportErr != nil {
+							return nil, tc.transportErr
+						}
+						if tc.redirect {
+							response := admissionResponseFor(request, http.StatusFound, "", "")
+							response.Header.Set("Location", f.b.api+"/refused-redirect")
+							return response, nil
+						}
+					}
+					return baseTransport.RoundTrip(request)
 				})
 				waits := 0
 				f.b.wait = func(context.Context, time.Duration) error { waits++; return nil }
@@ -230,19 +261,31 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 				reject = true
 				calls := f.transport.calls.Load()
 				destination := filepath.Join(root, "download")
+				beforeUpload := waits
 				_, uploadErr := f.b.upload(t.Context(), testRequest, filepath.Join(root, "absent"), []string{"payload"}, opts)
+				uploadWaits := waits - beforeUpload
+				beforeDownload := waits
 				downloadErr := f.b.download(t.Context(), testRequest, locator, destination, opts)
-				for _, err := range []error{uploadErr, downloadErr} {
+				downloadWaits := waits - beforeDownload
+				for _, result := range []struct {
+					name  string
+					err   error
+					waits int
+				}{
+					{"upload", uploadErr, uploadWaits},
+					{"download", downloadErr, downloadWaits},
+				} {
+					err := result.err
 					assertCode(t, err, tc.code)
 					if e.Retryable(err) != tc.retry || e.ExitCode(err) != tc.exit {
 						t.Fatalf("wrong provider failure classification: %v", err)
 					}
-				}
-				if tc.retry && waits == 0 {
-					t.Fatal("provider failure did not exercise retries")
-				}
-				if tc.status == http.StatusServiceUnavailable && waits != 2*(githubLocatorAPIAttempts-1) {
-					t.Fatalf("did not exhaust both retry budgets: %d waits", waits)
+					if strings.Contains(err.Error(), f.b.api) || strings.Contains(err.Error(), "test-secret") {
+						t.Fatalf("provider failure exposed request details: %v", err)
+					}
+					if result.waits != tc.wantWaits {
+						t.Errorf("%s made %d retry waits, want %d", result.name, result.waits, tc.wantWaits)
+					}
 				}
 				if f.transport.calls.Load() != calls {
 					t.Fatal("provider failure touched registry payloads")
@@ -252,5 +295,41 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPlatformTokenCarrierClientTimeout(t *testing.T) {
+	for _, endpoint := range []string{"source", "package"} {
+		t.Run(endpoint, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+				defer cancel()
+				b := newBackend()
+				b.client.Timeout = time.Second
+				source, err := json.Marshal(platformCarrierRepository())
+				if err != nil {
+					t.Fatal(err)
+				}
+				timedOut := 0
+				b.client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
+					isSource := request.URL.Path == "/repos/Example/Source"
+					if isSource == (endpoint == "source") {
+						<-request.Context().Done()
+						timedOut++
+						return nil, request.Context().Err()
+					}
+					return admissionResponseFor(request, http.StatusOK, "", string(source)), nil
+				})
+				started := time.Now()
+				admitted, err := b.checkPlatformTokenCarrier(ctx, testRequest, Options{Token: "test-secret"})
+				assertCode(t, err, e.CodeTimeout)
+				if admitted || ctx.Err() != nil || timedOut != 1 || time.Since(started) != time.Second {
+					t.Fatalf("client timeout did not preserve the live parent boundary: admitted=%v parent=%v requests=%d elapsed=%v", admitted, ctx.Err(), timedOut, time.Since(started))
+				}
+				if !e.Retryable(err) || e.ExitCode(err) != 31 || strings.Contains(err.Error(), b.api) || strings.Contains(err.Error(), "test-secret") {
+					t.Fatalf("incorrect or unsanitized client timeout: %v", err)
+				}
+			})
+		})
 	}
 }

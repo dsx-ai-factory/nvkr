@@ -163,11 +163,17 @@ Destination staging remains a separate migration.
 
 Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package and require opposite
 linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
-carrier, finish or drain in-flight Runs and audit retained payloads: the repository's package readers gain
-access to those payloads too. Link the package and configure its Actions grant, then regenerate every
-Environment and workflow using that carrier, including development bundles, with `githubCarrier` selected.
-Each Environment must satisfy the publication restrictions above. Retire qualification workflows before
-cutover; their dedicated-carrier readers cannot use the linked package.
+carrier, first inventory the workflows. Signed development requires an independent publication writer and
+cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
+development builds. Also retire or convert other workflows that require independent publication credentials. If any must
+remain, keep the dedicated carrier and do not link the package. Retire qualification workflows before
+cutover too; their dedicated-carrier readers cannot use the linked package.
+
+Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
+the repository's package readers gain access to those payloads too. Link the package and configure its
+Actions grant, then regenerate every remaining Environment and workflow using that carrier, including
+unsigned development bundles, with `githubCarrier` selected. Each Environment must satisfy the publication
+restrictions above.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
 framing around the held carrier, without another full archive on disk. Downloads extract directly from the
@@ -396,7 +402,8 @@ package visibility. This opt-in is supported only for the GitHub platform-token 
 independent credentials continue to require private/internal packages.
 
 Before using the platform-token profile, a human package administrator must perform this one-time setup
-for each fixed destination package, including output, evidence and release packages:
+for the opted-in CI carrier package and each fixed destination package, including output, evidence and
+release packages. Keep the carrier private/internal regardless of `publication.allowPublicPackages`:
 
 1. Create or initialize a missing package outside the generated workflow, using the human administrator's
    access. Do not rely on the producer workflow to create an already-admitted package.
