@@ -28,7 +28,7 @@ EXECUTION_RUNTIME=auto
 REGISTRY_CONFIG=
 # The maintained NVKE CLI toolchain provides Linux amd64, CA certificates and
 # no additional authority: NVKR still snapshots and authenticates cosign bytes.
-LINUX_IMAGE=golang@sha256:0d1d3a794be25f809dd2cb3160d8c73276c4056a9f8242a138e908ddeee7b6b6
+LINUX_IMAGE=golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
 
 usage() {
   cat <<'EOF'
