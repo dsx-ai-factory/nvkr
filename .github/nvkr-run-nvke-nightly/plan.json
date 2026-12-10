@@ -221,19 +221,19 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-amd64.json",
-      "name": "nvkectl"
+      "name": "nvkectl/linux/amd64"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl-linux-arm64/linux-arm64.json",
-      "name": "nvkectl-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-arm64.json",
+      "name": "nvkectl/linux/arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-amd64.json",
-      "name": "operator-tools"
+      "name": "operator-tools/linux/amd64"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools-linux-arm64/linux-arm64.json",
-      "name": "operator-tools-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-arm64.json",
+      "name": "operator-tools/linux/arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/postgresql/linux-amd64.json",
@@ -404,7 +404,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release-nvkr-run-nvke-nightly.json"
   },
-  "definitionDigest": "sha256:d099af16cee7a3c370700a507ddfd3fd938c1fa2aecc91717224389cd2454d1a",
+  "definitionDigest": "sha256:01476b71dbcbda08cb88ae23b6f4aaca032cd8ce85242615d6341cac631295c2",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-nightly-github-nvkr-run-nvke-nightly.json"

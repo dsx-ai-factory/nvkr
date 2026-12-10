@@ -59,7 +59,7 @@
     "platform": "linux/arm64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "operator-tools-linux-arm64",
+  "name": "operator-tools/linux/arm64",
   "platform": "linux/arm64",
   "resolvedComponents": [
     {

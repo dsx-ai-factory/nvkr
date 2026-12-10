@@ -114,7 +114,7 @@
     "platform": "linux/arm64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nvkectl-linux-arm64",
+  "name": "nvkectl/linux/arm64",
   "platform": "linux/arm64",
   "resolvedComponents": [
     {

@@ -102,7 +102,7 @@ before inspection. See [command result navigation](lifecycle.md#browse-public-co
 ## Focus on one output
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl-linux-arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl
 ```
 
 Selection is an exact output name. Unknown names fail with a coded usage error. Selection changes the display
@@ -134,7 +134,7 @@ Choose an exact output name from `release browse` and an explicit new destinatio
 
 ```sh
 bin/nvkr release pull --reference "$RELEASE_REF" \
-  --output nvkectl-linux-arm64 --out ./nvkectl-linux-arm64
+  --output nvkectl --out ./nvkectl
 ```
 
 The selected output's format determines what appears directly beneath `--out`:
@@ -142,14 +142,15 @@ The selected output's format determines what appears directly beneath `--out`:
 | Output format | Destination contents |
 |---|---|
 | Native `executable` | The bundle's named files with recorded permission modes, such as `nvkectl` |
-| Indexed `executable` | Every native bundle under its platform directory, such as `linux-amd64/nvkectl` and `linux-arm64/nvkectl`, with recorded permission modes |
+| Indexed `executable` | Every native bundle under its platform directory, such as `linux-amd64/nvkectl-module-tags` and `linux-arm64/nvkectl-module-tags`, with recorded permission modes |
 | `disk-image` | `<output-name>.qcow2`, preserving the exact plain or declared LUKS2-encrypted disk payload bytes without decryption |
 | `helm-oci` | `<output-name>.tgz`, preserving the unchanged chart archive |
 | `bundle-oci` | `<output-name>.tar.gz`, preserving the validated generic bundle archive without extraction or execution |
 | `oci` | A standard OCI layout with `oci-layout`, `index.json`, and `blobs/`; native OCI and Docker schema-2 images retain their exact manifests, configs, and layers; aggregate OCI indexes include every declared platform |
 | `apt-repository` | The checked APT repository tree of regular files and directories, directly beneath the destination directory |
 
-For the example above, the executable is `./nvkectl-linux-arm64/nvkectl`. The destination's parent must exist;
+For the indexed output above, the executables are `./nvkectl/linux-amd64/nvkectl-module-tags` and
+`./nvkectl/linux-arm64/nvkectl-module-tags`. The destination's parent must exist;
 the destination itself must not already exist, and it is exposed only after successful integrity checks.
 Bundle installation suggestions do not choose destination paths. Pulling neither installs nor executes a
 file and does not import images into a runtime. It does not infer a platform from the host or output name or

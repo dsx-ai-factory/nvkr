@@ -121,10 +121,12 @@ Units T1–T7 are implemented and contract-tested.
 
 [ADR-28: Multi-platform executables](adr/0028-multi-platform-executable-indexes.md) designs one tool
 source for every platform of a release, where the platforms share a format, companions and admitted URL
-spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
-index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22. Executable platform-set admission, native compilation, packaging, publication and consumption
-are implemented. Qualification and the output retrofits remain deferred; hosted acceptance is unexercised.
+spellings, and executable outputs published as standard OCI image indexes. Maintained NVKE CLI and
+operator-tool outputs use indexes; the AICR CLI migration remains separate. Multi-platform tool declarations,
+complete locks and exact native selection are implemented under ADR-22. Executable platform-set admission,
+native compilation, packaging, publication, consumption and hosted qualification are implemented and
+contract-tested. Other output retrofits, local qualification
+rehearsal and Tekton index execution remain deferred; hosted acceptance is unexercised.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts

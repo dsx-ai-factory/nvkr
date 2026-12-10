@@ -778,41 +778,72 @@
   },
   {
     "artifactId": "package/nvkectl",
-    "buildDigest": "sha256:5385cf4485c8773db06fe6f377282430ccd2683bfb2a8c21d98c136647ef74e3",
+    "buildDigest": "sha256:bec20bf316b0d7f69707b3dbbcd98548eb312e2776c6a705822107a74a3284e4",
     "components": [
       "nvkectl-module-tags"
     ],
+    "executableIndex": {
+      "children": [
+        {
+          "buildDigest": "sha256:5385cf4485c8773db06fe6f377282430ccd2683bfb2a8c21d98c136647ef74e3",
+          "buildTarget": "nvkectl/linux/amd64",
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "platform": "linux/amd64"
+        },
+        {
+          "buildDigest": "sha256:06f9f1eedc2707dde934ac0236ce1901f6ef73be7787ff0e03191e078b05b443",
+          "buildTarget": "nvkectl/linux/arm64",
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "platform": "linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
     "kind": "executable",
     "name": "nvkectl"
   },
   {
-    "artifactId": "package/nvkectl-linux-arm64",
-    "buildDigest": "sha256:06f9f1eedc2707dde934ac0236ce1901f6ef73be7787ff0e03191e078b05b443",
-    "components": [
-      "nvkectl-module-tags"
-    ],
-    "kind": "executable",
-    "name": "nvkectl-linux-arm64"
-  },
-  {
     "artifactId": "package/operator-tools",
-    "buildDigest": "sha256:a355e104d9e04ce11a5bbbd4054bd7e5a1f7c82e01033b6dcbb9c2cbfaacf576",
+    "buildDigest": "sha256:a87174f4b5591a39c3b8fd2bc72c13a9c529b421cbb7f339a60ceeba0923782c",
     "components": [
       "helm-operator",
       "kubectl-operator"
     ],
+    "executableIndex": {
+      "children": [
+        {
+          "buildDigest": "sha256:a355e104d9e04ce11a5bbbd4054bd7e5a1f7c82e01033b6dcbb9c2cbfaacf576",
+          "buildTarget": "operator-tools/linux/amd64",
+          "components": [
+            "helm-operator",
+            "kubectl-operator"
+          ],
+          "platform": "linux/amd64"
+        },
+        {
+          "buildDigest": "sha256:af78d9f6f36aa6f949ac3a5a97d050b3714dc214d2baa295afe04d34cd9fdaa5",
+          "buildTarget": "operator-tools/linux/arm64",
+          "components": [
+            "helm-operator",
+            "kubectl-operator"
+          ],
+          "platform": "linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
     "kind": "executable",
     "name": "operator-tools"
-  },
-  {
-    "artifactId": "package/operator-tools-linux-arm64",
-    "buildDigest": "sha256:af78d9f6f36aa6f949ac3a5a97d050b3714dc214d2baa295afe04d34cd9fdaa5",
-    "components": [
-      "helm-operator",
-      "kubectl-operator"
-    ],
-    "kind": "executable",
-    "name": "operator-tools-linux-arm64"
   },
   {
     "artifactId": "package/postgresql",

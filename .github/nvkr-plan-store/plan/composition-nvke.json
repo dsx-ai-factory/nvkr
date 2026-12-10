@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:edc3900c468a29b12993333171f569c8850f9e061f93c8f3f720a2fe4d9712b1",
+  "effectiveDefinitionDigest": "sha256:ef542a4b618afc152b0db21bbbfffb51a91cbc1697b92b4b24ef7fbd04983b13",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -324,15 +324,10 @@
           ],
           "format": "executable",
           "name": "nvkectl",
-          "platform": "linux/amd64"
-        },
-        {
-          "components": [
-            "nvkectl-module-tags"
-          ],
-          "format": "executable",
-          "name": "nvkectl-linux-arm64",
-          "platform": "linux/arm64"
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
         },
         {
           "catalog": {
@@ -344,19 +339,10 @@
           ],
           "format": "executable",
           "name": "operator-tools",
-          "platform": "linux/amd64"
-        },
-        {
-          "catalog": {
-            "base": "../../catalogs/tools"
-          },
-          "components": [
-            "helm-operator",
-            "kubectl-operator"
-          ],
-          "format": "executable",
-          "name": "operator-tools-linux-arm64",
-          "platform": "linux/arm64"
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
         }
       ],
       "sbomTool": "syft-module-tags"
@@ -375,7 +361,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:c0d39648a1a1c704b25ddd32d5baafde1c2daa896cd225aa385ac75b4bf956ee",
+      "digest": "sha256:79d92575f4e500661c73828b13e33bea8d256120133417ebc45f39fea3aeeed7",
       "name": "nvke-core"
     },
     {
@@ -566,15 +552,7 @@
     },
     {
       "member": "nvke-core",
-      "output": "nvkectl-linux-arm64"
-    },
-    {
-      "member": "nvke-core",
       "output": "operator-tools"
-    },
-    {
-      "member": "nvke-core",
-      "output": "operator-tools-linux-arm64"
     },
     {
       "member": "nvke-services",

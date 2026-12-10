@@ -533,7 +533,10 @@ owns index assembly, child membership, publication and Helm binding. Contract te
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
 The separate executable-index contract implements platform-set admission, native compilation, held packaging,
-publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
+publication, consumption and hosted qualification (ADR-28). Qualification authenticates the index and every
+child, then requires native smoke coverage for every selected tool on every platform. Hosted acceptance
+remains unexercised; local qualification rehearsal and Tekton index execution remain deferred. It specifies
+OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve

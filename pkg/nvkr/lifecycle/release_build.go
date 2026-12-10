@@ -47,6 +47,7 @@ type PublishedOutput struct {
 	Reference  string            `json:"reference"`
 	Digest     string            `json:"digest"`
 	Platform   string            `json:"platform,omitempty"`
+	Platforms  []string          `json:"platforms,omitempty"`
 	Components []string          `json:"components,omitempty"`
 	Sources    []PublishedSource `json:"sources,omitempty"`
 
@@ -226,6 +227,13 @@ func rootOutputs(listed []delivery.PublicationOutput, evidence []delivery.Public
 		output := PublishedOutput{Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Components: slices.Clone(o.Components), Sources: sources[o.Name]}
 		if o.OS != "" && o.Arch != "" {
 			output.Platform = o.OS + "/" + o.Arch
+		}
+		if o.ExecutableIndex != nil {
+			output.Platforms = slices.Clone(o.ExecutableIndex.Description.RequiredPlatforms)
+		} else if o.ImageIndex != nil {
+			for _, child := range o.ImageIndex.Children {
+				output.Platforms = append(output.Platforms, child.Platform)
+			}
 		}
 		if o.Disk != nil {
 			output.PayloadDigest = o.Disk.PayloadDigest

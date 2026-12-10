@@ -55,15 +55,16 @@ spec:
         version:  {strategy: nvkrReleaseVersion,  with: {output: cluster-api-provider-provisioned}}
         location: {strategy: nvkrReleaseLocation, with: {output: cluster-api-provider-provisioned}}
 
-    # nvkectl is one output for each platform, so each architecture names its own.
+    # Both architectures use the nvkectl index. Require the requested child so
+    # an older native-only output cannot supply the other architecture.
     - name: cli-amd64
       resolve:
         version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl}}
-        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, platform: linux/amd64}}
     - name: cli-arm64
       resolve:
-        version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl-linux-arm64}}
-        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl-linux-arm64}}
+        version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, platform: linux/arm64}}
 
     # A node image is built from components at different source tags, so its
     # version is the tag of its operating system image component, which NVKE
