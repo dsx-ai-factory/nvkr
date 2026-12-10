@@ -69,12 +69,13 @@ The generated site spec supplies stack rendering inputs for the already owned Ki
 cluster. Its bootstrap fields are not reusable instructions for creating that
 cluster; the separately admitted Kind configuration owns its networking.
 
-NKTP is the exception. The installer's NKTP release names NGC's Helm repository,
-so the deploy step fetches that chart over the network at install time. The
-selected NKTP output records the pinned archive, but nothing compares the
-installed chart with its version or digest.
+Only the controller chart installs from the installer's own chart directory. NKTP,
+PostgreSQL, SPIRE, SPIRE CRDs and Temporal name public chart repositories in their
+`release.yaml`, so the deploy step fetches those charts over the network at install
+time. The selected outputs record the pinned archives, but nothing compares the
+installed charts with their versions or digests.
 
-It does not rebuild dependencies during deployment, edit the NVKE checkout or
+The adapter does not rebuild dependencies during deployment, edit the NVKE checkout or
 mint a Release. NVKE's existing deploy-item reader remains authoritative;
 that reader requires Python. The Helm configuration test checks adapter contracts,
 not deployment:
