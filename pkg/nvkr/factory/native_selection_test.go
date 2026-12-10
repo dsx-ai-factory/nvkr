@@ -210,7 +210,7 @@ func TestNativeOnlyAdmission(t *testing.T) {
 		{"ordinary unchanged", "darwin/arm64", false, false, true, ""},
 		{"amd dry-run", "linux/amd64", true, true, false, ""},
 		{"arm dry-run", "linux/arm64", true, true, false, ""},
-		{"execution deferred", "linux/amd64", true, false, false, "requires --dry-run"},
+		{"native execution", "linux/amd64", true, false, false, ""},
 		{"publication refused", "linux/arm64", true, true, true, "--publish"},
 		{"Mac refused", "darwin/arm64", true, true, false, "requires a Linux host"},
 	} {
@@ -231,7 +231,7 @@ func TestNativeOnlyAdmission(t *testing.T) {
 }
 
 func TestNativeOnlyDryRunNoIO(t *testing.T) {
-	plan := githubTestPlan(t)
+	plan := nativeLocalFixture(t)
 	t.Chdir(t.TempDir())
 	var out bytes.Buffer
 	result, err := RunLocal(t.Context(), plan, LocalRunOptions{NativeOnly: true, DryRun: true, Stdout: &out, Runtime: "docker", Go: "missing-go"})

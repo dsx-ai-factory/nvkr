@@ -26,11 +26,14 @@ func admitLocalDebianHost(plan *Plan, options LocalRunOptions) error {
 		if output.Format != authored.OutputDebianPackage {
 			continue
 		}
+		if options.nativeSelection != nil && !options.nativeSelection.includes("package/"+output.Name) {
+			continue
+		}
 		if options.DryRun {
 			continue
 		}
 		if runtime.GOOS != "linux" || output.Platform != "linux/"+runtime.GOARCH {
-			return e.New(e.CodeEngineCapability, "raw Debian execution requires its native Linux host")
+			return e.New(e.CodeEngineCapability, "raw Debian output %q requires native host %s; use --native-only to select this Linux host's operations", output.Name, output.Platform)
 		}
 	}
 	return nil

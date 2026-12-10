@@ -119,12 +119,23 @@ func requirePinnedToolDependencies(plan *Plan, dependencies []provenance.Depende
 // admitLocalPinnedTools refuses a local Run whose host cannot execute every selected
 // pinned-tool build or internal runtime, before acquisition or staging (ADR-27 §8).
 func admitLocalPinnedTools(plan *Plan) error {
+	return admitLocalPinnedToolsFor(plan, nil)
+}
+
+func admitLocalPinnedToolsFor(plan *Plan, selection *localNativeSelection) error {
+	producers := artifactProducers(plan.Graph.Artifacts)
 	for _, tool := range plan.InternalTools {
+		if selection != nil && !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
 		if tool.Format == "oci" && (runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH) {
-			return e.New(e.CodeEngineCapability, "runtime producer %q requires its native Linux host", tool.Name)
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s; use --native-only to select this Linux host's operations", tool.Name, tool.Platform)
 		}
 	}
 	for _, node := range plan.Graph.Nodes {
+		if !selection.includes(node.ID) {
+			continue
+		}
 		if node.Kind != NodeBuild || node.IRNode == "" {
 			continue
 		}
@@ -136,7 +147,7 @@ func admitLocalPinnedTools(plan *Plan) error {
 			continue
 		}
 		if err := pipeline.AdmitPinnedToolHost(instruction); err != nil {
-			return err
+			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s; use --native-only to select this Linux host's operations", node.ID, instruction.Platform)
 		}
 	}
 	return nil

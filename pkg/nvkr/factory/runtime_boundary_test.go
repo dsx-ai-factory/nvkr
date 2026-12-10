@@ -33,6 +33,37 @@ func cloneRuntimePlan(t *testing.T, plan *Plan) *Plan {
 // both architecture plans. Each mutation is otherwise a complete valid Plan.
 func testRuntimeBoundaries(t *testing.T, original *Plan) {
 	t.Helper()
+	t.Run("native selection", func(t *testing.T) {
+		for _, host := range []string{"linux/amd64", "linux/arm64"} {
+			operations, err := ClassifyNativeOperations(original, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection := &localNativeSelection{operations: map[string]NativeOperation{}}
+			for _, operation := range operations {
+				selection.operations[operation.ID] = operation
+			}
+			tool := original.InternalTools[0]
+			producer := artifactProducers(original.Graph.Artifacts)[tool.ArtifactID]
+			want := OperationNative
+			if tool.Platform != host {
+				want = OperationForeign
+			}
+			if got := selection.operations[producer].Class; got != want {
+				t.Fatalf("runtime %s on %s = %s, want %s", producer, host, got, want)
+			}
+			if want == OperationForeign {
+				for _, node := range original.Graph.Nodes {
+					if len(node.InternalTools) != 0 && selection.includes(node.ID) {
+						t.Fatalf("consumer %s selected without its Run-built runtime", node.ID)
+					}
+				}
+				if err := admitLocalPinnedToolsFor(original, selection); err != nil {
+					t.Fatalf("foreign runtime reached host admission: %v", err)
+				}
+			}
+		}
+	})
 	t.Run("local native admission", func(t *testing.T) {
 		want := e.CodeEngineCapability
 		if runtime.GOOS == "linux" && original.InternalTools[0].Platform == "linux/"+runtime.GOARCH {

@@ -776,7 +776,7 @@ func (v *View) tabs(width int) string {
 // truncate Unicode using byte/rune counts or update widgets from producers.
 func (v *View) Draw(screen tcell.Screen, snapshot progress.Snapshot, now time.Time, canceling bool) {
 	v.update(snapshot)
-	if canceling || v.live && (snapshot.Status == "complete" || snapshot.Status == "failed") {
+	if canceling || v.live && (snapshot.Status == "complete" || snapshot.Status == "partial" || snapshot.Status == "failed") {
 		v.dismissConfirmation()
 	}
 	width, height := screen.Size()

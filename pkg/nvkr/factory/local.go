@@ -55,7 +55,7 @@ type LocalRunOptions struct {
 	Go            string
 	Publish       bool
 	DryRun        bool
-	NativeOnly    bool // Describe only host-native work; currently requires DryRun.
+	NativeOnly    bool // Execute only the host-native selection of the full Plan.
 	Verbose       bool // Include exact node IDs in human-readable output.
 	Stdout        io.Writer
 	Stderr        io.Writer
@@ -73,24 +73,31 @@ type LocalRunOptions struct {
 	vmAdmissions      map[string]vmAdmission
 	materialOwner     *LocalRunResult
 	nativeGo          map[string]*pipeline.NativeGoToolchain
+	nativeSelection   *localNativeSelection
 }
 
 // LocalNodeResult is a deterministic, unqualified execution observation.
 type LocalNodeResult struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"` // ok | cached | skipped | dry-run
+	ID     string               `json:"id"`
+	Kind   string               `json:"kind"`
+	Status string               `json:"status"` // ok | cached | skipped | dry-run
+	Class  NativeOperationClass `json:"class,omitempty"`
+	Reason string               `json:"reason,omitempty"`
 }
 
 // LocalRunResult records what this process completed. It is deliberately not a
 // producer, validation-vector, release, or clearance receipt. Callers must Close
 // it after consuming any held disk observation.
 type LocalRunResult struct {
-	SchemaVersion string            `json:"schemaVersion"`
-	Qualification EvidenceTier      `json:"qualification"`
-	PlanDigest    string            `json:"planDigest"`
-	Workspace     string            `json:"workspace"`
-	Nodes         []LocalNodeResult `json:"nodes"`
+	SchemaVersion   string                      `json:"schemaVersion"`
+	Qualification   EvidenceTier                `json:"qualification"`
+	PlanDigest      string                      `json:"planDigest"`
+	Workspace       string                      `json:"workspace"`
+	Nodes           []LocalNodeResult           `json:"nodes"`
+	Selection       *NativeSelectionDescription `json:"selection,omitempty"`
+	nativeSelection *localNativeSelection
+	nativeCompleted bool
+	nativeOwner     *LocalRunResult
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
@@ -160,6 +167,13 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
 		return err
 	}
+	if options.NativeOnly {
+		var err error
+		options.nativeSelection, err = selectLocalNative(plan, runtime.GOOS+"/"+runtime.GOARCH)
+		if err != nil {
+			return err
+		}
+	}
 	var runtimeErr error
 	options.Runtime, runtimeErr = containerruntime.Select(plan.Environment.Runtime.Runtime, options.Runtime)
 	if runtimeErr != nil {
@@ -180,10 +194,10 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 	if err := admitLocalDiskPublication(plan); err != nil {
 		return err
 	}
-	if err := admitLocalPinnedTools(plan); err != nil {
+	if err := admitLocalPinnedToolsFor(plan, options.nativeSelection); err != nil {
 		return err
 	}
-	toolchains, err := admitLocalNativeGo(ctx, plan)
+	toolchains, err := admitLocalNativeGoFor(ctx, plan, options.nativeSelection)
 	if err != nil {
 		return err
 	}
@@ -207,7 +221,7 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 			}
 		}
 	}
-	platforms := localRunnerPlatforms(topologicalFactoryNodes(plan.Graph))
+	platforms := localRunnerPlatforms(options.nativeSelection.nodes(topologicalFactoryNodes(plan.Graph)))
 	if vmBuild && len(platforms) == 0 {
 		return admitLocalRuntime(ctx, options)
 	}
@@ -259,6 +273,13 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
 		return nil, err
 	}
+	if options.NativeOnly {
+		var err error
+		options.nativeSelection, err = selectLocalNative(plan, runtime.GOOS+"/"+runtime.GOARCH)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var runtimeErr error
 	options.Runtime, runtimeErr = containerruntime.Select(plan.Environment.Runtime.Runtime, options.Runtime)
 	if runtimeErr != nil {
@@ -281,7 +302,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 	if !options.DryRun {
 		var err error
-		options.nativeGo, err = admitLocalNativeGo(ctx, plan)
+		options.nativeGo, err = admitLocalNativeGoFor(ctx, plan, options.nativeSelection)
 		if err != nil {
 			return nil, err
 		}
@@ -293,7 +314,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		}
 		// A VM Plan reaches runLocal without AdmitLocal, and a pinned-tool file can
 		// be a material of its disk root.
-		if err := admitLocalPinnedTools(plan); err != nil {
+		if err := admitLocalPinnedToolsFor(plan, options.nativeSelection); err != nil {
 			return nil, err
 		}
 	}
@@ -325,6 +346,11 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	result = &LocalRunResult{SchemaVersion: LocalRunSchemaVersion,
 		Qualification: TierLocalExecution, PlanDigest: planDigest,
 		Workspace: filepath.ToSlash(options.Workspace), runPlan: plan}
+	result.nativeSelection = options.nativeSelection
+	if options.nativeSelection != nil {
+		result.nativeOwner = result
+	}
+	result.Selection = result.NativeSelection()
 	owner := result
 	if hasLocalVMBuild(plan) || len(plan.InternalTools) != 0 {
 		options.materialOwner = owner
@@ -348,7 +374,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 					status, action = "skipped", "skipped"
 					options.Progress.SetOperation(operation.ID, status, "")
 				}
-				result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: status})
+				result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: status, Class: operation.Class, Reason: operation.Reason})
 				if _, err := fmt.Fprintf(options.Stdout, "[%s] %s (%s): %s — %s\n", action, operation.ID, operation.Kind, operation.Class, operation.Reason); err != nil {
 					return nil, e.Wrap(e.CodeInternal, err, "writing native-only dry-run")
 				}
@@ -415,7 +441,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	if err := retainLocalCompileInputs(ctx, options.Workspace, options.CompileInputs); err != nil {
 		return nil, err
 	}
-	platforms := localRunnerPlatforms(ordered)
+	platforms := localRunnerPlatforms(options.nativeSelection.nodes(ordered))
 	if hasLocalVMBuild(plan) {
 		if deps.admitVMBuilds == nil || deps.admitRunners == nil {
 			return nil, e.New(e.CodeInternal, "factory local VM admission is incomplete")
@@ -458,6 +484,14 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	producerByArtifact := artifactProducers(plan.Graph.Artifacts)
 	status := make(map[string]string, len(ordered))
 	options.Progress.SetPhase("execution")
+	if options.nativeSelection != nil {
+		for _, operation := range options.nativeSelection.description.Skipped {
+			status[operation.ID] = "skipped"
+			options.Progress.SetOperation(operation.ID, "skipped", "")
+			result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: "skipped", Class: operation.Class, Reason: operation.Reason})
+			fmt.Fprintf(options.Stdout, "[skipped] %s (%s): %s — %s\n", operation.ID, operation.Kind, operation.Class, operation.Reason)
+		}
+	}
 	for len(status) < len(ordered) {
 		var ready []Node
 		for _, node := range ordered {
@@ -512,6 +546,10 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, firstError
 		}
 		for _, completed := range results {
+			if options.nativeSelection != nil {
+				operation := options.nativeSelection.operations[completed.ID]
+				completed.Class, completed.Reason = operation.Class, operation.Reason
+			}
 			status[completed.ID] = completed.Status
 			result.Nodes = append(result.Nodes, completed)
 		}
@@ -525,6 +563,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	if err := writeFactoryFile(ctx, filepath.Join(options.Workspace, "run.json"), raw, 0o644); err != nil {
 		return nil, err
 	}
+	result.nativeCompleted = options.nativeSelection != nil
 	completed = true
 	return result, nil
 }

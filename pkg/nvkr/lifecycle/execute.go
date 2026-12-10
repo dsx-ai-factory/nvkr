@@ -184,10 +184,21 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	}
 	options.Progress.Start(mode)
 	if options.DryRun {
-		if _, err := deps.runFactory(ctx, prepared.plan, factoryOptions); err != nil {
+		result, err := deps.runFactory(ctx, prepared.plan, factoryOptions)
+		if err != nil {
 			return nil, err
 		}
 		description := prepared.Description()
+		if options.NativeOnly {
+			native, ok := result.(*factory.LocalRunResult)
+			if !ok || native == nil {
+				return nil, e.New(e.CodeInternal, "native dry-run returned no factory selection")
+			}
+			description.NativeSelection = native.NativeSelection()
+			if err := native.Close(); err != nil {
+				return nil, err
+			}
+		}
 		return &description, nil
 	}
 	if !options.DryRun {
@@ -242,6 +253,21 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	defer func() { _ = result.Close() }()
 	runForObservation := prepared.Description()
 	runForObservation.Lane = result.QualificationLane()
+	observationSlots := prepared.run.Expected
+	var nativeSelection *factory.NativeSelectionDescription
+	if options.NativeOnly {
+		native, ok := result.(*factory.LocalRunResult)
+		if !ok || native == nil {
+			return recordRunFailure(ctx, recordPath, &runForObservation,
+				e.New(e.CodeInternal, "native execution returned no original factory owner"), "recording native selection failure")
+		}
+		names, err := native.CompletedNativeOutputs(prepared.plan)
+		if err != nil {
+			return recordRunFailure(ctx, recordPath, &runForObservation, err, "recording native selection failure")
+		}
+		nativeSelection = native.NativeSelection()
+		observationSlots = nativeObservationSlots(prepared.run.Expected, names)
+	}
 	if factory.PerOutputPublication(prepared.plan) && options.Publish {
 		return finalizeLocalReferenceRelease(ctx, recordPath, &runForObservation, prepared.plan, result, options.Progress, deps)
 	}
@@ -270,7 +296,7 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		artifacts[artifact.ID] = artifact
 	}
 	diskExports := newDiskExportTransaction(workspace)
-	observed, err := observeOutputsWithDiskStaging(ctx, workspace, prepared.run.Expected,
+	observed, err := observeOutputsWithDiskStaging(ctx, workspace, observationSlots,
 		artifacts, prepared.plan, result, diskExports.observe, options.Progress)
 	if err != nil {
 		cause := closeLocalExecutionResult(result, err)
@@ -280,7 +306,12 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		return recordRunFailure(ctx, recordPath, &runForObservation, cause, "recording failed run attempt")
 	}
 	options.Progress.SetPhase("finalization")
-	bound, err := bindObserved(&runForObservation, observed)
+	var bound *Run
+	if options.NativeOnly {
+		bound, err = bindPartialObserved(&runForObservation, observed, nativeSelection)
+	} else {
+		bound, err = bindObserved(&runForObservation, observed)
+	}
 	if err != nil {
 		cause := closeLocalExecutionResult(result, err)
 		if cleanupErr := cleanupDiskExports(diskExports.stages, false); cleanupErr != nil {
@@ -288,7 +319,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		return recordRunFailure(ctx, recordPath, &runForObservation, cause, "recording failed run attempt")
 	}
-	bound, err = bindReleaseContent(prepared.plan, bound)
+	if !options.NativeOnly {
+		bound, err = bindReleaseContent(prepared.plan, bound)
+	}
 	if err != nil {
 		cause := closeLocalExecutionResult(result, err)
 		if cleanupErr := cleanupDiskExports(diskExports.stages, false); cleanupErr != nil {

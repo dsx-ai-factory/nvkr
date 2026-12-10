@@ -6,12 +6,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -21,12 +25,12 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 		flags  []string
 		reason string
 	}{
-		{"execution", []string{"--native-only"}, "requires --dry-run"},
+		{"non-Linux execution", []string{"--native-only"}, "requires a Linux host"},
 		{"publication", []string{"--native-only", "--dry-run", "--publish"}, "--publish"},
 		{"non-Linux", []string{"--native-only", "--dry-run"}, "requires a Linux host"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name == "non-Linux" && runtime.GOOS == "linux" {
+			if strings.HasPrefix(tc.name, "non-Linux") && runtime.GOOS == "linux" {
 				t.Skip("non-Linux host contract")
 			}
 			var out bytes.Buffer
@@ -45,6 +49,45 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 	}
 }
 
+func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
+	lifecycleCommandRepo(t)
+	for _, mode := range []string{"plain", "json"} {
+		t.Run(mode, func(t *testing.T) {
+			var out bytes.Buffer
+			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
+				run := completedPresentationRun(prepared)
+				run.Status = lifecycle.RunPartial
+				run.Observed = run.Observed[:1]
+				run.NativeSelection = &factory.NativeSelectionDescription{Platform: "linux/amd64", Native: 5,
+					Skipped: []factory.NativeOperation{{ID: "arm64/build", Kind: factory.NodeBuild, Class: factory.OperationForeign, Platform: "linux/arm64", Reason: "requires linux/arm64; host is linux/amd64"}}}
+				return run, nil
+			}
+			args := localPresentationArgs("--ui=plain")
+			if mode == "json" {
+				args = append(args, "--json")
+			}
+			if err := localPresentationTestApp(execute, &out, defaultRunPresentationServices()).RunContext(t.Context(), args); err != nil {
+				t.Fatalf("partial success changed exit status: %v", err)
+			}
+			if mode == "json" {
+				var result localRunResult
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Status != lifecycle.RunPartial || result.ExitCode != 0 || !result.RecordAvailable || len(result.RequiredOutputs) != 3 || len(result.ObservedOutputs) != 1 || result.NativeSelection == nil || len(result.NativeSelection.Skipped) != 1 {
+					t.Fatalf("partial result lost requirements or selection: %+v", result)
+				}
+			} else {
+				for _, want := range []string{"status: partial", "not produced:", "linux/amd64"} {
+					if !strings.Contains(out.String(), want) {
+						t.Fatalf("partial result missing %q: %s", want, out.String())
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestLocalNativeOnlyDryRun(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("native-only dry-run requires Linux")
@@ -53,7 +96,8 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 	root := ".nvkr/native-only-dry-run"
 	var out bytes.Buffer
 	app := localPresentationTestApp(lifecycle.ExecuteLocal, &out, defaultRunPresentationServices())
-	err := app.RunContext(t.Context(), localPresentationArgs("--native-only", "--dry-run", "--ui=plain", "--attempts-root", root))
+	args := nativePresentationArgs(t, "--native-only", "--dry-run", "--ui=plain", "--attempts-root", root)
+	err := app.RunContext(t.Context(), args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,4 +112,63 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatalf("dry-run created attempt storage: %v", err)
 	}
+}
+
+func TestLocalNativeOnlyDryRunJSONIncludesSelection(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("native-only dry-run requires Linux")
+	}
+	lifecycleCommandRepo(t)
+	var out bytes.Buffer
+	args := nativePresentationArgs(t, "--native-only", "--dry-run", "--format=json", "--attempts-root", ".nvkr/native-json")
+	app := localPresentationTestApp(lifecycle.ExecuteLocal, &out, defaultRunPresentationServices())
+	if err := app.RunContext(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	var result localRunResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != lifecycle.RunPending || result.RecordAvailable || len(result.ObservedOutputs) != 0 || result.NativeSelection == nil || result.NativeSelection.Native == 0 || result.NativeSelection.Platform != "linux/"+runtime.GOARCH {
+		t.Fatalf("dry-run JSON lost descriptive selection: %+v", result)
+	}
+}
+
+func nativePresentationArgs(t *testing.T, flags ...string) []string {
+	t.Helper()
+	catalog, err := filepath.Abs("testdata/catalogs/kubernetes-layered")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	definition := fmt.Sprintf(`apiVersion: nvkr.dev/definition/v5
+kind: Definition
+metadata: {name: native-test}
+catalog: {base: %q}
+outputs:
+- {name: amd64, platform: linux/amd64, format: executable, components: [containerd]}
+- {name: arm64, platform: linux/arm64, format: executable, components: [containerd]}
+`, catalog)
+	environment := fmt.Sprintf(`apiVersion: nvkr.dev/environment/v1
+kind: Environment
+metadata: {name: native-test}
+toolchainAccess:
+  publicRoots: [docker.io/library/golang, example.test/toolchains]
+runtime:
+  imageLocations:
+    nvkr-toolchain-go: example.test/toolchains/go
+    nvkr-toolchain-cgo: example.test/toolchains/cgo
+utilityPlatform: linux/%[1]s
+utilityContainer: golang@sha256:%[2]s
+utilityContainers:
+  linux/amd64: golang@sha256:%[2]s
+  linux/arm64: golang@sha256:%[2]s
+`, runtime.GOARCH, strings.Repeat("1", 64))
+	for name, raw := range map[string]string{"definition.yaml": definition, "environment.yaml": environment} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	return append([]string{"nvkr", "run", "local", "--definition", "definition.yaml", "--environment", "environment.yaml", "--attempt", "native-test"}, flags...)
 }

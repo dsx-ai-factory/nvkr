@@ -23,11 +23,11 @@ const (
 
 // NativeOperation describes selection only; it grants no execution authority.
 type NativeOperation struct {
-	ID       string
-	Kind     string
-	Class    NativeOperationClass
-	Platform string
-	Reason   string
+	ID       string               `json:"id"`
+	Kind     string               `json:"kind"`
+	Class    NativeOperationClass `json:"class"`
+	Platform string               `json:"platform,omitempty"`
+	Reason   string               `json:"reason"`
 }
 
 // ClassifyNativeOperations validates the full Plan and describes every operation
@@ -85,8 +85,7 @@ func ClassifyNativeOperations(plan *Plan, hostPlatform string) ([]NativeOperatio
 }
 
 // AdmitLocalSelection checks selection options before inputs or resources are
-// opened. Native-only execution is deliberately unavailable until the executor
-// and partial Run record contract are implemented together.
+// opened. Plan-dependent selection admission follows full Plan validation.
 func AdmitLocalSelection(options LocalRunOptions) error {
 	return admitLocalSelection(options, runtime.GOOS+"/"+runtime.GOARCH)
 }
@@ -94,9 +93,6 @@ func AdmitLocalSelection(options LocalRunOptions) error {
 func admitLocalSelection(options LocalRunOptions, hostPlatform string) error {
 	if !options.NativeOnly {
 		return nil
-	}
-	if !options.DryRun {
-		return e.New(e.CodeEngineCapability, "--native-only currently requires --dry-run; native-only execution is not available")
 	}
 	if options.Publish {
 		return e.New(e.CodeEngineCapability, "--native-only cannot be combined with --publish")

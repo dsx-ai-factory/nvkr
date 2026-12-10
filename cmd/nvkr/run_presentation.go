@@ -165,8 +165,8 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		// Raw bytes remain in bounded private memory, outside safe snapshots.
 		// Failure reporting waits until the presenter restores and joins work.
 		stdout, stderr = &diagnostics, &diagnostics
-		if c.Bool("native-only") {
-			// Selection is dry-run only. Keep its complete operation/reason
+		if c.Bool("native-only") && c.Bool("dry-run") {
+			// Keep the dry-run's complete operation/reason
 			// listing visible before entering the static alternate-screen view.
 			stdout = commandOutput(c)
 		}
@@ -243,7 +243,7 @@ func printSafeLocalFailure(c *cli.Context, prepared *lifecycle.PreparedRun, run 
 	status, observed := "unavailable", 0
 	if run != nil {
 		switch run.Status {
-		case lifecycle.RunFailed, lifecycle.RunPending:
+		case lifecycle.RunFailed, lifecycle.RunPending, lifecycle.RunPartial:
 			status = run.Status
 		}
 		observed = len(run.Observed)
@@ -304,6 +304,22 @@ func printLocalRunResult(c *cli.Context, result *lifecycle.Run) error {
 	workspace := filepath.Join(c.String("attempts-root"), c.String("attempt"))
 	var out strings.Builder
 	fmt.Fprintf(&out, "\nattempt: %s\nrun: %s\nlane: %s\nstatus: %s\nobserved outputs: %d\n", result.Attempt, result.PlanDigest, result.Lane, result.Status, len(result.Observed))
+	if selection := result.NativeSelection; selection != nil {
+		counts := make(map[factory.NativeOperationClass]int)
+		for _, operation := range selection.Skipped {
+			counts[operation.Class]++
+		}
+		fmt.Fprintf(&out, "native platform: %s\noperations: %d native, %d foreign, %d blocked, %d publication\n", selection.Platform, selection.Native, counts[factory.OperationForeign], counts[factory.OperationBlocked], counts[factory.OperationPublication])
+		observed := make(map[string]bool, len(result.Observed))
+		for _, output := range result.Observed {
+			observed[output.Name] = true
+		}
+		for _, output := range result.Expected {
+			if !observed[output.Name] {
+				fmt.Fprintf(&out, "not produced: %s\n", output.Name)
+			}
+		}
+	}
 	if !c.Bool("dry-run") {
 		fmt.Fprintf(&out, "record: %s\n", filepath.Join(workspace, "lifecycle.json"))
 		for _, observed := range result.Observed {
