@@ -447,13 +447,16 @@ also select `toolchainTool`, but their runtime must contain the tools their comm
 needs, and they cannot declare a vendoring command.
 
 Run-built runtime OCI archives are limited to 64 MiB (67,108,864 bytes) for the
-whole encoded archive, each decoded archive member, and the sum of decoded
-member sizes. Each image layer may expand to at most 256 MiB (268,435,456 bytes).
-The archive limit includes tar headers and padding. These limits are fixed;
+whole encoded archive, each logical member of the outer OCI tar, and the sum of
+those logical member sizes before layer decompression. Each image layer may expand
+to at most 256 MiB (268,435,456 bytes). The 64 MiB whole-archive limit includes tar
+headers and padding. These limits are fixed;
 oversized runtimes fail verification before consumer execution. Refusals at the
 64 MiB archive, member and decoded-total bounds and the 256 MiB layer bound name
 the applicable limit and observed size; a bounded stream reports the size as
-"at least" when reading stops before its end. Archives are also limited to 1,024 members.
+"at least" when reading stops before its end. The outer OCI tar reader may return
+at most 1,024 logical members, including directories. This count does not include
+files inside image layers.
 
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.

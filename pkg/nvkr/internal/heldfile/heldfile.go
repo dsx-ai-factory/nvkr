@@ -1051,7 +1051,7 @@ func copySparseHash(ctx context.Context, destination *os.File, source io.Reader,
 		if n > 0 {
 			total += int64(n)
 			if total > maxBytes {
-				return 0, "", fmt.Errorf("input exceeds %d-byte bound: %w", maxBytes, ErrTooLarge)
+				return 0, "", fmt.Errorf("input size is at least %d bytes, exceeds %d-byte bound: %w", total, maxBytes, ErrTooLarge)
 			}
 			chunk := buffer[:n]
 			if _, err := hash.Write(chunk); err != nil {

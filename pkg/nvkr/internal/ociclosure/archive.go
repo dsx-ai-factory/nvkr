@@ -29,6 +29,15 @@ const MaxRuntimeArchiveBytes int64 = 64 << 20
 
 const maxRuntimeLayerBytes int64 = 256 << 20
 
+const maxRuntimeMemberNameBytes = 256
+
+func runtimeArchiveMemberName(name string) string {
+	if len(name) > maxRuntimeMemberNameBytes {
+		return fmt.Sprintf("%q (truncated)", name[:maxRuntimeMemberNameBytes])
+	}
+	return fmt.Sprintf("%q", name)
+}
+
 type runtimeArchiveImage struct {
 	RuntimeArchive
 	source   archiveSource
@@ -110,16 +119,16 @@ func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")
 		if name != path.Clean(name) || header.Size < 0 {
-			return zero, e.New(e.CodeVerifyFailed, "unsafe runtime archive member %q", name)
+			return zero, e.New(e.CodeVerifyFailed, "unsafe runtime archive member %s", runtimeArchiveMemberName(name))
 		}
 		if seen[name] {
-			return zero, e.New(e.CodeVerifyFailed, "repeated runtime archive member %q", name)
+			return zero, e.New(e.CodeVerifyFailed, "repeated runtime archive member %s", runtimeArchiveMemberName(name))
 		}
 		if len(seen) >= 1024 {
 			return zero, e.New(e.CodeVerifyFailed, "runtime archive member count %d exceeds 1024-member limit", len(seen)+1)
 		}
 		if header.Size > MaxRuntimeArchiveBytes {
-			return zero, e.New(e.CodeVerifyFailed, "runtime archive member %q decoded size %d bytes exceeds %d-byte limit", name, header.Size, MaxRuntimeArchiveBytes)
+			return zero, e.New(e.CodeVerifyFailed, "runtime archive member %s decoded size %d bytes exceeds %d-byte limit", runtimeArchiveMemberName(name), header.Size, MaxRuntimeArchiveBytes)
 		}
 		seen[name] = true
 		if header.Typeflag == tar.TypeDir && header.Size == 0 && (name == "blobs" || name == "blobs/sha256") {

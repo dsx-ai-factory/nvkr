@@ -270,3 +270,33 @@ func TestRuntimeArchiveEncodedSizeRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestRuntimeArchiveBoundedMemberDiagnostics(t *testing.T) {
+	for _, scenario := range []string{"unsafe", "oversized"} {
+		t.Run(scenario, func(t *testing.T) {
+			name := "blobs/" + strings.Repeat("x\n", 4096)
+			size := MaxRuntimeArchiveBytes + 1
+			want := "decoded size 67108865 bytes exceeds 67108864-byte limit"
+			if scenario == "unsafe" {
+				name += "/../index.json"
+				size = 0
+				want = "unsafe runtime archive member"
+			}
+			var raw bytes.Buffer
+			writer := tar.NewWriter(&raw)
+			if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: size, Format: tar.FormatPAX}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := InspectRuntimeArchive(t.Context(), &raw, "linux/amd64")
+			var coded *e.Error
+			if result != (RuntimeArchive{}) || !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+				t.Fatalf("member diagnostic: result=%v error=%v", result, err)
+			}
+			message := err.Error()
+			if !strings.Contains(message, want) || !strings.Contains(message, strconv.Quote(name[:256])+" (truncated)") ||
+				strings.Contains(message, "\n") || len(message) > 1200 {
+				t.Fatalf("member diagnostic is unbounded, unescaped or missing size: %q", message)
+			}
+		})
+	}
+}
