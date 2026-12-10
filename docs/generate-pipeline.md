@@ -169,7 +169,7 @@ credentials. If any must remain, keep the dedicated carrier and do not link the 
 qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
 
 Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
-the repository's package readers gain access to those payloads too. Follow the numbered
+the repository's package readers gain access to those payloads too. Follow the
 [package setup](#platform-token-destination-setup) to link the existing carrier and grant workflow
 access. Inherited access and package-admin workflow authority are accepted for this profile.
 Set `githubCarrier: platform-token-v1` in each remaining authored

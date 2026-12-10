@@ -6,6 +6,7 @@ package cistore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 func platformSeedBackend(t *testing.T, source func(int) map[string]any, policy func(string, int) (int, any)) *storageFixture {
@@ -355,7 +357,41 @@ func TestPlatformTokenSeedRechecksConcurrentCreation(t *testing.T) {
 				if (!valid || packageName != "source/ci-artifacts") && f.transport.calls.Load() != 0 {
 					t.Fatal("concurrent package creation did not prevent seed")
 				}
+				ref, err := name.NewTag("ghcr.io/example/"+packageName+":privacy-probe-v1", name.StrictValidation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = remote.Head(ref, f.b.registryOptions(t.Context(), publisherOptions)...)
+				var registryErr *transport.Error
+				if !errors.As(err, &registryErr) || registryErr.StatusCode != http.StatusNotFound {
+					t.Fatalf("concurrent package creation should leave the seed tag absent: %v", err)
+				}
 			})
 		}
+	}
+}
+
+func TestPlatformTokenCarrierSeedSourceRefusalCode(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			sourceReads := 0
+			f := platformCarrierFixture(t, func(endpoint string, count int) (int, any) {
+				if endpoint == "source" {
+					sourceReads++
+					if count > 1 {
+						return status, nil
+					}
+					return http.StatusOK, platformCarrierRepository()
+				}
+				return http.StatusNotFound, nil
+			})
+			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"},
+				Options{Token: "test-secret", PlatformTokenCarrier: true})
+			assertCode(t, err, e.CodeTrustPolicyMissing)
+			if e.Retryable(err) || sourceReads != 2 || f.transport.calls.Load() != 0 {
+				t.Fatalf("source refusal must stop before seed without retries: reads=%d registryCalls=%d error=%v",
+					sourceReads, f.transport.calls.Load(), err)
+			}
+		})
 	}
 }

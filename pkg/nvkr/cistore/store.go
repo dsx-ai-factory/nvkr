@@ -46,9 +46,9 @@ func (b *backend) upload(ctx context.Context, request Request, root string, path
 		} else if !exists {
 			// Only uploads may initialize the carrier. The shared seed path
 			// reauthenticates source privacy and exact linkage before payload IO.
-			source, err = b.source(ctx, request.Repository, opts)
-			if err != nil {
-				return Locator{}, err
+			source = repositoryRecord{
+				FullName: request.Repository,
+				Owner:    account{Login: strings.Split(request.Repository, "/")[0]},
 			}
 			packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
 			if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, false); err != nil {
