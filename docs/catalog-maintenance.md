@@ -55,7 +55,9 @@ This source sits outside the explicit NVKE family, so `catalog bump --all nvke` 
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks the repository, both
 consumer bindings and the lock's commit, tree and source timestamp. Once the maintained
 release includes the target, move both consumers to the release source and retire the
-independent pin and its test exception.
+independent pin and its test exception. Update the [packaging diagnostic](../testdata/provisioned-provider-chart/check.py)
+in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
+appVersion `v1.2.3`.
 
 Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
 

@@ -5,7 +5,9 @@
 
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -36,7 +38,15 @@ def main():
     ]
     if args.dry_run:
         command.append("--dry-run")
-    subprocess.run(command, cwd=root, check=True)
+    try:
+        status = subprocess.run(command, cwd=root).returncode
+    finally:
+        if args.dry_run:
+            shutil.rmtree(scratch)
+    if status:
+        if not args.dry_run:
+            print(f"Run workspace: {scratch}", file=sys.stderr)
+        raise SystemExit(status if status > 0 else 128 - status)
     if args.dry_run:
         return
 
@@ -46,7 +56,11 @@ def main():
     pin = yaml.safe_load((catalog / "pins.lock.yaml").read_text())["pins"][recipe["source"]]
     expected = (recipe["sourceRecipe"]["commitVersion"], pin["commit"])
     output = scratch / "runs/check/provisioned-provider-chart/out" / component
-    archive, = output.glob("*.tgz")
+    archives = sorted(output.glob("*.tgz"))
+    if len(archives) != 1:
+        names = ", ".join(path.name for path in archives) or "none"
+        raise SystemExit(f"{output}: expected one .tgz chart archive, found {len(archives)} ({names})")
+    archive = archives[0]
     with tarfile.open(archive, "r:gz") as chart:
         metadata = yaml.safe_load(chart.extractfile("cluster-api-provider-provisioned/Chart.yaml"))
     actual = (metadata["version"], metadata["appVersion"])
