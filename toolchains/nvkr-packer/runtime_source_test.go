@@ -40,7 +40,7 @@ func TestRuntimeSourcePinMatchesCheckout(t *testing.T) {
 		// test-owned scratch, never into the developer's checkout or its remotes.
 		repo = fetchRuntimeSource(t, ctx, component.Repo, component.Commit)
 	}
-	for _, file := range []string{"Dockerfile", "toolchain.lock.json", "nightly-packer.lock.json"} {
+	for _, file := range []string{"Dockerfile", "ubuntu-sources.sh", "toolchain.lock.json", "nightly-packer.lock.json"} {
 		t.Run(file, func(t *testing.T) {
 			pinned, err := runtimeSourceGit(ctx, repo, "cat-file", "blob", component.Commit+":toolchains/nvkr-packer/"+file)
 			if err != nil {

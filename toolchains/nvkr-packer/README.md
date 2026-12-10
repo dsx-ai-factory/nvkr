@@ -95,7 +95,7 @@ It travels through a BuildKit secret and keeps the locked timestamp.
 See [Ubuntu sources](../README.md#ubuntu-sources-for-native-toolchains) for URL limits and identity scope.
 `NVKR_UBUNTU_SOURCE=archive` is an emergency, non-reproducible local mode.
 It requires `--diagnostic-local` and refuses `--nightly` or a mirror override.
-Its image carries `dev.nvkr.toolchain.ubuntu-source=archive` and native maintenance refuses it.
+Its image carries `dev.nvkr.toolchain.ubuntu-source=archive`.
 It must not be used for release or production.
 
 ```sh
@@ -149,8 +149,8 @@ The runtime catalog's explicit BuildKit arguments and the local build helper bot
 `toolchain.lock.json` (and `nightly-packer.lock.json` for the nightly Packer/plugin pair).
 When changing locks or Dockerfile sources, update those authored arguments, advance the runtime
 source pin, and regenerate the dependent Plans together. The catalog contract test checks arguments,
-platform and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile and both
-locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
+platform and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
+helper and both locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
 when available; shallow checkouts need public source access for a bounded fetch into test scratch.
 Review the source diff at the selected commit before accepting the generated identities.
 The former scheduled native-image refresh is retired. Dependency and vulnerability review must

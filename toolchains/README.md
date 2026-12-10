@@ -31,7 +31,8 @@ The timestamp comes from its `toolchain.lock.json`.
 For local builds, set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` to use a reachable mirror of the same snapshot.
 `nvkr-packer/build.sh` passes it as the
 `nvkr_ubuntu_snapshot_base` BuildKit secret, mounted read-only (mode `0444`), like the CA bundle.
-The URL never becomes a build argument or label. Dockerfile changes still require fresh image measurements.
+The URL never becomes a build argument or label. Dockerfile changes require a new
+`nvkr-runtime` source pin and regenerated Plans.
 A different mirror must serve the same signed snapshot. Whether it produces identical image bytes
 needs separate measurement.
 An internal mirror requires a runner that can reach it.
