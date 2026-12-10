@@ -25,28 +25,35 @@ def main():
     workspace = root / ".nvkr"
     workspace.mkdir(exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="provider-chart-", dir=workspace))
-    definition = yaml.safe_load((fixture / "definition.yaml").read_text())
-    for output in definition["internalTools"] + definition["outputs"]:
-        output["platform"] = f"linux/{args.arch}"
-    selected = scratch / "definition.yaml"
-    selected.write_text(yaml.safe_dump(definition))
-    environment = f"docs/examples/nvke-tutorial/environment-local-{args.arch}.yaml"
-    command = [
-        "bin/nvkr", "run", "local", "--definition", str(selected.relative_to(root)),
-        "--environment", environment, "--attempt", "check", "--attempts-root",
-        str(scratch.relative_to(root) / "runs"),
-    ]
-    if args.dry_run:
-        command.append("--dry-run")
     try:
+        definition = yaml.safe_load((fixture / "definition.yaml").read_text())
+        for output in definition["internalTools"] + definition["outputs"]:
+            output["platform"] = f"linux/{args.arch}"
+        selected = scratch / "definition.yaml"
+        selected.write_text(yaml.safe_dump(definition))
+        environment = f"docs/examples/nvke-tutorial/environment-local-{args.arch}.yaml"
+        command = [
+            "bin/nvkr", "run", "local", "--definition", str(selected.relative_to(root)),
+            "--environment", environment, "--attempt", "check", "--attempts-root",
+            str(scratch.relative_to(root) / "runs"),
+        ]
+        if args.dry_run:
+            command.append("--dry-run")
         status = subprocess.run(command, cwd=root).returncode
+        if status:
+            if not args.dry_run:
+                print(f"Run workspace: {scratch}", file=sys.stderr)
+            raise SystemExit(status if status > 0 else 128 - status)
     finally:
         if args.dry_run:
-            shutil.rmtree(scratch)
-    if status:
-        if not args.dry_run:
-            print(f"Run workspace: {scratch}", file=sys.stderr)
-        raise SystemExit(status if status > 0 else 128 - status)
+            failed = sys.exc_info()[0] is not None
+            try:
+                shutil.rmtree(scratch)
+            except OSError as error:
+                message = f"Could not clean up {scratch}: {error}"
+                if not failed:
+                    raise SystemExit(message) from error
+                print(message, file=sys.stderr)
     if args.dry_run:
         return
 

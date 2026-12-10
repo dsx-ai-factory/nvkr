@@ -26,21 +26,6 @@ generated bundle and Release identities also change. Member Definition pins and 
 identities remain unchanged. Historical saved records retain their original interpretation; the migration
 does not make their derived inventories into component outputs.
 
-The [NVKE catalog](../../catalogs/nvke/registry.yaml) also defines the provisioned-provider chart.
-Its own source pin selects the NVKE commit that supplies `chart-package`, and an internal
-tool builds the packaging environment inside the Run.
-[Management bundle integration](https://github.com/dsx-ai-factory/nvkr/issues/624) owns selection
-of the chart and provider image in the release composite.
-
-The [chart diagnostic Definition](../../../testdata/provisioned-provider-chart/definition.yaml)
-selects just this chart and its Run-built tool from the maintained catalog. From the repository
-root, run `make build`, then `python3 testdata/provisioned-provider-chart/check.py amd64` on
-native Linux AMD64 or use `arm64` on native Linux ARM64. The check requires Python 3 with
-PyYAML and Docker with the containerd image store. It runs the upstream packaging target,
-compares the packaged chart version and appVersion with the catalog stream and locked source
-commit, and prints the retained chart path under `.nvkr/`. Add `--dry-run` to compile either
-platform selection on a developer workstation.
-
 ## Working Definitions for an NVKE GPU site
 
 | Member | Outputs | Scope |
@@ -54,6 +39,9 @@ platform selection on a developer workstation.
 No member carries NKTP. NVKE `v0.24.1` installs the NKTP `0.2.0` chart from NGC's public Helm repository,
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
 the chart's version and archive digest.
+
+Core includes the provisioned-provider image. The [NVKE catalog](../../catalogs/nvke/registry.yaml)
+provides its Helm chart for the [planned provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624).
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
 owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
