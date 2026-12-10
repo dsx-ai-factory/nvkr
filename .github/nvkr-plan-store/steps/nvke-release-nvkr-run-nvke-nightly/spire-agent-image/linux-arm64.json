@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:2e39b4456591bb34dac09d2f9091d03ab72dd4c44bf7e86c770221c570287c45",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-agent-image"
   ],

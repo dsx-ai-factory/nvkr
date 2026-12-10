@@ -4,10 +4,12 @@
   },
   "builds": [
     {
+      "catalogDigest": "sha256:302e6a2ba055580f374c212bff8bf516f23cf9ae421a13ff930cc41182712c73",
       "file": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-amd64/linux-amd64.json",
       "name": "dsx-imds-node-attestor-agent-linux-amd64"
     },
     {
+      "catalogDigest": "sha256:302e6a2ba055580f374c212bff8bf516f23cf9ae421a13ff930cc41182712c73",
       "file": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-arm64/linux-arm64.json",
       "name": "dsx-imds-node-attestor-agent-linux-arm64"
     }
@@ -35,7 +37,7 @@
   "name": "wli-imds-agent",
   "qualification": "static-unqualified",
   "schemaVersion": "nvkr.dev/run-plan/v5",
-  "storage": "nvkr-plan-tree-v4",
+  "storage": "nvkr-plan-tree-v5",
   "targets": {
     "file": ".github/nvkr-plan-store/plan/targets-wli-imds-agent-nvkr-run-wli-imds-agent.json"
   }

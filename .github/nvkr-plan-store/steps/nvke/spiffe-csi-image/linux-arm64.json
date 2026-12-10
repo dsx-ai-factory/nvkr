@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:50015618daa7d8fda79a5cc3a1cccaba0be5a7cb214bc9bc6e25405f35923a1b",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spiffe-csi-image"
   ],

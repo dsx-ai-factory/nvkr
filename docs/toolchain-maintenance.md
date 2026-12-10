@@ -20,6 +20,22 @@ ARM64. It checks the pinned compiler and source locks, Packer/plugin/tools,
 inspector helper admission, all inspector executable hashes and the libguestfs
 appliance filesystem round trip before retaining each image archive.
 
+For a reachable mirror of the locked Ubuntu snapshot, set
+`NVKR_UBUNTU_SNAPSHOT_BASE_URL` during local native preparation. It travels as a
+BuildKit secret, never a build argument or label. The retained `ubuntu-source.log`
+records `snapshot mirror override in use` without the URL, including on cache hits.
+Only mirror builds suppress APT diagnostics; public snapshot and archive builds retain them. Acquisition steps omit
+shell tracing to protect mirror paths. Ubuntu signatures authenticate the indexes,
+not the selected snapshot date; the mirror operator must serve the same signed snapshot.
+See [Ubuntu source configuration](../toolchains/README.md#ubuntu-sources-for-native-toolchains).
+
+`NVKR_UBUNTU_SOURCE=archive` is an explicit emergency local diagnostic option
+for the Packer builder with `--diagnostic-local`; native preparation refuses it.
+Candidate description and publication require the image label
+`dev.nvkr.toolchain.ubuntu-source=snapshot`. Missing, empty, archive and unknown
+values fail with `NVKR-E-GATE-UNMET`. This gate applies to native toolchain
+maintenance; other release consumers do not yet enforce the label.
+
 The archive format is now one Docker archive per image (`packer.tar` and
 `inspector.tar`) and a v2 `measurement.json` per architecture. No image is loaded
 or executed in the later publication job. `proposal.json` describes the archive,

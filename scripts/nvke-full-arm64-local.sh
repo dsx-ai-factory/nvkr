@@ -289,7 +289,7 @@ if [[ "${lane}" == all || "${lane}" == os || "${lane}" == simulator || "${lane}"
     [[ "${image}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Shared bootstrap image must be an immutable native image ID.' >&2; exit 1; }
   else
     toolchain_tag="localhost/nvkr-packer-toolchain:laptop-${attempt}"
-    image="$(CONTAINER_RUNTIME="${runtime}" bash toolchains/nvkr-packer/build.sh \
+    image="$(NVKR_UBUNTU_SOURCE=snapshot CONTAINER_RUNTIME="${runtime}" bash toolchains/nvkr-packer/build.sh \
       --arch arm64 --diagnostic-local --print-validated-image-id --tag "${toolchain_tag}")"
     [[ "${image}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Toolchain build did not return one native-validated immutable image ID.' >&2; exit 1; }
     printf '%s\n' "${image}" >"${tools}/toolchain-image"

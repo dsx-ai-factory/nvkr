@@ -12,6 +12,15 @@ case "$(uname -m)" in x86_64) host_arch=amd64 ;; aarch64|arm64) host_arch=arm64 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo 'native preparation requires a clean source checkout' >&2; exit 1; }
+# shellcheck source=toolchains/nvkr-packer/ubuntu-sources.sh
+source "${root}/toolchains/nvkr-packer/ubuntu-sources.sh"
+[[ "${NVKR_UBUNTU_SOURCE:-snapshot}" == snapshot ]] || {
+  echo 'native preparation refuses non-snapshot Ubuntu sources for candidate publication' >&2; exit 1;
+}
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  nvkr_validate_ubuntu_snapshot_base "${NVKR_UBUNTU_SNAPSHOT_BASE_URL}"
+  export NVKR_UBUNTU_SNAPSHOT_BASE_URL
+fi
 build_tls=()
 if [[ -n "${NVKR_BUILD_CA_BUNDLE:-}" ]]; then
   [[ -f "${NVKR_BUILD_CA_BUNDLE}" ]] || { echo 'build CA bundle is not a regular file' >&2; exit 1; }
@@ -21,21 +30,35 @@ if [[ -n "${NVKR_BUILD_ARCHIVES:-}" ]]; then
   [[ -d "${NVKR_BUILD_ARCHIVES}" ]] || { echo 'archive context is not a directory' >&2; exit 1; }
   build_tls+=(--build-context "nvkr_archives=${NVKR_BUILD_ARCHIVES}" --build-arg NVKR_ARCHIVE_MODE=local)
 fi
-export GOTOOLCHAIN=local
-[[ "$(go env GOVERSION)" == "go$(cat .go-version)" ]] || { echo 'the exact pinned Go compiler is required' >&2; exit 1; }
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  build_tls+=(--secret "id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL")
+fi
 for tool in docker jq sha256sum timeout gzip; do
   command -v "${tool}" >/dev/null || { printf 'required preparation tool is missing: %s\n' "${tool}" >&2; exit 1; }
 done
+inspector_lock=toolchains/nvkr-disk-inspect/toolchain.lock.json
+jq -e '.ubuntuSnapshot | type == "string" and test("^[0-9]{8}T[0-9]{6}Z$")' "${inspector_lock}" >/dev/null
+inspector_snapshot="$(jq -er '.ubuntuSnapshot' "${inspector_lock}")"
+export GOTOOLCHAIN=local
+[[ "$(go env GOVERSION)" == "go$(cat .go-version)" ]] || { echo 'the exact pinned Go compiler is required' >&2; exit 1; }
 daemon_arch="$(docker info --format '{{.OSType}}/{{.Architecture}}')"
 case "${arch}:${daemon_arch}" in amd64:linux/x86_64|amd64:linux/amd64|arm64:linux/aarch64|arm64:linux/arm64) ;; *) echo 'Docker daemon must match the native host' >&2; exit 1 ;; esac
 
 output=".nvkr/native-toolchains/${arch}"
 mkdir -p "${output}" bin
+# Retain source selection even when BuildKit reuses cached acquisition layers.
+{
+  printf 'Ubuntu source mode: snapshot\n'
+  if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+    printf 'snapshot mirror override in use\n'
+  fi
+} >"${output}/ubuntu-source.log"
 CONTAINER_RUNTIME=docker timeout --signal=TERM --kill-after=30s 150m \
   toolchains/nvkr-packer/build.sh --arch "${arch}" 2>&1 | tee "${output}/packer-build.log"
 CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" timeout --signal=TERM --kill-after=30s 15m \
   go build -trimpath -buildvcs=false -o "bin/nvkr-disk-inspect-${arch}" ./cmd/nvkr-disk-inspect
-mkdir -p "${output}/context/bin"
+mkdir -p "${output}/context/bin" "${output}/context/toolchains/nvkr-packer"
+cp toolchains/nvkr-packer/ubuntu-sources.sh "${output}/context/toolchains/nvkr-packer/"
 cp "bin/nvkr-disk-inspect-${arch}" "${output}/context/bin/"
 # Serial ceilings total 330 minutes: Packer 150, helper 15, inspector 120,
 # five bounded probes 25, archives 20. The 360-minute job retains cleanup/upload
@@ -43,6 +66,7 @@ cp "bin/nvkr-disk-inspect-${arch}" "${output}/context/bin/"
 timeout --signal=TERM --kill-after=30s 120m docker buildx build \
   "${build_tls[@]}" \
   --platform "linux/${arch}" --build-arg "TARGETARCH=${arch}" --build-arg SOURCE_DATE_EPOCH=0 \
+  --build-arg "UBUNTU_SNAPSHOT=${inspector_snapshot}" --build-arg UBUNTU_SOURCE=snapshot \
   --output 'type=docker,dest=-,rewrite-timestamp=true' \
   -f toolchains/nvkr-disk-inspect/Dockerfile -t "localhost/nvkr-disk-inspect:local-${arch}" "${output}/context" \
   2>"${output}/inspector-build.log" | timeout --signal=TERM --kill-after=30s 120m docker load
