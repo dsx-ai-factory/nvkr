@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/distribution/reference"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/conformance"
 	"github.com/opencontainers/go-digest"
 	"go.yaml.in/yaml/v3"
 
@@ -147,7 +147,10 @@ type Source struct {
 // Snapshot is the NVKR-owned projection of imported or live observations. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
-	Assertion string
+	// collectedLive is issued only by collectLive and is never serialized.
+	// Exported scope and source descriptions cannot establish live provenance.
+	collectedLive bool
+	Assertion     string
 	// Projection identifies the shared allowlist used for container rows.
 	Projection string
 	Source     Source
@@ -160,8 +163,13 @@ type Snapshot struct {
 	Coverage   Coverage
 	Containers []ContainerImage
 	Gaps       []Gap
-	// Live is nil for imported snapshots.
+	// Live describes a capture; setting it does not establish live provenance.
+	// LoadSnapshotFile leaves it nil.
 	Live *LiveMetadata `json:",omitempty"`
+	// Capture optionally documents a reporter-asserted import scope.
+	// LoadSnapshotFile leaves it nil: the reviewed AICR workload-images format
+	// does not record capture scope. A reviewed import scope input is deferred.
+	Capture *CaptureMetadata `json:",omitempty"`
 }
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
@@ -586,38 +594,15 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	return row, nil
 }
 
-// observedImageDigest is a local copy of the unexported function of the same
-// name in AICR's pkg/collector/k8s/workload_image.go at commit 0864b54b73af
-// (the commit that produced testdata/aicr-collector-snapshot.yaml): strip a
-// known runtime scheme, then accept a bare digest or the digest after "@" in
-// name@digest. Whoever refreshes that fixture from a newer AICR commit must
-// re-check this copy against the collector.
+// observedImageDigest preserves the importer's historic fact checks, including
+// checking an optional reported digest against a bare local config ID.
 func observedImageDigest(raw string) string {
-	value := raw
-	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
-		switch scheme {
-		case "containerd", "cri-o", "docker", "docker-pullable":
-			value = rest
-		default:
-			return ""
-		}
+	p := conformance.ParseRuntimeImageID(raw)
+	if p.LocalConfigID != "" {
+		return p.LocalConfigID
 	}
-	if parsed, err := digest.Parse(value); err == nil {
-		return parsed.String()
-	}
-	parsed, err := reference.Parse(value)
-	if err != nil {
-		return ""
-	}
-	if digested, ok := parsed.(reference.Digested); ok {
-		return digested.Digest().String()
-	}
-	return ""
+	return p.Digest
 }
-
-// isBareImageID reports whether the runtime image ID, after an optional known
-// scheme, is only a digest. The runtime reports that form for an image with no
-// registry digest, and the value is its local (config) ID.
 func isBareImageID(raw string) bool {
 	value := raw
 	if _, rest, ok := strings.Cut(raw, "://"); ok {

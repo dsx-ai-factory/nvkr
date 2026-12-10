@@ -83,12 +83,24 @@ exportFiles:
   nvke-install-schema: {source: nvke-install, path: install/export/schema.json}
 ```
 
+The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
+
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
 The spec names the schema pin; the root Definition selects the spec:
 
 ```yaml
 exports: [{name: nvke-install, spec: {pin: nvke-install-spec}}]
 ```
+
+Export `push` defaults on only for GitHub production publication with cosign keyless signing to
+`ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
+Other execution or registry routes default off and refuse an explicit `push: true` with
+`NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
+The platform-token profile requires `<repositoryPrefix>/exports/<name>` to be created and linked to the
+repository in advance, and kept private unless public packages are allowed. A publishing Definition cannot
+name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
+path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
+can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
 
 To update the files on their own cadence, declare a separate source for the same repository. Release export
 is proposed under [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-release-export.md) and has not been exercised by a real Run.
@@ -527,8 +539,8 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.24.0`,
-`.ModuleTag` is `v0.24.0`; `.Version` is `0.24.0`.
+These are build inputs, not labels added after the build. For the pinned tag `v0.24.1`,
+`.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

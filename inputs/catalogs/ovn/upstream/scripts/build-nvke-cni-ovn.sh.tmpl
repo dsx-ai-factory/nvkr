@@ -14,7 +14,6 @@ grep -Fqx "version: $stream" "$charts/etc/dgx/ovn-kubernetes/Chart.yaml"
 # Embedded chart selects the exact source-built OCI archive name.
 # The standalone Helm artifact instead binds this image by digest.
 cat >"$charts/etc/dgx/ovn-kubernetes/values-nke.yaml" <<EOF
-skipCallToK8s: true
 global:
   enableOvnKubeIdentity: false
   image:

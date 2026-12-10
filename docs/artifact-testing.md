@@ -44,8 +44,8 @@ acquisition:             # optional dependency preparation
 command: [make, --no-print-directory, test-artifact, ...]
 environment:             # literals or ${inputs.<role>.path|version}
   GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
-  NVKECTL: ${inputs.executable.path}
-  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+  NVKECTL_ARTIFACT: ${inputs.executable.path}
+  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}
 results:                 # optional result interpreter
   interpreter: go-test-json/v1
   goTestJSON:            # settings of go-test-json/v1 only

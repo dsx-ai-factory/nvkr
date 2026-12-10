@@ -30,6 +30,7 @@ FROM ubuntu@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef
 ARG TARGETARCH
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=scanner /tmp/syft /usr/local/bin/syft
+# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
 RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
     case "${TARGETARCH}" in \
       amd64) qemu_package=qemu-system-x86 ;; \
@@ -47,8 +48,9 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
       'Components: main universe' \
       'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
       > /etc/apt/sources.list.d/ubuntu.sources; \
-    apt-get update; \
-    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
+    apt_get update --error-on=any; \
+    apt_get install --yes --no-install-recommends \
       guestfs-tools=1.52.0-2ubuntu5 \
       guestfish=1:1.52.0-5ubuntu3 \
       libguestfs0t64=1:1.52.0-5ubuntu3 \

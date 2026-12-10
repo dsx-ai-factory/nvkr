@@ -154,6 +154,14 @@ func TestDecodeSpecHeaderAndOutputs(t *testing.T) {
 	if got := strings.Join(multi.Outputs(), ","); got != "alpha,zeta" {
 		t.Fatalf("outputs = %q", got)
 	}
+	if got := strings.Join(multi.OCIOutputs(), ","); got != "alpha,zeta" {
+		t.Fatalf("OCI outputs = %q", got)
+	}
+	selected := multi.OCIOutputs()
+	selected[0] = "mutated"
+	if multi.OCIOutputs()[0] != "alpha" {
+		t.Fatal("OCI output projection aliases private state")
+	}
 	file, err := DecodeSpec([]byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: t\nschema: {file: s.json, sha256: " + digestOf("a") + "}\noutput: {format: yaml}\ntemplate: {a: b}\n"))
 	if err != nil || file.Schema != (SchemaRef{File: "s.json", SHA256: digestOf("a")}) {
 		t.Fatalf("file form: %+v %v", file, err)
@@ -520,6 +528,13 @@ func TestCompileSchema(t *testing.T) {
 		code   e.Code
 	}{
 		{"valid", head + `"type":"object"}`, "", ""},
+		{"large integer", head + `"maximum":18446744073709551616}`, "", ""},
+		{"precise decimal", head + `"const":0.10000000000000000001}`, "", ""},
+		{"large exponent", head + `"const":1e400}`, "", ""},
+		{"trailing comma", head + `"type":"object",}`, "", e.CodeInvalidCatalog},
+		{"comment", head + `"type":"object" # comment` + "\n}", "", e.CodeInvalidCatalog},
+		{"octal spelling", head + `"maxLength":017}`, "", e.CodeInvalidCatalog},
+		{"BOM", "\xef\xbb\xbf" + head + `"type":"object"}`, "", e.CodeInvalidCatalog},
 		{"internal ref", head + `"$defs":{"d":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/d"}}}`, "", ""},
 		{"property named ref", head + `"properties":{"$ref":{"type":"string"}}}`, "", ""},
 		{"const instance ref", head + `"const":{"$ref":"release"}}`, "", ""},

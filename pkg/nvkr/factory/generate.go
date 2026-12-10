@@ -69,6 +69,9 @@ func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, e
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return nil, err
 	}
+	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
+		return nil, err
+	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return nil, err
 	}
@@ -109,6 +112,9 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return err
 	}
+	if err := admitReleaseExports(plan, engine); err != nil {
+		return err
+	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return err
 	}
@@ -139,6 +145,17 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 // The one exception is a top-level diagnostic check that selected a projection
 // adapter through WithProjectionAdapter; no generated command can select one.
 func Generate(ctx context.Context, plan *Plan, engine, root string, check bool) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
+			return "", err
+		}
+		if err := ValidateGitLabPlan(ctx, plan); err != nil {
+			return "", err
+		}
+		if err := AdmitGitLabRoot(ctx, plan, root); err != nil {
+			return "", err
+		}
+	}
 	if check && !ProjectionAdapterSelected(ctx) {
 		if err := CheckGenerated(ctx, plan, engine, root); err != nil {
 			return "", err

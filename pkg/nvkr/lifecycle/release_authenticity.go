@@ -37,10 +37,11 @@ type AuthenticatedRelease struct {
 }
 
 type authenticatedReleaseState struct {
-	mu           sync.RWMutex
-	valid        bool
-	description  AuthenticityDescription
-	invocationID string
+	mu                  sync.RWMutex
+	valid               bool
+	description         AuthenticityDescription
+	invocationID        string
+	chartArchiveDigests map[string]string
 }
 
 func (authenticated *AuthenticatedRelease) Description() (AuthenticityDescription, error) {
@@ -68,6 +69,7 @@ func (authenticated *AuthenticatedRelease) Close() error {
 	state.valid = false
 	state.description = AuthenticityDescription{}
 	state.invocationID = ""
+	state.chartArchiveDigests = nil
 	return nil
 }
 
@@ -143,7 +145,13 @@ func (consumer *Consumer) Authenticate(ctx context.Context, reference string, po
 	if err := authenticityContext(ctx); err != nil {
 		return nil, err
 	}
-	return &AuthenticatedRelease{state: &authenticatedReleaseState{valid: true, invocationID: metadata.Metadata.InvocationID, description: AuthenticityDescription{
+	chartArchiveDigests := map[string]string{}
+	for _, output := range metadata.Outputs {
+		if output.ChartArchiveDigest != "" {
+			chartArchiveDigests[output.Name] = output.ChartArchiveDigest
+		}
+	}
+	return &AuthenticatedRelease{state: &authenticatedReleaseState{valid: true, invocationID: metadata.Metadata.InvocationID, chartArchiveDigests: chartArchiveDigests, description: AuthenticityDescription{
 		SchemaVersion: AuthenticitySchemaVersion, Subject: reference, Lane: policy.Lane, Scope: policy.Scope,
 		Artifacts: cloneArtifacts(artifacts), ContentSubject: metadata.Metadata.ContentSubject, PolicyDigest: policyDigest,
 		PayloadIntegrityVerified: false,

@@ -86,8 +86,8 @@ acquisition:
   command: [go, mod, download]
 command: [make, --no-print-directory, test-artifact, GO=go, "GO_TEST_FLAGS=-count=1 -timeout=15m -json"]
 environment:
-  NVKECTL: "${inputs.executable.path}"
-  NVKECTL_EXPECTED_VERSION: "${inputs.executable.version}"
+  NVKECTL_ARTIFACT: "${inputs.executable.path}"
+  NVKECTL_ARTIFACT_VERSION: "${inputs.executable.version}"
 results: {interpreter: go-test-json/v1, goTestJSON: {requiredPackages: [command-line-arguments]}}
 requires: {platforms: [linux/amd64, linux/arm64], capabilities: [docker]}
 timeout: 30m

@@ -45,9 +45,10 @@ type Spec struct {
 	Name   string
 	Schema SchemaRef
 
-	schema   SchemaRef
-	template *yaml.Node
-	outputs  []string
+	schema     SchemaRef
+	template   *yaml.Node
+	outputs    []string
+	ociOutputs []string
 }
 
 // Outputs returns the sorted unique output names read by $from.
@@ -101,16 +102,23 @@ func DecodeSpec(raw []byte) (*Spec, error) {
 		return nil, err
 	}
 	spec := &Spec{Name: name, Schema: schema, schema: schema, template: fields["template"]}
-	names := make(map[string]bool)
-	if err := validateTemplate(spec.template, false, names); err != nil {
+	names, locations := make(map[string]bool), make(map[string]bool)
+	if err := validateTemplate(spec.template, false, names, locations); err != nil {
 		return nil, err
 	}
 	for name := range names {
 		spec.outputs = append(spec.outputs, name)
 	}
 	sort.Strings(spec.outputs)
+	for name := range locations {
+		spec.ociOutputs = append(spec.ociOutputs, name)
+	}
+	sort.Strings(spec.ociOutputs)
 	return spec, nil
 }
+
+// OCIOutputs returns the sorted outputs whose publication locations are read.
+func (spec *Spec) OCIOutputs() []string { return append([]string(nil), spec.ociOutputs...) }
 
 // exactKeys requires node to be a mapping holding exactly the named keys, each once.
 func exactKeys(node *yaml.Node, label string, keys ...string) (map[string]*yaml.Node, error) {

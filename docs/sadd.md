@@ -141,13 +141,21 @@ Nothing is implemented.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
-proposes an `observation` owner using AICR Go APIs and sharing NVKR's OCI identity rules. These
-remain unsigned descriptive diagnostics with explicit access and coverage limits. No standalone collector,
-test execution, signed runtime report or qualification capability is implemented.
-The proposed, not implemented comparison consumes a lifecycle-authenticated Release baseline and freezes
+defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
+proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
+explicit access and coverage limits. No standalone command, test execution, signed runtime report or
+qualification capability is implemented.
+The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
 requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
 installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
 private descriptive text or JSON; neither it nor the comparison is a release gate.
+Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
+absence. All imports remain unverified for target identity and cannot establish an overall match, even
+with caller-supplied scope, UID or live metadata. Only the live collector issues in-process provenance;
+serialization does not preserve it. Confirmed artifact mismatches remain visible. Placement counts use
+distinct Pod UIDs rather than container rows. A complete live capture with only non-applicable outputs
+and no expected UID reports explicitly non-applicable overall. Comparison acceptance is pending.
+An import scope input remains a proposed ADR-29 follow-up.
 
 ## Assumptions {#assumptions}
 
@@ -489,6 +497,9 @@ and cannot restore a live verification capability. Artifact-publication verifica
 and policy checks; authenticity applies signature/evidence policy to the metadata closure. Acquisition uses
 at most 16 member workers and an expendable root-digest-keyed cache that re-verifies blob hashes, sizes and
 closure before reuse. Cache contents never restore policy or signature acceptance.
+Standalone inventories carry their preserved file digest in the JSON manifest. Metadata inspection checks
+that binding against the producer subject; full payload inspection recomputes it from the exact archive.
+Missing bindings fail metadata-only admission, so public CI controls never need the archive bytes.
 [Release navigation](release-navigation.md) documents the registry and local entry points and
 their validation scope.
 
@@ -613,7 +624,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it. Rendering, local previews, canonical statements, a private signing call and local-file verify are implemented; hosted signing, push and discovery remain deferred | Contract tests and opt-in cosign interoperation tests exist; acceptance still needs one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned templates produce schema-checked files from a verified Release. Offline previews read an unverified Release description and produce unverified output. Rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
 
 ## Current support boundary
 

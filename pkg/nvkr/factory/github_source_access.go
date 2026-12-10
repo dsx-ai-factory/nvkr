@@ -58,7 +58,7 @@ func githubSourceEnvironment(plan *Plan, node Node) map[string]string {
 }
 
 // Catalog revalidation reads pinned Git trees again. Scope these credentials to
-// the two steps that recompile authored inputs, including overlay catalogs.
+// the steps that recompile authored inputs, including overlay catalogs.
 func githubCatalogSourceEnvironment(plan *Plan) map[string]string {
 	repos := map[string]bool{}
 	for repository := range plan.catalogPinSetRepositories() {
@@ -108,11 +108,19 @@ func writeCatalogValidationStep(out *bytes.Buffer, plan *Plan, name, id, command
 		fmt.Fprintf(out, "          %s: %s\n", key, yamlSingle(env[key]))
 	}
 	fmt.Fprintln(out, "        run: |")
-	fmt.Fprintln(out, "          set -eu")
+	for _, line := range strings.Split(githubCatalogSourceCommand(env, command), "\n") {
+		fmt.Fprintln(out, "          "+line)
+	}
+}
+
+func githubCatalogSourceCommand(env map[string]string, command string) string {
+	var out strings.Builder
+	fmt.Fprintln(&out, "set -eu")
 	for _, key := range sortedKeys(env) {
 		if strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") {
-			fmt.Fprintln(out, "          "+strings.ReplaceAll(requireSourceToken, sourceTokenEnv, key))
+			fmt.Fprintln(&out, strings.ReplaceAll(requireSourceToken, sourceTokenEnv, key))
 		}
 	}
-	fmt.Fprintln(out, "          "+command)
+	out.WriteString(command)
+	return out.String()
 }

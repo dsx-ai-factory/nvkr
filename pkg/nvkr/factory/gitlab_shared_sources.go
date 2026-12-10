@@ -7,16 +7,20 @@ import (
 	"slices"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func gitlabSourceSeeds(plan *Plan) (map[string]Node, error) {
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, err
 	}
 	return sourceSeeds(plan, ordered, func(node Node) (string, error) {
 		return gitlabNodePlatform(plan, node)
+	}, func(instruction ir.Node) bool {
+		access, exists := plan.Environment.SourceAccess[instruction.Repo]
+		return !exists || access.CredentialRef == ""
 	})
 }
 

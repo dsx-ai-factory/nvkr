@@ -217,9 +217,10 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-The implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+For source instructions without source preparation, the implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
 repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
-platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+platform, using the GitHub shared source seed keys. Instructions with source preparation, including pinned-submodule
+preparation, fetch independently and are outside this sharing scope. Each owner keeps its own admission. The fetch owner publishes
 the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
 bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
 against the Plan before use.
@@ -1482,7 +1483,10 @@ Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed 
 preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
 submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
 verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
-retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata,
+including when the seed owner's own build consumes the carrier. Objects-only metadata is copied into a
+private Git database and authenticated against the build's commit and tree before checking descriptor
+correspondence and closure bytes. The build rehashes its private snapshot; the shared seed is not changed.
 Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
@@ -1652,9 +1656,12 @@ utility-job budget does not apply. This bound is not evidence of successful host
 Expired carriers require a complete new Run. Object-store copies use immutable content keys and original
 proofs under ADR-20; a new Run does not overwrite an earlier copy or imply its removal. Signed development uses
 per-attempt registry namespaces and the same authenticated earlier-attempt reuse as production.
-Apart from the qualification outcome, which is the record itself, these retention periods govern provider
-locator records. Private carrier blobs have no automatic expiry
-in this implementation; registry retention must be managed separately, without removing active Run inputs.
+Apart from the qualification outcome and ADR-33 signed exports, which are the records themselves, these
+retention periods govern provider locator records. Signed exports retain the file and Sigstore bundle for
+seven days for every admitted credential profile. They may name private export and output packages; anyone
+who can read a public repository can download these files during retention. Templates must not contain
+secrets, and package-reference visibility must be reviewed before dispatch. Private carrier blobs have no
+automatic expiry in this implementation; registry retention must be managed separately, without removing active Run inputs.
 ADR-20 owns the separate default-branch registry cleanup protocol. Actual dispatch, credential/pool
 isolation, provider expiry and remote deletion require external evidence.
 
@@ -2177,6 +2184,25 @@ artifact/evidence acceptance gates remain unchanged. Generated worker membership
 match deterministic regeneration exactly before the existing flat semantic validator admits the logical graph.
 Lowering refuses any worker or worker caller that declares `id-token`, and maintained-bundle contracts
 require every committed producer's OIDC jobs to remain in the entry workflow named by its signer policy.
+
+#### Proposed: release export jobs
+
+ADR-33's generated export signer runs after successful lifecycle finalization in `nvkr-release`,
+with job-scoped OIDC and registry reads on the signing step. Platform-token exports use `packages: read` there;
+a separate protected push job has `packages: write` and no OIDC. Only its push step receives the writer.
+The signer exports the exact uploaded artifact ID as a job output. A push-only retry consumes that retained
+output from the successful signer; a signing retry supplies its new artifact ID. This public two-file
+transfer exemption does not change runtime Plan input admission or finalizer completeness.
+Scoped production exports use `NVKR_REGISTRY_READ` only on verification/signing and
+`NVKR_REGISTRY_WRITE` only on an optional final push step in the same job, with no `packages` grant.
+Anonymous exports receive neither registry credentials nor a `packages` grant. Checkout does not persist
+credentials; bootstrap and cosign acquisition receive no registry writer. Each job retains runner admission,
+a bounded timeout and dispatch guard; export jobs require successful lifecycle finalization. Complete Run
+record uploads and any enabled qualification handoff upload precede export reference exposure in the finalizer.
+Development and build-only GitHub Plans retain export captures without these jobs. Keyed, unsigned and
+local-publication publishing routes and GitLab/Tekton exports remain unsupported. Generation admits the
+route before fetching exports and applies the same rule in check mode.
+These generated export jobs are contract-tested under the proposed ADR-33 scope, not externally exercised.
 
 #### Local publication profile
 

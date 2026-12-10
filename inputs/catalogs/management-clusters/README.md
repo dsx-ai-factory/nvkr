@@ -126,7 +126,7 @@ registry.k8s.io. Its generated values bypass the copies published by the NVKR
 Release; inventory bindings do not relocate NKTP repositories. Operators must
 provide pull access to those upstream registries.
 
-Controller chart 0.24.0 has a catalog source patch exposing `tests.enabled`.
+Controller chart 0.24.1 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
 Other users of the patched chart retain its default test behavior. The controller's
 three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
@@ -140,7 +140,7 @@ with credential references and inventory-filled image fields. They target chart
 versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
 
 Controller API authentication is enforced (`apiAuth.enabled: true`,
-`permissive: false`). Controller 0.24.0 embeds authentication in the mounted
+`permissive: false`). Controller 0.24.1 embeds authentication in the mounted
 `nvke-controller-config` settings file; the separate `nvke-auth-config` and
 `AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
 `controller:apiAuth.config` with their accepted audiences, issuers and JWKS

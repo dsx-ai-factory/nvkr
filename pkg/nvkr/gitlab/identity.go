@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -35,6 +36,7 @@ var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type Config struct {
 	APIURL                 string
 	ProjectID              uint64
+	CIConfigPath           string
 	JobToken               string
 	ReadCredential         string
 	ReadCredentialKind     string
@@ -73,6 +75,7 @@ type Client struct {
 	cancel                             context.CancelFunc
 	base                               *url.URL
 	project                            uint64
+	ciConfigPath                       string
 	jobToken, readCredential, readKind string
 	http                               *http.Client
 	waitRetry                          func(context.Context, time.Duration) error
@@ -160,6 +163,9 @@ func newWithHTTPClient(ctx context.Context, c Config, testClient *http.Client) (
 	if c.JobToken == "" || c.ReadCredential == "" || (c.ReadCredentialKind != "job-token" && c.ReadCredentialKind != "private-token") || strings.ContainsAny(c.JobToken+c.ReadCredential, "\r\n") {
 		return nil, e.New(e.CodeUsage, "GitLab API requires explicit scoped credentials")
 	}
+	if err := definition.ValidateGitLabCIConfigPath(c.CIConfigPath); err != nil {
+		return nil, err
+	}
 	// Do not inherit http.DefaultTransport: it is a mutable package global and
 	// cannot serve as an authority boundary for provider responses.
 	transport, err := NewTransport(ctx, c.CertificateAuthority)
@@ -176,7 +182,7 @@ func newWithHTTPClient(ctx context.Context, c Config, testClient *http.Client) (
 		h.Timeout = 30 * time.Second
 	}
 	lifetime, cancel := context.WithCancel(ctx)
-	return &Client{base: u, project: c.ProjectID, jobToken: c.JobToken, readCredential: c.ReadCredential, readKind: c.ReadCredentialKind, requireProtectedBranch: c.RequireProtectedBranch, diskOutputs: c.DiskOutputs, http: h, lifetime: lifetime, cancel: cancel}, nil
+	return &Client{base: u, project: c.ProjectID, ciConfigPath: c.CIConfigPath, jobToken: c.JobToken, readCredential: c.ReadCredential, readKind: c.ReadCredentialKind, requireProtectedBranch: c.RequireProtectedBranch, diskOutputs: c.DiskOutputs, http: h, lifetime: lifetime, cancel: cancel}, nil
 }
 
 // Close revokes the client, cancels and joins active lookups, and closes its
@@ -349,8 +355,15 @@ func (c *Client) Current(ctx context.Context, id Identity, expectedJobNames []st
 		return nil, e.New(e.CodeVerifyFailed, "GitLab project config path is missing or foreign")
 	}
 	var configPath *string
-	if json.Unmarshal(project.CIConfigPath, &configPath) != nil || (configPath != nil && *configPath != "" && *configPath != ".gitlab-ci.yml") {
+	if json.Unmarshal(project.CIConfigPath, &configPath) != nil {
 		return nil, e.New(e.CodeVerifyFailed, "GitLab project config path is unsupported")
+	}
+	if c.ciConfigPath == "" || c.ciConfigPath == ".gitlab-ci.yml" {
+		if configPath != nil && *configPath != "" && *configPath != ".gitlab-ci.yml" {
+			return nil, e.New(e.CodeVerifyFailed, "GitLab project config path does not match the selected root")
+		}
+	} else if configPath == nil || *configPath != c.ciConfigPath {
+		return nil, e.New(e.CodeVerifyFailed, "GitLab project config path does not match the selected root")
 	}
 	var pipeline struct {
 		ID        uint64 `json:"id"`

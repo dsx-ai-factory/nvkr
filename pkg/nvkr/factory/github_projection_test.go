@@ -75,8 +75,11 @@ func TestGitHubSchedulingProjectionRejectsInvalidGraphWithoutPartialOutput(t *te
 		t.Run(test.name, func(t *testing.T) {
 			plan := githubSchedulingFixture()
 			test.mutate(plan)
-			ordered, keys, err := githubSchedulingProjection(plan)
+			ordered, keys, err := sourceSchedulingProjection(plan)
 			assertFactoryErrorCode(t, err, test.code)
+			if strings.Contains(err.Error(), "GitHub") {
+				t.Fatalf("shared projection names a provider: %v", err)
+			}
 			if !strings.Contains(err.Error(), test.diagnostic) {
 				t.Fatalf("projection reached the wrong guard: %v", err)
 			}
@@ -89,6 +92,14 @@ func TestGitHubSchedulingProjectionRejectsInvalidGraphWithoutPartialOutput(t *te
 				t.Fatalf("rejected projection emitted stages or provider jobs: %v / %v", stages, jobs)
 			}
 		})
+	}
+}
+
+func TestSourceSchedulingProjectionRequiresPlan(t *testing.T) {
+	ordered, keys, err := sourceSchedulingProjection(nil)
+	assertFactoryErrorCode(t, err, e.CodeUsage)
+	if strings.Contains(err.Error(), "GitHub") || ordered != nil || keys != nil {
+		t.Fatalf("shared projection returned provider-specific error or partial output: %v / %v / %v", ordered, keys, err)
 	}
 }
 
@@ -105,7 +116,7 @@ func TestGitHubStagesRejectProviderJobIDCollisionsWithoutPartialOutput(t *testin
 			for _, id := range test.ids {
 				plan.Graph.Nodes = append(plan.Graph.Nodes, Node{ID: id, Kind: NodeBuild})
 			}
-			ordered, keys, err := githubSchedulingProjection(plan)
+			ordered, keys, err := sourceSchedulingProjection(plan)
 			if err != nil || len(ordered) != len(test.ids) || len(keys) != len(test.ids) {
 				t.Fatalf("fixture must pass scheduling-key admission before provider normalization: %v", err)
 			}

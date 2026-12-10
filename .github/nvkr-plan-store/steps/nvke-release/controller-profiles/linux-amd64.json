@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:c5e09014c26807b1d3998038cc89472de5ceb027bd535080782acf43d4c7d847",
-  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
+  "buildDigest": "sha256:4dd604ddb276ff41557989b7c03bac76cdcfa5cfc981cf0b90d5638b0be172bb",
+  "catalogDigest": "sha256:cd85f579abdd2899b651218542ed903e3197beee9d12ceec4ff4cef3621245f8",
   "components": [
     "nvke-nico-reference-profiles"
   ],
@@ -48,7 +48,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796088469"
+            "value": "1796408111"
           },
           {
             "name": "TZ",
@@ -58,29 +58,29 @@
         "id": "build-nvke-nico-reference-profiles",
         "kind": "build",
         "needs": [
-          "fetch-source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a"
+          "fetch-source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "sourceCommit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
-        "sourceDest": "source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
+        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "sourceDest": "source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
         "sourceReadOnly": true,
-        "sourceTreeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
+        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
         "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
-        "version": "0.24.0",
+        "version": "0.24.1",
         "workdir": "/src",
         "writeDir": "bin"
       },
       {
-        "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
-        "dest": "source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
-        "id": "fetch-source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
+        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "dest": "source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
+        "id": "fetch-source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
-        "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
+        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
         "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
@@ -109,7 +109,7 @@
         }
       ],
       "builderType": "buildkit-rootless",
-      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -117,10 +117,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796088469,
-      "tag": "v0.24.0",
+      "sourceDateEpoch": 1796408111,
+      "tag": "v0.24.1",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
+      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
       "writeDir": "bin"
     }
   ]

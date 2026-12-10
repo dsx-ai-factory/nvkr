@@ -354,9 +354,12 @@ func TestGitLabNodeExportReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
+			writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
+			if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
 				t.Fatal(err)
 			}
+			// Replay remains a data contract; GitLab export workflow generation is refused.
+			writeSnapshotFixtureDocument(t, root, GitLabPlanPath, plan)
 			plan, err = LoadPlanContext(t.Context(), filepath.Join(root, GitLabPlanPath))
 			if err != nil {
 				t.Fatal(err)
@@ -862,7 +865,7 @@ func TestExportProgressReusesCommittedCaptures(t *testing.T) {
 	for _, captured := range []bool{false, true} {
 		for _, state := range []string{"unchanged", "changed lock", "missing Plan", "no exports"} {
 			t.Run(fmt.Sprintf("captured=%t/%s", captured, state), func(t *testing.T) {
-				root, plan, _ := exportFactoryFixture(t)
+				root, plan := publishingExportFixture(t)
 				plan.GeneratorVersion = "test (deadbeef)"
 				if state == "no exports" {
 					plan.Definition.Exports, plan.Exports = nil, nil
@@ -935,9 +938,12 @@ func TestExportProgressReusesEngineBundle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Generate(t.Context(), plan, engine, root, false); err != nil {
+				writeSnapshotFixtureFile(t, root, authored.GitLabDefaultCIConfigPath, []byte(gitlabTestSingleRoot))
+				if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
 					t.Fatal(err)
 				}
+				// Persist only captures for this compiler/progress replay contract.
+				writeSnapshotFixtureDocument(t, root, GitLabPlanPath, plan)
 				var monitor *progress.Monitor
 				if captured {
 					t.Chdir(t.TempDir())

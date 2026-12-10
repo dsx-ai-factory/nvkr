@@ -122,7 +122,9 @@ ARG ORAS_VERSION
 ARG ORAS_ARCHIVE_SHA256
 ARG ORAS_BINARY_SHA256
 
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
+# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
+    printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
     && printf '%s\n' \
@@ -132,8 +134,8 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 printf '%s\n' 'Acquire::http
       'Components: main universe' \
       'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
       >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && apt_get update --error-on=any \
+    && apt_get install --yes --no-install-recommends \
         ca-certificates gzip tar unzip \
     && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca
 
@@ -204,7 +206,9 @@ ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
 ARG QEMU_PLUGIN_VERSION
 COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# APT does not retry an HTTP 5xx from the snapshot service; apt_get retries the whole command, as dist/images/nvkr-apt-get does.
 RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
 	case "${TARGETARCH}" in \
 	  amd64|arm64) ;; \
 	  *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
@@ -219,8 +223,8 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
       'Components: main universe' \
       'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
       >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && apt_get update --error-on=any \
+    && apt_get install --yes --no-install-recommends \
         bash \
         ca-certificates \
         cloud-image-utils \
