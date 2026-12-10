@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:756e5cccec93abf24bac7138417348a801f964ea4a89768608c5f031bf5a608d",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "csi-node-driver-registrar-image"
   ],

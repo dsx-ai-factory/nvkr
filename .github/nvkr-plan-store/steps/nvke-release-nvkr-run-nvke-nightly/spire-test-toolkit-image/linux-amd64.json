@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:cf64c05a58db84656a02fa0fb87e1e86120d31c429b5f58ad3a4579f87e0124b",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-test-toolkit-image"
   ],

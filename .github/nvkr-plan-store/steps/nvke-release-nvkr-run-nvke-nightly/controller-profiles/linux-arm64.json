@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:858b53fddd9171de37876afc7d5019469cb94b39f0c174835ade4889ebaf9641",
-  "catalogDigest": "sha256:cd85f579abdd2899b651218542ed903e3197beee9d12ceec4ff4cef3621245f8",
   "components": [
     "nvke-nico-reference-profiles"
   ],
