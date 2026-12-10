@@ -32,15 +32,12 @@ func (writer layoutWriter) addBundleLayer(ctx context.Context, captures []captur
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
 	hash := sha256.New()
-	gzipWriter, err := gzip.NewWriterLevel(io.MultiWriter(tmp, hash), gzip.BestCompression)
+	gzipWriter, err := newBinaryLayerCompressor(io.MultiWriter(tmp, hash))
 	if err != nil {
 		_ = tmp.Close()
 		return Descriptor{}, err
 	}
-	gzipWriter.ModTime = time.Time{}
-	gzipWriter.OS = 255
 	tarWriter := tar.NewWriter(gzipWriter)
-	mtime := time.Unix(epoch, 0).UTC()
 	for _, capture := range captures {
 		if err := deliveryContext(ctx); err != nil {
 			_ = tarWriter.Close()
@@ -48,9 +45,7 @@ func (writer layoutWriter) addBundleLayer(ctx context.Context, captures []captur
 			_ = tmp.Close()
 			return Descriptor{}, err
 		}
-		header := &tar.Header{Name: "files/" + capture.input.Name, Mode: int64(capture.input.Mode),
-			Size: capture.file.Size(), ModTime: mtime, Uid: 0, Gid: 0,
-			Uname: "", Gname: "", Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+		header := binaryLayerHeader(capture, "files/", epoch)
 		if err := tarWriter.WriteHeader(header); err != nil {
 			_ = gzipWriter.Close()
 			_ = tmp.Close()
@@ -198,7 +193,7 @@ func walkBinaryLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading binary-bundle tar layer"))
 		}
 		entry, ok := want[header.Name]
-		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size != entry.Size || header.Mode != int64(entry.Mode) {
+		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size != entry.Size || header.Mode != int64(entry.Mode) || (prefix == "" && !plainImageHeader(header)) {
 			return e.New(e.CodeVerifyFailed, "binary-bundle tar contains an undeclared or mismatched entry %q", header.Name)
 		}
 		seen[header.Name] = true
@@ -241,4 +236,33 @@ func walkBinaryLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 		return classifyContext(ctx, e.New(e.CodeVerifyFailed, "binary-bundle layer contains trailing compressed data"))
 	}
 	return deliveryContext(ctx)
+}
+
+// Both binary formats use the same compression and regular-file metadata.
+// The format owner supplies the member prefix and output sink.
+func newBinaryLayerCompressor(out io.Writer) (*gzip.Writer, error) {
+	writer, err := gzip.NewWriterLevel(out, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	writer.ModTime = time.Time{}
+	writer.OS = 255
+	return writer, nil
+}
+
+func binaryLayerHeader(capture capturedBinary, prefix string, epoch int64) *tar.Header {
+	return &tar.Header{Name: prefix + capture.input.Name, Mode: int64(capture.input.Mode),
+		Size: capture.file.Size(), ModTime: time.Unix(epoch, 0).UTC(),
+		Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+}
+
+// Executable images admit only root ownership and path or large-time extensions
+// emitted by their encoder. Legacy bundles retain their existing grammar.
+func plainImageHeader(header *tar.Header) bool {
+	for key := range header.PAXRecords {
+		if key != "path" && !(key == "mtime" && header.ModTime.Unix() > 8589934591 && header.ModTime.Unix() <= 253402300799 && header.ModTime.Nanosecond() == 0) {
+			return false
+		}
+	}
+	return header.Uid == 0 && header.Gid == 0 && header.Uname == "" && header.Gname == ""
 }

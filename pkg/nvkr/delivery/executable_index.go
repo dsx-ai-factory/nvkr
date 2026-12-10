@@ -16,6 +16,9 @@ import (
 
 // ExecutableIndexChildInput names all files for one platform, distinguishing
 // selected executables from companions without inferring roles from permissions.
+// Files must be sorted by unique Name and carry an explicit nonzero mode;
+// unlike BuildBinaryBundle, this API does not sort or default modes.
+// Executables must be a sorted, unique subset of Files with an execute bit.
 type ExecutableIndexChildInput struct {
 	Platform    string
 	Files       []BinaryFileInput
@@ -231,7 +234,7 @@ func validateExecutableRecord(record BinaryBundle, executables []string, platfor
 	files := make(map[string]BinaryEntry, len(record.Entries))
 	var total int64
 	for _, entry := range record.Entries {
-		if entry.Name == "." || entry.Name == ".." || !utf8.ValidString(entry.Name) || !utf8.ValidString(entry.InstallPath) ||
+		if entry.Name == "." || entry.Name == ".." || strings.HasPrefix(entry.Name, ".wh.") || !utf8.ValidString(entry.Name) || !utf8.ValidString(entry.InstallPath) ||
 			entry.Size > maxDeliveryFileBytes-total {
 			return e.New(e.CodeVerifyFailed, "executable file record exceeds bounds or has an unsafe name")
 		}

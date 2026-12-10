@@ -64,7 +64,7 @@ Every field lives in exactly one tier:
   Each native child selects the same sorted, nonempty component set. Its projection contains only the sorted
   required platforms and each child's platform, native Build Digest and components. The pure identity
   function is implemented; executable-platform admission and lifecycle integration remain deferred.
-  File records, OCI bytes and identity annotations stay outside this projection.
+  File records, OCI bytes and annotations stay outside this projection.
 - A value **derived from a pin**, such as the source-date taken from the pinned commit's committer date, is a
   **deterministic input** and belongs in T1.
 - The **host wall clock, hostname, home directory, host timezone, and kernel** are observations. They are

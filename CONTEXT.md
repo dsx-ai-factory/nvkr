@@ -408,7 +408,8 @@ owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
 platform-set admission, compilation, held packaging, publication and consumption are implemented;
 qualification remains deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
-one executable also names its layer path; a multi-executable child relies on its signed file record.
+one executable also names its layer path; a multi-executable child names none. The signed file record lists
+every file. Consumers authenticate the executable selection in signed output metadata; file modes do not define it.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
