@@ -91,7 +91,7 @@ func assertMetadataSeed(t *testing.T, f *storageFixture, packageName string) {
 }
 
 func TestPlatformTokenSeedsEveryPackageKind(t *testing.T) {
-	for _, packageName := range []string{"source/output", "source/output-evidence", "source/releases", "source/ci-artifacts"} {
+	for _, packageName := range []string{"source/output", "source/output-evidence", "source/releases", "source/exports/manifest", "source/ci-artifacts"} {
 		for _, visibility := range []string{"private", "internal"} {
 			t.Run(packageName+"/"+visibility, func(t *testing.T) {
 				reads := 0
@@ -202,6 +202,10 @@ func TestPlatformTokenSeedRefusesUnsafeSourceBeforeWrite(t *testing.T) {
 					}
 					return p
 				}, func(string, int) (int, any) { return http.StatusNotFound, nil })
+				f.b.wait = func(context.Context, time.Duration) error {
+					t.Fatal("unsafe source must stop before seed confirmation waits")
+					return nil
+				}
 				assertCode(t, admitSeedFixture(t.Context(), t, f, packageName), e.CodeTrustPolicyMissing)
 				if f.transport.calls.Load() != 0 {
 					t.Fatal("unsafe source allowed a seed")

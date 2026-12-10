@@ -402,12 +402,14 @@ and checked for every output, evidence and release destination before payload wr
 package visibility. This opt-in is supported only for the GitHub platform-token GHCR profile;
 independent credentials continue to require private/internal packages.
 
-For a private/internal publishing repository, missing output, evidence, release and
+For a private/internal publishing repository, missing output, evidence, release, export and
 `githubCarrier: platform-token-v1` carrier packages no longer need manual initialization. The carrier
 also supports this setup without publication. The workflow token needs permission to create packages;
 organization policy may deny that operation.
 
-NVKR authenticates the private/internal source and checks all destinations before writing any seed.
+NVKR authenticates the private/internal source. Each admission call checks its complete package set
+before seeding. The publisher admits the release target separately first, so its metadata seed may
+precede inspection of output and evidence destinations.
 It pushes the existing empty-image seed at `privacy-probe-v1`, containing fixed metadata with no payload
 layers, source labels or Run data. GitHub documents that a
 [first workflow push creates a private package and automatically links the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images).
@@ -419,8 +421,10 @@ Only API absence is retried after seeding, at most six checks with waits of 2, 4
 Confirmation never repeats the seed or uploads payloads.
 
 This ordering permits only fixed seed metadata before visibility is known. Product bytes wait for
-API confirmation. NVKR cannot lock future GitHub visibility changes. Newly seeded packages and the
-carrier always refuse public visibility, regardless of `publication.allowPublicPackages`.
+API confirmation. NVKR cannot lock future GitHub visibility changes. During the admission call that
+seeds a destination, public visibility is refused even with `publication.allowPublicPackages`.
+Later admissions treat that package as existing and apply the configured visibility policy.
+The carrier always refuses public visibility.
 
 Private/internal repositories may keep workflow-created package settings. Repository administrators
 become package administrators through inherited access; the publishing repository also receives

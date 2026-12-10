@@ -3,6 +3,8 @@
 - **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
+- **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
+  workflow-created package administration under §6.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -949,9 +951,11 @@ of independent package principals or deletion isolation.
 GitHub's public package APIs expose neither inheritance nor Actions roles; NVKR does not verify or change
 them, demand an attestation, or probe deletion/restoration. Creation and metadata access must succeed.
 
-Before any seed, NVKR authenticates a private/internal publishing repository and checks the entire
-destination set. It writes only the existing fixed empty-image seed, without filesystem layers, source
-labels, Run data or product bytes. It then reads the Packages API and requires the exact package
+Before any seed, NVKR authenticates a private/internal publishing repository. Each admission call checks
+its complete package set before seeding. The publisher admits the release target separately first,
+so its metadata seed may precede inspection of output and evidence destinations. It writes only the
+existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
+It then reads the Packages API and requires the exact package
 name/type/owner, private/internal visibility and a private/internal linked repository matching the
 publishing repository's ID and full name. It reauthenticates the source during confirmation and final
 admission. Missing or unsafe linkage, public or unknown visibility, inaccessible metadata and exhausted
@@ -961,11 +965,13 @@ payload writes; downloads only admit existing packages. No seed or payload write
 Public publishing repositories cannot use automatic seeding. Their existing destination behavior and
 explicit public-package opt-in remain unchanged, with human initialization and linkage before dispatch.
 For those repositories, operators still disable inherited access and grant **Write**, not **Admin**, under
-**Manage Actions access**; NVKR does not verify those settings. Newly seeded packages and carriers refuse
-public visibility even with the destination public opt-in. Existing unsuitable packages require operator
-correction; they are never rewritten by initialization. The
+**Manage Actions access**; NVKR does not verify those settings. The admission call that seeds a destination
+requires private/internal visibility at confirmation and final revalidation, even with the public opt-in.
+Later admission calls treat that package as existing and apply the existing visibility policy. Carriers
+always refuse public visibility. Existing unsuitable packages require operator correction; they are
+never rewritten by initialization. The
 [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup) describes both cases.
-Contract tests cover seeding output, evidence, release and carrier packages, delayed confirmation,
+Contract tests cover seeding output, evidence, release, export and carrier packages, delayed confirmation,
 unsafe metadata, cancellation and final revalidation. They do not establish hosted GHCR acceptance;
 this seed path has no recorded external proof Run.
 

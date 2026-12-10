@@ -255,18 +255,21 @@ only to the export repository and admits it before the push the same way it admi
 destination under ADR-20 (`cistore.AdmitPublication`). GHCR admission also needs the workflow token, which
 the push step receives. Each credential profile behaves differently.
 
-- Platform token: when a root export's effective `push` is on, it needs the
-  `<repositoryPrefix>/exports/<name>` package created in advance. Signing and verification stay in the
-  export job with `packages: read`. A separate push job depends on that job succeeding, downloads the artifact
+- Platform token: when a root export's effective `push` is on,
+  `<repositoryPrefix>/exports/<name>` follows
+  [ADR-20's destination package admission](0020-artifact-publication-and-target-configuration.md#adopter-default-and-independent-credentials),
+  including metadata-only initialization for private/internal publishing repositories and exact repository
+  linkage. Signing and verification stay in the export job with `packages: read`. A separate push job depends
+  on that job succeeding, downloads the artifact
   selected by the successful signer job's exact exported artifact ID, and gets `packages: write` without OIDC minting permission.
   Both jobs retain the protected `nvkr-release` environment, runner admission and bounded timeout.
   Only the push step receives the writer credential; bootstrap and download steps receive no explicit writer.
   GitHub retains successful jobs' outputs during failed-job retries, so a push-only retry downloads the
   original artifact even when its own attempt has advanced. A fresh signing job exports its new upload ID.
   Missing or expired artifacts fail the download; no latest-artifact search or cross-Run fallback is used.
-  The Environment owner creates it, links it to the repository and keeps it private unless
-  `allowPublicPackages` is set. NVKR refuses a missing export package, so the push job fails if
-  it was not created. Set `push: false` to opt out.
+  The admission call that seeds the package requires private/internal visibility before payload writes.
+  Existing packages retain the `allowPublicPackages` policy; public publishing repositories still need
+  operator initialization and linkage before dispatch. Set `push: false` to opt out.
 - Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
   permission. The push step runs after the artifact upload in the signing job, so retrying that job after a
   push failure signs again. NVKR creates a missing export package as private.
