@@ -129,7 +129,7 @@ func admitLocalPinnedToolsFor(plan *Plan, selection *localNativeSelection) error
 			continue
 		}
 		if tool.Format == "oci" && (runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH) {
-			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS))
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	for _, node := range plan.Graph.Nodes {
@@ -147,7 +147,7 @@ func admitLocalPinnedToolsFor(plan *Plan, selection *localNativeSelection) error
 			continue
 		}
 		if err := pipeline.AdmitPinnedToolHost(instruction); err != nil {
-			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s%s", node.ID, instruction.Platform, nativeSelectionHint(runtime.GOOS))
+			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s%s", node.ID, instruction.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil

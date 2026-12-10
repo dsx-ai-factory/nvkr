@@ -44,7 +44,7 @@ func admitLocalDebianHost(plan *Plan, options LocalRunOptions) error {
 			continue
 		}
 		if runtime.GOOS != "linux" || output.Platform != "linux/"+runtime.GOARCH {
-			return e.New(e.CodeEngineCapability, "raw Debian output %q requires native host %s%s", output.Name, output.Platform, nativeSelectionHint(runtime.GOOS))
+			return e.New(e.CodeEngineCapability, "raw Debian output %q requires native host %s%s", output.Name, output.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil
