@@ -202,6 +202,21 @@ func TestExecutableIndexSingletonTektonAdmission(t *testing.T) {
 		plan.Definition.Outputs[i].Platforms = []string{"linux/amd64"}
 	}
 	plan = compileImageIndexFixture(t, plan, plan.Environment)
+	for _, tc := range []struct {
+		name  string
+		admit func(*Plan) error
+	}{
+		{"handoff", AdmitQualificationHandoff},
+		{"replay", AdmitQualificationReplay},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.admit(plan)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "Tekton qualification does not admit executable indexes") {
+				t.Fatalf("qualification was refused for another reason: %v", err)
+			}
+		})
+	}
 	bundle, err := Render(t.Context(), plan, "tekton")
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	if bundle != nil {

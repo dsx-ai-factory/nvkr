@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -16,15 +17,18 @@ import (
 
 func TestArtifactTestInputCommand(t *testing.T) {
 	lifecycleCommandRepo(t)
-	for _, output := range []string{"nvkectl", "nvkectl-linux-arm64", "missing", ""} {
+	for _, output := range []string{"nvkectl/linux/amd64", "nvkectl/linux/arm64", "nvkectl", "nvkectl-linux-arm64", "missing", ""} {
 		t.Run(output, func(t *testing.T) {
 			args := []string{"run", "artifact-test-inputs", "--plan", ".github/nvkr-run-nvke/plan.json"}
 			if output != "" {
 				args = append(args, "--output", output)
 			}
 			raw, err := invokeLifecycleCLI(t, args...)
-			if output == "missing" || output == "" {
+			if output != "nvkectl/linux/amd64" && output != "nvkectl/linux/arm64" {
 				assertLifecycleCommandCode(t, err, e.CodeUsage)
+				if (output == "nvkectl" || output == "nvkectl-linux-arm64") && !strings.Contains(err.Error(), "no matching standalone CLI output") {
+					t.Fatalf("aggregate or removed output was refused for another reason: %v", err)
+				}
 				if raw != "" {
 					t.Fatalf("invalid selection produced output: %q, %v", raw, err)
 				}

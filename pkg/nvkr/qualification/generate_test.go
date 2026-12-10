@@ -561,7 +561,7 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	maintained, policy := generationFixture(t)
 	var selected factory.BuildPlan
 	for _, build := range maintained.Builds {
-		if build.Name == "operator-tools" {
+		if build.Name == "operator-tools/linux/amd64" {
 			selected = build
 		}
 	}
@@ -576,6 +576,8 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
 			output.Catalog = nil
+			// Keep this fixture native: these tests isolate publication mode and worker scope.
+			output.Platform, output.Platforms = selected.Platform, nil
 			inputs.Outputs = []lifecycle.DefinitionOutput{output}
 			break
 		}
