@@ -41,17 +41,15 @@ func (b *backend) upload(ctx context.Context, request Request, root string, path
 	defer cancel()
 	var source repositoryRecord
 	if opts.PlatformTokenCarrier {
-		if exists, err := b.checkPrivacy(ctx, request, source, opts); err != nil {
+		packageName := strings.ToLower(strings.Split(request.Repository, "/")[1]) + "/ci-artifacts"
+		if initial, exists, err := b.inspectPlatformTokenPackage(ctx, request.Repository, packageName, opts); err != nil {
 			return Locator{}, err
 		} else if !exists {
 			// Only uploads may initialize the carrier. The shared seed path
-			// reauthenticates source privacy and exact linkage before payload IO.
-			source = repositoryRecord{
-				FullName: request.Repository,
-				Owner:    account{Login: strings.Split(request.Repository, "/")[0]},
-			}
+			// refreshes privacy while retaining the original repository identity.
+			source = initial
 			packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
-			if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, false); err != nil {
+			if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, platformTokenSeed); err != nil {
 				return Locator{}, err
 			}
 		}
@@ -61,7 +59,7 @@ func (b *backend) upload(ctx context.Context, request Request, root string, path
 			return Locator{}, err
 		}
 		packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
-		if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, true); err != nil {
+		if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, unlinkedSeed); err != nil {
 			return Locator{}, err
 		}
 	}

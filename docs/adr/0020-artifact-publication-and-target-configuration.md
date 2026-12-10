@@ -933,9 +933,9 @@ This changes neither destination-staging migration nor release authority. Hosted
 unproven pending an explicitly authorized private/internal repository proof Run with no stored
 credentials.
 
-For private/internal publishing repositories, this decision reverses the requirement for human
+For private/internal publishing repositories, this revision proposes reversing the requirement for human
 initialization, disabled inheritance and Write-without-Admin Actions access. NVKR accepts workflow-created
-output, evidence, release and carrier packages as-is after authenticating their policy.
+output, evidence, release, export and carrier packages as-is after authenticating their policy.
 [GitHub documents](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
 that the first workflow push with `GITHUB_TOKEN` creates a private package and automatically links the
 workflow repository. NVKR nevertheless verifies visibility after creation instead of trusting this default.
@@ -943,8 +943,8 @@ workflow repository. NVKR nevertheless verifies visibility after creation instea
 [GitHub's workflow defaults](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows)
 make repository administrators package administrators and grant package-admin access to publishing
 repositories. A workflow token with that
-access may delete or restore versions. This trade-off is accepted for private/internal repositories:
-package administration shares the publishing repository's trust boundary, without requiring settings
+access may delete or restore versions. This revision proposes accepting that trade-off for private/internal
+repositories. Package administration shares the publishing repository's trust boundary, without requiring settings
 the job token cannot configure. Internal visibility allows enterprise-wide reading. There is no promise
 of independent package principals or deletion isolation.
 [Inheritance is normally enabled but can be disabled by the organization](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions).
@@ -957,23 +957,32 @@ so its metadata seed may precede inspection of output and evidence destinations.
 existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
 It then reads the Packages API and requires the exact package
 name/type/owner, private/internal visibility and a private/internal linked repository matching the
-publishing repository's ID and full name. It reauthenticates the source during confirmation and final
-admission. Missing or unsafe linkage, public or unknown visibility, inaccessible metadata and exhausted
-confirmation fail closed before payload access. Carrier uploads repeat admission immediately before
+publishing repository's initial ID and full name. Confirmation must succeed before the final check that
+allows admission to return. Every check refreshes the publishing repository's visibility while retaining
+its initial ID; a changed ID is refused. Missing or unsafe linkage, public or unknown visibility,
+inaccessible metadata and exhausted confirmation fail closed before payload access. Carrier uploads repeat admission immediately before
 payload writes; downloads only admit existing packages. No seed or payload write changes package settings.
+
+The admission call that seeds a destination requires private/internal visibility at confirmation and
+final revalidation, even with the public opt-in. Later admission calls treat that package as existing
+and apply the existing visibility policy. Carriers always refuse public visibility.
 
 Public publishing repositories cannot use automatic seeding. Their existing destination behavior and
 explicit public-package opt-in remain unchanged, with human initialization and linkage before dispatch.
 For those repositories, operators still disable inherited access and grant **Write**, not **Admin**, under
-**Manage Actions access**; NVKR does not verify those settings. The admission call that seeds a destination
-requires private/internal visibility at confirmation and final revalidation, even with the public opt-in.
-Later admission calls treat that package as existing and apply the existing visibility policy. Carriers
-always refuse public visibility. Existing unsuitable packages require operator correction; they are
-never rewritten by initialization. The
+**Manage Actions access**; NVKR does not verify those settings. Existing unsuitable packages require
+operator correction.
+
+The `privacy-probe-v1` tag is reserved for NVKR's fixed seed. A Packages API 404
+does not provide atomic create-if-absent: a concurrent creator may create the package before the seed
+push, which can move that tag. The seed contains no product payload and changes no visibility, link
+or access setting; subsequent checks still refuse unsafe package metadata. The
 [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup) describes both cases.
 Contract tests cover seeding output, evidence, release, export and carrier packages, delayed confirmation,
 unsafe metadata, cancellation and final revalidation. They do not establish hosted GHCR acceptance;
-this seed path has no recorded external proof Run.
+this seed path has no recorded external proof Run. An authorized hosted proof must start with an absent
+package, record its seeded identity and exact repository link, and then exercise payload transfer through
+the generated workflow. A precreated package does not cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer

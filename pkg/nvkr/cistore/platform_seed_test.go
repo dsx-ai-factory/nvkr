@@ -7,10 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -75,6 +79,12 @@ func assertMetadataSeed(t *testing.T, f *storageFixture, packageName string) {
 	image, err := remote.Image(ref, f.b.registryOptions(t.Context(), publisherOptions)...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Pin the entire manifest and config, including fields beyond labels/Cmd.
+	// Variable Env, annotations, timestamps or additional metadata change this.
+	digest, err := image.Digest()
+	if err != nil || digest.String() != "sha256:1635cb6342a416460ab5b18a9a2b8829c9c35d26f369f254bd0fbfbe67899dd1" {
+		t.Fatalf("seed differs from the fixed metadata-only image: digest=%s error=%v", digest, err)
 	}
 	layers, err := image.Layers()
 	if err != nil || len(layers) != 0 {
@@ -154,9 +164,14 @@ func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 			t.Run(packageName+"/"+tc.name, func(t *testing.T) {
 				var f *storageFixture
 				var seedCalls int64
+				observations := 0
 				f = platformSeedBackend(t, nil, func(packageName string, count int) (int, any) {
 					if count <= 2 {
 						return http.StatusNotFound, nil
+					}
+					observations++
+					if observations > 1 {
+						return http.StatusOK, seededPlatformPackage(packageName)
 					}
 					seedCalls = f.transport.calls.Load()
 					p := seededPlatformPackage(packageName)
@@ -174,7 +189,7 @@ func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 					return nil
 				}
 				assertCode(t, admitSeedFixture(t.Context(), t, f, packageName), e.CodeTrustPolicyMissing)
-				if seedCalls == 0 || f.transport.calls.Load() != seedCalls {
+				if observations != 1 || seedCalls == 0 || f.transport.calls.Load() != seedCalls {
 					t.Fatal("unsafe confirmation allowed payload writes")
 				}
 				assertMetadataSeed(t, f, packageName)
@@ -397,5 +412,101 @@ func TestPlatformTokenCarrierSeedSourceRefusalCode(t *testing.T) {
 					sourceReads, f.transport.calls.Load(), err)
 			}
 		})
+	}
+}
+
+func TestPackageSeedWriteFailureCodes(t *testing.T) {
+	for _, platformToken := range []bool{true, false} {
+		for _, tc := range []struct {
+			name   string
+			cause  error
+			code   e.Code
+			cancel bool
+		}{
+			{"connection refused", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, e.CodeUnavailable, false},
+			{"response reset", &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}, e.CodeUnavailable, false},
+			{"incomplete response", io.ErrUnexpectedEOF, e.CodeUnavailable, false},
+			{"provider unavailable", &transport.Error{StatusCode: http.StatusServiceUnavailable}, e.CodeUnavailable, false},
+			{"request timeout", context.DeadlineExceeded, e.CodeTimeout, false},
+			{"request canceled", context.Canceled, e.CodeTimeout, false},
+			{"parent canceled", context.Canceled, e.CodeTimeout, true},
+			{"permanent refusal", &transport.Error{StatusCode: http.StatusForbidden}, e.CodeFetchFailed, false},
+		} {
+			profile := "independent"
+			if platformToken {
+				profile = "platform-token"
+			}
+			t.Run(profile+"/"+tc.name, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				packageReads := 0
+				f := platformSeedBackend(t, nil, func(string, int) (int, any) {
+					packageReads++
+					return http.StatusNotFound, nil
+				})
+				registryCalls := 0
+				f.b.transport = admissionTransportFunc(func(r *http.Request) (*http.Response, error) {
+					registryCalls++
+					if tc.cancel {
+						cancel()
+					}
+					return nil, &url.Error{Op: r.Method, URL: "https://publisher-secret@ghcr.io/private-path", Err: tc.cause}
+				})
+				f.b.wait = func(context.Context, time.Duration) error {
+					t.Fatal("failed seed must not start confirmation")
+					return nil
+				}
+				opts := publisherOptions
+				opts.PlatformTokenCarrier = platformToken
+				_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
+				want := tc.code
+				if !platformToken && !tc.cancel {
+					want = e.CodeFetchFailed // Preserve the independent credential's existing boundary.
+				}
+				assertCode(t, err, want)
+				if registryCalls == 0 || packageReads > 2 || strings.Contains(err.Error(), "publisher-secret") || strings.Contains(err.Error(), "private-path") {
+					t.Fatalf("seed failure must be sanitized and stop before confirmation or payload: calls=%d reads=%d error=%v", registryCalls, packageReads, err)
+				}
+			})
+		}
+	}
+}
+
+func TestPlatformTokenSeedBindsInitialRepositoryID(t *testing.T) {
+	for _, packageName := range []string{"source/releases", "source/ci-artifacts"} {
+		for _, changeAt := range []int{2, 3, 4} {
+			phase := map[int]string{2: "before seed", 3: "confirmation", 4: "final admission"}[changeAt]
+			t.Run(packageName+"/"+phase, func(t *testing.T) {
+				var f *storageFixture
+				var callsAtChange int64
+				sourceReads := 0
+				f = platformSeedBackend(t, func(count int) map[string]any {
+					sourceReads = count
+					p := platformCarrierRepository()
+					if count >= changeAt {
+						p["id"] = 2
+						callsAtChange = f.transport.calls.Load()
+					}
+					return p
+				}, func(packageName string, count int) (int, any) {
+					if count <= 2 {
+						return http.StatusNotFound, nil
+					}
+					p := seededPlatformPackage(packageName)
+					if sourceReads >= changeAt {
+						p["repository"].(map[string]any)["id"] = 2
+					}
+					return http.StatusOK, p
+				})
+				f.b.wait = func(context.Context, time.Duration) error {
+					t.Fatal("replacement repository must not trigger confirmation retries")
+					return nil
+				}
+				assertCode(t, admitSeedFixture(t.Context(), t, f, packageName), e.CodeTrustPolicyMissing)
+				if sourceReads != changeAt || f.transport.calls.Load() != callsAtChange || (changeAt == 2 && callsAtChange != 0) {
+					t.Fatalf("repository replacement did not stop admission: reads=%d writes=%d writesAtChange=%d", sourceReads, f.transport.calls.Load(), callsAtChange)
+				}
+			})
+		}
 	}
 }

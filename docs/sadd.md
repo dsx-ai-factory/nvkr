@@ -168,9 +168,10 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   Public NVKE inputs are fetched anonymously with vendored dependencies (ADR-18 §8).
 - Workflow ownership, branch protection, and protected publication environments are security controls in v1.
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
-  GitHub platform-token publication accepts inherited access and package-admin workflow authority for
+  ADR-20 proposes that GitHub platform-token publication accept inherited access and package-admin workflow authority for
   private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
-  identity, repository linkage and visibility. Only existing destinations can use the explicit public opt-in;
+  identity, repository linkage and visibility; seeding retains the publishing repository's initial ID
+  through confirmation and final admission. Only existing destinations can use the explicit public opt-in;
   new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
 - Qualified reproduction assumes inputs can be normalized and the execution environment admitted against a
   signed profile. Operators provide the independent conformance evidence and trust policy (ADR-07/08/16).

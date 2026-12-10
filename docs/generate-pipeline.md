@@ -407,15 +407,16 @@ For a private/internal publishing repository, missing output, evidence, release,
 also supports this setup without publication. The workflow token needs permission to create packages;
 organization policy may deny that operation.
 
-NVKR authenticates the private/internal source. Each admission call checks its complete package set
+NVKR authenticates the private/internal publishing repository. Each admission call checks its complete package set
 before seeding. The publisher admits the release target separately first, so its metadata seed may
 precede inspection of output and evidence destinations.
 It pushes the existing empty-image seed at `privacy-probe-v1`, containing fixed metadata with no payload
 layers, source labels or Run data. GitHub documents that a
 [first workflow push creates a private package and automatically links the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images).
 NVKR then reads the Packages API and requires the exact package name, type and owner, private/internal
-visibility, and a private/internal repository link matching the publishing repository's ID and full name.
-It checks again before admitting payloads. The carrier also rechecks immediately before upload.
+visibility, and a private/internal repository link matching the publishing repository's initial ID and full name.
+After confirmation succeeds, NVKR checks again before admission returns. Each check refreshes the
+publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
 Public or unknown visibility, an absent or different link, and inaccessible metadata stop the operation.
 Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.
 Confirmation never repeats the seed or uploads payloads.
@@ -429,14 +430,19 @@ The carrier always refuses public visibility.
 Private/internal repositories may keep workflow-created package settings. Repository administrators
 become package administrators through inherited access; the publishing repository also receives
 package-admin workflow access. A job token with that access may delete or restore package versions.
-ADR-20 accepts this shared administration for private/internal repositories. NVKR does not require
+ADR-20 proposes accepting this shared administration for private/internal repositories. NVKR does not require
 disabled inheritance or Write-without-Admin access, and does not claim to verify those settings.
 
 Existing packages still need the correct link and workflow access. If admission refuses one, a package
-administrator must use **Connect repository** to select the publishing repository and configure
-**Manage Actions access** as needed. See
+administrator must use **Connect repository** to select the publishing repository. For private/internal
+publishing repositories, grant **Write** or **Admin** under **Manage Actions access**, or enable inherited
+repository access where organization policy permits it. This also applies when migrating an existing
+dedicated carrier whose setup removed the repository's Actions access. See
 [GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
-NVKR does not change existing packages or their settings.
+NVKR does not change package visibility, links or access settings. Reserve `privacy-probe-v1` for NVKR's
+fixed seed. A Packages API 404 does not atomically reserve the package: another writer may create it
+before the seed push, which can move that tag. Subsequent admission still checks identity, visibility
+and linkage before any payload write.
 
 Public publishing repositories cannot seed missing packages. Before dispatch, their administrators
 must initialize each destination, connect the publishing repository, disable **Inherit access from

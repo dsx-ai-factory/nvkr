@@ -42,8 +42,9 @@ it changes Environment and Plan identity, not logical Build identity or existing
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
 may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
-and exact repository linkage before payload access. Inherited access and package-admin workflow authority
-are accepted for those repositories; NVKR does not verify Actions roles or inheritance.
+and exact repository linkage before payload access, retaining the publishing repository's initial ID
+through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
+workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
 an independent reader; publication namespaces grant no pull access. Unclassified GitHub execution images
 fail admission. Exact source/location bindings preserve logical Build identity; measured local images and

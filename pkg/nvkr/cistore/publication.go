@@ -73,8 +73,12 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 			missing = append(missing, ref)
 		}
 	}
+	seedPolicy := unlinkedSeed
+	if opts.PlatformToken {
+		seedPolicy = platformTokenSeed
+	}
 	for _, ref := range missing {
-		if err := b.ensurePrivatePackage(ctx, ref, source, opts.Options, !opts.PlatformToken); err != nil {
+		if err := b.ensurePrivatePackage(ctx, ref, source, opts.Options, seedPolicy); err != nil {
 			return err
 		}
 	}
@@ -85,7 +89,7 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 		var err error
 		if opts.PlatformToken && slices.Contains(missing, ref) {
 			// Public opt-in never relaxes a newly seeded package's policy.
-			exists, err = b.checkPlatformTokenPackage(ctx, sourceRepository, packageName, opts.Options)
+			exists, err = b.checkSeedPrivacy(ctx, packageName, source, opts.Options, platformTokenSeed)
 		} else {
 			exists, err = b.checkPublicationPackage(ctx, packageName, source, opts)
 		}

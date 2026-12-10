@@ -407,7 +407,7 @@ Without `--spec`, `release export` returns the generic Release description.
 - With `push: false`, the signed file lives only with the Run and expires with the Run artifact.
 - When a root export's effective `push` is on under the platform-token profile, the separate push job's
   `packages: write` covers every package the repository can write, and the Environment owner must create the
-  export package first. Scoped production has no such job-wide grant.
+  export package first when the publishing repository is public. Scoped production has no such job-wide grant.
 - A fresh signing attempt that is pushed can add another bundle for the same file. Repeating only push
   reuses the same bytes and digests. A bundle beyond the 32-candidate search budget needs `--bundle`.
 

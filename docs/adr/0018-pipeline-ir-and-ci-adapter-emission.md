@@ -3,6 +3,8 @@
 - **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
+- **Revision proposed (2026-12-10):** Private/internal platform-token carrier seeding under ADR-20's
+  proposed package administration policy.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -629,8 +631,8 @@ refusals, HTTP scheme mismatches and unrecognized protocol errors return permane
 stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability classification
 above; local stream errors and other stream reset categories remain permanent.
 Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
-visibility and exact repository linkage before payload access. Downloads never seed; a missing package
-or exhausted post-seed confirmation fails with `NVKR-E-TRUST-POLICY-MISSING`.
+visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
+fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
 Admission repeats immediately before the first payload write and before each private download.
 
 Fixed transfer steps receive the job token and actor as explicit credential bindings. Jobs that upload,
