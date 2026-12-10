@@ -151,7 +151,7 @@ The disk job removes the raw disk and build directories it created before exit o
 can leave them behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not
 limit them.
 
-In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+The disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
 same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
 `access: developer`. The finalizer downloads them from the original provider job, authenticates that job and the
 bounded carrier bytes before restoration under the consumer rule below, then rechecks the exact bytes and result

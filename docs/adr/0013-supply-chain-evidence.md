@@ -289,7 +289,7 @@ qualified reproduction.
 
 `Environment.diskEvidence` selects the default; `diskEvidenceOverrides` maps exact
 resolved disk output names to explicit modes. Unknown/non-disk override names fail
-admission. An empty mode retains strict inspection except on the proposed unsigned
+admission. An empty mode retains strict inspection except on the unsigned
 GitLab build-only disk route, which admits no disk evidence mode. Any non-empty
 `diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk output fails
 capability admission with `engine-capability` and no partial output. On that route an empty default

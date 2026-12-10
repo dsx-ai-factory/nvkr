@@ -314,11 +314,11 @@ original artifact carriers through its selected provider API. Its complete Plan,
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
 Its generated namespace is fixed and separate from the operator-owned root, which may include the generated file alone
 or run it as a self-contained child through one bridge alongside repository jobs.
-The proposed profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
+The profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, without changing producer identities or Build Digests.
-Its proposed disk route covers native QCOW2 build and observation on protected runners for protected refs.
+Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and

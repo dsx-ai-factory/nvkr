@@ -495,7 +495,7 @@ kernel through the host daemon socket. Whenever the selected execution binding e
 job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
-non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+non-character, unreadable or unwritable device; the route reuses the existing same-kernel guard, which fails
 closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
 path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
 mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
@@ -507,7 +507,7 @@ that the job cannot observe, so it is an operator prerequisite, like the tags. T
 isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
 `engine-capability` and no partial output.
 
-The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+The following refusals describe the accepted contract and are not external evidence. They produce no partial
 output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
@@ -530,7 +530,7 @@ Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that 
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 
-In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+The disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
 same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
 `access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
 the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
@@ -645,7 +645,7 @@ record proves neither success nor absence of remote effects. The recorded comple
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
 
-The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+The source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
 and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, while producer identities and Build Digests remain unchanged.
@@ -662,7 +662,7 @@ variables/services, storage extensions, object-store copying and user-selected i
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
 
-Disk outputs are limited to the proposed route described above.
+Disk outputs are limited to the route described above.
 
 ## Diagnostic projection pilot
 
