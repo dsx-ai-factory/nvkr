@@ -5,17 +5,20 @@ package cistore
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -204,6 +207,7 @@ func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
 }
 
 func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
+	const privateMarker = "synthetic-private-provider-detail"
 	for _, endpoint := range []string{"source", "package"} {
 		for _, tc := range []struct {
 			name         string
@@ -224,6 +228,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "wrapped timeout", transportErr: fmt.Errorf("request: %w", &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}), code: e.CodeTimeout, exit: 31, retry: true},
 			{name: "body timeout", bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
 			{name: "body reset", bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "forbidden body timeout", status: http.StatusForbidden, bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
 			{name: "certificate failure", transportErr: x509.UnknownAuthorityError{}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "scheme mismatch", transportErr: http.ErrSchemeMismatch, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "opaque protocol error", transportErr: errors.New("synthetic protocol failure"), code: e.CodeTrustPolicyMissing, exit: 25},
@@ -233,7 +238,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 				reject := false
 				f := platformCarrierFixture(t, func(requested string, _ int) (int, any) {
 					if reject && requested == endpoint && tc.status != 0 {
-						return tc.status, map[string]string{"message": "synthetic provider failure"}
+						return tc.status, map[string]string{"message": privateMarker}
 					}
 					if requested == "source" {
 						return 200, platformCarrierRepository()
@@ -253,8 +258,14 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 							return nil, tc.transportErr
 						}
 						if tc.bodyErr != nil {
-							response := admissionResponseFor(request, http.StatusOK, "", "")
-							response.Body = io.NopCloser(chunkDiagnosticReadFunc(func([]byte) (int, error) { return 0, tc.bodyErr }))
+							status := tc.status
+							if status == 0 {
+								status = http.StatusOK
+							}
+							response := admissionResponseFor(request, status, "", "")
+							response.Body = io.NopCloser(chunkDiagnosticReadFunc(func([]byte) (int, error) {
+								return 0, fmt.Errorf("%s: %w", privateMarker, tc.bodyErr)
+							}))
 							return response, nil
 						}
 						if tc.redirect {
@@ -296,7 +307,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 					if e.Retryable(err) != tc.retry || e.ExitCode(err) != tc.exit {
 						t.Fatalf("wrong provider failure classification: %v", err)
 					}
-					if strings.Contains(err.Error(), f.b.api) || strings.Contains(err.Error(), "test-secret") {
+					if strings.Contains(err.Error(), f.b.api) || strings.Contains(err.Error(), "test-secret") || strings.Contains(err.Error(), privateMarker) {
 						t.Fatalf("provider failure exposed request details: %v", err)
 					}
 					if result.waits != tc.wantWaits {
@@ -316,7 +327,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 
 func TestPlatformTokenCarrierClientTimeout(t *testing.T) {
 	for _, endpoint := range []string{"source", "package"} {
-		for _, phase := range []string{"headers", "body"} {
+		for _, phase := range []string{"headers", "body", "forbidden body"} {
 			t.Run(endpoint+"/"+phase, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
@@ -339,7 +350,11 @@ func TestPlatformTokenCarrierClientTimeout(t *testing.T) {
 							if phase == "headers" {
 								return nil, waitForTimeout()
 							}
-							response := admissionResponseFor(request, http.StatusOK, "", "")
+							status := http.StatusOK
+							if phase == "forbidden body" {
+								status = http.StatusForbidden
+							}
+							response := admissionResponseFor(request, status, "", "")
 							response.Body = io.NopCloser(chunkDiagnosticReadFunc(func([]byte) (int, error) { return 0, waitForTimeout() }))
 							return response, nil
 						}
@@ -355,6 +370,71 @@ func TestPlatformTokenCarrierClientTimeout(t *testing.T) {
 						t.Fatalf("incorrect or unsanitized client timeout: %v", err)
 					}
 				})
+			})
+		}
+	}
+}
+
+func TestPlatformTokenCarrierTLSProtocolRefusal(t *testing.T) {
+	for _, endpoint := range []string{"source", "package"} {
+		for _, tc := range []struct {
+			name      string
+			serverMax uint16
+			wantAdmit bool
+		}{
+			{"version rejected", tls.VersionTLS12, false},
+			{"compatible version", tls.VersionTLS13, true},
+		} {
+			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
+				var requests atomic.Int32
+				server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					body := platformCarrierPackage()
+					if r.URL.Path == "/repos/Example/Source" {
+						body = platformCarrierRepository()
+					}
+					if err := json.NewEncoder(w).Encode(body); err != nil {
+						t.Error(err)
+					}
+				}))
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tc.serverMax}
+				server.StartTLS()
+				t.Cleanup(server.Close)
+				b := newBackend()
+				b.api, b.client = server.URL, server.Client()
+				transport := b.client.Transport.(*http.Transport).Clone()
+				transport.TLSClientConfig.MinVersion = tls.VersionTLS13
+				t.Cleanup(transport.CloseIdleConnections)
+				b.client.Timeout = 5 * time.Second
+				b.client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
+					if (request.URL.Path == "/repos/Example/Source") == (endpoint == "source") {
+						return transport.RoundTrip(request)
+					}
+					body := platformCarrierPackage()
+					if endpoint == "package" {
+						body = platformCarrierRepository()
+					}
+					raw, err := json.Marshal(body)
+					if err != nil {
+						return nil, err
+					}
+					return admissionResponseFor(request, http.StatusOK, "", string(raw)), nil
+				})
+				admitted, err := b.checkPlatformTokenCarrier(t.Context(), testRequest, Options{Token: "test-secret"})
+				if tc.wantAdmit {
+					if !admitted || err != nil || requests.Load() != 1 {
+						t.Fatalf("compatible TLS admission failed: admitted=%v requests=%d error=%v", admitted, requests.Load(), err)
+					}
+					return
+				}
+				assertCode(t, err, e.CodeTrustPolicyMissing)
+				if admitted || t.Context().Err() != nil || requests.Load() != 0 || e.Retryable(err) || e.ExitCode(err) != 25 {
+					t.Fatalf("TLS protocol refusal did not fail permanently: admitted=%v requests=%d error=%v", admitted, requests.Load(), err)
+				}
+				if strings.Contains(err.Error(), b.api) || strings.Contains(err.Error(), "test-secret") {
+					t.Fatalf("TLS protocol refusal exposed request details: %v", err)
+				}
 			})
 		}
 	}

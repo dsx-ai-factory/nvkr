@@ -6,6 +6,7 @@ package cistore
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -30,7 +31,24 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		response, err := b.client.Do(req)
 		if err != nil {
 			budget := maxChunkDiagnosticNodes
-			return nil, safeIOError(ctx, classifyChunkCause(err, &budget).code, "CI storage admission request failed")
+			diagnostic := classifyChunkCause(err, &budget)
+			// crypto/tls wraps protocol alerts in remote/local operation
+			// errors. Refuse those permanently at admission, preserving the
+			// separate chunk-transfer rule and bounded wrapper traversal.
+			if diagnostic.category == "network-failure" {
+				for cause, remaining := err, maxChunkDiagnosticNodes; cause != nil && remaining > 0; remaining-- {
+					if networkErr, ok := cause.(*net.OpError); ok && (networkErr.Op == "remote error" || networkErr.Op == "local error") {
+						diagnostic.code = e.CodeFetchFailed
+						break
+					}
+					wrapped, ok := cause.(interface{ Unwrap() error })
+					if !ok {
+						break
+					}
+					cause = wrapped.Unwrap()
+				}
+			}
+			return nil, safeIOError(ctx, diagnostic.code, "CI storage admission request failed")
 		}
 		if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusNotModified || response.StatusCode == http.StatusNotFound {
 			return response, nil
@@ -45,6 +63,10 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 			}
 		}
 		_ = response.Body.Close()
+		if err != nil {
+			budget := maxChunkDiagnosticNodes
+			return nil, safeIOError(ctx, classifyChunkCause(err, &budget).code, "reading CI storage admission diagnostic")
+		}
 		if ctx.Err() != nil {
 			return nil, safeIOError(ctx, e.CodeTimeout, "CI storage admission response canceled")
 		}

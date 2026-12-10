@@ -170,10 +170,11 @@ credentials. If any must remain, keep the dedicated carrier and do not link the 
 qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
 
 Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
-the repository's package readers gain access to those payloads too. Link the package and configure its
-Actions grant, then regenerate every remaining Environment and workflow using that carrier, including
-unsigned development bundles, with `githubCarrier` selected. Each Environment must satisfy the publication
-restrictions above.
+the repository's package readers gain access to those payloads too. Follow the numbered
+[package setup](#platform-token-destination-setup) to link the carrier, disable inheritance and grant
+Write Actions access without Admin. Set `githubCarrier: platform-token-v1` in each remaining authored
+Environment using that carrier, including unsigned development Environments, then regenerate each
+workflow bundle. Each Environment must satisfy the publication restrictions above.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
 framing around the held carrier, without another full archive on disk. Downloads extract directly from the
@@ -401,9 +402,10 @@ and checked for every output, evidence and release destination before payload wr
 package visibility. This opt-in is supported only for the GitHub platform-token GHCR profile;
 independent credentials continue to require private/internal packages.
 
-Before using the platform-token profile, a human package administrator must perform this one-time setup
-for the opted-in CI carrier package and each fixed destination package, including output, evidence and
-release packages. Keep the carrier private/internal regardless of `publication.allowPublicPackages`:
+Before using platform-token publication, a human package administrator must perform this one-time setup
+for each fixed destination package, including output, evidence and release packages. Apply the same setup
+to the CI carrier package only when `githubCarrier: platform-token-v1` is selected. Keep the carrier
+private/internal regardless of `publication.allowPublicPackages`:
 
 1. Create or initialize a missing package outside the generated workflow, using the human administrator's
    access. Do not rely on the producer workflow to create an already-admitted package.

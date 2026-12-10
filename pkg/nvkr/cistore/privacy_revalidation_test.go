@@ -54,7 +54,7 @@ func TestAdmissionRevalidatesPrivacyAndNeverUsesStaleSuccess(t *testing.T) {
 		{name: "contradictory validator", status: 304, etag: `"different"`, code: e.CodeTrustPolicyMissing},
 		{name: "transport failure", fail: io.ErrUnexpectedEOF, code: e.CodeUnavailable},
 		{name: "request timeout", fail: context.DeadlineExceeded, code: e.CodeTimeout},
-		{name: "canceled request", fail: context.DeadlineExceeded, cancel: true, code: e.CodeTimeout},
+		{name: "canceled request", fail: io.ErrUnexpectedEOF, cancel: true, code: e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
