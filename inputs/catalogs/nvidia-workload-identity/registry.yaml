@@ -16,7 +16,8 @@ imports:
 - sources:
     checkout: checkout
     download-artifact: download-artifact
+    results-auth: results-auth
     setup-go: setup-go
     upload-artifact: upload-artifact
   path: "../shared/build-actions.yaml"
-  sha256: 89919dde5a129554223e63b23d9ac4f610e9c9a0e369fe8ab188b3f13575723b
+  sha256: f57f2860295b88cfe343b60a4b9cdf2a5b8ce148d6792be96715a53bd95c918f

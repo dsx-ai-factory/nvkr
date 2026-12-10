@@ -632,7 +632,11 @@ issuance, or errored, with the source and qualifier Runs, attempt times, per-out
 text. It points at the qualification evidence and release manifest by digest and grants no qualification,
 manifest, release or publication authority. An errored outcome's source Run comes from the unauthenticated
 triggering event and says so. `run qualify --issue-manifest --out` writes one for each attempt it qualifies.
-The qualification results index (ADR-31) publishes outcomes for TestGrid; no generated job runs it yet.
+The qualification results index (ADR-31) publishes outcomes for TestGrid. A production Environment may
+select `qualificationResults`, separately from artifact publication, to emit a dedicated `publish-results`
+job after qualification. It selects all recorded attempts, retains any built errored outcome, then uses
+short-lived OIDC in `nvkr-results` to publish. A publish failure fails the workflow without changing the
+qualification verdict. The job and declaration have contract coverage; there is no real publish run yet.
 _Avoid_: Qualification record, qualification evidence, test result
 
 **Inventory**:

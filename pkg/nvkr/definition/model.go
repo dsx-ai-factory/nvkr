@@ -122,6 +122,8 @@ type APTOutput struct {
 // Environment contains settings independently selected for one run. Publish
 // uses a registry namespace; output repositories and routes are derived.
 type Environment struct {
+	// QualificationResults selects the unsigned ADR-31 index, independently of publication.
+	QualificationResults *QualificationResults `json:"qualificationResults,omitempty"`
 	// Tekton selects the explicit cluster execution and signer trust contract.
 	// It contains public configuration only; credentials stay in scoped Secrets.
 	Tekton *TektonExecution `json:"tekton,omitempty"`
@@ -371,6 +373,9 @@ func (definition Definition) Digest() (string, error) {
 func (environment Environment) Validate() error {
 	if (environment.APIVersion != EnvironmentAPIVersion && environment.APIVersion != EnvironmentObjectStoresAPIVersion && environment.APIVersion != EnvironmentBootAPIVersion) || environment.Kind != EnvironmentKind || !namePattern.MatchString(environment.Metadata.Name) {
 		return e.New(e.CodeInvalidCatalog, "environment has unsupported apiVersion/kind or invalid name")
+	}
+	if err := environment.ValidateQualificationResults(""); err != nil {
+		return err
 	}
 	if err := environment.ValidateGitHubCarrier(""); err != nil {
 		return err

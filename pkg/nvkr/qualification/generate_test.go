@@ -39,6 +39,7 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 	policy.Source.Repository = "dsx-ai-factory/nvkr"
 	// Generic ownership tests exercise the unnamed layout on an in-memory fixture.
 	// The maintained named composite pair has its own production contract test.
+	plan.Environment.QualificationResults = nil
 	plan.Environment.GitHubBundle = ""
 	plan.Environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
 	plan.EnvironmentDigest, err = plan.Environment.Digest()
@@ -213,7 +214,7 @@ func TestQualificationGenerationOutcomeUpload(t *testing.T) {
 				}
 				return
 			}
-			if !reflect.DeepEqual(qualify.Outputs, map[string]string{"outcome-written": "${{ steps.outcome.outputs.written }}"}) {
+			if !reflect.DeepEqual(qualify.Outputs, map[string]string{"outcome-attempt": "${{ steps.outcome.outputs.attempt }}", "outcome-written": "${{ steps.outcome.outputs.written }}"}) {
 				t.Fatalf("qualify job outputs are %v", qualify.Outputs)
 			}
 			owner := -1
@@ -760,6 +761,8 @@ func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory
 		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}})
 	environment.GitHubBundle, environment.GitHubARC, environment.DiskEvidence = "", "", ""
 	environment.ExecutionClasses, environment.DiskInspectionProfiles, environment.SourceAccess = nil, nil, nil
+	// Export handoff does not configure a results publisher or its Definition layout.
+	environment.QualificationResults = nil
 	environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
 	write("environment.json", environment)
 	policy := workerPolicyFixture()

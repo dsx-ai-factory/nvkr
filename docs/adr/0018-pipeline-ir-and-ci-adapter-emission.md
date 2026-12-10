@@ -1690,7 +1690,7 @@ helpers, carriers, runtime inputs, Run records, qualification handoffs, outcomes
 existing production and development retention remains unchanged. The production qualifier's
 unsigned qualification outcome (ADR-17 §4) otherwise retains seven days. It is uploaded
 as `nvkr-qualification-outcome-<run>-<attempt>` for any result except a canceled job (`!cancelled()`), and
-the job output `outcome-written` reports whether the command wrote it. The upload is best effort and never
+the job outputs `outcome-attempt` and `outcome-written` report the attempt and whether the command wrote it. The upload is best effort and never
 fails the job. In a public repository anyone who can read the repository can download the artifact while it
 is kept, so redaction, not retention, protects it. Provider cancellation or runner loss can
 prevent finalization. Release finalizers have a dedicated two-hour job budget for bootstrap, bounded
@@ -1711,7 +1711,7 @@ isolation, provider expiry and remote deletion require external evidence.
 Production identity is one committed workflow path and explicitly admitted branch refs; verification rejects PR refs. Protect workflow,
 generator, helper and signing code with branch protection and code ownership. Hosted source access uses a mirror
 with vendored inputs. The renderer must reject guards it cannot express, including OIDC outside the signing job
-family or credentials in build phases. These are testable contracts; current rendering is not proof that a
+family and ADR-31's separately admitted results-index job, or credentials in build phases. These are testable contracts; current rendering is not proof that a
 provider or protected environment has exercised them.
 
 The production M3 qualification contract authenticates the successful completion attempt of the originating build from

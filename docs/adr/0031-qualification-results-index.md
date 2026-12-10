@@ -1,12 +1,12 @@
 # ADR-31 — Qualification results index
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** The qualification outcome (ADR-17 §4), the selection of what a Run publishes and
-  the publisher below are implemented and contract-tested. The generated publish job and its Environment
-  declaration are not implemented, so nothing publishes yet.
-- **Acceptance-test maturity:** Contract tests only, against in-memory and local-directory stores, a scripted
-  object-store client, and the SDK against a local fake of the object store and its token exchange. No hosted
-  Run has published an outcome, and no TestGrid view has read one.
+- **Implementation maturity:** The qualification outcome (ADR-17 §4), outcome selection, publisher, generated
+  publish job and Environment declaration are implemented and contract-tested. There is no real publish run yet.
+- **Acceptance-test maturity:** Generated-job golden and admission contracts, generated report/configuration
+  shell tests, in-memory and local-directory stores, a scripted object-store client, and the SDK against a
+  local fake of the object store and its token exchange only. No hosted Run has published an outcome, and
+  no TestGrid view has read one.
 - **Deciders:** njhensley
 - **Index:** ADR-31 in the consolidated NVKR ADR set. It is tracked in #279.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors and exit codes), ADR-16 §5 (the qualification
@@ -117,8 +117,61 @@ directory with the same report. `publish` repeats `select`'s admission and plan,
 outcome is missing, so a re-run publishes the same record instead of building another. A publish failure never
 changes the qualification verdict.
 
-The target is declared in the Environment, outside `publication` (ADR-20). This job is not implemented; its
-trigger allowlist and whether its failure turns the Run red are decided with it.
+The optional `qualificationResults` target is declared in the Environment, outside `publication` (ADR-20):
+
+```yaml
+qualificationResults:
+  githubEnvironment: nvkr-results
+  bucketRef: github:NVKR_RESULTS_BUCKET
+  workloadIdentityProviderRef: github:NVKR_RESULTS_IDENTITY_PROVIDER
+  serviceAccountRef: github:NVKR_RESULTS_SERVICE_ACCOUNT
+```
+
+These are references only. The dedicated `nvkr-results` GitHub Environment must be provisioned by the
+operator with these secrets and protected for the trusted default branch. The store owners must bind the
+federated identity to the repository, qualifier workflow and that Environment, granting only object create
+and read at the admitted group/Definition prefixes. No key, bucket, pool or account value belongs in the
+repository. The three secret names may differ from this example, but must be distinct, nonreserved GitHub
+secret references; the Environment name is fixed to keep registry credentials separate. Unsupported engines,
+development, unsafe index names, missing pins and unsupported auth-action interfaces fail closed before
+emitting a bundle. Omission emits no publish job. Group is derived from the original Definition path;
+paths outside `inputs/definitions/<group>/` are refused, with no inferred fallback.
+
+The generated `publish-results` job directly needs `qualify`, which already needs `native-smoke`. It uses
+`ubuntu-24.04`, a 30-minute job deadline and exactly `contents: read`, `id-token: write`.
+Same-Run artifact transfer uses the provider artifact token; it needs no repository Actions API grant.
+It receives no registry, source or carrier credential and builds only `cmd/nvkr-results-publish` from
+`github.workflow_sha`, after checking that it equals the Run commit. Checkout does not persist credentials.
+Checkout, Go setup, artifact transfers and the optional `results-auth` action are catalog-pinned; auth admits
+only `google-github-actions/auth` major 3. The helper remains separate from the release CLI.
+
+The job uses `!cancelled()` to override prerequisite success, then admits only completed `workflow_run`
+events from the policy's repository, producer workflow and default branch, built from that repository's
+own head (including matching repository IDs). Producer triggers are exactly `push` and `workflow_dispatch`;
+conclusions are `success`, `failure`, `startup_failure` and `timed_out`, matching the selection owner.
+After producer success, qualify must have succeeded or failed; a canceled or skipped qualifier publishes
+nothing. The other admitted producer conclusions publish their errored producer outcome even though qualify
+was skipped. Other triggers and conclusions publish nothing.
+
+The qualifier exports `outcome-attempt` and `outcome-written` from one report step. The publisher downloads
+all `nvkr-qualification-outcome-<this run>-*` artifacts from its own Run, keeping separate artifact directories,
+and passes `needs.qualify.result` plus those two outputs to both helper invocations. `select` runs first.
+Any built outcome is uploaded under a distinct `-built` artifact name with the producer Plan's retention;
+that upload is required before authentication or store writes. This avoids collision with the qualify
+artifact and preserves earlier attempts for resumable publication. Missing or empty runtime secret values
+are refused with `CodeUsage` before OIDC authentication, with no values in the error. The auth action then
+creates a temporary OIDC credential file with automatic environment export disabled. The next step exports
+only `GOOGLE_GHA_CREDS_PATH`, the locator the pinned action requires for its enabled post-job cleanup; it
+also runs after an auth failure or cancellation if that action already reported a file. Derived project
+names and cloud credential variables are not exported. Only the publish step binds the exact credential
+file output as `GOOGLE_APPLICATION_CREDENTIALS`. The bucket secret reaches only the configuration guard
+and publish steps. No long-lived key or access token is authored.
+
+Maintainer decisions selected for this implementation: keep the selector's existing trigger allowlist;
+use the fixed dedicated `nvkr-results` Environment and GCS workload-identity route; and let publish failure
+turn the workflow red, without `continue-on-error`. This makes re-running failed jobs the recovery path
+while leaving the qualify job and its qualification verdict unchanged. There is no real publish run yet;
+Environment protection, cloud IAM, artifact rerun behavior and TestGrid consumption remain externally unproved.
 
 ## Onboarding
 
@@ -169,6 +222,6 @@ report a problem with the index, open an issue in this repository.
 
 ## Follow-ups
 
-- The generated publish job, its Environment declaration and the catalog admission of its auth action (#279).
+- Record a real publish Run and independent TestGrid read after operator provisioning (#279).
 - A monitor for publishes that never run.
 - A cross-Definition qualification matrix.

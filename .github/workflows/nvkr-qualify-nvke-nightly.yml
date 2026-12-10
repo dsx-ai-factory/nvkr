@@ -35,6 +35,7 @@ jobs:
       id-token: write
     environment: nvkr-release
     outputs:
+      outcome-attempt: ${{ steps.outcome.outputs.attempt }}
       outcome-written: ${{ steps.outcome.outputs.written }}
     steps:
       - name: Admit trusted same-commit workflow
@@ -93,6 +94,7 @@ jobs:
           set -euo pipefail
           written=false
           if [ -f ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json" ]; then written=true; fi
+          printf 'attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           printf 'written=%s\n' "$written" >> "$GITHUB_OUTPUT"
       - name: Upload the qualification outcome
         if: ${{ !cancelled() }}
@@ -105,3 +107,104 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
+  publish-results:
+    name: Publish qualification outcome descriptions
+    needs: [qualify]
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.action == 'completed' && github.repository == 'dsx-ai-factory/nvkr' && github.event.workflow_run.repository.full_name == github.repository && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.repository.id == github.event.workflow_run.head_repository.id && github.event.workflow_run.path == '.github/workflows/nvkr-run-nvke-nightly.yml' && github.event.workflow_run.head_branch == 'main' && contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event) && contains(fromJSON('["failure","startup_failure","success","timed_out"]'), github.event.workflow_run.conclusion) && (github.event.workflow_run.conclusion != 'success' || needs.qualify.result == 'success' || needs.qualify.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: 'nvkr-results'
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Admit trusted same-commit workflow
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          test -n "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+      - name: Check out trusted publisher commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Set up pinned Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Build results publisher
+        timeout-minutes: 5
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+        run: go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o nvkr-results-publish ./cmd/nvkr-results-publish
+      - name: Download this Run's outcomes from every attempt
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        timeout-minutes: 5
+        with:
+          pattern: nvkr-qualification-outcome-${{ github.run_id }}-*
+          path: .nvkr/results-outcomes
+          merge-multiple: false
+      - name: Select outcomes before requesting store credentials
+        id: select
+        timeout-minutes: 3
+        env:
+          QUALIFY_RESULT: ${{ needs.qualify.result }}
+          QUALIFY_ATTEMPT: ${{ needs.qualify.outputs.outcome-attempt }}
+          OUTCOME_WRITTEN: ${{ needs.qualify.outputs.outcome-written }}
+        run: |
+          set -euo pipefail
+          ./nvkr-results-publish select --outcomes '.nvkr/results-outcomes' --event "$GITHUB_EVENT_PATH" --source-workflow '.github/workflows/nvkr-run-nvke-nightly.yml' --source-branch 'main' --qualify-workflow '.github/workflows/nvkr-qualify-nvke-nightly.yml' --qualify-result "$QUALIFY_RESULT" --qualify-attempt "$QUALIFY_ATTEMPT" --outcome-written "$OUTCOME_WRITTEN" --write ".nvkr/results-outcomes/built/outcome-${GITHUB_RUN_ATTEMPT}.json" >> "$GITHUB_OUTPUT"
+      - name: Retain the built outcome before publishing
+        if: ${{ steps.select.outputs.built == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 5
+        with:
+          name: nvkr-qualification-outcome-${{ github.run_id }}-${{ github.run_attempt }}-built
+          path: .nvkr/results-outcomes/built/outcome-${{ github.run_attempt }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Admit results store configuration
+        timeout-minutes: 1
+        env:
+          NVKR_RESULTS_BUCKET: ${{ secrets.NVKR_RESULTS_BUCKET }}
+          NVKR_RESULTS_IDENTITY_PROVIDER: ${{ secrets.NVKR_RESULTS_IDENTITY_PROVIDER }}
+          NVKR_RESULTS_SERVICE_ACCOUNT: ${{ secrets.NVKR_RESULTS_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NVKR_RESULTS_BUCKET" ] || [ -z "$NVKR_RESULTS_IDENTITY_PROVIDER" ] || [ -z "$NVKR_RESULTS_SERVICE_ACCOUNT" ]; then
+            printf '%s\n' 'nvkr-results-publish: [NVKR-E-USAGE] results store configuration is missing. Qualification verdict unaffected.' >&2
+            exit 2
+          fi
+      - name: Authenticate the results store with short-lived OIDC
+        id: results-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        timeout-minutes: 2
+        with:
+          workload_identity_provider: ${{ secrets.NVKR_RESULTS_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.NVKR_RESULTS_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: false
+          cleanup_credentials: true
+      - name: Register the credential file for post-job cleanup
+        if: ${{ always() && steps.results-auth.outputs.credentials_file_path != '' }}
+        timeout-minutes: 1
+        env:
+          CREDENTIALS_FILE: ${{ steps.results-auth.outputs.credentials_file_path }}
+        run: |
+          set -euo pipefail
+          printf 'GOOGLE_GHA_CREDS_PATH=%s\n' "$CREDENTIALS_FILE" >> "$GITHUB_ENV"
+      - name: Publish the selected outcome records
+        timeout-minutes: 5
+        env:
+          QUALIFY_RESULT: ${{ needs.qualify.result }}
+          QUALIFY_ATTEMPT: ${{ needs.qualify.outputs.outcome-attempt }}
+          OUTCOME_WRITTEN: ${{ needs.qualify.outputs.outcome-written }}
+          NVKR_RESULTS_BUCKET: ${{ secrets.NVKR_RESULTS_BUCKET }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.results-auth.outputs.credentials_file_path }}
+        run: |
+          set -euo pipefail
+          exec ./nvkr-results-publish publish --outcomes '.nvkr/results-outcomes' --event "$GITHUB_EVENT_PATH" --source-workflow '.github/workflows/nvkr-run-nvke-nightly.yml' --source-branch 'main' --qualify-workflow '.github/workflows/nvkr-qualify-nvke-nightly.yml' --qualify-result "$QUALIFY_RESULT" --qualify-attempt "$QUALIFY_ATTEMPT" --outcome-written "$OUTCOME_WRITTEN" --group 'nvke' --definition 'nvke-release'
