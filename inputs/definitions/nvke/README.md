@@ -172,7 +172,7 @@ This includes init containers, install/upgrade Jobs and cert-manager's dynamical
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
 `spire-test-toolkit-image`, bringing the selected set to 20 images.
 
-The provisioned-platform bundle still needs to select the catalog's provider chart.
+The provisioned seed bundle still needs to select the catalog's provider chart.
 The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
 NVKE chart choice. No replacement chart source or configuration profile is authored here.
 
