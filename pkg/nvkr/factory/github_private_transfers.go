@@ -367,7 +367,7 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 		}
 		description := "Dedicated private CI storage credential, scoped only to transfer steps"
 		if plan.Environment.GitHubCarrier != "" {
-			description = "Job token, scoped only to carrier transfer steps"
+			description = "Job token, forwarded only to carrier transfer steps"
 		}
 		inputs := githubYAMLMap(credentialInput, githubActionInput(description))
 		if mode == "upload" {

@@ -5,7 +5,6 @@ package cistore
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -106,8 +105,7 @@ func (b *backend) checkPublicationPackage(ctx context.Context, packageName strin
 	if !privateVisibility(record.Visibility) && !(opts.AllowPublicPackages && record.Visibility == "public") {
 		return false, e.New(e.CodeTrustPolicyMissing, "destination package %q requires private/internal visibility or publication.allowPublicPackages for public visibility", packageName)
 	}
-	var linked repositoryRecord
-	if err := json.Unmarshal(record.Repository, &linked); err != nil || linked.ID != source.ID || linked.FullName != source.FullName {
+	if _, matches := linkedPackageRepository(record, source); !matches {
 		return false, e.New(e.CodeTrustPolicyMissing, "platform-token destination package %q must be linked to the authenticated publishing repository", packageName)
 	}
 	return true, nil

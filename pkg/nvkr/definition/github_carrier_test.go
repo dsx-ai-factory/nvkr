@@ -37,7 +37,15 @@ func TestGitHubCarrierAdmission(t *testing.T) {
 		}, false},
 		{"anonymous publication", func(v *Environment) {
 			v.GitHubCarrier = GitHubCarrierPlatformToken
-			v.Publication = &Publication{RepositoryPrefix: "ghcr.io/example/source/releases", Anonymous: true}
+			v.Publication = &Publication{RepositoryPrefix: "ghcr.io/example/source/releases", CredentialRef: "github:GITHUB_TOKEN", Anonymous: true}
+		}, false},
+		{"plain HTTP publication", func(v *Environment) {
+			v.GitHubCarrier = GitHubCarrierPlatformToken
+			v.Publication = &Publication{RepositoryPrefix: "ghcr.io/example/source/releases", CredentialRef: "github:GITHUB_TOKEN", PlainHTTP: true}
+		}, false},
+		{"non-GHCR publication", func(v *Environment) {
+			v.GitHubCarrier = GitHubCarrierPlatformToken
+			v.Publication = &Publication{RepositoryPrefix: "registry.example/source/releases", CredentialRef: "github:GITHUB_TOKEN"}
 		}, false},
 		{"local", func(v *Environment) {
 			v.GitHubCarrier = GitHubCarrierPlatformToken

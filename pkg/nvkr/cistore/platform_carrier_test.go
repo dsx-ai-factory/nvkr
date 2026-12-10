@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -66,6 +67,8 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 		{"wrong repository ID", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
 		{"wrong repository name", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/Other" }},
 		{"public link", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
+		{"public link visibility", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "public" }},
+		{"unknown link visibility", "package", 200, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "unknown" }},
 		{"unknown link", "package", 200, func(p map[string]any) { p["repository"] = map[string]any{} }},
 		{"public package", "package", 200, func(p map[string]any) { p["visibility"] = "public" }},
 		{"unknown package", "package", 200, func(p map[string]any) { p["visibility"] = "unknown" }},
@@ -189,5 +192,65 @@ func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
 				t.Fatal("canceled admission reached payload storage")
 			}
 		})
+	}
+}
+
+func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
+	for _, endpoint := range []string{"source", "package"} {
+		for _, tc := range []struct {
+			status int
+			code   e.Code
+			exit   int
+			retry  bool
+		}{
+			{http.StatusServiceUnavailable, e.CodeUnavailable, 30, true},
+			{http.StatusTooManyRequests, e.CodeUnavailable, 30, true},
+			{http.StatusForbidden, e.CodeTrustPolicyMissing, 25, false},
+		} {
+			t.Run(endpoint+"/"+http.StatusText(tc.status), func(t *testing.T) {
+				reject := false
+				f := platformCarrierFixture(t, func(requested string, _ int) (int, any) {
+					if reject && requested == endpoint {
+						return tc.status, map[string]string{"message": "synthetic provider failure"}
+					}
+					if requested == "source" {
+						return 200, platformCarrierRepository()
+					}
+					return 200, platformCarrierPackage()
+				})
+				waits := 0
+				f.b.wait = func(context.Context, time.Duration) error { waits++; return nil }
+				opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
+				root := t.TempDir()
+				writePayload(t, root, "payload", "private payload", 0600)
+				locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reject = true
+				calls := f.transport.calls.Load()
+				destination := filepath.Join(root, "download")
+				_, uploadErr := f.b.upload(t.Context(), testRequest, filepath.Join(root, "absent"), []string{"payload"}, opts)
+				downloadErr := f.b.download(t.Context(), testRequest, locator, destination, opts)
+				for _, err := range []error{uploadErr, downloadErr} {
+					assertCode(t, err, tc.code)
+					if e.Retryable(err) != tc.retry || e.ExitCode(err) != tc.exit {
+						t.Fatalf("wrong provider failure classification: %v", err)
+					}
+				}
+				if tc.retry && waits == 0 {
+					t.Fatal("provider failure did not exercise retries")
+				}
+				if tc.status == http.StatusServiceUnavailable && waits != 2*(githubLocatorAPIAttempts-1) {
+					t.Fatalf("did not exhaust both retry budgets: %d waits", waits)
+				}
+				if f.transport.calls.Load() != calls {
+					t.Fatal("provider failure touched registry payloads")
+				}
+				if _, err := os.Stat(destination); !os.IsNotExist(err) {
+					t.Fatalf("provider failure created output: %v", err)
+				}
+			})
+		}
 	}
 }

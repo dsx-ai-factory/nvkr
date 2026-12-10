@@ -368,8 +368,9 @@ Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
 The opt-in `githubCarrier: platform-token-v1` uses the job token and an operator-created private/internal
-carrier linked to the exact private/internal publishing repository. It grants package permissions to
-transfer jobs, retains all identity and integrity checks, and has no hosted support claim pending proof.
+carrier linked to the exact private/internal publishing repository. It grants job-level package permissions
+to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
+and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
 inventories. Metadata delivery uses workflow identity, preserves exact bytes and grants no release authority.
 Unknown/mixed contents remain private; control layouts cannot carry output payload blobs.

@@ -6,6 +6,7 @@ package factory
 import (
 	"bytes"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ func TestGitHubCarrierGeneratedContract(t *testing.T) {
 				if err := githubCIWalkSteps(job, func(step *yamlv3.Node) error {
 					with := githubYAMLField(step, "with")
 					for _, key := range []string{githubCIReadInput, githubCIStorageInput} {
-						if value := githubYAMLValue(with, key); value != "" && value != "${{ github.token }}" {
+						if githubYAMLField(with, key) != nil && githubYAMLValue(with, key) != "${{ github.token }}" {
 							t.Errorf("%s does not pass explicit job token", id)
 						}
 					}
@@ -121,6 +122,13 @@ func TestGitHubCarrierGeneratedContract(t *testing.T) {
 						continue
 					}
 					bindings++
+					wantInput := githubCIReadInput
+					if mode == "upload" {
+						wantInput = githubCIStorageInput
+					}
+					if githubYAMLValue(env, "NVKR_CI_CARRIER_TOKEN") != "${{ inputs."+wantInput+" }}" {
+						t.Fatalf("%s binds the wrong credential input", mode)
+					}
 					if githubYAMLValue(env, "NVKR_CI_CARRIER_USER") != "${{ github.actor }}" || githubYAMLValue(env, "NVKR_CI_CARRIER_PROFILE") != definition.GitHubCarrierPlatformToken {
 						t.Fatal("incorrect carrier account/profile")
 					}
@@ -160,11 +168,22 @@ func TestGitHubCarrierRejectsOtherEnginesBeforeOutput(t *testing.T) {
 	selectPlatformCarrier(t, plan)
 	for _, engine := range []string{EngineGitLab, EngineTekton} {
 		t.Run(engine, func(t *testing.T) {
-			_, err := Generate(t.Context(), plan, engine, filepath.Join(t.TempDir(), "absent"), false)
+			output := filepath.Join(t.TempDir(), "absent")
+			_, err := Generate(t.Context(), plan, engine, output, false)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "githubCarrier requires GitHub execution") {
+				t.Fatalf("wrong admission boundary: %v", err)
+			}
+			if _, err := os.Stat(output); !os.IsNotExist(err) {
+				t.Fatalf("refused generation touched output: %v", err)
+			}
 		})
 	}
-	assertFactoryErrorCode(t, admitLocalPlanBase(t.Context(), plan), e.CodeEngineCapability)
+	err := admitLocalPlanBase(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "githubCarrier requires GitHub execution") {
+		t.Fatalf("wrong local admission boundary: %v", err)
+	}
 }
 
 func TestGitHubCarrierRejectsCredentialAndPermissionTampering(t *testing.T) {
