@@ -411,7 +411,13 @@ An Artifact format for an executable output that declares a `platforms` set: a s
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-not implemented.
+its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
+integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
+one executable also names its layer path; a multi-executable child names none. The signed file record lists
+every file. The deferred publication contract binds each child's sorted selected executable names separately
+in signed output metadata. Consumers must use that authenticated selection as their expected description;
+they cannot infer it from file modes or the OCI bytes.
+Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
 **Debian package**:
