@@ -256,11 +256,12 @@ func binaryLayerHeader(capture capturedBinary, prefix string, epoch int64) *tar.
 		Typeflag: tar.TypeReg, Format: tar.FormatPAX}
 }
 
-// Executable images admit only root ownership and path or large-time extensions
+// Executable images admit only root ownership and path, large-size or large-time extensions
 // emitted by their encoder. Legacy bundles retain their existing grammar.
 func plainImageHeader(header *tar.Header) bool {
 	for key := range header.PAXRecords {
-		if key != "path" && !(key == "mtime" && header.ModTime.Unix() > 8589934591 && header.ModTime.Unix() <= 253402300799 && header.ModTime.Nanosecond() == 0) {
+		if key != "path" && !(key == "size" && header.Size > 8589934591) &&
+			!(key == "mtime" && header.ModTime.Unix() > 8589934591 && header.ModTime.Unix() <= 253402300799 && header.ModTime.Nanosecond() == 0) {
 			return false
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -645,7 +646,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr", "fractional mtime"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -686,6 +687,8 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 							h.Uname = "root"
 						case "group name":
 							h.Gname = "root"
+						case "fractional mtime":
+							h.Format, h.ModTime = tar.FormatPAX, time.Unix(123, 1)
 						case "xattr":
 							h.Format, h.PAXRecords = tar.FormatPAX, map[string]string{"SCHILY.xattr.security.capability": "x"}
 						case "content":
@@ -843,6 +846,58 @@ func TestExecutableIndexEncodingBounds(t *testing.T) {
 			index, description := builtExecutableIndex(t, request)
 			if err := verifyExecutableIndex(t.Context(), index.storage.closure, description); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestExecutableIndexLargeSizeHeader(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		size int64
+		pax  bool
+	}{
+		{"last octal size", 8589934591, false},
+		{"first PAX size", 8589934592, true},
+		{"maximum member size", maxDeliveryFileBytes, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var raw bytes.Buffer
+			writer := tar.NewWriter(&raw)
+			header := &tar.Header{Name: "cli", Mode: 0o755, Size: test.size,
+				ModTime: time.Unix(123, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+			if err := writer.WriteHeader(header); err != nil {
+				t.Fatal(err)
+			}
+			// Read only the encoded header. No multi-GiB body is allocated or written.
+			got, err := tar.NewReader(&raw).Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, hasSize := got.PAXRecords["size"]
+			if got.Size != test.size || hasSize != test.pax {
+				t.Fatalf("wrong encoded size: %+v", got)
+			}
+			if !plainImageHeader(got) {
+				t.Fatal("verifier rejected the encoder's size header")
+			}
+		})
+	}
+}
+
+func TestExecutableIndexRejectsNoncanonicalPAXNumbers(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		header tar.Header
+	}{
+		{"small size", tar.Header{Size: 1, PAXRecords: map[string]string{"size": "1"}}},
+		{"small mtime", tar.Header{ModTime: time.Unix(123, 0), PAXRecords: map[string]string{"mtime": "123"}}},
+		{"fractional large mtime", tar.Header{ModTime: time.Unix(8589934592, 1), PAXRecords: map[string]string{"mtime": "8589934592.000000001"}}},
+		{"mtime beyond year 9999", tar.Header{ModTime: time.Unix(253402300800, 0), PAXRecords: map[string]string{"mtime": "253402300800"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if plainImageHeader(&test.header) {
+				t.Fatal("accepted an extended numeric field the encoder cannot emit")
 			}
 		})
 	}
