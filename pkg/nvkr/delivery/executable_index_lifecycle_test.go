@@ -95,6 +95,9 @@ func TestExecutableIndexMemberRequiresSelectedRole(t *testing.T) {
 	var out bytes.Buffer
 	_, err = publication.WriteExecutablePlatformMember(t.Context(), "cli", "linux/amd64", "cli.sigstore.json", &out)
 	requireExecutableCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "not a selected executable") {
+		t.Fatalf("wrong refusal: %v", err)
+	}
 	if out.Len() != 0 {
 		t.Fatal("unselected executable member was exposed")
 	}
@@ -262,4 +265,49 @@ func TestExecutableIndexPublicationRejectsMissingKindBinding(t *testing.T) {
 		}
 	}
 	requireExecutableCode(t, inspection.Root.Validate(), e.CodeVerifyFailed)
+}
+
+func TestExecutableIndexBindingRequiresEverySelectedExecutable(t *testing.T) {
+	request := executableRequest(t)
+	for i := range request.Children {
+		child := &request.Children[i]
+		first := child.Files[0]
+		child.Files = nil
+		child.Executables = []string{"cli", "cli-b", "cli-c"}
+		for _, name := range []string{"cli", "cli-b", "cli-c", "notice"} {
+			file := first
+			file.Name, file.InstallPath = name, "/usr/local/bin/"+name
+			child.Files = append(child.Files, file)
+		}
+	}
+	index, description := builtExecutableIndex(t, request)
+	binding := &ExecutableIndexBinding{Description: description}
+	for _, child := range description.Children {
+		build := ExecutableIndexBuildBinding{Platform: child.Platform, BuildDigest: digestBytes([]byte(child.Platform))}
+		for _, file := range child.Record.Entries[:3] {
+			build.BuildSubjects = append(build.BuildSubjects, BuildSubject{Component: file.Name, Digest: file.SHA256})
+		}
+		binding.Builds = append(binding.Builds, build)
+	}
+	if err := binding.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name     string
+		selected []string
+	}{
+		{"omitted executable", []string{"cli", "cli-b"}},
+		{"companion claims role", []string{"cli", "cli-b", "cli-c", "notice"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			changed := binding.Clone()
+			changed.Description.Children[0].Executables = test.selected
+			// Both sets remain multi-executable, so transport annotations do not
+			// change. The signed native build membership must reject the change.
+			if err := verifyExecutableIndex(t.Context(), index.storage.closure, changed.Description); err != nil {
+				t.Fatalf("fixture does not isolate selected build membership: %v", err)
+			}
+			requireExecutableCode(t, changed.Validate(), e.CodeVerifyFailed)
+		})
+	}
 }

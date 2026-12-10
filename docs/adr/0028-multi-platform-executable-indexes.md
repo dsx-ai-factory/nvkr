@@ -220,8 +220,8 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
 - **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
-  to the output name. When all selected executable producers share the same pinned source repository, tag,
-  commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
+  to the output name. When all selected producers of a child, including non-executable file and tarball assets,
+  share the same pinned source repository, tag, commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
   and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
   is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
   tag omits version. These values never come from the packaging clock, host, registry tag or first component.
@@ -332,7 +332,7 @@ Admission runs before acquisition, packaging or output work.
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
 | `run local` | Implemented on the hosts that already admit each child's native executable output; `static-unqualified` |
 | `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
-| Tekton generation over an executable index, including a singleton | `engine-capability` until unit E7 |
+| Tekton generation over an executable index, including a singleton | Deferred; `engine-capability` |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
 | Qualified lane | Deferred; `engine-capability` |
@@ -346,7 +346,7 @@ The decision reuses existing ADR-03 codes.
 | Tool declaration with both or neither of `platform` and `platforms`; an empty, unsorted or duplicate set; an unknown token; two platforms rendering the same URL and executable path; executable `platforms` set outside the Linux domain, or combined with `platform`; a component that does not support a platform in the set | `invalid-catalog` |
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
-| Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; qualified lane | `engine-capability` |
+| Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; Tekton generation over an executable index; qualified lane | `engine-capability` |
 | Held child whose layer, file record, config platform, media types, annotations or semantic digest differ from the frozen expectation; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
@@ -449,9 +449,9 @@ Malformed platform, file, config, layer, annotation and semantic bindings fail w
 membership, byte-stable generation, producer/result/SBOM joins and retained publication. Delivery lifecycle
 tests cover local registry round trips, both SBOM attestation handoffs, child SBOM attachments and extraction
 of both platform directories. `Consumer.Verify` tests reject missing index or child signatures, missing or
-invalid SBOM attestations, and verifiers without SBOM support. Qualification admission, including singleton
-Tekton indexes and local smoke-plan validation, fails with `engine-capability` until E7 supplies native
-artifact checks.
+invalid SBOM attestations, and verifiers without SBOM support. Qualification and local smoke-plan validation
+fail with `engine-capability` until E7 supplies native artifact checks. Tekton indexes, including singletons,
+remain independently deferred with `engine-capability`.
 
 This is local contract evidence only. Public executable-platform admission is enabled; no hosted
 executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,

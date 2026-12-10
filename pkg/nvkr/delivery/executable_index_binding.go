@@ -75,7 +75,7 @@ func (binding *ExecutableIndexBinding) Validate() error {
 		for _, entry := range child.Record.Entries {
 			files[entry.Name] = entry
 		}
-		var selected []string
+		var selected, executables []string
 		previous := ""
 		for _, subject := range build.BuildSubjects {
 			entry, found := files[subject.Component]
@@ -83,12 +83,13 @@ func (binding *ExecutableIndexBinding) Validate() error {
 				return e.New(e.CodeVerifyFailed, "executable build subject differs from its exact delivered file")
 			}
 			selected = append(selected, subject.Component)
+			if entry.Mode&0o111 != 0 {
+				executables = append(executables, subject.Component)
+			}
 			previous = subject.Component
 		}
-		for _, name := range child.Executables {
-			if !slices.Contains(selected, name) {
-				return e.New(e.CodeVerifyFailed, "companion cannot claim a selected executable role")
-			}
+		if !slices.Equal(executables, child.Executables) {
+			return e.New(e.CodeVerifyFailed, "selected executable roles differ from the exact executable build subjects")
 		}
 		if i == 0 {
 			components = selected

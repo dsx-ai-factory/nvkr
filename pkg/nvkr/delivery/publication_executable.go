@@ -166,8 +166,11 @@ func (publication *publicationState) writeExecutablePlatformMember(ctx context.C
 	if index < 0 {
 		return 0, e.New(e.CodeVerifyFailed, "executable output %q has no member named %q", outputName, memberName)
 	}
-	if executable.bundle.Entries[index].Mode&0o111 == 0 || (len(executable.selected) > 0 && !slices.Contains(executable.selected, memberName)) {
+	if executable.bundle.Entries[index].Mode&0o111 == 0 {
 		return 0, e.New(e.CodeEngineCapability, "member %q has no executable permission", memberName)
+	}
+	if len(executable.selected) > 0 && !slices.Contains(executable.selected, memberName) {
+		return 0, e.New(e.CodeEngineCapability, "member %q is not a selected executable of platform output %q", memberName, outputName)
 	}
 	var written int64
 	err = walkBinaryLayer(ctx, executable.layer, executable.bundle, executable.prefix, func(entry BinaryEntry, payload io.Reader) error {

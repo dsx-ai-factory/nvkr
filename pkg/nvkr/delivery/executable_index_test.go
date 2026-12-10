@@ -647,7 +647,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -720,8 +720,11 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 				if kind == "trailing tar" {
 					raw.WriteString("hidden")
 				}
-				if kind == "truncated" {
+				if kind == "truncated header" {
 					return raw.Bytes()[:600]
+				}
+				if kind == "truncated body" {
+					return raw.Bytes()[:512+int(expected.Children[0].Record.Entries[0].Size)/2]
 				}
 				return raw.Bytes()
 			})

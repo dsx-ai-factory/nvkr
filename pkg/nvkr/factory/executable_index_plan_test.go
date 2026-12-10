@@ -5,6 +5,7 @@ package factory
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -156,7 +157,12 @@ func TestExecutableIndexQualificationAdmission(t *testing.T) {
 	plan := executableIndexTestPlan(t)
 	assertFactoryErrorCode(t, AdmitQualificationHandoff(plan), e.CodeEngineCapability)
 	assertFactoryErrorCode(t, AdmitQualificationReplay(plan), e.CodeEngineCapability)
-	assertFactoryErrorCode(t, AdmitDevelopmentQualification(plan), e.CodeEngineCapability)
+	err := AdmitDevelopmentQualification(plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "executable index qualification") {
+		t.Fatalf("development qualification was refused for another reason: %v", err)
+	}
+
 }
 
 func TestExecutableIndexSingletonTektonAdmission(t *testing.T) {
