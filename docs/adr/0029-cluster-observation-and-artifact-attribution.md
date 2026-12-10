@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Comparison and operator command extension:** Proposed; acceptance by njhensley pending. Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
+- **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
 - **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley

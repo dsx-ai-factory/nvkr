@@ -1,6 +1,6 @@
 # Cluster observation and artifact attribution
 
-**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. Decider acceptance of the comparison and operator command extension is pending. No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
+**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. The comparison and operator command extension was accepted by njhensley (2026-12-09). No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
 
 **Updated:** 2026-12-09
 

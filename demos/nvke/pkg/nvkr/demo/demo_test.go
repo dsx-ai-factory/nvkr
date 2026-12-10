@@ -87,14 +87,106 @@ func TestExternalModuleAndReleaseDependencyBoundary(t *testing.T) {
 type releaseDependency struct {
 	ImportPath string
 	Imports    []string
+	Standard   bool
+	Module     *releaseDependencyModule
+}
+
+type releaseDependencyModule struct {
+	Path string
+}
+
+// Exact module paths in the release graph, including platform-specific imports.
+// client-go and oauth2 are admitted by ADR-29 §3; the cloud publication SDK and
+// diagnostic demo module are deliberately absent.
+var allowedReleaseModules = map[string]bool{
+	"filippo.io/edwards25519":                                       true,
+	"github.com/Masterminds/semver/v3":                              true,
+	"github.com/aws/aws-sdk-go-v2":                                  true,
+	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream":         true,
+	"github.com/aws/aws-sdk-go-v2/credentials":                      true,
+	"github.com/aws/aws-sdk-go-v2/internal/configsources":           true,
+	"github.com/aws/aws-sdk-go-v2/internal/endpoints/v2":            true,
+	"github.com/aws/aws-sdk-go-v2/internal/v4a":                     true,
+	"github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding": true,
+	"github.com/aws/aws-sdk-go-v2/service/internal/checksum":        true,
+	"github.com/aws/aws-sdk-go-v2/service/internal/presigned-url":   true,
+	"github.com/aws/aws-sdk-go-v2/service/internal/s3shared":        true,
+	"github.com/aws/aws-sdk-go-v2/service/s3":                       true,
+	"github.com/aws/aws-sdk-go-v2/service/sts":                      true,
+	"github.com/aws/smithy-go":                                      true,
+	"github.com/cenkalti/backoff/v5":                                true,
+	"github.com/cpuguy83/go-md2man/v2":                              true,
+	"github.com/davecgh/go-spew":                                    true,
+	"github.com/distribution/reference":                             true,
+	"github.com/docker/cli":                                         true,
+	"github.com/docker/docker-credential-helpers":                   true,
+	"github.com/dsx-ai-factory/nvke/release":                        true,
+	"github.com/dsx-ai-factory/nvkr":                                true,
+	"github.com/fxamacker/cbor/v2":                                  true,
+	"github.com/gdamore/encoding":                                   true,
+	"github.com/gdamore/tcell/v2":                                   true,
+	"github.com/go-logr/logr":                                       true,
+	"github.com/google/go-containerregistry":                        true,
+	"github.com/json-iterator/go":                                   true,
+	"github.com/klauspost/compress":                                 true,
+	"github.com/lucasb-eyer/go-colorful":                            true,
+	"github.com/moby/sys/mountinfo":                                 true,
+	"github.com/modern-go/concurrent":                               true,
+	"github.com/modern-go/reflect2":                                 true,
+	"github.com/munnerz/goautoneg":                                  true,
+	"github.com/opencontainers/go-digest":                           true,
+	"github.com/opencontainers/image-spec":                          true,
+	"github.com/rivo/tview":                                         true,
+	"github.com/rivo/uniseg":                                        true,
+	"github.com/russross/blackfriday/v2":                            true,
+	"github.com/santhosh-tekuri/jsonschema/v6":                      true,
+	"github.com/secure-systems-lab/go-securesystemslib":             true,
+	"github.com/sigstore/protobuf-specs":                            true,
+	"github.com/sigstore/sigstore":                                  true,
+	"github.com/sigstore/sigstore-go":                               true,
+	"github.com/sirupsen/logrus":                                    true,
+	"github.com/theupdateframework/go-tuf/v2":                       true,
+	"github.com/urfave/cli/v2":                                      true,
+	"github.com/x448/float16":                                       true,
+	"github.com/xrash/smetrics":                                     true,
+	"github.com/youmark/pkcs8":                                      true,
+	"go.yaml.in/yaml/v2":                                            true,
+	"go.yaml.in/yaml/v3":                                            true,
+	"golang.org/x/crypto":                                           true,
+	"golang.org/x/mod":                                              true,
+	"golang.org/x/net":                                              true,
+	"golang.org/x/oauth2":                                           true,
+	"golang.org/x/sync":                                             true,
+	"golang.org/x/sys":                                              true,
+	"golang.org/x/term":                                             true,
+	"golang.org/x/text":                                             true,
+	"golang.org/x/time":                                             true,
+	"google.golang.org/genproto/googleapis/api":                     true,
+	"google.golang.org/protobuf":                                    true,
+	"gopkg.in/inf.v0":                                               true,
+	"k8s.io/api":                                                    true,
+	"k8s.io/apimachinery":                                           true,
+	"k8s.io/client-go":                                              true,
+	"k8s.io/klog/v2":                                                true,
+	"k8s.io/kube-openapi":                                           true,
+	"k8s.io/utils":                                                  true,
+	"oras.land/oras-go/v2":                                          true,
+	"sigs.k8s.io/json":                                              true,
+	"sigs.k8s.io/randfill":                                          true,
+	"sigs.k8s.io/structured-merge-diff/v6":                          true,
+	"sigs.k8s.io/yaml":                                              true,
 }
 
 func validateReleaseDependencies(dependencies []releaseDependency) error {
 	for _, dependency := range dependencies {
-		for _, excluded := range []string{"github.com/dsx-ai-factory/nvkr/demos/nvke", "github.com/spiffe", "google.golang.org/grpc", "cloud.google.com/go", "google.golang.org/api", "go.opentelemetry.io", "github.com/googleapis", "github.com/google/s2a-go"} {
-			if withinImportPath(dependency.ImportPath, excluded) {
-				return fmt.Errorf("release CLI or outcome packages import diagnostic or cloud dependency %s", dependency.ImportPath)
-			}
+		if dependency.Standard {
+			continue
+		}
+		if dependency.Module == nil || dependency.Module.Path == "" {
+			return fmt.Errorf("release dependency %s has no module identity", dependency.ImportPath)
+		}
+		if !allowedReleaseModules[dependency.Module.Path] {
+			return fmt.Errorf("release dependency %s uses unapproved module %q; review the dependency boundary and add its exact module path to allowedReleaseModules in demo_test.go", dependency.ImportPath, dependency.Module.Path)
 		}
 		for _, imported := range dependency.Imports {
 			// Internal oauth2 edges are necessary, but every entry from outside
@@ -111,41 +203,51 @@ func withinImportPath(path, root string) bool {
 	return path == root || strings.HasPrefix(path, root+"/")
 }
 
-func TestReleaseDependencyImportGraph(t *testing.T) {
+func TestReleaseDependencyBoundaryImportGraph(t *testing.T) {
+	dependency := func(module, path string, imports ...string) releaseDependency {
+		return releaseDependency{ImportPath: path, Imports: imports, Module: &releaseDependencyModule{Path: module}}
+	}
 	allowed := []releaseDependency{
-		{ImportPath: "github.com/dsx-ai-factory/nvkr/cmd/nvkr", Imports: []string{"k8s.io/client-go/rest"}},
-		{ImportPath: "k8s.io/client-go/rest", Imports: []string{"k8s.io/client-go/transport"}},
-		{ImportPath: "k8s.io/client-go/transport", Imports: []string{"golang.org/x/oauth2"}},
-		{ImportPath: "golang.org/x/oauth2", Imports: []string{"golang.org/x/oauth2/internal"}},
-		{ImportPath: "golang.org/x/oauth2/internal"},
+		dependency("github.com/dsx-ai-factory/nvkr", "github.com/dsx-ai-factory/nvkr/cmd/nvkr", "k8s.io/client-go/rest"),
+		dependency("k8s.io/client-go", "k8s.io/client-go/rest", "k8s.io/client-go/transport"),
+		dependency("k8s.io/client-go", "k8s.io/client-go/transport", "golang.org/x/oauth2"),
+		dependency("golang.org/x/oauth2", "golang.org/x/oauth2", "golang.org/x/oauth2/internal"),
+		dependency("golang.org/x/oauth2", "golang.org/x/oauth2/internal"),
 	}
 	for _, tc := range []struct {
 		name       string
 		additional releaseDependency
-		wantError  bool
+		wantError  string
 	}{
 		{name: "client-go transport and oauth2 internals"},
-		{name: "direct CLI import", additional: releaseDependency{ImportPath: "github.com/dsx-ai-factory/nvkr/cmd/nvkr", Imports: []string{"golang.org/x/oauth2"}}, wantError: true},
-		{name: "other transitive importer", additional: releaseDependency{ImportPath: "example.test/helper", Imports: []string{"golang.org/x/oauth2/google"}}, wantError: true},
-		{name: "client-go lookalike", additional: releaseDependency{ImportPath: "k8s.io/client-go-extra", Imports: []string{"golang.org/x/oauth2"}}, wantError: true},
-		{name: "oauth2 lookalike", additional: releaseDependency{ImportPath: "golang.org/x/oauth2-extra", Imports: []string{"golang.org/x/oauth2/internal"}}, wantError: true},
-		{name: "unrelated module name", additional: releaseDependency{ImportPath: "example.test/helper", Imports: []string{"golang.org/x/oauth2-extra"}}},
+		{name: "standard library", additional: releaseDependency{ImportPath: "net/http", Standard: true}},
+		{name: "missing module identity", additional: releaseDependency{ImportPath: "example.test/helper"}, wantError: "has no module identity"},
+		{name: "unknown third-party module", additional: dependency("example.test/helper", "example.test/helper/subpackage"), wantError: `unapproved module "example.test/helper"; review the dependency boundary and add its exact module path to allowedReleaseModules in demo_test.go`},
+		{name: "nested module outside allowlist", additional: dependency("k8s.io/client-go/extra", "k8s.io/client-go/extra"), wantError: `unapproved module "k8s.io/client-go/extra"`},
+		{name: "direct CLI import", additional: dependency("github.com/dsx-ai-factory/nvkr", "github.com/dsx-ai-factory/nvkr/cmd/nvkr", "golang.org/x/oauth2"), wantError: "outside client-go"},
+		{name: "other transitive importer", additional: dependency("golang.org/x/net", "golang.org/x/net/http2", "golang.org/x/oauth2/google"), wantError: "outside client-go"},
+		{name: "client-go lookalike", additional: dependency("k8s.io/client-go-extra", "k8s.io/client-go-extra", "golang.org/x/oauth2"), wantError: `unapproved module "k8s.io/client-go-extra"`},
+		{name: "oauth2 lookalike", additional: dependency("golang.org/x/oauth2-extra", "golang.org/x/oauth2-extra", "golang.org/x/oauth2/internal"), wantError: `unapproved module "golang.org/x/oauth2-extra"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			graph := append([]releaseDependency{}, allowed...)
 			if tc.additional.ImportPath != "" {
 				graph = append(graph, tc.additional)
 			}
-			if err := validateReleaseDependencies(graph); (err != nil) != tc.wantError {
-				t.Fatalf("dependency boundary error=%v, wantError=%t", err, tc.wantError)
+			err := validateReleaseDependencies(graph)
+			if tc.wantError == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+				t.Fatalf("dependency boundary error=%v, want %q", err, tc.wantError)
 			}
 		})
 	}
 	for _, excluded := range []string{"cloud.google.com/go", "google.golang.org/api", "google.golang.org/grpc", "go.opentelemetry.io", "github.com/googleapis", "github.com/google/s2a-go", "github.com/dsx-ai-factory/nvkr/demos/nvke", "github.com/spiffe"} {
 		for _, suffix := range []string{"", "/subpackage"} {
 			t.Run(excluded+suffix, func(t *testing.T) {
-				if err := validateReleaseDependencies([]releaseDependency{{ImportPath: excluded + suffix}}); err == nil {
-					t.Fatal("diagnostic or cloud dependency accepted")
+				if err := validateReleaseDependencies([]releaseDependency{dependency(excluded, excluded+suffix)}); err == nil || !strings.Contains(err.Error(), "unapproved module") {
+					t.Fatalf("diagnostic or cloud dependency error=%v, want unapproved module", err)
 				}
 			})
 		}
