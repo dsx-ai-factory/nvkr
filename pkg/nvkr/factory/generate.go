@@ -69,6 +69,9 @@ func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, e
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return nil, err
 	}
+	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
+		return nil, err
+	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return nil, err
 	}
@@ -107,6 +110,9 @@ var renderSelected = func(ctx context.Context, plan *Plan, engine string) (*Gene
 // plan. Generated bootstraps run it through `run generate --check`.
 func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error {
 	if err := ValidateGenerationEngine(engine); err != nil {
+		return err
+	}
+	if err := admitReleaseExports(plan, engine); err != nil {
 		return err
 	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {

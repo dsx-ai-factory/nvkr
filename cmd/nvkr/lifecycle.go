@@ -216,12 +216,19 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			if err != nil {
 				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Generation failed; no execution or release acceptance."}, err)
 			}
+			notice, err := lifecycle.GenerationNoticeFiles(c.Context, c.String("definition"), c.String("environment"))
+			if err != nil {
+				return err
+			}
 			if view.tui {
 				state := "written"
 				if c.Bool("check") {
 					state = "current"
 				}
-				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Static generation; no execution or release acceptance.", Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: strings.TrimSpace("Static generation; no execution or release acceptance. " + notice), Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+			}
+			if notice != "" {
+				fmt.Println(notice)
 			}
 			if c.Bool("check") {
 				fmt.Printf("generated run is current: %s\n", digest)

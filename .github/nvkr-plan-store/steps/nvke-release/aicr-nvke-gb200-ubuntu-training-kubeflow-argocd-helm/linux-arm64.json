@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:040b28086b6ae99bab94f538866c7f523aedccfbbe62feac2291eb65a4b50dc4",
-  "catalogDigest": "sha256:b92cd02561a00fb2791936aabfff851da77e2167c2da8e22c5745584d267f548",
   "components": [
     "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
   ],

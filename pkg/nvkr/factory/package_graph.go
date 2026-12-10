@@ -135,7 +135,7 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 		return packages, nil, nil, nil
 	}
 	for _, output := range definition.Outputs {
-		if output.Name == "release" || output.Name == "releases" {
+		if output.Name == "release" || output.Name == "releases" || output.Name == "exports" {
 			return nil, nil, nil, e.New(e.CodeInvalidCatalog, "definition output %q collides with generated publication package", output.Name)
 		}
 	}

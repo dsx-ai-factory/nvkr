@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -269,6 +270,13 @@ func TestVerifyReleaseExportMalformedBundles(t *testing.T) {
 		{name: "no certificate", bundle: func(b map[string]any) { b["verificationMaterial"] = map[string]any{} }},
 		{name: "public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["publicKey"] = map[string]any{} }},
 		{name: "null public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["publicKey"] = nil }},
+		{name: "snake public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["public_key"] = nil }},
+		{name: "snake verification material", bundle: func(b map[string]any) {
+			material := b["verificationMaterial"].(map[string]any)
+			material["publicKey"] = nil
+			delete(b, "verificationMaterial")
+			b["verification_material"] = material
+		}},
 		{name: "wrong payload type", bundle: func(b map[string]any) { b["dsseEnvelope"].(map[string]any)["payloadType"] = "text/plain" }},
 		{name: "bad base64", bundle: func(b map[string]any) { b["dsseEnvelope"].(map[string]any)["payload"] = "!" }},
 		{name: "payload not JSON", bundle: func(b map[string]any) {
@@ -376,7 +384,7 @@ func TestVerifyReleaseExportAdmission(t *testing.T) {
 			case "empty bundle":
 				bundle = nil
 			case "bundle too large":
-				bundle = make([]byte, maxCosignOutputBytes+1)
+				bundle = make([]byte, (8<<20)+1)
 			case "metered without trust":
 				var err error
 				ctx, _, err = readbudget.WithLimit(ctx, 1024)
@@ -613,6 +621,8 @@ func TestVerifyReleaseExportLocalTrustRoot(t *testing.T) {
 }
 
 func TestReleaseExportStatementBundleDispatch(t *testing.T) {
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://oidc.example.invalid/synthetic")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic")
 	for _, kind := range []string{"environment runner", "plain runner", "invalid digest", "missing recheck", "keyed", "nil signer", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			input, workspace := "/private/statement.json", t.TempDir()
@@ -620,7 +630,7 @@ func TestReleaseExportStatementBundleDispatch(t *testing.T) {
 			calls, rechecks := 0, 0
 			run := func(ctx context.Context, binary string, args []string, _, _ io.Writer) error {
 				calls++
-				want := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", filepath.Join(workspace, "bundle-1.json"), "--statement", input, "--hash", digest, "artifact"}
+				want := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", filepath.Join(workspace, "bundle-1.json"), "--statement", input, "--hash", digest, "--oidc-provider", "github-actions", "--fulcio-auth-flow=token", "artifact"}
 				if binary != "cosign" || !slices.Equal(args, want) {
 					t.Fatalf("cosign argv=%q %q, want %q", binary, args, want)
 				}
@@ -633,7 +643,7 @@ func TestReleaseExportStatementBundleDispatch(t *testing.T) {
 			signer.runner = EnvRunnerFunc(func(ctx context.Context, binary string, args, _ []string, stdout, stderr io.Writer) error {
 				return run(ctx, binary, args, stdout, stderr)
 			})
-			unchanged := func() error { rechecks++; return nil }
+			unchanged := func(context.Context) error { rechecks++; return nil }
 			ctx := t.Context()
 			code := e.Code("")
 			switch kind {
@@ -701,6 +711,110 @@ func TestVerifyReleaseExportSubjectShapeIsJudgedAfterSigner(t *testing.T) {
 			signer, _ = releaseExportTestVerifier(t, nil)
 			_, err = signer.VerifyReleaseExport(t.Context(), file, right, reference)
 			requireSignCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestReleaseExportStatementRequiresGitHubOIDC(t *testing.T) {
+	for _, missing := range []string{"url", "token", "both", "issuer"} {
+		t.Run(missing, func(t *testing.T) {
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://oidc.example.invalid/synthetic")
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic")
+			if missing == "url" || missing == "both" {
+				t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+			}
+			if missing == "token" || missing == "both" {
+				t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+			}
+			signer, calls := releaseExportTestVerifier(t, nil)
+			if missing == "issuer" {
+				signer.issuer = "https://other.example.invalid"
+			}
+			_, err := signer.CreateStatementBundle(t.Context(), "/must-not-read", strings.Repeat("a", 64), "/must-not-write", func(context.Context) error { t.Fatal("unexpected recheck"); return nil })
+			requireSignCode(t, err, e.CodeTrustPolicyMissing)
+			if len(*calls) != 0 {
+				t.Fatal("missing GitHub OIDC started signing")
+			}
+		})
+	}
+}
+
+func TestVerifyReleaseExportProtobufFieldSpellings(t *testing.T) {
+	file := []byte("export\n")
+	statement := releaseExportTestStatement(file)
+	bundle := releaseExportTestBundle(t, releaseExportTestPayload(t, statement), []string{ociObservedIdentity}, ociTestIssuer)
+	for _, snake := range []bool{false, true} {
+		t.Run(fmt.Sprint(snake), func(t *testing.T) {
+			raw := bytes.Clone(bundle)
+			if snake {
+				for _, pair := range [][2]string{{"mediaType", "media_type"}, {"dsseEnvelope", "dsse_envelope"}, {"verificationMaterial", "verification_material"}, {"rawBytes", "raw_bytes"}} {
+					raw = bytes.ReplaceAll(raw, []byte(`"`+pair[0]+`"`), []byte(`"`+pair[1]+`"`))
+				}
+			}
+			signer, calls := releaseExportTestVerifier(t, nil)
+			got, err := signer.VerifyReleaseExport(t.Context(), file, raw, statement.Predicate.Release)
+			assertReleaseExportResult(t, got, err, "", statement)
+			if len(*calls) != 1 {
+				t.Fatal("valid protobuf spelling did not reach cosign")
+			}
+		})
+	}
+}
+
+func TestReleaseExportFulcioIssuerExtensions(t *testing.T) {
+	issuer := ociTestIssuer
+	issuerV2 := asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 8}
+	der, err := asn1.MarshalWithParams(issuer, "utf8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := asn1.MarshalWithParams("https://other.example.invalid", "utf8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := pkix.Extension{Id: fulcioOIDCIssuer, Value: []byte(issuer)}
+	v2 := pkix.Extension{Id: issuerV2, Value: der}
+	for _, tc := range []struct {
+		name       string
+		extensions []pkix.Extension
+		code       e.Code
+	}{
+		{"legacy", []pkix.Extension{legacy}, ""},
+		{"v2 only", []pkix.Extension{v2}, ""},
+		{"both", []pkix.Extension{legacy, v2}, ""},
+		{"both reversed", []pkix.Extension{v2, legacy}, ""},
+		{"conflicting", []pkix.Extension{legacy, {Id: issuerV2, Value: other}}, e.CodeSignatureInvalid},
+		{"conflicting reversed", []pkix.Extension{{Id: issuerV2, Value: other}, legacy}, e.CodeSignatureInvalid},
+		{"printable V2", []pkix.Extension{{Id: issuerV2, Value: append([]byte{0x13}, der[1:]...)}}, e.CodeSignatureInvalid},
+		{"empty legacy next to V2", []pkix.Extension{{Id: fulcioOIDCIssuer, Value: nil}, v2}, e.CodeSignatureInvalid},
+		{"raw V2", []pkix.Extension{{Id: issuerV2, Value: []byte(issuer)}}, e.CodeSignatureInvalid},
+		{"trailing V2", []pkix.Extension{{Id: issuerV2, Value: append(bytes.Clone(der), 0)}}, e.CodeSignatureInvalid},
+		{"duplicate", []pkix.Extension{v2, v2}, e.CodeSignatureInvalid},
+		{"missing", nil, e.CodeSignatureInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := certificateOIDCIssuer(&x509.Certificate{Extensions: tc.extensions})
+			if tc.code != "" {
+				requireSignCode(t, err, tc.code)
+				return
+			}
+			if err != nil || got != issuer {
+				t.Fatalf("issuer=%q error=%v", got, err)
+			}
+			// Exercise the release-export certificate check with an actual leaf.
+			_, key, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert := &x509.Certificate{SerialNumber: big.NewInt(1), EmailAddresses: []string{ociObservedIdentity}, ExtraExtensions: tc.extensions}
+			raw, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signer, _ := releaseExportTestVerifier(t, nil)
+			if err := signer.checkReleaseExportSigner(base64.StdEncoding.EncodeToString(raw)); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

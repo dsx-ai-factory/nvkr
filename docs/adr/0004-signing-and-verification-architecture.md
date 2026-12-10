@@ -149,7 +149,10 @@ transport leaves discovery anonymous. A registry 401 or 403 on the referrers ind
 failure, not a signature result. A denied candidate manifest or bundle is one unusable candidate: the
 search continues, a later valid candidate can still satisfy the type, and when none does the last
 candidate failure determines the code, so a sole denied candidate reports a fetch failure. Cosign itself verifies the fetched bundles offline with an empty private Docker configuration.
-The existing operation deadline covers transport and cryptographic verification.
+Tool, policy and deadline failures stop the search: `UNPINNED-INPUT`, `ENGINE-CAPABILITY`,
+`TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
+The existing operation deadline covers transport and cryptographic verification. Response bounds follow
+the original request across redirects, including manifest and fallback-index reads.
 Bundle verification without an authenticated trusted-root snapshot gives each cosign subprocess a
 fresh private home and TUF cache. Parallel verifiers cannot write the same metadata files, and cleanup
 follows child completion on success, failure or cancellation. The pinned executable's normal TUF
@@ -211,7 +214,8 @@ the carrier transport's extraction guard, not a separate machine.
 
 SBOM bundle creation permits at most three fresh keyless invocations within one three-minute deadline,
 with cancellation-aware one- and two-second delays, only when Rekor v1 reports its explicit HTTP 409
-`createLogEntryConflict` failure. Each attempt retains the same frozen predicate and exact subject and uses
+`createLogEntryConflict` failure, including the conflict-specific `failed to fetch conflicting entry`
+diagnostic when its follow-up lookup fails. Each attempt retains the same frozen predicate and exact subject and uses
 a separate private bundle output. A conflict is never accepted as evidence: only a successful invocation
 followed by the unchanged predicate, identity, issuer and transparency checks can return a bundle. Other
 failures, output overflow and verification failures are not retried. This compensates for the conflict-recovery

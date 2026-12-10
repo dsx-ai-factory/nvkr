@@ -96,6 +96,18 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 			return nil, err
 		}
 	}
+	for _, export := range githubHostedReleaseExports(plan) {
+		for _, id := range githubExportJobIDs(plan, export) {
+			if _, exists := full[id]; exists {
+				return nil, e.New(e.CodeEngineCapability, "export job collides with execution job %q", id)
+			}
+			parent := githubFinalizerJobID
+			if id == githubExportPushJobID(export.Name) {
+				parent = githubExportJobID(export.Name)
+			}
+			full[id] = []string{parent}
+		}
+	}
 	// Authored setup, environment, and container values can observe the direct needs context.
 	// Preserve all ordinary lists when any such value might use that context.
 	retain := githubNeedsWord.MatchString(plan.Environment.Runtime.RuntimeImage)

@@ -161,6 +161,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
 	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}
@@ -507,6 +510,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
+		}
 		fmt.Fprintln(&body, "    steps:")
 		if err := writeGitHubPlatformCheck(&body, plan, runner); err != nil {
 			return nil, err
@@ -528,6 +534,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if githubQualificationHandoffEnabled(plan) {
 			writeGitHubQualificationHandoffStep(&body, plan, actions)
 		}
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
+		}
 		summary := githubRunEndSummary(len(allNeeds))
 		if len(needsProjection.Collectors) != 0 {
 			summary = githubCollectedRunEndSummary(len(allNeeds))
@@ -539,6 +549,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		return nil, err
 	}
 	workflow, err = shareGitHubActions(plan, workflow, actionFiles, actions)
+	if err != nil {
+		return nil, err
+	}
+	workflow, err = appendGitHubExports(plan, workflow, actions)
 	if err != nil {
 		return nil, err
 	}

@@ -3,10 +3,11 @@ apiVersion: nvkr.dev/lock/v1
 kind: PinLock
 pins:
   nvkr-runtime:
-    commit: 27beccdc6c8976a81526e0db01d22d6ec9b1dc74
-    sourceDateEpoch: 1795215368
-    tag: 27beccdc6c8976a81526e0db01d22d6ec9b1dc74
-    treeHash: c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed
+    commit: 685d37dd6e24eeae7c11c90661ce66c75df332db
+    goVersion: 1.27.4
+    sourceDateEpoch: 1796867178
+    tag: 685d37dd6e24eeae7c11c90661ce66c75df332db
+    treeHash: 720331d7876350f211b2fe98ae4d08c53f02ac62
   syft-amd64:
     commit: 1a72047fd46c72e0a12ee77e24b23d2316753d08
     sourceDateEpoch: 1794857578

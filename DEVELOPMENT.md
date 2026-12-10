@@ -229,7 +229,7 @@ make e2e-quick
 CONTAINER_RUNTIME=podman make e2e-quick
 ```
 
-The [quick workflow](.github/workflows/e2e-quick.yml) calls the same target on push and manual dispatch,
+The [quick workflow](.github/workflows/e2e-quick.yml) calls the same target on branch pushes (except merge queue branches) and manual dispatch,
 including in a fork. It uses a stock Ubuntu runner and needs no organization secrets, environments,
 ARC/KVM or private registry. The target creates and stops its own digest-pinned loopback registry.
 Enable Actions in the fork; manual dispatch requires the workflow to be registered on its default branch.

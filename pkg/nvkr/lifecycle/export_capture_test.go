@@ -85,7 +85,7 @@ func exportLifecycleInputsFixture(t *testing.T) *factory.Plan {
 
 func exportLifecycleFixture(t *testing.T) *factory.Plan {
 	t.Helper()
-	plan := exportLifecycleInputsFixture(t)
+	plan := publishingLifecycleExportFixture(t)
 	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +165,7 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		gitlab bool
+		refuse bool
 		plain  bool
 		mutate func(*testing.T)
 		code   e.Code
@@ -172,7 +173,9 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 		{name: "unchanged export with unreachable repository"},
 		{name: "PrepareFiles unchanged", plain: true},
 		{name: "PrepareFiles stale", plain: true, code: e.CodePipelineDrift, mutate: staleLifecycleExportCapture},
-		{name: "GitLab export with unreachable repository", gitlab: true},
+		{name: "GitLab export generation refused", gitlab: true, refuse: true},
+		{name: "GitLab captured preparation refused", gitlab: true, code: e.CodeEngineCapability},
+		{name: "PrepareFiles GitLab committed capture with unreachable repository", gitlab: true, plain: true},
 		{name: "changed lock", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				pin := lock.ExportFiles["install-schema"]
@@ -189,6 +192,7 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := exportLifecycleFixture(t)
 			if tc.gitlab {
+				plan.Environment.Signing, plan.Environment.Publication = nil, nil
 				plan.Environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.test/api/v4", ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token",
 					Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"synthetic-native-runner"}, BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
 				writeCanonicalTestFile(t, "environment.json", plan.Environment)
@@ -200,9 +204,19 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 				if err := os.WriteFile(authored.GitLabDefaultCIConfigPath, []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false); err != nil {
+				if err := factory.AdmitGitLabRoot(t.Context(), plan, "."); err != nil {
 					t.Fatal(err)
 				}
+				_, err = factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false)
+				assertCode(t, err, e.CodeEngineCapability)
+				if _, err := os.Stat(factory.GitLabPlanPath); !os.IsNotExist(err) {
+					t.Fatalf("refused generation wrote a Plan: %v", err)
+				}
+				if tc.refuse {
+					return
+				}
+				// Replay uses captured data without generating an unsupported workflow.
+				writeCanonicalTestFile(t, factory.GitLabPlanPath, plan)
 				if err := os.Rename(factory.FactoryPlanPath, "saved-github-plan.json"); err != nil {
 					t.Fatal(err)
 				}
@@ -258,7 +272,8 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 }
 
 func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {
-	plan := exportLifecycleFixture(t)
+	// Finalization remains independent of export rendering and publication.
+	plan := exportLifecycleInputsFixture(t)
 	writeCanonicalTestFile(t, "plan.json", plan)
 	artifacts := map[string]factory.Artifact{}
 	for _, artifact := range plan.Graph.Artifacts {
@@ -579,6 +594,82 @@ func TestExportHostedReplayBoundaries(t *testing.T) {
 					assertCode(t, err, tc.code)
 				} else if err != nil {
 					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestGenerationExportNotice(t *testing.T) {
+	for _, tc := range []struct {
+		name                                      string
+		development, publishing, empty, composite bool
+		want                                      string
+	}{
+		{name: "production", publishing: true},
+		{name: "development", development: true, want: "Development exports are captured in the Plan but are not signed or pushed."},
+		{name: "build-only", want: "Build-only exports are captured in the Plan but are not signed or pushed."},
+		{name: "no exports", empty: true},
+		{name: "composite development", development: true, composite: true, want: "Development exports are captured in the Plan but are not signed or pushed."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := exportLifecycleInputsFixture(t)
+			if tc.publishing {
+				plan = publishingLifecycleExportFixture(t)
+			}
+			plan.Environment.GitHubDevelopment = tc.development
+			writeCanonicalTestFile(t, "environment.json", plan.Environment)
+			if tc.empty {
+				plan.Definition.Exports = nil
+				writeCanonicalTestFile(t, "definition.json", plan.Definition)
+			}
+			definitionPath := "definition.json"
+			if tc.composite {
+				member := plan.Definition.Clone()
+				member.Exports = nil
+				writeCanonicalTestFile(t, "member.json", member)
+				digest, err := member.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				definitionPath = "composite.json"
+				writeCanonicalTestFile(t, definitionPath, authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "notice"}, Exports: plan.Definition.Exports, Members: []authored.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: digest}}})
+			}
+			notice, err := GenerationNoticeFiles(t.Context(), definitionPath, "environment.json")
+			if err != nil || notice != tc.want {
+				t.Fatalf("notice=%q want=%q err=%v", notice, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestExportGenerationRefusesBeforeCaptureAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, engine string
+		change       func(*factory.Plan)
+	}{
+		{name: "GitLab", engine: factory.EngineGitLab},
+		{name: "Tekton", engine: factory.EngineTekton},
+		{name: "custom credential", engine: factory.EngineGitHub, change: func(p *factory.Plan) {
+			p.Environment.Publication.Anonymous = false
+			p.Environment.Publication.CredentialRef = "github:CUSTOM_WRITER"
+		}},
+		{name: "unsigned", engine: factory.EngineGitHub, change: func(p *factory.Plan) { p.Environment.Signing = nil }},
+	} {
+		for _, check := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/check=%t", tc.name, check), func(t *testing.T) {
+				plan := publishingLifecycleExportFixture(t)
+				if tc.change != nil {
+					tc.change(plan)
+					writeCanonicalTestFile(t, "environment.json", plan.Environment)
+				}
+				root := filepath.Join(t.TempDir(), "missing")
+				// No committed captures exist there, and the pinned source is
+				// unreachable. Capability admission must win in either mode.
+				_, err := GenerateFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, tc.engine, root, check)
+				assertCode(t, err, e.CodeEngineCapability)
+				if _, err := os.Lstat(root); !os.IsNotExist(err) {
+					t.Fatal("rejected generation wrote output")
 				}
 			})
 		}

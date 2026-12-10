@@ -17,6 +17,29 @@ func GenerateFiles(ctx context.Context, definitionPath, environmentPath, generat
 	return generateFiles(ctx, definitionPath, environmentPath, generatorVersion, engine, root, check, false)
 }
 
+// GenerationNoticeFiles describes exports captured without hosted signing.
+// It reads authored inputs only and grants no execution or release authority.
+func GenerationNoticeFiles(ctx context.Context, definitionPath, environmentPath string) (string, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return "", err
+	}
+	input, err := LoadDefinitionInput(ctx, definitionPath)
+	if err != nil {
+		return "", err
+	}
+	if len(input.Definition.Exports) == 0 {
+		return "", nil
+	}
+	if environment.GitHubDevelopment {
+		return "Development exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	if environment.Publication == nil {
+		return "Build-only exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	return "", nil
+}
+
 // GenerateRuntimeFiles admits the reviewed provider contract before refreshing
 // the dispatch's pinned Plan data. Check mode admits that contract without writes.
 func GenerateRuntimeFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check bool) (string, error) {
@@ -143,15 +166,12 @@ func freezeRuntimeGeneration(ctx context.Context, plan *factory.Plan, root, defi
 }
 
 func generationExportOptions(ctx context.Context, definitionPath, environmentPath, engine, root string, reuse bool) (factory.CompileOptions, error) {
-	if !reuse {
-		return factory.CompileOptions{FetchExports: true}, nil
-	}
 	input, err := LoadDefinitionInput(ctx, definitionPath)
 	if err != nil {
 		return factory.CompileOptions{}, err
 	}
-	if len(input.Definition.Exports) == 0 && (input.Composition == nil || len(input.Composition.Effective().Exports) == 0) {
-		return factory.CompileOptions{FetchExports: false}, nil
+	if len(input.Definition.Exports) == 0 {
+		return factory.CompileOptions{FetchExports: !reuse}, nil
 	}
 	environment, err := LoadEnvironment(ctx, environmentPath)
 	if err != nil {
@@ -164,6 +184,12 @@ func generationExportOptions(ctx context.Context, definitionPath, environmentPat
 		} else if environment.Tekton != nil {
 			engine = factory.EngineTekton
 		}
+	}
+	if err := factory.AdmitReleaseExportGeneration(input.Definition, environment, engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if !reuse {
+		return factory.CompileOptions{FetchExports: true}, nil
 	}
 	return factory.GeneratedExportOptions(ctx, root, engine, environment)
 }

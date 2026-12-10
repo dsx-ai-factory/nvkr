@@ -63,6 +63,8 @@ type Metadata struct {
 
 // Export selects a consumer-owned spec from the root catalog lock.
 type Export struct {
+	// Push overrides the publication/profile default when present.
+	Push *bool         `json:"push,omitempty"`
 	Name string        `json:"name"`
 	Spec ExportFileRef `json:"spec"`
 }

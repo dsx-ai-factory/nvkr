@@ -57,6 +57,9 @@ func compileDocumentsForExports(ctx context.Context, definitionPath string, defi
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "definition compilation requires a context")
 	}
+	if err := admitExportFetch(definition, delivery, options); err != nil {
+		return nil, err
+	}
 	if err := admitInputs(definition, delivery); err != nil {
 		return nil, err
 	}
@@ -211,6 +214,9 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	if stack == nil || stack.Catalog == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "factory compilation requires a resolved catalog stack")
 	}
+	if err := admitExportFetch(definition, delivery, options); err != nil {
+		return nil, err
+	}
 	if err := admitInputs(definition, delivery); err != nil {
 		return nil, err
 	}
@@ -274,6 +280,13 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	plan.Exports, err = compileExports(ctx, definition, exportCatalog, options)
 	if err != nil {
 		return nil, err
+	}
+	push, err := effectiveExportPush(definition.Exports, delivery)
+	if err != nil {
+		return nil, err
+	}
+	for i := range plan.Exports {
+		plan.Exports[i].Push = push[plan.Exports[i].Name]
 	}
 	if len(plan.Exports) != 0 {
 		retained, err := catalog.ApplyStack(exportCatalog)

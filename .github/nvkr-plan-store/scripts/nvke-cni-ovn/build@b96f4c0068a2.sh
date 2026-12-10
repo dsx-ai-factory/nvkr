@@ -12,7 +12,6 @@ grep -qx "version: $stream" "$charts/etc/dgx/ovn-kubernetes/Chart.yaml"
 # Fork-specific keys: the old upstream global.image override does not apply.
 cat >"$charts/etc/dgx/ovn-kubernetes/values-nke.yaml" <<'EOF'
 global:
-  skipCallToK8s: true
   imagePullSecretName: ""
   useImageDigest: false
 ovnkube-control-plane:

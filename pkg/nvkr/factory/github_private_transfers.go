@@ -500,6 +500,12 @@ func githubCIBasePermissions(plan *Plan) (map[string]map[string]string, error) {
 		return nil, err
 	}
 	permissions := map[string]map[string]string{githubFinalizerJobID: githubFinalizerPermissions(plan)}
+	for _, export := range githubHostedReleaseExports(plan) {
+		permissions[githubExportJobID(export.Name)] = githubExportPermissions(plan)
+		if githubExportSeparatePush(plan, export) {
+			permissions[githubExportPushJobID(export.Name)] = githubExportPushPermissions()
+		}
+	}
 	for _, stage := range stages {
 		permissions[stage.ID], err = githubStagePermissions(plan, stage)
 		if err != nil {
@@ -556,8 +562,12 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 	if err := admitGitHubCIUserEnvironment(documents, entry); err != nil {
 		return nil, nil, err
 	}
+	exempt := githubExportTransferExemptions(plan, documents[entry])
 	for name, document := range documents {
 		if err := githubCIWalkSteps(document, func(step *yamlv3.Node) error {
+			if exempt[step] {
+				return nil
+			}
 			mode := ""
 			switch githubYAMLValue(step, "uses") {
 			case actions.Upload:
