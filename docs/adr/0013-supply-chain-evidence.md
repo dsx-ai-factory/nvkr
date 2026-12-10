@@ -318,7 +318,7 @@ the AMD64 product floor cannot waive ARM64 completeness. Organizational ratifica
 Historical signed documents may retain the earlier `deferred-m3` scope token; do not rewrite those bytes or
 interpret that token as inspection evidence. The strict inspected-evidence contract below remains available
 only under its separately admitted capability and evidence policy; M3 success cannot imply it was exercised.
-Unknown modes fail closed; an omitted producer mode retains the strict contract except on the proposed GitLab
+Unknown modes fail closed; an omitted producer mode retains the strict contract except on the GitLab
 build-only disk route described above. Document validators check the
 declared mode and reject invented inspection claims. Consumer acceptance is separately controlled by
 `VerificationPolicy.minimumDiskEvidence`, included in the policy digest. For `pipeline-attested`, an omitted
@@ -330,7 +330,7 @@ rejects weaker minima. Producer metadata cannot lower the consumer's selected mi
 Old readers reject the new mode rather than reinterpret it. Mode changes affect
 Environment/Plan, generated bundles, SBOM/index/attestation and enclosing signed
 publication identities; they do not change the logical producer Build or unchanged
-QCOW2/wrapper bytes. Only the explicit native ARC publication route admits these modes; the proposed GitLab
+QCOW2/wrapper bytes. Only the explicit native ARC publication route admits these modes; the GitLab
 build-only disk route admits none.
 
 The strict `disk-image` inspection route requires a full CycloneDX inventory whose subject is the

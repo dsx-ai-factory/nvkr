@@ -1,6 +1,6 @@
 # ADR-18 — Pipeline IR & CI-adapter emission (hermetic execution)
 
-- **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14); GitLab extension below accepted by njhensley (2026-12-09).
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Implementation maturity:** Implementation and test evidence do not
@@ -16,8 +16,8 @@
 
 - **Scope:** Sections 1–7 define shared execution requirements and the deferred qualified provider protocol.
   Qualified CI renderers and their TransportPlan implementation are removed; shared local authority primitives
-  remain. Section 1 also proposes the bounded ordinary unsigned GitLab profile, outside the existing
-  acceptance. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
+  remain. Section 1 also defines the bounded ordinary unsigned GitLab profile, accepted by njhensley on
+  2026-12-09. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
   accepted.
 
 ## Context
@@ -33,7 +33,7 @@ implementation of rendered strings that must be kept in sync.
 
 ### 1. One IR, many adapters — topology/transport only
 
-The GitHub adapter, local runner and proposed bounded ordinary unsigned GitLab adapter use the same producer IR.
+The GitHub adapter, local runner and bounded ordinary unsigned GitLab adapter use the same producer IR.
 The local runner additionally admits one explicit local publication profile (§8). It is a transport and
 trust selection for local execution only. No generated engine accepts it.
 Argo generation is unavailable. Separate qualified GitHub/GitLab renderers remain retired.
@@ -89,7 +89,7 @@ not grant relocation authority.
 
 #### GitLab ordinary unsigned execution contract
 
-This proposed extension requires maintainer review; the existing ADR acceptance does not ratify it.
+njhensley accepted this extension on 2026-12-09. Acceptance covers the contract below; it is not provider evidence.
 The profile admits only `static-unqualified` execution against the complete Plan. Fetch, build, acquisition,
 verification, SBOM and packaging operations retain their existing owners. Optional publication is the bounded
 unsigned HTTPS OCI route in ADR-20. Signing configuration, `pipeline-attested` and `qualified` claims,
@@ -98,7 +98,7 @@ storage extensions and unsupported producer execution requirements fail capabili
 Arbitrary setup hooks, job variables, services and legacy runtime/helper image overrides are not admitted.
 Neither authenticated provider metadata nor successful publication upgrades this evidence lane.
 
-The proposed GitLab disk route admits native direct-Packer QCOW2 outputs for `linux/amd64` and `linux/arm64`.
+The GitLab disk route admits native direct-Packer QCOW2 outputs for `linux/amd64` and `linux/arm64`.
 Each GitLab disk output requires a `gitlab.runners.<platform>.disk` route with its own sorted unique literal
 `tags`. Every disk job uses these tags in place of the platform's ordinary `tags` and keeps the platform's
 digest-pinned `bootstrapImage`. The output's `vm-image` producer declares its KVM policy in `buildRequirements`.
@@ -111,7 +111,7 @@ possibly slowly. Operators must tag disk-route runners to match the classes thei
 wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2. A failed device check is refused with
 `engine-capability` and no partial output. NVKR never changes device permissions on GitLab.
 
-The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+The following refusals describe the accepted contract and are not external evidence. They produce no partial
 output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
@@ -136,7 +136,7 @@ build or a `preferred` build whose selected class exposes KVM, the operator must
 container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's device check fails with `engine-capability` if `/dev/kvm` is missing,
-a symlink, not a character device, or not readable and writable; the proposed route reuses the same-kernel guard below,
+a symlink, not a character device, or not readable and writable; the route reuses the same-kernel guard below,
 which fails closed before Packer runs if the boot ID or device numbers differ. The job's builds path, the runner's
 builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind mounts name
 job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot observe from
@@ -165,7 +165,7 @@ not raw QCOW2 size. The carrier is unsigned, evidence remains
 `static-unqualified`, and finalization proves byte integrity only.
 
 The first slice covers build and observation only, with no boot-asset publication or signing. The GitLab profile
-remains unsigned. Regeneration is byte-for-byte. This route is proposed and can be called contract-tested only
+remains unsigned. Regeneration is byte-for-byte. This route is accepted design and can be called contract-tested only
 after implementation. Real GitLab KVM runner evidence is required before any claim that this route works on GitLab.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
@@ -246,8 +246,7 @@ transport timeouts retain `timeout`. No network-fetch fallback is admitted. In t
 the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
 remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
 unchanged, and equal digests never authorize sibling reuse. This source-sharing behavior is implemented and
-contract-tested with synthetic provider responses and local Git repositories; the GitLab extension remains
-outside the existing ADR acceptance. Provider acceptance remains subject to the real-server and
+contract-tested with synthetic provider responses and local Git repositories. Provider acceptance remains subject to the real-server and
 Runner evidence requirement below.
 
 ADR-21 owns the fixed generated file and both operator-owned root layouts. Native GitLab invocation adds
@@ -318,7 +317,7 @@ admission carry optional descriptive GitLab invocation metadata (API, project, p
 commit, ref and source); loading this metadata cannot restore a provider receipt. Finalization compares
 the complete captured authored-input closure with the runner clone before accepting its recompilation.
 No alternative public lifecycle object is added.
-Both layouts remain proposed for maintainer review. Claim contract coverage only after implementation and
+Both layouts are accepted design. Claim contract coverage only after implementation and
 testing. Any provider acceptance claim requires a real GitLab server and GitLab Runner in Docker executing
 the layout claimed, with native job authentication, original-job artifact transfer and finalization. For
 the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
@@ -1567,8 +1566,7 @@ and already-local exact native image ID; absence of those inputs skips it, not p
 No generated disk executor or stronger evidence lane is implied.
 
 Maintained lifecycle targets are local, GitHub and the explicit native Tekton cluster contract. The bounded
-ordinary unsigned GitLab implementation follows the proposed contract above; it is outside the ADR's existing
-acceptance. Argo selection returns `CodeEngineCapability` before reading authored inputs or producing output.
+ordinary unsigned GitLab implementation follows the accepted contract above. Argo selection returns `CodeEngineCapability` before reading authored inputs or producing output.
 No fallback renderer exists.
 
 | Event | Admitted work and credentials |

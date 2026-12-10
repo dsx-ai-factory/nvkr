@@ -435,7 +435,7 @@ external directory to retain public reports; keys and kubeconfig stay in disposa
 
 ## Native GitLab execution
 
-The GitLab extension is proposed for maintainer review; it does not inherit acceptance from the existing ADR headers.
+njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09. ADR-20's unsigned GitLab publication extension remains proposed.
 Select `--engine gitlab` with the intended Definition and an Environment that explicitly declares `gitlab`.
 Repeat generation with the same inputs, generator identity and `--check` to check the complete bundle.
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
@@ -478,7 +478,7 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
-The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+The `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
 sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
 of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
 QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
@@ -545,7 +545,7 @@ integrity only.
 
 This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
 byte-for-byte.
-The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
+The route is accepted design and can be called contract-tested only after implementation. Real GitLab KVM runner
 evidence is required before any claim that this route works on GitLab.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
@@ -554,7 +554,7 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+`.gitlab/nvkr-run/manifest.json`. Keep the root CI file operator-owned. Select
 its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
 and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
