@@ -97,7 +97,5 @@ func (receipt *NestedBuildAdmission) require(node ir.Node, runtime string) error
 // namespace options and source/output transport remain the ordinary rootless
 // settings. The recipe must also request the entitlement on its build client.
 func (receipt *NestedBuildAdmission) runtimeArgs() []string {
-	args := buildKitRuntimeArgs(receipt.runtime)
-	args[len(args)-1] += " --allow-insecure-entitlement security.insecure"
-	return args
+	return buildKitArgsWithDaemonFlags(receipt.runtime, buildKitDaemonFlags+" --allow-insecure-entitlement security.insecure")
 }

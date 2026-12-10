@@ -29,7 +29,8 @@ func nestedBuildNode(image string) ir.Node {
 
 func TestNestedBuildAdmission(t *testing.T) {
 	for _, scenario := range []string{"allowed", "allowed arm64", "undeclared", "unmatched grant", "not allowed", "unknown policy",
-		"unknown request", "other component", "wrong architecture", "probe failure", "private credentials", "daemon override"} {
+		"unknown request", "unknown on both sides", "repeated policy", "podman", "OCI output", "other builder",
+		"other component", "wrong architecture", "probe failure", "private credentials", "daemon override"} {
 		t.Run(scenario, func(t *testing.T) {
 			runtime, image, dir := imageAdmissionRuntimeFixture(t)
 			node := nestedBuildNode(image)
@@ -69,6 +70,22 @@ func TestNestedBuildAdmission(t *testing.T) {
 				profiles = []string{"other"}
 			case "unknown request":
 				node.BuildKitProfile, node.BuildKitProfileGrant = "other", "other"
+			case "unknown on both sides":
+				node.BuildKitProfile, node.BuildKitProfileGrant = "other", "other"
+				profiles = []string{"other"}
+			case "repeated policy":
+				profiles = append(profiles, profiles[0])
+			case "podman":
+				raw, err := os.ReadFile(runtime)
+				if err != nil {
+					t.Fatal(err)
+				}
+				runtime = filepath.Join(dir, "podman")
+				writeNestedFixture(t, runtime, string(raw), 0o755)
+			case "OCI output":
+				node.OutputType = "oci-image"
+			case "other builder":
+				node.BuilderType, node.Network = ir.BuilderOCIHermetic, ir.NetworkNone
 			case "other component":
 				node.Component = "other"
 			case "wrong architecture":
@@ -87,12 +104,16 @@ func TestNestedBuildAdmission(t *testing.T) {
 				access = ImageScopedReader
 			case "daemon override":
 				node.Env = append(node.Env, ir.EnvVar{Name: "BUILDKITD_FLAGS", Value: "--allow-insecure-entitlement security.insecure"})
+				sort.Slice(node.Env, func(i, j int) bool { return node.Env[i].Name < node.Env[j].Name })
 				want = e.CodeInvalidCatalog
 			}
 			receipt, err := AdmitNestedBuild(t.Context(), node, runtime, profiles, access)
 			if want != "" {
 				if receipt != nil || code(err) != want {
 					t.Fatalf("receipt=%v err=%v; want %s", receipt, err, want)
+				}
+				if scenario == "daemon override" && !strings.Contains(err.Error(), `environment variable "BUILDKITD_FLAGS" is not allow-listed`) {
+					t.Fatalf("daemon override refused for the wrong reason: %v", err)
 				}
 				raw, _ := os.ReadFile(filepath.Join(dir, "calls"))
 				calls := string(raw)

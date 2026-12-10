@@ -77,7 +77,7 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	if err := admitBuildNetwork(graph, environment.Runtime.BuildNetworkPolicy); err != nil {
 		return nil, err
 	}
-	if err := bindBuildKitProfiles(graph, environment.Runtime.BuildKitProfiles); err != nil {
+	if err := bindBuildKitProfiles(graph, environment.Runtime.BuildKitProfiles, environment.RuntimeBinary()); err != nil {
 		return nil, err
 	}
 	selected := make(map[string]bool, len(resolved.Components))
@@ -90,7 +90,7 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	return graph, nil
 }
 
-func bindBuildKitProfiles(graph *ir.Graph, allowed []string) error {
+func bindBuildKitProfiles(graph *ir.Graph, allowed []string, runtime string) error {
 	if err := execution.ValidateBuildKitProfiles(allowed); err != nil {
 		return err
 	}
@@ -98,6 +98,9 @@ func bindBuildKitProfiles(graph *ir.Graph, allowed []string) error {
 		node := &graph.Nodes[i]
 		if node.BuildKitProfile == "" {
 			continue
+		}
+		if runtime != "docker" {
+			return e.New(e.CodeEngineCapability, "nested BuildKit profile requires the Docker runtime")
 		}
 		if !slices.Contains(allowed, node.BuildKitProfile) {
 			return e.New(e.CodeEngineCapability, "Environment does not allow BuildKit profile %q for %s", node.BuildKitProfile, node.Component)

@@ -6,6 +6,8 @@ package ir
 import (
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
 
@@ -15,22 +17,33 @@ func TestNestedBuildIdentityBindsRequestAndGrant(t *testing.T) {
 	node.Component = "qcow-imager-amd64"
 	node.ID = "build-" + node.Component
 	graph.Nodes[2].Needs = []string{node.ID}
-	node.BuilderType, node.Network, node.OutputType = BuilderBuildKit, NetworkDefault, "oci-image"
-	ordinary, err := graph.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	node.BuildKitProfile, node.OutputType = execution.RootlessNestedBuildProfile, "host-package"
-	requested, err := graph.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	node.BuildKitProfileGrant = node.BuildKitProfile
+	node.BuilderType, node.Network, node.OutputType = BuilderBuildKit, NetworkDefault, "host-package"
+	node.BuildKitProfile, node.BuildKitProfileGrant = execution.RootlessNestedBuildProfile, execution.RootlessNestedBuildProfile
 	granted, err := graph.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ordinary == requested || requested == granted {
-		t.Fatal("nested-build request/grant omitted from logical identity")
+	for _, field := range []string{"request", "grant"} {
+		t.Run(field, func(t *testing.T) {
+			changed := graph
+			changed.Nodes = append([]Node(nil), graph.Nodes...)
+			if field == "request" {
+				changed.Nodes[0].BuildKitProfile = ""
+			} else {
+				changed.Nodes[0].BuildKitProfileGrant = ""
+			}
+			// Exercise the identity projection in isolation: removing a request
+			// alone makes an invalid executable graph, tested separately below.
+			digest, err := canonical.Digest(canonical.KindBuild, changed.logicalGraph())
+			if err != nil || digest == granted {
+				t.Fatalf("%s omitted from logical identity: %v", field, err)
+			}
+		})
 	}
+}
+
+func TestNestedBuildHostPackageRequiresProfile(t *testing.T) {
+	node := sample().Nodes[0]
+	node.BuilderType, node.Network = BuilderBuildKit, NetworkDefault
+	assertIRCode(t, node.Validate(), e.CodeInvalidCatalog)
 }

@@ -48,7 +48,8 @@ func TestImagerPackagePlanFreezesOriginalProfile(t *testing.T) {
 
 func TestImagerPackageUsesOriginalDefinitionBinding(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, scenario := range []string{"valid", "wrong kernel", "opaque bytes", "wrong producer", "wrong input type", "extra member"} {
+		for _, scenario := range []string{"valid", "wrong kernel", "opaque bytes", "wrong producer", "wrong input type",
+			"wrong build target", "wrong declared platform", "extra member"} {
 			t.Run(arch+"/"+scenario, func(t *testing.T) {
 				name := "qcow-imager-" + arch
 				platform := "linux/" + arch
@@ -78,6 +79,17 @@ func TestImagerPackageUsesOriginalDefinitionBinding(t *testing.T) {
 				case "wrong input type":
 					inputs[0].Kind = "tarball"
 					want = e.CodePipelineDrift
+				case "wrong build target":
+					plan.Builds = append(plan.Builds, BuildPlan{Name: "sibling", Platform: platform})
+					inputs[0].BuildTarget = "sibling"
+					want = e.CodePipelineDrift
+				case "wrong declared platform":
+					other := "linux/arm64"
+					if arch == "arm64" {
+						other = "linux/amd64"
+					}
+					plan.Definition.Outputs[0].Platform = other
+					want = e.CodePipelineDrift
 				case "extra member":
 					inputs = append(inputs, inputs[0])
 					want = e.CodePipelineDrift
@@ -101,7 +113,7 @@ func TestImagerPackageUsesOriginalDefinitionBinding(t *testing.T) {
 					t.Fatalf("missing inspection: %+v, %v", bundle, err)
 				}
 				entry, err := bundle.BootMember(definition.BootImager{Output: name, Member: "qcow-imager.efi", Profile: "original-v1", Platform: platform})
-				if err != nil || entry.Size != int64(len(raw)) || entry.Mode != 0o644 {
+				if err != nil || entry.Size != int64(len(raw)) || entry.Mode != 0o644 || entry.InstallPath != "/efi/qcow-imager.efi" {
 					t.Fatalf("original binding changed: %+v, %v", entry, err)
 				}
 			})

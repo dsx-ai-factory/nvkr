@@ -4,7 +4,12 @@
 package factory
 
 import (
+	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -15,7 +20,8 @@ import (
 )
 
 func TestNestedBuildPlanAdmission(t *testing.T) {
-	for _, scenario := range []string{"allowed", "not allowed", "unknown", "wrong producer", "wrong architecture"} {
+	for _, scenario := range []string{"allowed", "not allowed", "unknown", "unknown on both sides", "repeated policy",
+		"podman", "host package without profile", "OCI output", "other builder", "wrong producer", "wrong architecture"} {
 		t.Run(scenario, func(t *testing.T) {
 			base, err := catalog.LoadContext(t.Context(), testCatalogProvider(t))
 			if err != nil {
@@ -29,11 +35,26 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 			producer.VendorCommand = nil
 			doc, environment := fixtureInputs("imager", name, "")
 			environment.Runtime.BuildKitProfiles = []string{execution.RootlessNestedBuildProfile}
+			want := e.CodeEngineCapability
 			switch scenario {
 			case "not allowed":
 				environment.Runtime.BuildKitProfiles = nil
 			case "unknown":
 				environment.Runtime.BuildKitProfiles = []string{"unknown"}
+			case "unknown on both sides":
+				producer.BuildKitProfile = "unknown"
+				environment.Runtime.BuildKitProfiles = []string{"unknown"}
+			case "repeated policy":
+				environment.Runtime.BuildKitProfiles = append(environment.Runtime.BuildKitProfiles, execution.RootlessNestedBuildProfile)
+			case "podman":
+				environment.Runtime.Runtime = "podman"
+			case "host package without profile":
+				producer.BuildKitProfile = ""
+				want = e.CodeInvalidCatalog
+			case "OCI output":
+				producer.OutputType = "oci-image"
+			case "other builder":
+				producer.BuilderType = catalog.BuilderOCIHermetic
 			case "wrong producer":
 				name = "other"
 			case "wrong architecture":
@@ -47,8 +68,8 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 				plan, err = Compile(t.Context(), doc, environment, stack, "test")
 			}
 			if scenario != "allowed" {
-				if factoryErrorCode(err) != e.CodeEngineCapability {
-					t.Fatalf("refusal=%v; want capability error", err)
+				if factoryErrorCode(err) != want {
+					t.Fatalf("refusal=%v; want %s", err, want)
 				}
 				return
 			}
@@ -77,6 +98,9 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 			// The namespace preflight must refuse before the injected source
 			// operation is called, even for otherwise valid frozen inputs.
 			for _, node := range plan.Graph.Nodes {
+				if node.Kind == NodeBuild {
+					assertNestedFactoryHandoff(t, plan, node)
+				}
 				if node.Kind != NodeFetch {
 					continue
 				}
@@ -96,5 +120,42 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 				t.Fatal("mutated Environment retained nested-build authority")
 			}
 		})
+	}
+}
+
+func assertNestedFactoryHandoff(t *testing.T, plan *Plan, node Node) {
+	t.Helper()
+	_, instruction, err := plan.producerInstruction(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := filepath.Join(t.TempDir(), "docker")
+	// Model admission only. The pipeline dry run below must receive and accept
+	// the factory-issued receipt; it does not execute producer source.
+	script := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+info) printf '%%s\n' '{"ID":"factory-fixture","OSType":"linux","Architecture":"amd64"}';;
+version) printf '%%s\n' '{}';;
+image) printf '%%s\n' '{"Id":"sha256:%s","Os":"linux","Architecture":"amd64","RepoDigests":[%q]}';;
+run|rm) exit 0;;
+*) exit 94;;
+esac
+`, strings.Repeat("b", 64), instruction.Toolchain)
+	if err := os.WriteFile(runtime, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("stop after pipeline admission")
+	called := false
+	err = executeProducer(t.Context(), plan, node, runtime, 1, io.Discard, io.Discard,
+		func(instruction ir.Node, options pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+			called = true
+			options.DryRun = true
+			if _, err := (pipeline.Local{}).ExecNode(instruction, options); err != nil {
+				t.Fatalf("factory lost its executable admission receipt: %v", err)
+			}
+			return nil, stop
+		}, nil)
+	if !called || !errors.Is(err, stop) {
+		t.Fatalf("factory did not hand off the admitted instruction: %v", err)
 	}
 }

@@ -454,11 +454,6 @@ func validateBuildNode(n Node) error {
 		if n.OutputType != "oci-image" && n.BuildKitProfile == "" || n.FlakeRef != "" || n.FlakeOutput != "" || n.FlakeLockDigest != "" {
 			return e.New(e.CodeInvalidCatalog, "rootless BuildKit node %q requires an OCI export and build arguments", n.ID)
 		}
-		for _, variable := range n.Env {
-			if variable.Name == "BUILDKITD_FLAGS" {
-				return e.New(e.CodeInvalidCatalog, "rootless BuildKit node %q may not override fixed daemon isolation", n.ID)
-			}
-		}
 	case BuilderOCIHermetic, BuilderNativeGo:
 		if n.FlakeRef != "" || n.FlakeOutput != "" || n.FlakeLockDigest != "" {
 			return e.New(e.CodeInvalidCatalog,

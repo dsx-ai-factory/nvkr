@@ -439,25 +439,43 @@ image manifest, platform, config and compressed/uncompressed layer identities. N
 signed production predicate claim hermeticity, independent reproduction, or qualified execution. Qualified
 and direct in-container execution reject this mode before source work.
 
-The versioned `rootless-nested-build-v1` exception is restricted to the native
-`qcow-imager-amd64` and `qcow-imager-arm64` executable producers. The catalog must
-request it and the Environment must independently allow it; both the request and
-matched grant enter logical Build identity, and the Environment enters Plan identity.
-Unknown, omitted or unmatched grants cannot enable the exception. Before source
-fetching, the executor authenticates the pinned rootless service on a same-architecture
-Linux Docker daemon and probes user/mount namespaces with networking disabled.
-An opaque process-local receipt binds the exact instruction and observed image/runtime;
-the build boundary repeats admission and launch reauthenticates the image without pulling.
+The versioned `rootless-nested-build-v1` profile governs NVKR's own entitlement grant
+and identity. A catalog component named `qcow-imager-amd64` or `qcow-imager-arm64`
+must request it through `buildKitProfile`, and the Environment must independently
+allow it through `runtime.buildKitProfiles`. The scope is component-name based, not
+a restriction to a particular catalog or source repository. Both request and matched
+grant enter logical Build identity; the Environment enters Plan identity. Unknown,
+omitted or unmatched grants cannot enable NVKR's grant. Producer command text is
+reviewed and bound into Build identity, not policed: a command can configure its own
+BuildKit daemon or invoke rootlesskit without this profile. This declarative gate
+does not contain those capabilities.
 
-**Security boundary:** this profile permits the BuildKit inner `security.insecure`
-entitlement, which grants more inner capabilities than namespace creation alone.
-The unchanged outer rootless UID/GID 1000 container is the isolation boundary.
-There is no outer privileged flag, host runtime socket, device, credential or sysctl
-grant. Source and output retain their private bounded transport. The declared regular
-EFI file is inspected by the imager package owner before consumption. Tool construction
-remains inside the Run; the producer must authenticate the full pinned package closure,
-bound acquisition retries and run its final build offline. Namespace probes and contract
-tests alone do not demonstrate a cold EFI build or boot on either architecture.
+The profile supports native Linux Docker execution, locally or on an admitted hosted
+runner. Podman is refused at compilation. Before source fetching, the executor
+authenticates the pinned service on a same-architecture daemon, then probes user,
+mount and network namespaces with networking disabled. The service image may be
+materialized before that probe. The probe exercises the outer container, not a
+BuildKit build step; it runs before each fetch in the build and again at build admission.
+An opaque process-local receipt binds the exact instruction and observed image/runtime;
+launch reauthenticates the image without pulling. A passing probe does not guarantee
+the inner build will succeed.
+
+**Security boundary:** the unchanged outer rootless container is the only enforcement
+boundary. In the pinned BuildKit service, `security.insecure` gives the inner step
+the full capability set in its rootless user namespace, removes seccomp filtering
+and masked/read-only `/proc` mounts, and permits mounts and nested user/mount/network
+namespaces. Device-node creation is still refused. To the host, the step remains
+UID 1000 and its subordinate UID range. NVKR adds no outer privileged flag, host
+runtime socket, device, credential or sysctl grant. Source and output retain their
+private bounded transport.
+
+Nested BuildKit builds use the default container network: BuildKit nodes are exempt
+from the Environment's `offline-only` build-network policy. Tool construction inside
+the Run, authentication of the complete pinned package closure, bounded acquisition
+retries and an offline final build are recipe obligations that this admission path
+does not enforce. The declared regular EFI file is inspected by the imager package
+owner before consumption. No producer recipe is enabled yet; namespace probes and
+contract tests do not demonstrate a cold EFI build or boot on either architecture.
 
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,

@@ -142,9 +142,11 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		args = append(args, "-e", ev.Name+"="+ev.Value)
 	}
 	if n.BuilderType == ir.BuilderBuildKit {
-		runtimeArgs := buildKitRuntimeArgs(opts.Runtime)
+		var runtimeArgs []string
 		if opts.NestedBuild != nil {
 			runtimeArgs = opts.NestedBuild.runtimeArgs()
+		} else {
+			runtimeArgs = buildKitRuntimeArgs(opts.Runtime)
 		}
 		args = append(args, runtimeArgs...)
 	}
