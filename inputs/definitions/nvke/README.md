@@ -26,6 +26,12 @@ generated bundle and Release identities also change. Member Definition pins and 
 identities remain unchanged. Historical saved records retain their original interpretation; the migration
 does not make their derived inventories into component outputs.
 
+The [NVKE catalog](../../catalogs/nvke/registry.yaml) also defines the provisioned-provider chart.
+Its own source pin selects the NVKE commit that supplies `chart-package`, and an internal
+tool builds the packaging environment inside the Run.
+[Management bundle integration](https://github.com/dsx-ai-factory/nvkr/issues/624) owns selection
+of the chart and provider image in the release composite.
+
 ## Working Definitions for an NVKE GPU site
 
 | Member | Outputs | Scope |
