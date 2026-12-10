@@ -4,7 +4,6 @@
     "arch": "arm64",
     "from": "sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0",
     "components": [
-      "nktp-chart",
       "nvke-controller-chart-local-site"
     ]
   },
@@ -47,7 +46,6 @@
     "arch": "amd64",
     "from": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
     "components": [
-      "nktp-chart-native-site",
       "nvke-controller-chart-native-site"
     ]
   },
@@ -56,7 +54,6 @@
     "arch": "arm64",
     "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
     "components": [
-      "nktp-chart-native-site",
       "nvke-controller-chart-native-site"
     ]
   },
