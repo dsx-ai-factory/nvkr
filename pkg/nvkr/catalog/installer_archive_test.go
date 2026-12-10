@@ -41,13 +41,13 @@ func TestInstallerArchivePreservesLocalChartDependencies(t *testing.T) {
 		"nightly": stack.Catalog.Components["nvke-installer-sources"],
 	} {
 		for _, layout := range []struct {
-			name               string
-			sibling, localNKTP bool
+			name                string
+			sibling, inTreeNKTP bool
 		}{
-			{"standalone-local", false, true},
-			{"sibling-local", true, true},
-			{"standalone-repository", false, false},
-			{"sibling-repository", true, false},
+			{"standalone-in-tree-nktp", false, true},
+			{"sibling-in-tree-nktp", true, true},
+			{"standalone", false, false},
+			{"sibling", true, false},
 		} {
 			t.Run(name+"/"+layout.name, func(t *testing.T) {
 				root := t.TempDir()
@@ -65,7 +65,9 @@ func TestInstallerArchivePreservesLocalChartDependencies(t *testing.T) {
 				} {
 					files[path] = "fixture\n"
 				}
-				if layout.localNKTP {
+				// Older NVKE trees still carry an in-tree NKTP chart; every selected
+				// release installs NKTP from NGC, so the installer never bundles it.
+				if layout.inTreeNKTP {
 					files["nktp/deploy/charts/nktp/Chart.yaml"] = "source-owned NKTP chart\n"
 				}
 				if layout.sibling {
@@ -122,9 +124,8 @@ func TestInstallerArchivePreservesLocalChartDependencies(t *testing.T) {
 				if _, exists := members["controller/deploy/charts/go.mod"]; exists {
 					t.Error("installer includes the chart module's development files")
 				}
-				chart, exists := members["nktp/deploy/charts/nktp/Chart.yaml"]
-				if exists != layout.localNKTP || (exists && chart != files["nktp/deploy/charts/nktp/Chart.yaml"]) {
-					t.Error("installer changed the source-owned optional NKTP chart")
+				if _, exists := members["nktp/deploy/charts/nktp/Chart.yaml"]; exists {
+					t.Error("installer bundles an in-tree NKTP chart")
 				}
 			})
 		}

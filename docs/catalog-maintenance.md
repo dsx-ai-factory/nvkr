@@ -37,7 +37,7 @@ The scheduled `catalog refresh` workflow retains its existing selected-source be
 
 The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
 Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
-and module CLI consumers. The separately pinned local-site Helm and NKTP sources remain outside this family. All selected roots must have identical repository,
+and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
@@ -63,6 +63,21 @@ and [IMDS source pin](https://github.com/dsx-ai-factory/nvke/blob/643e5eb773a5d9
 iterate only their fixed `ARCHIVE_BINDINGS`, which omits sysconfig. They do not enumerate the materials
 directory, so the extra binding does not enter their image-input archive or change their provisioning
 behavior. The separate package source pin avoids trying to build a recipe absent from those older trees.
+
+In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
+independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
+[the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
+This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
+at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
+and that only the chart and its packaging runtime consume it. The exact revision lives in
+`pins.lock.yaml`. When changing this pin, build the chart on a native Linux host with
+the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
+Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
+
+Once the maintained release includes the target, move both consumers to the release source and retire the
+independent pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
+in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
+appVersion `v1.2.3`.
 
 Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
 

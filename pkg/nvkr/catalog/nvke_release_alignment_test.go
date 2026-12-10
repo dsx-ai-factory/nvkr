@@ -20,6 +20,9 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
+// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+const nvkeProvisionedChartSource = "nvke-provisioned-provider"
+
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change.
 const (
@@ -35,9 +38,10 @@ const (
 )
 
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
-	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
-	// source. The maintained NVKE release installs NKTP 0.2.0 from NGC via its pin set.
-	buildsNKTP := map[string]int{"nvke": 4}
+	// Only management builds NKTP, from its independent 0.3.0 source. NVKE
+	// installs NKTP 0.2.0 from NGC, which its pin set acquires for the release
+	// and the demos.
+	buildsNKTP := map[string]int{"nvke": 1}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
 	} {
@@ -55,11 +59,37 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if directory == "nvke" {
+				const chart = "cluster-api-provider-provisioned-chart"
+				const runtime = "provisioned-provider-chart-runtime"
+				source := registry.Sources[nvkeProvisionedChartSource]
+				pin := lock.Pins[nvkeProvisionedChartSource]
+				if strings.TrimSuffix(source.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" ||
+					source.Constraint != "" || source.TagPrefix != "" || !fullSHA.MatchString(pin.Commit) || pin.Tag != pin.Commit {
+					t.Fatalf("%s must use an NVKE commit pin: source=%+v pin=%+v", nvkeProvisionedChartSource, source, pin)
+				}
+				var consumers []string
+				for name, component := range registry.Components {
+					if component.Source == nvkeProvisionedChartSource {
+						consumers = append(consumers, name)
+					}
+				}
+				slices.Sort(consumers)
+				if !slices.Equal(consumers, []string{chart, runtime}) {
+					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				}
+				if got := registry.Components[chart].ToolchainTool; got != runtime {
+					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
+					if directory == "nvke" && name == nvkeProvisionedChartSource {
+						break // The chart-only commit pin is checked above.
+					}
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
@@ -76,16 +106,15 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983
 					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
-						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
+						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
-					if name == "management-nktp" {
-						if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
-							t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
-						}
-					} else if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
-						t.Fatalf("%s must select the complete NKTP nktp/v0.1.0 identity: %+v", name, pin)
+					if name != "management-nktp" {
+						t.Fatalf("%s builds NKTP from source; only management may, and NVKE installs NKTP from NGC", name)
+					}
+					if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
+						t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
 					}
 				default:
 					continue

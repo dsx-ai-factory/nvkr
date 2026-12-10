@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-site-go-1-27-4",
-  "requiresCatalogDigest": "sha256:cd85f579abdd2899b651218542ed903e3197beee9d12ceec4ff4cef3621245f8",
+  "requiresCatalogDigest": "sha256:d0e58b50d4246459c079e5ceb80279a0d336f003a901fd4a59469cfe7eac9561",
   "components": {
     "nvke-controller-native-site": {
       "component": {
@@ -13,9 +13,9 @@
         "fromSource": true,
         "builderType": "buildkit-rootless",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "v0.23.0",
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "tag": "v0.24.1",
+        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
         "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
@@ -25,7 +25,7 @@
         ],
         "artifactPath": "bin/nvke-controller-image-{{.Arch}}.oci.tar",
         "writeDir": "bin",
-        "sourceDateEpoch": 1793236039,
+        "sourceDateEpoch": 1796408111,
         "versionStamp": {
           "BUILD_VERSION": "{{.Commit}}",
           "GIT_VERSION": "{{.Commit}}"
@@ -41,9 +41,9 @@
         "fromSource": true,
         "builderType": "oci-hermetic",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "v0.23.0",
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "tag": "v0.24.1",
+        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
         "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
         "outputType": "host-package",
         "buildCommand": [
@@ -58,7 +58,7 @@
           "-euc",
           "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# The source-owned charts module has no dependencies or go.sum.\ntest ! -e controller/deploy/charts/go.sum\npins=\"$(sha256sum cli/go.mod cli/go.sum controller/api/go.mod controller/api/go.sum controller/deploy/charts/go.mod management-engine/go.mod management-engine/go.sum)\"\ncd cli\ntimeout --kill-after=10s 540s go mod download\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\ncd ..\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\ntest ! -e controller/deploy/charts/go.sum\n"
         ],
-        "sourceDateEpoch": 1793236039,
+        "sourceDateEpoch": 1796408111,
         "versionStamp": {
           "NVKECTL_COMMIT": "{{.Commit}}",
           "NVKECTL_DATE": "{{.Date}}",
@@ -73,7 +73,6 @@
       "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
       "components": [
-        "nktp-chart-native-site",
         "nvke-controller-chart-native-site"
       ]
     }
