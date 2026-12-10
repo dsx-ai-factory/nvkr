@@ -19,7 +19,7 @@ The [maintained release Definitions](../../inputs/definitions/nvke/README.md)
 describe which artifacts ship. [Catalog maintenance](../../docs/catalog-maintenance.md#bump-a-catalog-family)
 documents the chart's source pin.
 
-Run the dry-run cleanup tests without Docker from the repository root:
+The cleanup tests require Python 3.11 or newer and PyYAML. Run them from the repository root:
 
 ```sh
 python3 -m unittest discover -s testdata/provisioned-provider-chart

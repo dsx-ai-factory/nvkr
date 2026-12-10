@@ -54,8 +54,11 @@ independent `nvke-provisioned-provider` source. The maintained v0.24.1 release p
 This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
 and that only the chart and its packaging runtime consume it. The exact revision lives in
-`pins.lock.yaml`. Once the maintained
-release includes the target, move both consumers to the release source and retire the
+`pins.lock.yaml`. When changing this pin, build the chart on a native Linux host with
+the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
+Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
+
+Once the maintained release includes the target, move both consumers to the release source and retire the
 independent pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
 in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
 appVersion `v1.2.3`.
