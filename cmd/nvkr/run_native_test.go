@@ -8,12 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -62,7 +64,7 @@ func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
 					Skipped: []factory.NativeOperation{{ID: "arm64/build", Kind: factory.NodeBuild, Class: factory.OperationForeign, Platform: "linux/arm64", Reason: "requires linux/arm64; host is linux/amd64"}}}
 				return run, nil
 			}
-			args := localPresentationArgs("--ui=plain")
+			args := nativePresentationArgs(t, "--ui=plain")
 			if mode == "json" {
 				args = append(args, "--json")
 			}
@@ -74,7 +76,7 @@ func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
 				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}
-				if result.Status != lifecycle.RunPartial || result.ExitCode != 0 || !result.RecordAvailable || len(result.RequiredOutputs) != 3 || len(result.ObservedOutputs) != 1 || result.NativeSelection == nil || len(result.NativeSelection.Skipped) != 1 {
+				if result.Status != lifecycle.RunPartial || result.ExitCode != 0 || !result.RecordAvailable || len(result.RequiredOutputs) != 2 || len(result.ObservedOutputs) != 1 || result.NativeSelection == nil || len(result.NativeSelection.Skipped) != 1 {
 					t.Fatalf("partial result lost requirements or selection: %+v", result)
 				}
 			} else {
@@ -106,11 +108,57 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 			t.Fatalf("dry-run missing %q: %s", want, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "status: complete") {
-		t.Fatal("dry-run claims completion")
+	if strings.Contains(out.String(), "status: complete") || strings.Contains(out.String(), "not produced:") {
+		t.Fatal("dry-run claims an execution outcome")
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatalf("dry-run created attempt storage: %v", err)
+	}
+}
+
+func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
+	lifecycleCommandRepo(t)
+	for _, mode := range []string{"cleanup-json", "presentation-tui", "cleanup-tui"} {
+		t.Run(mode, func(t *testing.T) {
+			var out bytes.Buffer
+			cause := e.New(e.CodeImmutableViolation, "retained result cleanup")
+			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
+				run := completedPresentationRun(prepared)
+				run.Status = lifecycle.RunPartial
+				run.NativeSelection = &factory.NativeSelectionDescription{Platform: "linux/arm64", Native: 5}
+				if strings.HasPrefix(mode, "cleanup") {
+					return run, cause
+				}
+				return run, nil
+			}
+			services := defaultRunPresentationServices()
+			services.eligible = func(io.Writer) bool { return true }
+			services.show = func(ctx context.Context, _ runpresenter.Options, _ runSnapshotSource, work func(context.Context) error) runpresenter.Result {
+				shown := runpresenter.Result{WorkErr: work(ctx)}
+				if mode == "presentation-tui" {
+					shown.PresentationErr = cause
+				}
+				return shown
+			}
+			flags := []string{"--ui=tui"}
+			if mode == "cleanup-json" {
+				flags = []string{"--format=json"}
+			}
+			args := nativePresentationArgs(t, flags...)
+			err := localPresentationTestApp(execute, &out, services).RunContext(t.Context(), args)
+			assertLifecycleCommandCode(t, err, e.CodeImmutableViolation)
+			if mode == "cleanup-json" {
+				var result localRunResult
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Status != lifecycle.RunPartial || !result.RecordAvailable || !result.CleanupIncomplete {
+					t.Fatalf("lost retained partial: %+v", result)
+				}
+			} else if !strings.Contains(out.String(), "native platform: linux/arm64") || !strings.Contains(out.String(), "status: partial") {
+				t.Fatalf("partial summary replaced by failure summary: %s", out.String())
+			}
+		})
 	}
 }
 

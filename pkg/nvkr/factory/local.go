@@ -221,9 +221,31 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 			}
 		}
 	}
-	platforms := localRunnerPlatforms(options.nativeSelection.nodes(topologicalFactoryNodes(plan.Graph)))
-	if vmBuild && len(platforms) == 0 {
-		return admitLocalRuntime(ctx, options)
+	selected := options.nativeSelection.nodes(topologicalFactoryNodes(plan.Graph))
+	platforms := localRunnerPlatforms(selected)
+	if len(platforms) == 0 {
+		needsRuntime := vmBuild
+		if options.NativeOnly {
+			for _, node := range selected {
+				execution, err := plan.ExecutionFor(node)
+				if err != nil {
+					return err
+				}
+				if node.IRNode != "" {
+					_, instruction, err := plan.producerInstruction(node)
+					if err != nil {
+						return err
+					}
+					if instruction.BuilderType == ir.BuilderNativeGo {
+						continue
+					}
+				}
+				needsRuntime = needsRuntime || execution.Container != ""
+			}
+		}
+		if needsRuntime {
+			return admitLocalRuntime(ctx, options)
+		}
 	}
 	return admitLocalRunners(ctx, plan, options, platforms)
 }
@@ -364,11 +386,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}()
 	if options.DryRun {
 		if options.NativeOnly {
-			selection, err := ClassifyNativeOperations(plan, runtime.GOOS+"/"+runtime.GOARCH)
-			if err != nil {
-				return nil, err
-			}
-			for _, operation := range selection {
+			for _, operation := range options.nativeSelection.ordered {
 				status, action := "dry-run", "run"
 				if operation.Class != OperationNative {
 					status, action = "skipped", "skipped"

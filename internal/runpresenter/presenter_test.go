@@ -740,7 +740,7 @@ func TestMonitorFloodDoesNotWaitForRendering(t *testing.T) {
 }
 
 func TestOutputProducerSummaryDoesNotMintObservations(t *testing.T) {
-	for _, opState := range []string{"queued", "running", "completed", "failed"} {
+	for _, opState := range []string{"queued", "running", "completed", "skipped", "failed"} {
 		t.Run(opState, func(t *testing.T) {
 			state := fixture()
 			state.Operations[0].State = opState
@@ -749,7 +749,7 @@ func TestOutputProducerSummaryDoesNotMintObservations(t *testing.T) {
 			screen := sim(t, 80, 24)
 			v.Draw(screen, state, time.Now(), false)
 			screen.Show()
-			wanted := map[string]string{"queued": "Waiting", "running": "Building", "completed": "Check pending", "failed": "Producer failed"}[opState]
+			wanted := map[string]string{"queued": "Waiting", "running": "Building", "completed": "Check pending", "skipped": "Skipped", "failed": "Producer failed"}[opState]
 			if !strings.Contains(text(screen), wanted) || !strings.Contains(text(screen), "Outputs observed 1/2") {
 				t.Fatal("producer description hid work or minted observed membership")
 			}

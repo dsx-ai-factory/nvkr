@@ -160,6 +160,7 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 	}
 	state, stage = "Waiting", output.Stage
 	completed := 0
+	skipped := 0
 	canceledStage := ""
 	for _, id := range output.Operations {
 		if operation, ok := v.operations[id]; ok {
@@ -168,8 +169,10 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 				return "Producer failed", operation.Kind + " " + operation.ID, true
 			case "running":
 				state, stage = "Building", operation.Kind+" "+operation.ID
-			case "completed", "cached", "skipped":
+			case "completed", "cached":
 				completed++
+			case "skipped":
+				skipped++
 			case "canceled":
 				canceledStage = operation.ID
 				if state != "Building" {
@@ -186,6 +189,9 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 	}
 	if output.State == "observing" {
 		return "Observing", output.Stage, false
+	}
+	if skipped > 0 && state != "Building" {
+		return "Skipped", "Required operations did not run", false
 	}
 	if len(output.Operations) > 0 && completed == len(output.Operations) {
 		return "Check pending", "Producer finished", false

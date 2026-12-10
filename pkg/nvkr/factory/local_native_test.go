@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func nativeLocalFixture(t *testing.T) *Plan {
@@ -113,6 +115,7 @@ func TestNativeSelectionRejectsNoProducerAndVM(t *testing.T) {
 		host, reason string
 	}{
 		{"foreign producers only", githubTestPlan, "linux/arm64", "no native producer"},
+		{"tool download only", referenceTestPlan, "linux/arm64", "no native producer"},
 		{"VM", func(t *testing.T) *Plan { return mixedLocalUtilityPlan(t) }, "linux/amd64", "disk outputs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -193,13 +196,13 @@ func testNativeLocalScheduler(t *testing.T, plan *Plan) {
 	result, err := runLocal(t.Context(), plan, options, localRunDeps{
 		prepareRunner: func(_ context.Context, _ *Plan, _ LocalRunOptions, platforms []string) (map[string]string, error) {
 			if !reflect.DeepEqual(platforms, []string{host}) {
-				t.Fatalf("prepared foreign helper: %v", platforms)
+				return nil, fmt.Errorf("prepared foreign helper: %v", platforms)
 			}
 			return nil, nil
 		},
 		executeNode: func(_ context.Context, _ *Plan, node Node, options LocalRunOptions, _ map[string]string) error {
 			if !selection.includes(node.ID) {
-				t.Fatalf("executed skipped operation %s", node.ID)
+				return fmt.Errorf("executed skipped operation %s", node.ID)
 			}
 			executed = append(executed, node.ID)
 			_, artifacts := planIndex(plan)
@@ -249,5 +252,54 @@ func testNativeLocalScheduler(t *testing.T, plan *Plan) {
 				t.Fatalf("skipped operation produced %s: %v", id, err)
 			}
 		}
+	}
+}
+
+func TestNativePlanKindsRejectsVMProducerWithoutDiskOutput(t *testing.T) {
+	// Isolate the capability check: full compilation normally also declares a
+	// disk output, whose independent guard would otherwise mask this one.
+	plan := &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}
+	assertFactoryErrorCode(t, admitNativePlanKinds(plan), e.CodeEngineCapability)
+}
+
+func TestNativeSelectionHintMatchesHost(t *testing.T) {
+	for _, host := range []string{"linux", "darwin", "windows"} {
+		if got := strings.Contains(nativeSelectionHint(host), "--native-only"); got != (host == "linux") {
+			t.Fatalf("incorrect hint for %s", host)
+		}
+	}
+}
+
+func TestNativeDebianRequiresUtilityClosure(t *testing.T) {
+	for _, utility := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(utility, func(t *testing.T) {
+			definition, environment, stack := rawDebianInputs(t)
+			environment.UtilityPlatform = utility
+			plan, err := Compile(t.Context(), definition, environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection, err := selectLocalNative(plan, "linux/amd64")
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := &LocalRunResult{nativeSelection: selection, nativeCompleted: true}
+			owner.nativeOwner = owner
+			names, err := owner.CompletedNativeOutputs(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(names, plan.LifecycleOutputs[0].Name); got != (utility == "linux/amd64") {
+				t.Fatalf("raw Debian output completion bypassed utility closure: %v", names)
+			}
+			// This raw output has no package node. Its selected producer must
+			// still reach the host check on non-amd64 hosts.
+			err = admitLocalDebianHost(plan, LocalRunOptions{nativeSelection: selection})
+			if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

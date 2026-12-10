@@ -53,6 +53,7 @@ type localNativeSelection struct {
 	digest      string
 	description NativeSelectionDescription
 	operations  map[string]NativeOperation
+	ordered     []NativeOperation
 }
 
 func selectLocalNative(plan *Plan, platform string) (*localNativeSelection, error) {
@@ -60,23 +61,14 @@ func selectLocalNative(plan *Plan, platform string) (*localNativeSelection, erro
 	if err != nil {
 		return nil, err
 	}
-	for _, output := range plan.LifecycleOutputs {
-		if output.Kind == authored.OutputDiskImage {
-			return nil, e.New(e.CodeEngineCapability, "--native-only does not support disk outputs")
-		}
-	}
-	for _, build := range plan.Builds {
-		for _, instruction := range build.Graph.Nodes {
-			if instruction.BuilderType == ir.BuilderVMImage {
-				return nil, e.New(e.CodeEngineCapability, "--native-only does not support VM builds")
-			}
-		}
+	if err := admitNativePlanKinds(plan); err != nil {
+		return nil, err
 	}
 	digest, err := plan.Digest()
 	if err != nil {
 		return nil, err
 	}
-	selection := &localNativeSelection{digest: digest, description: NativeSelectionDescription{Platform: platform, Skipped: []NativeOperation{}}, operations: map[string]NativeOperation{}}
+	selection := &localNativeSelection{digest: digest, ordered: operations, description: NativeSelectionDescription{Platform: platform, Skipped: []NativeOperation{}}, operations: map[string]NativeOperation{}}
 	nodes, _ := planIndex(plan)
 	hasProducer := false
 	for _, operation := range operations {
@@ -93,6 +85,22 @@ func selectLocalNative(plan *Plan, platform string) (*localNativeSelection, erro
 		return nil, e.New(e.CodeEngineCapability, "--native-only has no native producer for %s; source fetches and tool downloads alone are not a Run", platform)
 	}
 	return selection, nil
+}
+
+func admitNativePlanKinds(plan *Plan) error {
+	for _, output := range plan.LifecycleOutputs {
+		if output.Kind == authored.OutputDiskImage {
+			return e.New(e.CodeEngineCapability, "--native-only does not support disk outputs")
+		}
+	}
+	for _, build := range plan.Builds {
+		for _, instruction := range build.Graph.Nodes {
+			if instruction.BuilderType == ir.BuilderVMImage {
+				return e.New(e.CodeEngineCapability, "--native-only does not support VM builds")
+			}
+		}
+	}
+	return nil
 }
 
 func (selection *localNativeSelection) includes(id string) bool {
@@ -147,7 +155,17 @@ func (result *LocalRunResult) CompletedNativeOutputs(plan *Plan) ([]string, erro
 	producers := artifactProducers(plan.Graph.Artifacts)
 	var names []string
 	for _, output := range plan.LifecycleOutputs {
-		if result.nativeSelection.includes(producers[output.ArtifactID]) {
+		complete := result.nativeSelection.includes(producers[output.ArtifactID])
+		// Raw Debian payloads point directly to their producer, so artifact
+		// ancestry alone does not include terminal observation and composition.
+		if output.Kind == authored.OutputDebianPackage {
+			for _, node := range plan.Graph.Nodes {
+				if node.BuildTarget == output.Name && (node.Kind == NodeVerify || node.Kind == NodeSBOM) || node.ID == "package/"+output.Name {
+					complete = complete && result.nativeSelection.includes(node.ID)
+				}
+			}
+		}
+		if complete {
 			names = append(names, output.Name)
 		}
 	}

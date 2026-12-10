@@ -196,12 +196,13 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		workErr = work(c.Context)
 	}
 	err = preserveRunError(workErr, presentationErr)
+	retained := result != nil && (result.Status == lifecycle.RunComplete || result.Status == lifecycle.RunPartial)
 	if view.json {
-		return preserveRunError(err, writeLocalRunJSON(commandOutput(c), prepared, result, err, c.Bool("dry-run"), result != nil && result.Status == lifecycle.RunComplete && workErr != nil))
+		return preserveRunError(err, writeLocalRunJSON(commandOutput(c), prepared, result, err, c.Bool("dry-run"), retained && workErr != nil))
 	}
-	if view.tui && err != nil && (result == nil || result.Status != lifecycle.RunComplete) {
+	if view.tui && err != nil && !retained {
 		err = preserveRunError(err, printSafeLocalFailure(c, prepared, result, err))
-	} else if result != nil && (workErr == nil || result.Status == lifecycle.RunComplete) {
+	} else if result != nil && (workErr == nil || retained) {
 		err = preserveRunError(err, printLocalRunResult(c, result))
 	}
 	if view.tui {
@@ -315,7 +316,7 @@ func printLocalRunResult(c *cli.Context, result *lifecycle.Run) error {
 			observed[output.Name] = true
 		}
 		for _, output := range result.Expected {
-			if !observed[output.Name] {
+			if !c.Bool("dry-run") && !observed[output.Name] {
 				fmt.Fprintf(&out, "not produced: %s\n", output.Name)
 			}
 		}

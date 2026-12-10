@@ -106,3 +106,10 @@ func validateNativeHost(hostPlatform string) error {
 	}
 	return nil
 }
+
+func nativeSelectionHint(hostOS string) string {
+	if hostOS != "linux" {
+		return ""
+	}
+	return "; use --native-only to select this Linux host's operations"
+}

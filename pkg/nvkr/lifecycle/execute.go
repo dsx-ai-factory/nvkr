@@ -81,12 +81,26 @@ type localExecutionResult interface {
 
 type localFactoryRunner func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error)
 
+type nativeExecutionOwner interface {
+	CompletedNativeOutputs(*factory.Plan) ([]string, error)
+	NativeSelection() *factory.NativeSelectionDescription
+}
+
+func originalNativeOwner(result localExecutionResult) (nativeExecutionOwner, error) {
+	native, ok := result.(*factory.LocalRunResult)
+	if !ok || native == nil {
+		return nil, e.New(e.CodeInternal, "native execution returned no original factory owner")
+	}
+	return native, nil
+}
+
 type localPackerDiagnostics struct {
 	capability *pipeline.PackerDiagnosticSink
 	close      func() error
 }
 
 type localExecutionDependencies struct {
+	nativeOwner      func(localExecutionResult) (nativeExecutionOwner, error)
 	admitLocal       func(context.Context, *factory.Plan, factory.LocalRunOptions) error
 	runFactory       localFactoryRunner
 	openDiagnostics  func(context.Context, string) (*localPackerDiagnostics, error)
@@ -127,6 +141,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	}
 	if deps.openDiagnostics == nil {
 		deps.openDiagnostics = newLocalPackerDiagnosticSink
+	}
+	if deps.nativeOwner == nil {
+		deps.nativeOwner = originalNativeOwner
 	}
 	if deps.inspectDisks == nil {
 		deps.inspectDisks = inspectLocalDisks
@@ -256,10 +273,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	observationSlots := prepared.run.Expected
 	var nativeSelection *factory.NativeSelectionDescription
 	if options.NativeOnly {
-		native, ok := result.(*factory.LocalRunResult)
-		if !ok || native == nil {
-			return recordRunFailure(ctx, recordPath, &runForObservation,
-				e.New(e.CodeInternal, "native execution returned no original factory owner"), "recording native selection failure")
+		native, err := deps.nativeOwner(result)
+		if err != nil {
+			return recordRunFailure(ctx, recordPath, &runForObservation, err, "recording native selection failure")
 		}
 		names, err := native.CompletedNativeOutputs(prepared.plan)
 		if err != nil {

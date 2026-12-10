@@ -96,3 +96,44 @@ func TestNativeOnlyNoProducerDoesNotReserveAttempt(t *testing.T) {
 		t.Fatalf("refused selection reserved attempt storage: %v", err)
 	}
 }
+
+func TestNativeOnlyContainerAdmissionWithoutUtilityHelpers(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("native admission requires Linux")
+	}
+	definition, environment := testDefinition(t), testEnvironment()
+	definition.Outputs[0].Platform = "linux/" + runtime.GOARCH
+	definition.Outputs[0].Components = []string{"containerd"}
+	environment.UtilityPlatform = "linux/amd64"
+	if runtime.GOARCH == "amd64" {
+		environment.UtilityPlatform = "linux/arm64"
+	}
+	plan, err := Compile(t.Context(), "definition.yaml", definition, "environment.yaml", environment, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := PrepareRun(definition, environment, plan, "native-runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared := &PreparedRun{plan: plan, run: run}
+	for _, mode := range []string{"missing", "unreachable"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			runtimePath := filepath.Join(t.TempDir(), "docker")
+			if mode == "unreachable" {
+				if err := os.WriteFile(runtimePath, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := ExecuteLocal(t.Context(), prepared, LocalOptions{NativeOnly: true, Runtime: runtimePath, AttemptsRoot: ".nvkr/runs"})
+			assertCode(t, err, e.CodeEngineCapability)
+			if result != nil {
+				t.Fatal("runtime refusal returned a Run")
+			}
+			if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+				t.Fatalf("runtime refusal reserved attempt: %v", err)
+			}
+		})
+	}
+}

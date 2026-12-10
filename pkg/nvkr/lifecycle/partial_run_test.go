@@ -4,6 +4,7 @@
 package lifecycle
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 func partialSelectionFixture() *factory.NativeSelectionDescription {
@@ -48,6 +50,11 @@ func TestPartialRunPreservesRequirementsAndCannotBecomeComplete(t *testing.T) {
 			if err := validateInspectedRun(bound); err != nil {
 				t.Fatal(err)
 			}
+			if len(bound.Observed) == len(bound.Expected) {
+				forged := *bound
+				forged.Status = RunComplete
+				assertCode(t, validateInspectedRun(&forged), e.CodeVerifyFailed)
+			}
 			selection.Skipped[0].ID = "changed"
 			if bound.NativeSelection.Skipped[0].ID == "changed" {
 				t.Fatal("partial record aliases selection")
@@ -74,6 +81,108 @@ func TestPartialRunPreservesRequirementsAndCannotBecomeComplete(t *testing.T) {
 			_, _, err = InspectLocalRunInputs(t.Context(), directory)
 			assertCode(t, err, e.CodeGateUnmet) // Qualification and validation share this complete-only owner.
 		})
+	}
+}
+
+type nativeOwnerFixture struct {
+	plan  *factory.Plan
+	names []string
+}
+
+func (owner nativeOwnerFixture) CompletedNativeOutputs(plan *factory.Plan) ([]string, error) {
+	if plan != owner.plan {
+		return nil, e.New(e.CodeVerifyFailed, "test owner received another Plan")
+	}
+	return owner.names, nil
+}
+
+func (nativeOwnerFixture) NativeSelection() *factory.NativeSelectionDescription {
+	return partialSelectionFixture()
+}
+
+func TestExecuteNativePartialRecord(t *testing.T) {
+	fixture := prepareBinaryObservationFixture(t)
+	for _, tc := range []struct {
+		name      string
+		completed []string
+		original  bool
+	}{
+		{"all expected outputs observed", []string{fixture.slot.Name}, true},
+		{"no completed output closure", nil, true},
+		{"non-factory result refused", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(root)
+			run, err := PrepareRun(fixture.plan.Definition, fixture.plan.Environment, fixture.plan, "native-live")
+			if err != nil {
+				t.Fatal(err)
+			}
+			prepared := &PreparedRun{plan: fixture.plan, run: run}
+			var result localExecutionResult = &factory.LocalRunResult{Qualification: factory.TierLocalExecution}
+			if !tc.original {
+				result = &fakeDiskExporter{}
+			}
+			deps := localExecutionDependencies{
+				admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+				runFactory: func(_ context.Context, plan *factory.Plan, options factory.LocalRunOptions) (localExecutionResult, error) {
+					if !options.NativeOnly || options.DryRun || plan != fixture.plan {
+						t.Fatal("live native execution options or full Plan changed")
+					}
+					if err := os.CopyFS(options.Workspace, os.DirFS(fixture.workspace)); err != nil {
+						return nil, err
+					}
+					return result, nil
+				},
+				writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+			}
+			if tc.original {
+				// Only this private adapter is substituted. Observation, partial
+				// binding and immutable record writing use production code.
+				deps.nativeOwner = func(got localExecutionResult) (nativeExecutionOwner, error) {
+					if got != result {
+						t.Fatal("factory result replaced")
+					}
+					return nativeOwnerFixture{fixture.plan, tc.completed}, nil
+				}
+			}
+			bound, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{NativeOnly: true, AttemptsRoot: ".nvkr/runs"}, deps)
+			if !tc.original {
+				assertCode(t, err, e.CodeInternal)
+				if bound == nil || bound.Status != RunFailed {
+					t.Fatal("invalid owner did not record failure")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bound.Status != RunPartial || bound.ContentSubject != "" || len(bound.Observed) != len(tc.completed) || !reflect.DeepEqual(bound.Expected, run.Expected) || bound.NativeSelection == nil {
+				t.Fatalf("live native execution lost partial contract: %+v", bound)
+			}
+			directory := LocalAttemptDirectory(".nvkr/runs", run.Attempt)
+			view, err := InspectRun(t.Context(), filepath.Join(directory, "lifecycle.json"))
+			if err != nil || view.Status != RunPartial || !view.RecordAvailable {
+				t.Fatalf("partial record inspection: %+v, %v", view, err)
+			}
+			_, _, err = InspectLocalRunInputs(t.Context(), directory)
+			assertCode(t, err, e.CodeGateUnmet)
+			_, err = bindReleaseContent(fixture.plan, bound)
+			assertCode(t, err, e.CodeGateUnmet)
+		})
+	}
+}
+
+func TestPartialProgressRetainsCleanupError(t *testing.T) {
+	monitor := progress.New(progress.Snapshot{Outputs: []progress.Output{{Name: "cli", State: "required"}}})
+	run := testRun()
+	run.Status = RunPartial
+	finishProgress(monitor, run, e.New(e.CodeImmutableViolation, "cleanup failure"), false)
+	if got := monitor.Snapshot(); got.Status != RunPartial || !got.RecordAvailable || !got.CleanupIncomplete {
+		t.Fatalf("partial cleanup outcome lost: %+v", got)
 	}
 }
 
