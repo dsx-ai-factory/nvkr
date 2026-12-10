@@ -285,7 +285,8 @@ func (b *backend) get(ctx context.Context, endpoint, token string, result any) (
 	const bodyLimit = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(response.Body, bodyLimit+1))
 	if err != nil {
-		return 0, safeIOError(ctx, e.CodeFetchFailed, "reading CI storage admission response")
+		budget := maxChunkDiagnosticNodes
+		return 0, safeIOError(ctx, classifyChunkCause(err, &budget).code, "reading CI storage admission response")
 	}
 	if len(raw) > bodyLimit || canonical.ValidateJSONDocument(raw) != nil || json.Unmarshal(raw, result) != nil {
 		return 0, e.New(e.CodeTrustPolicyMissing, "CI storage admission response is malformed or oversized")

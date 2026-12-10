@@ -5,7 +5,11 @@ package cistore
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -205,6 +209,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			name         string
 			status       int
 			transportErr error
+			bodyErr      error
 			redirect     bool
 			code         e.Code
 			exit         int
@@ -216,6 +221,12 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "forbidden", status: http.StatusForbidden, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "connect failure", transportErr: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "request timeout", transportErr: &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}, code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "wrapped timeout", transportErr: fmt.Errorf("request: %w", &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}), code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "body timeout", bodyErr: os.ErrDeadlineExceeded, code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "body reset", bodyErr: syscall.ECONNRESET, code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "certificate failure", transportErr: x509.UnknownAuthorityError{}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "scheme mismatch", transportErr: http.ErrSchemeMismatch, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "opaque protocol error", transportErr: errors.New("synthetic protocol failure"), code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "redirect refusal", redirect: true, code: e.CodeTrustPolicyMissing, exit: 25},
 		} {
 			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
@@ -240,6 +251,11 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 					if reject && source == (endpoint == "source") {
 						if tc.transportErr != nil {
 							return nil, tc.transportErr
+						}
+						if tc.bodyErr != nil {
+							response := admissionResponseFor(request, http.StatusOK, "", "")
+							response.Body = io.NopCloser(chunkDiagnosticReadFunc(func([]byte) (int, error) { return 0, tc.bodyErr }))
+							return response, nil
 						}
 						if tc.redirect {
 							response := admissionResponseFor(request, http.StatusFound, "", "")
@@ -300,36 +316,46 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 
 func TestPlatformTokenCarrierClientTimeout(t *testing.T) {
 	for _, endpoint := range []string{"source", "package"} {
-		t.Run(endpoint, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
-				defer cancel()
-				b := newBackend()
-				b.client.Timeout = time.Second
-				source, err := json.Marshal(platformCarrierRepository())
-				if err != nil {
-					t.Fatal(err)
-				}
-				timedOut := 0
-				b.client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
-					isSource := request.URL.Path == "/repos/Example/Source"
-					if isSource == (endpoint == "source") {
-						<-request.Context().Done()
-						timedOut++
-						return nil, request.Context().Err()
+		for _, phase := range []string{"headers", "body"} {
+			t.Run(endpoint+"/"+phase, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+					defer cancel()
+					b := newBackend()
+					b.client.Timeout = time.Second
+					source, err := json.Marshal(platformCarrierRepository())
+					if err != nil {
+						t.Fatal(err)
 					}
-					return admissionResponseFor(request, http.StatusOK, "", string(source)), nil
+					timedOut := 0
+					b.client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
+						isSource := request.URL.Path == "/repos/Example/Source"
+						if isSource == (endpoint == "source") {
+							waitForTimeout := func() error {
+								<-request.Context().Done()
+								timedOut++
+								return request.Context().Err()
+							}
+							if phase == "headers" {
+								return nil, waitForTimeout()
+							}
+							response := admissionResponseFor(request, http.StatusOK, "", "")
+							response.Body = io.NopCloser(chunkDiagnosticReadFunc(func([]byte) (int, error) { return 0, waitForTimeout() }))
+							return response, nil
+						}
+						return admissionResponseFor(request, http.StatusOK, "", string(source)), nil
+					})
+					started := time.Now()
+					admitted, err := b.checkPlatformTokenCarrier(ctx, testRequest, Options{Token: "test-secret"})
+					assertCode(t, err, e.CodeTimeout)
+					if admitted || ctx.Err() != nil || timedOut != 1 || time.Since(started) != time.Second {
+						t.Fatalf("client timeout did not preserve the live parent boundary: admitted=%v parent=%v requests=%d elapsed=%v", admitted, ctx.Err(), timedOut, time.Since(started))
+					}
+					if !e.Retryable(err) || e.ExitCode(err) != 31 || strings.Contains(err.Error(), b.api) || strings.Contains(err.Error(), "test-secret") {
+						t.Fatalf("incorrect or unsanitized client timeout: %v", err)
+					}
 				})
-				started := time.Now()
-				admitted, err := b.checkPlatformTokenCarrier(ctx, testRequest, Options{Token: "test-secret"})
-				assertCode(t, err, e.CodeTimeout)
-				if admitted || ctx.Err() != nil || timedOut != 1 || time.Since(started) != time.Second {
-					t.Fatalf("client timeout did not preserve the live parent boundary: admitted=%v parent=%v requests=%d elapsed=%v", admitted, ctx.Err(), timedOut, time.Since(started))
-				}
-				if !e.Retryable(err) || e.ExitCode(err) != 31 || strings.Contains(err.Error(), b.api) || strings.Contains(err.Error(), "test-secret") {
-					t.Fatalf("incorrect or unsanitized client timeout: %v", err)
-				}
 			})
-		})
+		}
 	}
 }

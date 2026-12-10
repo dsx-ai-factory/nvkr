@@ -165,9 +165,9 @@ Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` p
 linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
 carrier, first inventory the workflows. Signed development requires an independent publication writer and
 cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
-development builds. Also retire or convert other workflows that require independent publication credentials. If any must
-remain, keep the dedicated carrier and do not link the package. Retire qualification workflows before
-cutover too; their dedicated-carrier readers cannot use the linked package.
+development builds. Also retire or convert other workflows that require independent publication
+credentials. If any must remain, keep the dedicated carrier and do not link the package. Retire
+qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
 
 Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
 the repository's package readers gain access to those payloads too. Link the package and configure its
