@@ -240,9 +240,15 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 			if hasSource == (test.omit || test.sources) {
 				t.Fatal("incorrect source omission")
 			}
+			if hasSource && annotations[ociIdentityPrefix+"source"] != "https://example.com/project" {
+				t.Fatal("source differs from pinned repository")
+			}
 			_, hasVersion := annotations[ociIdentityPrefix+"version"]
 			if hasVersion == (test.sources || test.untagged) {
 				t.Fatal("incorrect source identity selection")
+			}
+			if hasVersion && annotations[ociIdentityPrefix+"version"] != "v1.2.3" {
+				t.Fatal("version differs from pinned tag")
 			}
 			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:07:36Z") {
 				t.Fatal("pinned identity changed")
@@ -648,7 +654,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr", "fractional mtime"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -689,6 +695,10 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 							h.Uname = "root"
 						case "group name":
 							h.Gname = "root"
+						case "GNU atime":
+							h.Format, h.AccessTime = tar.FormatGNU, time.Unix(123, 0)
+						case "GNU ctime":
+							h.Format, h.ChangeTime = tar.FormatGNU, time.Unix(123, 0)
 						case "fractional mtime":
 							h.Format, h.ModTime = tar.FormatPAX, time.Unix(123, 1)
 						case "xattr":
@@ -884,8 +894,10 @@ func TestExecutableIndexRejectsNoncanonicalPAXNumbers(t *testing.T) {
 		name   string
 		header tar.Header
 	}{
-		{"small size", tar.Header{Size: 1, PAXRecords: map[string]string{"size": "1"}}},
-		{"small mtime", tar.Header{ModTime: time.Unix(123, 0), PAXRecords: map[string]string{"mtime": "123"}}},
+		{"octal size ceiling", tar.Header{Size: 8589934591, PAXRecords: map[string]string{"size": "8589934591"}}},
+		{"octal mtime ceiling", tar.Header{ModTime: time.Unix(8589934591, 0), PAXRecords: map[string]string{"mtime": "8589934591"}}},
+		{"noncanonical size", tar.Header{Size: 8589934592, PAXRecords: map[string]string{"size": "08589934592"}}},
+		{"mismatched size", tar.Header{Size: 8589934592, PAXRecords: map[string]string{"size": "8589934593"}}},
 		{"fractional large mtime", tar.Header{ModTime: time.Unix(8589934592, 1), PAXRecords: map[string]string{"mtime": "8589934592.000000001"}}},
 		{"mtime beyond year 9999", tar.Header{ModTime: time.Unix(253402300800, 0), PAXRecords: map[string]string{"mtime": "253402300800"}}},
 	} {

@@ -213,7 +213,11 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   OS, architecture, purpose and each file's name, install suggestion, mode, SHA-256 and size. It becomes each
   child's semantic record, bound in the signed release metadata and named by the child descriptor's
   `dev.nvkr.semantic.digest` annotation. Verification recomputes it from the layer; the image config stays
-  standard.
+  standard. Signed output metadata must also bind each child's sorted, nonempty selected executable names
+  separately from its file record, in `executableIndex.description.children[].executables`. Consumers must
+  authenticate that per-child selection and use it in the expected description for held verification.
+  File modes and OCI bytes alone do not establish selected roles; different multi-executable selections
+  can share both the file record and OCI bytes. Publication and consumption integration remain deferred.
 - **The index is plain.** It is a standard OCI image index with one descriptor per platform, in sorted order,
   each carrying its `platform`. Neither the index nor a child manifest sets `artifactType`, and their config
   and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
@@ -345,7 +349,7 @@ The decision reuses existing ADR-03 codes.
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
 | Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; qualified lane | `engine-capability` |
-| Held child whose layer, file record, config platform, media types, annotations or semantic digest differ from the frozen expectation; missing or extra child; a child with NVKR media types | `verify-failed` |
+| Reserved whiteout file name; held index, child descriptor or child whose contents differ from the frozen expectation, including layer, file record, config platform, media types, annotations or semantic digest; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
 ## Implementation plan
