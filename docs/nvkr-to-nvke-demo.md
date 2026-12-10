@@ -24,7 +24,7 @@ before changing the NVKE source selection.
 | --- | --- |
 | OS | Exact plain ARM64 QCOW2 exported by NVKR; NICoSim serves these held bytes |
 | Components | Dependency OCI images/charts and CAPNICo provider; provisioned provider is built but not used by this tenant path |
-| Site | Source-aligned CLI, controller image and image-bound controller chart, plus the acquired NGC NVKE telemetry pipelines chart |
+| Site | Source-aligned CLI, controller image and image-bound controller chart, plus the acquired NGC NVKE telemetry pipelines chart, which is recorded but not installed (see below) |
 | Tools | Verified native Helm, kubectl, clusterctl, ORAS and Kind bundle |
 | Profiles | Native OCI content image; the chart's init container copies `/profiles` into its shared read-only controller volume |
 | Simulator | NICoSim server/CLI and seed/UI archive |
@@ -68,6 +68,11 @@ Cluster API installation, stack installation and the source-owned identity overl
 The generated site spec supplies stack rendering inputs for the already owned Kind
 cluster. Its bootstrap fields are not reusable instructions for creating that
 cluster; the separately admitted Kind configuration owns its networking.
+
+NKTP is the exception. The installer's NKTP release names NGC's Helm repository,
+so the deploy step fetches that chart over the network at install time. The
+selected NKTP output records the pinned archive, but nothing compares the
+installed chart with its version or digest.
 
 It does not rebuild dependencies during deployment, edit the NVKE checkout or
 mint a Release. NVKE's existing deploy-item reader remains authoritative;

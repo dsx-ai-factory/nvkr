@@ -16,7 +16,7 @@ The separate KVM variants have their own hosted publication policies; see the
 | OS-only loop | `../diagnostics/demo-arm64/os.json` | One disk with its complete material closure |
 | Source-built provider loop | `../diagnostics/demo-arm64/providers.json` | Two native provider images, no disk |
 | NICoSim build loop | `../diagnostics/demo-arm64/simulator.json` | One executable bundle: source-built Linux ARM64 server, CLI and pinned seed/UI archive |
-| Installer site loop | `../diagnostics/demo-arm64/site.json` | Five candidates: source-aligned CLI, controller image, native diagnostic profiles image and image-bound controller chart, plus the NGC NKTP chart its NVKE release installs |
+| Installer site loop | `../diagnostics/demo-arm64/site.json` | Five candidates: source-aligned CLI, controller image, native diagnostic profiles image and image-bound controller chart, plus the acquired NGC NKTP chart its NVKE release declares (recorded, not installed) |
 | Source-built installer tools | `../diagnostics/demo-arm64/tools.json` | One five-component Linux ARM64 executable bundle; distinct from the acquired `operator-tools` |
 | Diagnostic controller profiles | `../diagnostics/demo-arm64/profiles.json` | One native Linux ARM64 OCI image containing plain ARM64/Ubuntu 26.04 profile data at `/profiles`; not fleet profiles |
 
