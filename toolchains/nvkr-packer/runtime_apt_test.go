@@ -92,7 +92,7 @@ func TestInRunAPTStallPolicy(t *testing.T) {
 [ "$DEBIAN_FRONTEND" = noninteractive ] || exit 90
 [ "$1 $2 $3 $4 $5 $6" = '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60' ] || exit 91
 shift 6
-[ "$1" = "$TEST_STEP" ] || exit 92
+[ "$#" -eq 4 ] && [ "$1" = "$TEST_STEP" ] && [ "$2" = --representative-option ] && [ "$3" = package-one ] && [ "$4" = package-two ] || exit 92
 printf '%s\n' "$1" >> "$TEST_ROOT/calls"
 printf 'APT stdout %s\n' "$TEST_DIAGNOSTIC"
 printf 'APT stderr %s\n' "$TEST_DIAGNOSTIC" >&2
@@ -110,7 +110,7 @@ esac
 					}
 					body := `. "$1"
 sleep() { printf '%s\n' "$1" >> "$TEST_ROOT/backoffs"; }
-nvkr_ubuntu_apt "$TEST_STEP"
+nvkr_ubuntu_apt "$TEST_STEP" --representative-option package-one package-two
 `
 					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 					defer cancel()
@@ -172,4 +172,21 @@ nvkr_ubuntu_apt "$TEST_STEP"
 			}
 		}
 	}
+
+	t.Run("unsupported step", func(t *testing.T) {
+		private := "https://mirror.example/synthetic-secret"
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		// Keep a broken allowlist from invoking the host's package manager.
+		body := `. "$1"
+apt_get() { echo 'unexpected APT invocation' >&2; return 93; }
+nvkr_ubuntu_apt "$2"
+`
+		cmd := exec.CommandContext(ctx, "sh", "-ec", body, "test", ubuntuHelperFrom(t, patched, nil), private)
+		cmd.WaitDelay = time.Second
+		out, err := cmd.CombinedOutput()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 2 || string(out) != "unsupported APT step\n" {
+			t.Fatalf("unsupported APT step was not refused before logging or APT: %v: %s", err, out)
+		}
+	})
 }
