@@ -15,6 +15,9 @@ components:
     builderType: buildkit-rootless
     fromSource: true
     outputType: oci-image
+    patches:
+    - name: patches/apt-budget.patch
+      sha256: sha256:2dc3f11aaedc36ecd90fc4f360c099d38c356e0c8ae8a7e6d80fa907092deaab
     platforms:
     - linux/amd64
     - linux/arm64
@@ -33,6 +36,9 @@ components:
     builderType: buildkit-rootless
     fromSource: true
     outputType: oci-image
+    patches:
+    - name: patches/apt-budget.patch
+      sha256: sha256:2dc3f11aaedc36ecd90fc4f360c099d38c356e0c8ae8a7e6d80fa907092deaab
     platforms:
     - linux/amd64
     source: nvkr-runtime

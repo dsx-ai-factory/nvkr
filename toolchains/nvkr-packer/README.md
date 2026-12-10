@@ -38,6 +38,17 @@ were checked against upstream checksum files and their executable hashes were
 measured from those archives. These are source inputs for a fresh preparation;
 runtime image bytes are measured separately in each Run.
 
+The in-Run runtime catalog applies `patches/apt-budget.patch` to the pinned source
+for normal and nightly builds. Each APT attempt gets 120 seconds, then TERM and
+10 seconds before KILL. Ordinary failures retain three attempts with 15/30-second
+backoffs; a timeout fails immediately, avoiding a retry after interrupted package
+configuration. The conservative bound is 435 seconds per update/install command,
+or 1,740 seconds for all four commands across both Dockerfile stages, within the
+3,600-second runtime producer budget. Fixed start/end lines identify update or
+install, elapsed seconds and exit status without printing arguments or mirror
+locations. Mirror APT output remains suppressed. This catalog patch is not applied
+by the direct local build helper; local builds use the source helper unchanged.
+
 The AMD64 demo launcher, also used by `nvkr-nightly.yml`, selects `--nightly` with
 `--diagnostic-local`. Its `nightly-packer.lock.json` pins Packer 1.15.4 and QEMU
 plugin 1.1.6 to match

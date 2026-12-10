@@ -14,11 +14,16 @@ import (
 
 func ubuntuHelper(t *testing.T, secret *string) string {
 	t.Helper()
-	dir := t.TempDir()
 	raw, err := os.ReadFile("ubuntu-sources.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ubuntuHelperFrom(t, raw, secret)
+}
+
+func ubuntuHelperFrom(t *testing.T, raw []byte, secret *string) string {
+	t.Helper()
+	dir := t.TempDir()
 	secretPath := filepath.Join(dir, "secret")
 	if secret != nil {
 		if err := os.WriteFile(secretPath, []byte(*secret), 0600); err != nil {
