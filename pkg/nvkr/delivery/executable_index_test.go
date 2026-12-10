@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -27,7 +28,7 @@ import (
 func executableRequest(t *testing.T) ExecutableIndexRequest {
 	t.Helper()
 	request := ExecutableIndexRequest{Identity: ExecutableIndexIdentity{Purpose: "cli", SourcePolicy: ExecutableSourceIncluded,
-		Sources: []ExecutableSourceIdentity{{Repository: "https://example.com/project", Tag: "v1.2.3", Commit: strings.Repeat("a", 40), SourceDateEpoch: 123}}},
+		Sources: []ExecutableSourceIdentity{{Repository: "https://example.com/project", Tag: "v1.2.3", Commit: strings.Repeat("a", 40), SourceDateEpoch: 456}}},
 		RequiredPlatforms: []string{"linux/amd64", "linux/arm64"}, Epoch: 123}
 	for _, platform := range request.RequiredPlatforms {
 		dir := t.TempDir()
@@ -76,11 +77,11 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 	golden := map[string]struct{ diffID, manifest string }{
 		"amd64": {
 			"sha256:2d9b6a79fdb39f358b16c76c359024c0e5308b519b076308e54d4bc4492dde26",
-			"sha256:5cc5bc22a93d618fba363f7c9d043d21758029272e97b51e8a972b9339ed954e",
+			"sha256:cfc32df675e4e41fb8a30e2e4f327e90e93059007f89ac88e934ebcf2845b04d",
 		},
 		"arm64": {
 			"sha256:ce9b49bf610ac7281209351cd7b4ba23354c03a8c5900221b5dee78d61a7de07",
-			"sha256:5959e0cd53585345cf403326a52931c0cab03a53928a332e4e9540ac1ea026a0",
+			"sha256:270f781a4e00c65718c33fd6f13708f6a9a7277c0f3fcf1604880eae4210f591",
 		},
 	}
 	for _, count := range []int{1, 2} {
@@ -198,13 +199,16 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 
 func TestExecutableIndexAnnotations(t *testing.T) {
 	for _, test := range []struct {
-		name                    string
-		omit, multiple, sources bool
+		name                              string
+		omit, multiple, sources, untagged bool
 	}{
-		{name: "single with companion"}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true},
+		{name: "single with companion"}, {name: "untagged shared source", untagged: true}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := executableRequest(t)
+			if test.untagged {
+				request.Identity.Sources[0].Tag = ""
+			}
 			if test.omit {
 				request.Identity.SourcePolicy = ExecutableSourceOmitted
 			}
@@ -236,12 +240,26 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 			if hasSource == (test.omit || test.sources) {
 				t.Fatal("incorrect source omission")
 			}
+			if hasSource && annotations[ociIdentityPrefix+"source"] != "https://example.com/project" {
+				t.Fatal("source differs from pinned repository")
+			}
 			_, hasVersion := annotations[ociIdentityPrefix+"version"]
-			if hasVersion == test.sources {
+			if hasVersion == (test.sources || test.untagged) {
 				t.Fatal("incorrect source identity selection")
 			}
-			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:02:03Z") {
+			if hasVersion && annotations[ociIdentityPrefix+"version"] != "v1.2.3" {
+				t.Fatal("version differs from pinned tag")
+			}
+			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:07:36Z") {
 				t.Fatal("pinned identity changed")
+			}
+			for _, key := range []string{"revision", "created"} {
+				if _, present := annotations[ociIdentityPrefix+key]; present == test.sources {
+					t.Fatalf("%s presence = %t with distinct sources = %t", key, present, test.sources)
+				}
+			}
+			if _, present := wire.Annotations[executablePathAnnotation]; present {
+				t.Fatal("index carries a binary path annotation")
 			}
 			for i, d := range wire.Manifests {
 				var manifest ociManifest
@@ -254,6 +272,18 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				}
 				if d.Annotations[executablePathAnnotation] != path || manifest.Annotations[executablePathAnnotation] != path || wire.Annotations[executablePathAnnotation] != "" {
 					t.Fatal("wrong binary path rule")
+				}
+				for _, got := range []map[string]string{d.Annotations, manifest.Annotations} {
+					if _, present := got[executablePathAnnotation]; present != (path != "") {
+						t.Fatal("binary path key presence differs from the single-executable rule")
+					}
+				}
+				wantAnnotations := maps.Clone(annotations)
+				if path != "" {
+					wantAnnotations[executablePathAnnotation] = path
+				}
+				if !maps.Equal(manifest.Annotations, wantAnnotations) {
+					t.Fatal("child identity differs from index")
 				}
 				semantic, _ := description.Children[i].Record.Digest()
 				if d.Annotations["dev.nvkr.semantic.digest"] != semantic {
@@ -290,7 +320,20 @@ func TestExecutableIndexRejectsBeforeIO(t *testing.T) {
 		}, e.CodeInvalidCatalog},
 		{"missing source", func(r *ExecutableIndexRequest) { r.Identity.Sources = nil }, e.CodeInvalidCatalog},
 		{"invalid title encoding", func(r *ExecutableIndexRequest) { r.Identity.Purpose = string([]byte{0xff}) }, e.CodeInvalidCatalog},
-		{"invalid filename encoding", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Name = string([]byte{0xff}) }, e.CodeVerifyFailed},
+		{"invalid filename encoding", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli." + string([]byte{0xff}) }, e.CodeVerifyFailed},
+		{"invalid install path encoding", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].InstallPath = "/usr/local/bin/" + string([]byte{0xff})
+		}, e.CodeVerifyFailed},
+		{"epoch beyond year 9999", func(r *ExecutableIndexRequest) { r.Epoch = 253402300800 }, e.CodeInvalidCatalog},
+		{"unsorted executables", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].Mode = 0o755
+			r.Children[1].Executables = []string{"cli.sigstore.json", "cli"}
+		}, e.CodeVerifyFailed},
+		{"duplicate executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"cli", "cli"} }, e.CodeVerifyFailed},
+		{"whiteout file", func(r *ExecutableIndexRequest) {
+			r.Children[1].Files[1].Name = ".wh.cli.sigstore.json"
+			r.Children[1].Files[0], r.Children[1].Files[1] = r.Children[1].Files[1], r.Children[1].Files[0]
+		}, e.CodeVerifyFailed},
 		{"duplicate file", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli" }, e.CodeVerifyFailed},
 		{"parent file", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Name = ".." }, e.CodeVerifyFailed},
 		{"missing executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"absent"} }, e.CodeVerifyFailed},
@@ -518,6 +561,39 @@ func TestExecutableIndexRejectsChangedImageSemantics(t *testing.T) {
 			i.Manifests[0].Annotations["dev.nvkr.semantic.digest"] = "sha256:" + strings.Repeat("0", 64)
 			return nil
 		}},
+		{"index media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.MediaType = MediaOCIManifest
+			return nil
+		}},
+		{"index schema version", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.SchemaVersion = 1
+			return nil
+		}},
+		{"child descriptor media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			i.Manifests[0].MediaType = MediaDockerManifest
+			return nil
+		}},
+		{"manifest media type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.MediaType = MediaDockerManifest
+			return nil
+		}},
+		{"manifest schema version", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.SchemaVersion = 1
+			return nil
+		}},
+		{"config artifact type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.Config.ArtifactType = MediaBinaryBundle
+			return nil
+		}},
+		{"layer artifact type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			m.Layers[0].ArtifactType = MediaBinaryBundle
+			return nil
+		}},
+		{"config os", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte { c.OS = "windows"; return nil }},
+		{"rootfs type", func(i *runnableIndex, m *ociManifest, c *executableImageConfig) []byte {
+			c.RootFS.Type = "other"
+			return nil
+		}},
 		{"wrong binary path", func(_ *runnableIndex, m *ociManifest, _ *executableImageConfig) []byte {
 			m.Annotations[executablePathAnnotation] = "/usr/local/bin/cli"
 			return nil
@@ -576,7 +652,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -609,6 +685,22 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 							h.Name = "files/cli"
 						case "mode":
 							h.Mode = 0o644
+						case "uid":
+							h.Uid = 1000
+						case "gid":
+							h.Gid = 1000
+						case "user name":
+							h.Uname = "root"
+						case "group name":
+							h.Gname = "root"
+						case "GNU atime":
+							h.Format, h.AccessTime = tar.FormatGNU, time.Unix(123, 0)
+						case "GNU ctime":
+							h.Format, h.ChangeTime = tar.FormatGNU, time.Unix(123, 0)
+						case "fractional mtime":
+							h.Format, h.ModTime = tar.FormatPAX, time.Unix(123, 1)
+						case "xattr":
+							h.Format, h.PAXRecords = tar.FormatPAX, map[string]string{"SCHILY.xattr.security.capability": "x"}
 						case "content":
 							payload[0] ^= 1
 						}
@@ -639,12 +731,20 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 				if kind == "trailing tar" {
 					raw.WriteString("hidden")
 				}
-				if kind == "truncated" {
-					return raw.Bytes()[:600]
+				if kind == "truncated header" {
+					// Entry 1's header starts after entry 0's 1024-byte padded record.
+					return raw.Bytes()[:1200]
+				}
+				if kind == "truncated body" {
+					return raw.Bytes()[:512+int(expected.Children[0].Record.Entries[0].Size)/2]
 				}
 				return raw.Bytes()
 			})
-			requireExecutableCode(t, verifyExecutableIndex(context.Background(), index.storage.closure, expected), e.CodeVerifyFailed)
+			err := verifyExecutableIndex(context.Background(), index.storage.closure, expected)
+			requireExecutableCode(t, err, e.CodeVerifyFailed)
+			if kind == "truncated header" && !strings.Contains(err.Error(), "reading binary-bundle tar layer: unexpected EOF") {
+				t.Fatalf("header truncation was refused for another reason: %v", err)
+			}
 		})
 	}
 }
@@ -734,4 +834,83 @@ func corruptExecutableChild(t *testing.T, index *ExecutableIndex, expected Execu
 	closure.index = newIndex
 	expected.Digest, expected.Size = newIndex.Digest(), newIndex.Size()
 	return expected
+}
+
+func TestExecutableIndexEncodingBounds(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		epoch    int64
+		filename string
+	}{
+		{"long path", 123, strings.Repeat("a", 200)},
+		{"maximum epoch", 253402300799, "cli"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := executableRequest(t)
+			request.Epoch = test.epoch
+			for i := range request.Children {
+				request.Children[i].Files = request.Children[i].Files[:1]
+				request.Children[i].Files[0].Name = test.filename
+				request.Children[i].Executables = []string{test.filename}
+			}
+			index, description := builtExecutableIndex(t, request)
+			if err := verifyExecutableIndex(t.Context(), index.storage.closure, description); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestExecutableIndexLargeSizeHeader(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		size int64
+		pax  bool
+	}{
+		{"last octal size", 8589934591, false},
+		{"first PAX size", 8589934592, true},
+		{"maximum member size", maxDeliveryFileBytes, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var raw bytes.Buffer
+			writer := tar.NewWriter(&raw)
+			header := &tar.Header{Name: "cli", Mode: 0o755, Size: test.size,
+				ModTime: time.Unix(123, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+			if err := writer.WriteHeader(header); err != nil {
+				t.Fatal(err)
+			}
+			// Read only the encoded header. No multi-GiB body is allocated or written.
+			got, err := tar.NewReader(&raw).Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, hasSize := got.PAXRecords["size"]
+			if got.Size != test.size || hasSize != test.pax {
+				t.Fatalf("wrong encoded size: %+v", got)
+			}
+			if !plainImageHeader(got) {
+				t.Fatal("verifier rejected the encoder's size header")
+			}
+		})
+	}
+}
+
+func TestExecutableIndexRejectsNoncanonicalPAXNumbers(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		header tar.Header
+	}{
+		{"octal size ceiling", tar.Header{Size: 8589934591, PAXRecords: map[string]string{"size": "8589934591"}}},
+		{"octal mtime ceiling", tar.Header{ModTime: time.Unix(8589934591, 0), PAXRecords: map[string]string{"mtime": "8589934591"}}},
+		{"noncanonical size", tar.Header{Size: 8589934592, PAXRecords: map[string]string{"size": "08589934592"}}},
+		{"mismatched size", tar.Header{Size: 8589934592, PAXRecords: map[string]string{"size": "8589934593"}}},
+		{"fractional large mtime", tar.Header{ModTime: time.Unix(8589934592, 1), PAXRecords: map[string]string{"mtime": "8589934592.000000001"}}},
+		{"mtime beyond year 9999", tar.Header{ModTime: time.Unix(253402300800, 0), PAXRecords: map[string]string{"mtime": "253402300800"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if plainImageHeader(&test.header) {
+				t.Fatal("accepted an extended numeric field the encoder cannot emit")
+			}
+		})
+	}
 }

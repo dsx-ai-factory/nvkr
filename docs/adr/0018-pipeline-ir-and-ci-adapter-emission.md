@@ -57,7 +57,7 @@ descriptive and grants no authority.
 A future provider must satisfy its evidence admission before receiving an implementation. Adapters map **job/step
 topology and artifact transport only**, never build semantics. Adding an engine is one thin adapter; adding a
 component is one catalog entry and no code. Definition v5 names each output and its exact catalog producers.
-A native output declares one concrete `platform` and derives one internal build target. An OCI aggregate declares a sorted, unique `platforms` set
+A native output declares one concrete `platform` and derives one internal build target. An OCI aggregate or executable index declares a sorted, unique `platforms` set
 and derives one native build target per member plus one image-index package output. Every native member
 retains its own producer results and evidence obligations; the aggregate binds their complete exact closure.
 No authored reusable producer group, recipe selection, criteria matcher, mixin or recipe layer participates. The BuildDigest

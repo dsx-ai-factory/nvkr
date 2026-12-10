@@ -186,3 +186,33 @@ func TestExecutableIndexPreparationRejectsResultProducerSubstitution(t *testing.
 		t.Fatalf("producer comparison did not reject the substitution: %v", err)
 	}
 }
+
+func TestExecutableIndexPackagingRejectsSiblingEvidenceBytes(t *testing.T) {
+	plan, node, artifacts := executableObservationFixture(t)
+	first, second := node.ExecutableIndex.Children[0], node.ExecutableIndex.Children[1]
+	evidence := artifacts["sbom/"+second.BuildTarget]
+	evidence.Path = artifacts["sbom/"+first.BuildTarget].Path
+	artifacts["sbom/"+second.BuildTarget] = evidence
+	assertFactoryErrorCode(t, executePackage(t.Context(), plan, node, artifacts, io.Discard), e.CodeVerifyFailed)
+	if _, err := os.Stat(artifacts[node.Outputs[0]].Path); !os.IsNotExist(err) {
+		t.Fatalf("partial output: %v", err)
+	}
+}
+
+func TestExecutableIndexObservationRejectsChangedLayout(t *testing.T) {
+	plan, node, artifacts := executableObservationFixture(t)
+	if err := executePackage(t.Context(), plan, node, artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(artifacts[node.Outputs[0]].Path, "index.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[len(raw)/2] ^= 1
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ObserveLifecyclePayload(t.Context(), plan, plan.LifecycleOutputs[0], artifacts)
+	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+}

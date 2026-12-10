@@ -810,8 +810,10 @@ and complete semantic file records. Media types and annotations cannot select th
 Publication signs and attests the index and every child manifest. Each native SBOM's OCI attachment subject
 is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
 membership and retain every platform before exposing file access. Delivery's retained-file API requires an
-explicit platform, while diagnostic `release pull` exports all platforms. The qualification and CLI consumers
-that select a native executable remain deferred to ADR-28 E7; this API alone does not admit those routes.
+explicit platform, while diagnostic `release pull` exports all platforms. Hosted qualification and native
+smoke checks implement ADR-28 E7 and cover every selected executable on every required platform. Local
+diagnostic and validation consumers that select a native executable remain deferred and reject an index
+with `engine-capability`; E7 does not cover those CLI routes.
 Missing children or evidence fail closed. These paths have local contract tests; external hosted publication
 and qualification remain unexercised.
 

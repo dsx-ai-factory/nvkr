@@ -14,15 +14,24 @@ import (
 
 func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
 	binding := &delivery.ExecutableIndexBinding{Description: delivery.ExecutableIndexDescription{RequiredPlatforms: []string{"linux/amd64", "linux/arm64"}}}
-	for _, platform := range binding.Description.RequiredPlatforms {
+	for i, platform := range binding.Description.RequiredPlatforms {
 		binding.Description.Children = append(binding.Description.Children, delivery.ExecutableIndexChildRecord{Platform: platform, ManifestDigest: "sha256:" + strings.Repeat("a", 64), Executables: []string{"cli"}})
-		binding.Builds = append(binding.Builds, delivery.ExecutableIndexBuildBinding{Platform: platform, BuildDigest: "sha256:" + strings.Repeat("b", 64), BuildSubjects: []delivery.BuildSubject{{Component: "cli", Digest: "sha256:" + strings.Repeat("c", 64)}}})
+		binding.Builds = append(binding.Builds, delivery.ExecutableIndexBuildBinding{Platform: platform, BuildDigest: "sha256:" + strings.Repeat(string(rune('b'+i)), 64), BuildSubjects: []delivery.BuildSubject{{Component: "cli", Digest: "sha256:" + strings.Repeat("c", 64)}}})
 	}
 	description := delivery.PublicationDescription{Outputs: []delivery.PublicationOutput{{Output: delivery.Output{Name: "cli", Kind: "executable", ExecutableIndex: binding}}}}
 	for _, format := range []string{"json", "text", "mermaid"} {
 		raw, err := Render(description, Options{Format: format, Platform: "linux/arm64"})
 		if err != nil || !strings.Contains(string(raw), "linux/amd64") || !strings.Contains(string(raw), "linux/arm64") {
 			t.Fatalf("native membership lost: %s, %v", raw, err)
+		}
+		for _, build := range binding.Builds {
+			want := build.BuildDigest
+			if format == "mermaid" {
+				want = "Build: " + shortDigest(want)
+			}
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("%s lost native Build Digest %s: %s", format, want, raw)
+			}
 		}
 		if format == "json" {
 			got := decodeDescription(t, raw)

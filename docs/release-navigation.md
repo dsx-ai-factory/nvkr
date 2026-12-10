@@ -121,8 +121,9 @@ bin/nvkr release browse --reference "$RELEASE_REF" --output-format oci --platfor
 `--output-format` takes one exact output format (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
 `executable`, `helm-oci` or `oci`). `--platform` takes one exact supported `OS/ARCH`. Filters intersect with
 each other and with `--output`; an exact name that does not satisfy the filters fails instead of being dropped.
-A native output matches its recorded platform. An aggregate OCI image matches when it contains a child for the
-platform and is still shown whole, with every child. Outputs without platform metadata, such as most charts,
+A native output matches its recorded platform. An aggregate OCI image or executable index matches when it
+contains a child for the platform and is still shown whole, with every child. Pulling an executable index
+then writes every platform directory. Outputs without platform metadata, such as most charts,
 never match a platform filter. Like `--output`, filters apply only after the complete metadata closure has
 been checked, keep the original output total and the complete membership of shared evidence, and work with
 `--layout`. JSON records the filters in `selectedKind` and `selectedPlatform`. A filter that matches nothing
@@ -187,6 +188,9 @@ and is not written to disk. Its `schemaVersion` is `nvkr.dev/release-pull-result
 | `payload` | `files` when `files` lists the returned files, or `directory` for an `oci` or `apt-repository` output |
 | `files[].path`, `files[].sha256`, `files[].size` | Each file actually returned, relative to `destination`, in the order the pull produced them; always a list, empty for a directory payload |
 | `inspectionDetails.checks` | The same six checks `release browse` reports: `metadataIntegrity` and `payloadIntegrity` are `checked`; `signatures`, `consumerPolicy`, `registryAvailability` and `installationCompatibility` are `not-checked` |
+
+The `output.executableIndex` pull-result field and `executableIndex` description field are additive;
+both schema versions remain v1. Readers that reject unknown JSON fields must accept them.
 
 Every `files[].sha256` is an OCI-style `sha256:<hex>` string, never bare hex; strip the prefix before comparing
 with `sha256sum` output. A directory output has an empty `files` list and no invented checksum. For a

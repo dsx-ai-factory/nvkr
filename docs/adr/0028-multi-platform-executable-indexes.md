@@ -209,21 +209,27 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   platform delivers today: every selected executable and its declared companions, with the same names and
   modes. It reuses the Binary Bundle layer encoding: PAX regular-file headers, owner 0:0 with empty names, the
   bundle's fixed modification time, and gzip with a zeroed header time. The one difference is that files
-  sit at the layer root instead of under `files/`. No directory, link or special entry is written. Equal inputs
+  sit at the layer root instead of under `files/`. Names beginning `.wh.` are refused because OCI reserves
+  them for whiteouts. No directory, link or special entry is written. Equal inputs
   give equal child bytes. The layer carries an `org.opencontainers.image.title`, so `oras pull` saves it as one
   tarball.
 - **The file record is unchanged.** The canonical document that the Binary Bundle stores as its config lists
   OS, architecture, purpose and each file's name, install suggestion, mode, SHA-256 and size. It becomes each
   child's semantic record, bound in the signed release metadata and named by the child descriptor's
   `dev.nvkr.semantic.digest` annotation. Verification recomputes it from the layer; the image config stays
-  standard.
+  standard. Signed output metadata must also bind each child's sorted, nonempty selected executable names
+  separately from its file record, in `executableIndex.description.children[].executables`. Consumers must
+  authenticate that per-child selection and use it in the expected description for held verification.
+  File modes and OCI bytes alone do not establish selected roles; different multi-executable selections
+  can share both the file record and OCI bytes. The admitted publication and consumption paths implement
+  this binding; §11 records their limits.
 - **The index is plain.** It is a standard OCI image index with one descriptor per platform, in sorted order,
   each carrying its `platform`. Neither the index nor a child manifest sets `artifactType`, and their config
   and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
 - **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
-  to the output name. When all selected executable producers share the same pinned source repository, tag,
-  commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
+  to the output name. When all selected producers of a child, including non-executable file and tarball assets,
+  share the same pinned source repository, tag, commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
   and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
   is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
   tag omits version. These values never come from the packaging clock, host, registry tag or first component.
@@ -360,7 +366,7 @@ The decision reuses existing ADR-03 codes.
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
 | Run-wide or producer tool without an entry for the platform that needs it; local qualification rehearsal or Tekton over an index output; qualified lane | `engine-capability` |
-| Held child whose layer, file record, config platform or media types differ from the frozen expectation; missing or extra child; a child with NVKR media types | `verify-failed` |
+| Reserved whiteout file name; held index, child descriptor or child whose contents differ from the frozen expectation, including layer, file record, config platform, media types, annotations or semantic digest; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
 ## Implementation plan
@@ -372,7 +378,7 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 | E1 Catalog and lock | `pkg/nvkr/catalog`, `internal/releaseasset` | `platforms` declaration and exclusivity; `{{.OS}}` and `{{.Arch}}` in URL, member and companion paths; distinct-asset rule; `tools` entries with an exact platform key set; all-platform atomic pin, bump and `--check`; per-platform tool selection |
 | E2 Identity | `pkg/nvkr/buildgraph`, `pkg/nvkr/ir` | Per-platform node filled from its entry; unchanged node bytes for a migrated pin (AICR ARM64 fixture); `nvkr.dev/executable-index-build/v1` vector with an independently measured digest |
 | E3 Definition and compilation | `pkg/nvkr/definition`, `pkg/nvkr/factory` | Executable `platforms` admission, including a singleton set producing a one-child index; Darwin-set and simultaneous `platform`/`platforms` refusal with `invalid-catalog`; per-platform native closures plus one index package node; Plan and artifact-graph membership |
-| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms and NVKR child media types |
+| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms, NVKR child media types and annotation or semantic-digest mismatches |
 | E5 Evidence and publication | `pkg/nvkr/factory`, `pkg/nvkr/delivery`, `pkg/nvkr/releasemanifest` | Index and child signatures and provenance; child SBOM referrers; PublicationRoot and Release binding; reader rejection of the unknown kind |
 | E6 Consumption | `pkg/nvkr/delivery`, `pkg/nvkr/lifecycle` | `release pull` per-platform projection; artifact verification and retention for index outputs |
 | E7 Qualification and smoke | `pkg/nvkr/qualification`, `pkg/nvkr/lifecycle` | Implemented: index and child artifact checks, retained per-platform reads, complete native smoke coverage and aggregate evidence membership |
