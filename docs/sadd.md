@@ -168,9 +168,10 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   Public NVKE inputs are fetched anonymously with vendored dependencies (ADR-18 §8).
 - Workflow ownership, branch protection, and protected publication environments are security controls in v1.
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
-  For GitHub platform-token publication, the operator configures Write-only package Actions access and
-  disables inheritance. NVKR authenticates package identity, repository linkage and default-private visibility
-  (with an explicit public opt-in), but does not verify roles or prevent deletion by a misconfigured Admin token.
+  GitHub platform-token publication accepts inherited access and package-admin workflow authority for
+  private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
+  identity, repository linkage and visibility. Only existing destinations can use the explicit public opt-in;
+  new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
 - Qualified reproduction assumes inputs can be normalized and the execution environment admitted against a
   signed profile. Operators provide the independent conformance evidence and trust policy (ADR-07/08/16).
 - Qualified offline operation requires the retained input/evidence closure and pinned trust material; it is a
@@ -882,9 +883,10 @@ job's parameters; an earlier new anchor owner may change presentation while pres
 The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
 Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
-The opt-in `githubCarrier: platform-token-v1` instead requires an operator-created private/internal
+The opt-in `githubCarrier: platform-token-v1` instead requires a private/internal
 carrier linked to the exact private/internal publishing repository, with job-token access scoped to
-transfer steps and package permissions at job scope. Missing carriers fail without seeding. This profile
+transfer steps and package permissions at job scope. Uploads seed missing carriers with fixed metadata
+alone and confirm private/internal visibility and exact linkage before payload access. Downloads never seed. This profile
 retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider

@@ -14,7 +14,7 @@ import (
 
 // PublicationOptions describes the selected credential and visibility policy.
 // It is not proof of package grants: GitHub authenticates package identity,
-// association and visibility; Actions roles and inheritance are operator-owned.
+// association and visibility; it does not prove Actions roles or inheritance.
 type PublicationOptions struct {
 	Options
 	PlatformToken       bool
@@ -22,8 +22,8 @@ type PublicationOptions struct {
 }
 
 // AdmitPublication checks every destination before payload writes. The platform
-// token profile requires existing packages linked to the publishing repository;
-// it never creates a package or probes deletion/restoration permissions.
+// token profile can seed missing packages for a private/internal publishing
+// repository. Only fixed metadata is written before exact-link/privacy admission.
 func AdmitPublication(ctx context.Context, sourceRepository string, repositories []string, opts PublicationOptions) error {
 	return newBackend().admitPublication(ctx, sourceRepository, repositories, opts)
 }
@@ -74,14 +74,22 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 		}
 	}
 	for _, ref := range missing {
-		if err := b.ensurePrivatePackage(ctx, ref, source, opts.Options, true); err != nil {
+		if err := b.ensurePrivatePackage(ctx, ref, source, opts.Options, !opts.PlatformToken); err != nil {
 			return err
 		}
 	}
 	// Seeding may take time; every exact package must still pass before return.
 	for _, ref := range parsed {
 		packageName := strings.TrimPrefix(ref.RepositoryStr(), owner+"/")
-		if exists, err := b.checkPublicationPackage(ctx, packageName, source, opts); err != nil {
+		var exists bool
+		var err error
+		if opts.PlatformToken && slices.Contains(missing, ref) {
+			// Public opt-in never relaxes a newly seeded package's policy.
+			exists, err = b.checkPlatformTokenPackage(ctx, sourceRepository, packageName, opts.Options)
+		} else {
+			exists, err = b.checkPublicationPackage(ctx, packageName, source, opts)
+		}
+		if err != nil {
 			return err
 		} else if !exists {
 			return e.New(e.CodeTrustPolicyMissing, "publication package disappeared before payload admission")
@@ -100,7 +108,10 @@ func (b *backend) checkPublicationPackage(ctx context.Context, packageName strin
 		return false, err
 	}
 	if !exists {
-		return false, e.New(e.CodeTrustPolicyMissing, "platform-token destination package %q must be initialized and linked by its operator before publication", packageName)
+		if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
+			return false, e.New(e.CodeTrustPolicyMissing, "seeding a platform-token destination requires a private/internal publishing repository")
+		}
+		return false, nil
 	}
 	if !privateVisibility(record.Visibility) && !(opts.AllowPublicPackages && record.Visibility == "public") {
 		return false, e.New(e.CodeTrustPolicyMissing, "destination package %q requires private/internal visibility or publication.allowPublicPackages for public visibility", packageName)

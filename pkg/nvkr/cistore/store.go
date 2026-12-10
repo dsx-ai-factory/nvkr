@@ -27,8 +27,8 @@ import (
 )
 
 // Upload checks package privacy before accessing payload files. The default
-// profile seeds missing packages with metadata alone, then checks again. The
-// platform-token profile requires operator setup; no binary fallback exists.
+// and platform-token profiles seed missing packages with metadata alone, then
+// check their respective linkage policies again. No binary fallback exists.
 func Upload(ctx context.Context, request Request, root string, paths []string, opts Options) (Locator, error) {
 	return newBackend().upload(ctx, request, root, paths, opts)
 }
@@ -41,8 +41,19 @@ func (b *backend) upload(ctx context.Context, request Request, root string, path
 	defer cancel()
 	var source repositoryRecord
 	if opts.PlatformTokenCarrier {
-		if _, err := b.checkPrivacy(ctx, request, source, opts); err != nil {
+		if exists, err := b.checkPrivacy(ctx, request, source, opts); err != nil {
 			return Locator{}, err
+		} else if !exists {
+			// Only uploads may initialize the carrier. The shared seed path
+			// reauthenticates source privacy and exact linkage before payload IO.
+			source, err = b.source(ctx, request.Repository, opts)
+			if err != nil {
+				return Locator{}, err
+			}
+			packageRepository, _ := name.NewRepository(request.packageName(), name.StrictValidation)
+			if err := b.ensurePrivatePackage(ctx, packageRepository, source, opts, false); err != nil {
+				return Locator{}, err
+			}
 		}
 	} else {
 		source, err = b.source(ctx, request.Repository, opts)

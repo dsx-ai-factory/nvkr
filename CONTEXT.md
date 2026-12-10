@@ -40,8 +40,10 @@ Selecting an unavailable transport fails before work; a supported sibling cannot
 substitute for it. An explicit OCI representation selects construction before packaging and signing;
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
-public-visibility opt-in changes Environment and Plan identity. Package Actions roles and inheritance
-remain operator responsibilities, separate from authenticated package identity, linkage and visibility.
+public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
+may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
+and exact repository linkage before payload access. Inherited access and package-admin workflow authority
+are accepted for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
 an independent reader; publication namespaces grant no pull access. Unclassified GitHub execution images
 fail admission. Exact source/location bindings preserve logical Build identity; measured local images and
@@ -367,8 +369,10 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and an operator-created private/internal
-carrier linked to the exact private/internal publishing repository. It grants job-level package permissions
+The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
+carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
+It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
 and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
