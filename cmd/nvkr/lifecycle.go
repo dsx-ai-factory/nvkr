@@ -247,6 +247,7 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1, Usage: "maximum concurrent local build jobs"}, &cli.StringFlag{Name: "runtime", Usage: "container executable matching the Environment (default: Environment runtime)"},
 			&cli.StringFlag{Name: "go", Value: "go", Usage: "Go executable used to build execution helpers"}, &cli.BoolFlag{Name: "publish", Usage: "publish artifacts after successful local execution"}, &cli.BoolFlag{Name: "dry-run", Usage: "compile and describe the Run without executing producers"},
 			&cli.BoolFlag{Name: "verbose", Usage: "include exact operation IDs in local build output"},
+			&cli.BoolFlag{Name: "native-only", Usage: "describe host-native operations on Linux (requires --dry-run; publication is unavailable)"},
 			&cli.IntFlag{Name: "build-activity-fd", Hidden: true, Value: -1},
 			&cli.StringFlag{Name: "ui", Value: "auto", Usage: "auto, plain, or tui presentation"},
 			&cli.BoolFlag{Name: "json", Usage: "emit one safe descriptive local Run result"},

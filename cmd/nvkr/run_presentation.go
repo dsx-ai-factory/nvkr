@@ -19,6 +19,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/urfave/cli/v2"
@@ -99,6 +100,9 @@ func runLocalCommand(c *cli.Context, execute localLifecycleExecutor) error {
 // failure. Plain and JSON modes keep their existing stream routing, and reporting
 // failures preserve the owning code and any retained complete Run.
 func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor, services runPresentationServices) error {
+	if err := factory.AdmitLocalSelection(factory.LocalRunOptions{NativeOnly: c.Bool("native-only"), DryRun: c.Bool("dry-run"), Publish: c.Bool("publish")}); err != nil {
+		return err
+	}
 	view, err := selectRunPresentationWithEligibility(c, !c.Bool("dry-run"), services.eligible)
 	if err != nil {
 		return err
@@ -161,11 +165,16 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		// Raw bytes remain in bounded private memory, outside safe snapshots.
 		// Failure reporting waits until the presenter restores and joins work.
 		stdout, stderr = &diagnostics, &diagnostics
+		if c.Bool("native-only") {
+			// Selection is dry-run only. Keep its complete operation/reason
+			// listing visible before entering the static alternate-screen view.
+			stdout = commandOutput(c)
+		}
 	}
 	var result *lifecycle.Run
 	work := func(ctx context.Context) error {
 		var workErr error
-		result, workErr = execute(ctx, prepared, lifecycle.LocalOptions{AttemptsRoot: c.String("attempts-root"), RunnerSource: c.String("runner-source"), Jobs: c.Int("jobs"), Runtime: c.String("runtime"), Go: c.String("go"), Publish: c.Bool("publish"), DryRun: c.Bool("dry-run"), Verbose: c.Bool("verbose"), Stdout: stdout, Stderr: stderr, Activity: activity, Progress: monitor})
+		result, workErr = execute(ctx, prepared, lifecycle.LocalOptions{AttemptsRoot: c.String("attempts-root"), RunnerSource: c.String("runner-source"), Jobs: c.Int("jobs"), Runtime: c.String("runtime"), Go: c.String("go"), Publish: c.Bool("publish"), DryRun: c.Bool("dry-run"), NativeOnly: c.Bool("native-only"), Verbose: c.Bool("verbose"), Stdout: stdout, Stderr: stderr, Activity: activity, Progress: monitor})
 		if result == nil && workErr == nil {
 			workErr = e.New(e.CodeInternal, "local execution returned no Run result")
 		}

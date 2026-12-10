@@ -39,6 +39,7 @@ type LocalOptions struct {
 	Go           string
 	Publish      bool
 	DryRun       bool
+	NativeOnly   bool
 	Verbose      bool
 	Stdout       io.Writer
 	Stderr       io.Writer
@@ -142,7 +143,7 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	factoryOptions := factory.LocalRunOptions{Workspace: workspace, RunnerSource: options.RunnerSource,
 		CompileInputs: prepared.inputs,
 		Jobs:          options.Jobs, Runtime: options.Runtime, Go: options.Go, Publish: options.Publish,
-		DryRun: options.DryRun, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
+		DryRun: options.DryRun, NativeOnly: options.NativeOnly, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
 	environment := prepared.plan.Environment
 	objectCopy := environment.LocalPublication != nil && environment.Publication != nil &&
 		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun
