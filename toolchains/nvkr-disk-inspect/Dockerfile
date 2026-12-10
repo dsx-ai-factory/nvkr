@@ -33,7 +33,7 @@ ARG UBUNTU_SOURCE=snapshot
 LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=scanner /tmp/syft /usr/local/bin/syft
-# Retry the whole APT command; nvkr_ubuntu_apt suppresses diagnostics from every attempt.
+# Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.
 RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=toolchains/nvkr-packer/ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
     . /tmp/nvkr-ubuntu-sources.sh; \
     apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
@@ -47,7 +47,7 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_
     if [ -r /run/secrets/nvkr_ca_bundle ]; then \
       printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' > /etc/apt/apt.conf.d/99bootstrap-ca; \
     fi; \
-    nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT}" > /etc/apt/sources.list.d/ubuntu.sources; \
+    nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT:-}" > /etc/apt/sources.list.d/ubuntu.sources; \
     nvkr_ubuntu_apt update --error-on=any; \
     set -- \
       guestfs-tools=1.52.0-2ubuntu5 \

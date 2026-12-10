@@ -33,19 +33,26 @@ fi
 if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
   build_tls+=(--secret "id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL")
 fi
+for tool in docker jq sha256sum timeout gzip; do
+  command -v "${tool}" >/dev/null || { printf 'required preparation tool is missing: %s\n' "${tool}" >&2; exit 1; }
+done
 inspector_lock=toolchains/nvkr-disk-inspect/toolchain.lock.json
 jq -e '.ubuntuSnapshot | type == "string" and test("^[0-9]{8}T[0-9]{6}Z$")' "${inspector_lock}" >/dev/null
 inspector_snapshot="$(jq -er '.ubuntuSnapshot' "${inspector_lock}")"
 export GOTOOLCHAIN=local
 [[ "$(go env GOVERSION)" == "go$(cat .go-version)" ]] || { echo 'the exact pinned Go compiler is required' >&2; exit 1; }
-for tool in docker jq sha256sum timeout gzip; do
-  command -v "${tool}" >/dev/null || { printf 'required preparation tool is missing: %s\n' "${tool}" >&2; exit 1; }
-done
 daemon_arch="$(docker info --format '{{.OSType}}/{{.Architecture}}')"
 case "${arch}:${daemon_arch}" in amd64:linux/x86_64|amd64:linux/amd64|arm64:linux/aarch64|arm64:linux/arm64) ;; *) echo 'Docker daemon must match the native host' >&2; exit 1 ;; esac
 
 output=".nvkr/native-toolchains/${arch}"
 mkdir -p "${output}" bin
+# Retain source selection even when BuildKit reuses cached acquisition layers.
+{
+  printf 'Ubuntu source mode: snapshot\n'
+  if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+    printf 'snapshot mirror override in use\n'
+  fi
+} >"${output}/ubuntu-source.log"
 CONTAINER_RUNTIME=docker timeout --signal=TERM --kill-after=30s 150m \
   toolchains/nvkr-packer/build.sh --arch "${arch}" 2>&1 | tee "${output}/packer-build.log"
 CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" timeout --signal=TERM --kill-after=30s 15m \

@@ -161,6 +161,15 @@ func TestNativePreparationSnapshotWiring(t *testing.T) {
 					t.Fatal("build lost lock selection", string(args))
 				}
 			}
+			sourceLog, err := os.ReadFile(filepath.Join(root, ".nvkr/native-toolchains/amd64/ubuntu-source.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(sourceLog), "Ubuntu source mode: snapshot") ||
+				strings.Contains(string(sourceLog), "snapshot mirror override in use") != (tc.mirror != "") ||
+				strings.Contains(string(sourceLog), "synthetic-token") {
+				t.Fatalf("source log lost mode or disclosed mirror: %s", sourceLog)
+			}
 			secret := "--secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL"
 			if strings.Contains(string(args), secret) != (tc.mirror != "") || strings.Contains(string(args), "synthetic-token") {
 				t.Fatal("secret binding lost or disclosed", string(args))
@@ -173,5 +182,35 @@ func TestNativePreparationSnapshotWiring(t *testing.T) {
 				t.Fatal("source helper missing from inspector context", err)
 			}
 		})
+	}
+}
+
+func TestNativePreparationMissingJQ(t *testing.T) {
+	script, err := filepath.Abs("../../scripts/prepare-native-toolchains.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	dirname, err := exec.LookPath("dirname")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dirname, filepath.Join(bin, "dirname")); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"uname": "case \"$1\" in -s) echo Linux;; -m) echo x86_64;; esac",
+		"git":   "exit 0", "docker": "exit 99",
+		"go": "echo COMPILER-MUST-NOT-START; exit 99",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), "/bin/bash", script, "amd64")
+	cmd.Env = append(os.Environ(), "PATH="+bin, "NVKR_UBUNTU_SOURCE=snapshot", "NVKR_UBUNTU_SNAPSHOT_BASE_URL=", "NVKR_BUILD_CA_BUNDLE=", "NVKR_BUILD_ARCHIVES=")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "required preparation tool is missing: jq") || strings.Contains(string(out), "COMPILER-MUST-NOT-START") {
+		t.Fatalf("error=%v output=%s", err, out)
 	}
 }

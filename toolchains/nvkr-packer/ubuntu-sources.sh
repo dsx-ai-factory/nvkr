@@ -4,11 +4,13 @@
 
 # Admit only literal HTTPS locations. APT owns URL parsing and archive signatures.
 # Exclude escapes, queries and fragments as well as credentials and shell syntax.
-nvkr_validate_ubuntu_snapshot_base() {
+nvkr_validate_ubuntu_snapshot_base() (
+    LC_ALL=C
+    export LC_ALL
     [ "${#1}" -le 2048 ] || { echo 'invalid Ubuntu snapshot base URL' >&2; return 1; }
     case "$1" in https://[a-zA-Z0-9]*) ;; *) echo 'invalid Ubuntu snapshot base URL' >&2; return 1 ;; esac
     case "$1" in *[!a-zA-Z0-9._~:/-]*) echo 'invalid Ubuntu snapshot base URL' >&2; return 1 ;; esac
-}
+)
 
 # Arguments are source mode, native acquisition architecture, suite and snapshot.
 nvkr_ubuntu_sources() {
@@ -24,6 +26,7 @@ nvkr_ubuntu_sources() {
             if [ -r /run/secrets/nvkr_ubuntu_snapshot_base ]; then
                 snapshot_base="$(cat /run/secrets/nvkr_ubuntu_snapshot_base; printf .)"
                 snapshot_base="${snapshot_base%.}"
+                echo 'snapshot mirror override in use' >&2
             fi
             nvkr_validate_ubuntu_snapshot_base "${snapshot_base}" || return 1
             printf '%s\n' 'Types: deb' "URIs: ${snapshot_base%/}/$4" \
@@ -47,13 +50,18 @@ nvkr_ubuntu_sources() {
     esac
 }
 
-# APT diagnostics can repeat token-bearing mirror paths. Capture the complete
-# apt_get retry loop, including every failed attempt. Never export that log.
+# Mirror diagnostics can repeat secret paths. Capture the complete retry loop
+# only when a mirror secret is mounted; public sources retain APT diagnostics.
 nvkr_ubuntu_apt() {
-    if ! apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1; then
-        rm -f /tmp/nvkr-ubuntu-apt.log
-        echo 'Ubuntu package acquisition failed; check the selected source service' >&2
-        return 1
+    if [ ! -e /run/secrets/nvkr_ubuntu_snapshot_base ]; then
+        apt_get "$@"
+        return $?
     fi
+    apt_status=0
+    apt_get "$@" >/tmp/nvkr-ubuntu-apt.log 2>&1 || apt_status=$?
     rm -f /tmp/nvkr-ubuntu-apt.log
+    if [ "${apt_status}" -ne 0 ]; then
+        echo 'Ubuntu package acquisition failed; check the selected source service' >&2
+    fi
+    return "${apt_status}"
 }
