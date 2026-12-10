@@ -66,7 +66,7 @@ records source availability and remaining gaps.
 |---|---|
 | Immutable attempts, completeness, consumer policy, and SDK | [Lifecycle](lifecycle.md) |
 | Canonical Plans, graph views, comparison, and drift | [Plan and graph inspection](plan-and-graph-inspection.md) |
-| Registry/layout browsing, comparing two Releases, generic JSON export, local signed export verification, output downloads, credentials, and metadata limits | [Release navigation](release-navigation.md) |
+| Registry/layout browsing, comparing two Releases, generic JSON export, signed export verification from local files or OCI, output downloads, credentials, and metadata limits | [Release navigation](release-navigation.md) |
 | Publication graph, artifact subjects, and signing scope | [Publication architecture](publication-architecture.md) |
 | Configure or review required object-store publication | [Publication guide](publication-architecture.md#required-s3-copy), [ADR-20 contract](adr/0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract) |
 | Review object-store dependency admission | [Dated dependency evidence](evidence/2026-11-04-object-store-dependency-admission.md) |
@@ -123,7 +123,8 @@ Units T1–T7 are implemented and contract-tested.
 source for every platform of a release, where the platforms share a format, companions and admitted URL
 spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
 index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22; executable-index publication and the output retrofits remain design only.
+under ADR-22. Executable aggregate identity and held packaging are implemented; public platform-set admission,
+lifecycle integration, publication and the output retrofits remain deferred.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
@@ -142,12 +143,15 @@ implemented, and nothing has been published.
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
 as a list of targets in lane none. It is proposed and not implemented.
 
-[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
-defines, such as NVKE's install manifest, from a verified Release and signing it in CI. Rendering, capture,
-local/OCI verification with bounded discovery and production keyless export/push jobs are implemented and
-contract-tested. Push defaults on only for the supported GitHub keyless production route to GHCR or
-registry.gitlab.com; anonymous loopback HTTP supports diagnostics. Development and build-only GitHub Plans
-capture exports without signing or push jobs and report that limit. No external export acceptance Run is recorded.
+[ADR-33: Release export](adr/0033-release-export.md) defines filling a consumer-owned file from a verified
+Release, validating its schema, signing it in CI and optionally pushing it to OCI. Rendering, JSON/YAML schema
+validation, previews, catalog pinning, Plan capture and replay, signing, push and local/OCI verification with
+bounded discovery are implemented and contract-tested. Push defaults on for the supported GitHub keyless
+production route to GHCR or registry.gitlab.com. Development and build-only GitHub Plans capture exports
+without signing or push jobs. Hosted keyless signing and push have no recorded external acceptance Run;
+the ADR's decision status remains proposed. NVKE's InstallManifest is proposed in
+[lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4), not yet in NVKE. Its `install-seed` and
+`install-site` bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill it yet.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run

@@ -100,7 +100,7 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 		if args[0] == "ls-files" {
 			description = "index modes"
 		}
-		return localGitQuery(ctx, executable, environment, append(slices.Clone(prefix), args...), description, 16<<20, noMatch, files...)
+		return localGitQuery(ctx, executable, environment, append(slices.Clone(prefix), args...), description, maxGitPathListBytes, noMatch, files...)
 	}
 	worktree, before, descriptorErr := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
 	if ctx.Err() != nil {
@@ -309,7 +309,7 @@ func SubmoduleDescriptorPaths(ctx context.Context, environment []string, raw []b
 func submoduleDescriptorPaths(ctx context.Context, executable string, environment, prefix []string, descriptor []byte, files ...*os.File) ([]string, error) {
 	raw, err := localGitInputQuery(ctx, executable, environment,
 		append(slices.Clone(prefix), "config", "--file", "-", "--no-includes", "--null", "--get-regexp", `^submodule\..*\.path$`),
-		"submodule descriptor correspondence", 16<<20, true, bytes.NewReader(descriptor), files...)
+		"submodule descriptor correspondence", maxGitPathListBytes, true, bytes.NewReader(descriptor), files...)
 	if err != nil {
 		return nil, err
 	}

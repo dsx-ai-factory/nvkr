@@ -137,6 +137,9 @@ func openImage(ctx context.Context, directory, arch, kind, source string) (_ *he
 	if err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "read native image configuration")
 	}
+	if source := config.Config.Labels["dev.nvkr.toolchain.ubuntu-source"]; source != "snapshot" {
+		return nil, e.New(e.CodeGateUnmet, "native publication refuses non-snapshot Ubuntu toolchain images")
+	}
 	id, err := im.ConfigName()
 	if err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "measure image configuration")

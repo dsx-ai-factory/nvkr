@@ -121,7 +121,7 @@ func inspectSubmoduleParentHeld(root *os.File, commit, tree string, pins []Submo
 			return e.New(e.CodeUnpinnedSource, "submodule parent %s differs from its exact pin", item.revision)
 		}
 	}
-	data, err := query(16<<20, "ls-tree", "-r", "-z", tree)
+	data, err := query(maxGitPathListBytes, "ls-tree", "-r", "-z", tree)
 	if err != nil {
 		return err
 	}

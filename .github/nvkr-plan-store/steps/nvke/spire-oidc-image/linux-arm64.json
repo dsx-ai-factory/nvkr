@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:f0adf46c0aa27c34b6b196419daae876b8bd6029deb359078153e4dc34a0152e",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-oidc-image"
   ],
