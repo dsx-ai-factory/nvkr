@@ -14,8 +14,8 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.1
-catalogs, preserving their producer commands, material graph and toolchains. It leaves
+Source preparation reuses the existing AMD64 NVIDIA Definition and the maintained
+NVKE catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.

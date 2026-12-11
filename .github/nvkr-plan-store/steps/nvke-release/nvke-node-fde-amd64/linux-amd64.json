@@ -1,13 +1,13 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:d63e309456ed9bd8e7906da6b4edfdda308638d6d21cbe36be4ce1442b9541a8",
+      "inputCatalogDigest": "sha256:8d1aabe8a83db307eed6f9ed935e4476d98b1434d319b21b4a2a462e2d6a1012",
       "name": "nvke-native-toolchains",
-      "outputCatalogDigest": "sha256:377a3aaf3395fd8a806512a473b09bffd409661d8e047836a62a6ee36a7aa0f7",
-      "overlayDigest": "sha256:96dc7a9f0b6b2b79229bc37ae35b5c65aaade9bb16ef455386648cd6e02ce0ac"
+      "outputCatalogDigest": "sha256:0e70aff0e3c6186c86f44b898c75b8b0ce91f466871ff86df0f2ad4311fdb2c9",
+      "overlayDigest": "sha256:2488f8b70527aa092b93fc43f1f5f20522087b777934fe5828f92f148e7eaccb"
     }
   ],
-  "buildDigest": "sha256:84cb461809fca8d3e36cf7419978ae28f3ada427fff0d5c3fd71dc9fffaa7a59",
+  "buildDigest": "sha256:ecc0eeb190c2d61a41b5ee299bafa020857254ca7e25df13187ed0e0b88e22a4",
   "components": [
     "dsx-imds-node-attestor-agent",
     "nvke-agent",
@@ -106,7 +106,7 @@
         "env": [
           {
             "name": "BUILD_VERSION",
-            "value": "643e5eb773a5d9834564089461403e1c16f37b64"
+            "value": "v0.25.0-rc.4"
           },
           {
             "name": "CGO_ENABLED",
@@ -138,7 +138,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796146786"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -148,18 +148,18 @@
         "id": "build-nvke-agent",
         "kind": "build",
         "needs": [
-          "fetch-source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b"
+          "fetch-source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/amd64",
-        "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "sourceDest": "source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "agent/bin"
       },
@@ -205,7 +205,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796408111"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -215,18 +215,18 @@
         "id": "build-nvke-cni-calico",
         "kind": "build",
         "needs": [
-          "fetch-source-714d32e4f6f725c2dce414fb8575c90418125a9c9163cf2fd3529d0e4fc5ae9d"
+          "fetch-source-86afeabfe04b880bfa6230b5a3c905d51b84f4d7f5d1eadecdc23a2213cb9aa7"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "sourceDest": "source-714d32e4f6f725c2dce414fb8575c90418125a9c9163cf2fd3529d0e4fc5ae9d",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-86afeabfe04b880bfa6230b5a3c905d51b84f4d7f5d1eadecdc23a2213cb9aa7",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:4f94170fd8d007470884a31209bb167e08e40253a8d21ab10df90696739f912d",
-        "version": "0.24.1",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -353,7 +353,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796408111"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -363,18 +363,18 @@
         "id": "build-nvke-doca-ovs",
         "kind": "build",
         "needs": [
-          "fetch-source-8ee1d8b4a30ae381cd7a5487dfaa5d200f0771320453e3a57de55fb6731a557b"
+          "fetch-source-75fdbad399f3afeb93df7780bf48ae135fbad8ac3bdcba47ad4c1467179b600f"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "sourceDest": "source-8ee1d8b4a30ae381cd7a5487dfaa5d200f0771320453e3a57de55fb6731a557b",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-75fdbad399f3afeb93df7780bf48ae135fbad8ac3bdcba47ad4c1467179b600f",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:7133f1076a4f0110e314e5041273ad0f9222a74de1ad60d5678aea53d8fd0c94",
-        "version": "0.24.1",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -420,7 +420,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796146786"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -468,18 +468,18 @@
           "build-nvke-doca-ovs",
           "build-nvke-kubeadm-distro",
           "build-nvke-spire-agent",
-          "fetch-source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b"
+          "fetch-source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "sourceDest": "source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -525,7 +525,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796408111"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -535,18 +535,18 @@
         "id": "build-nvke-kubeadm-distro",
         "kind": "build",
         "needs": [
-          "fetch-source-7a3d7d2fba187ea6f8652e3ed2db2f63c4b879636a7f17539c568b505ae2d4ee"
+          "fetch-source-856f4d084bafec6bd475b662e687d41101c459e7200ed2bd141ba0a516915ec1"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "sourceDest": "source-7a3d7d2fba187ea6f8652e3ed2db2f63c4b879636a7f17539c568b505ae2d4ee",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-856f4d084bafec6bd475b662e687d41101c459e7200ed2bd141ba0a516915ec1",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:774c5bd9371845bfb953aa8812f6950b551f33ae2d165e3f27523e9470a1f140",
-        "version": "0.24.1",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -597,7 +597,7 @@
         "needs": [
           "build-nvke-image-inputs",
           "build-nvke-patched-installer-iso-amd64",
-          "fetch-source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b"
+          "fetch-source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00"
         ],
         "network": "default",
         "outputType": "disk-image",
@@ -672,13 +672,13 @@
           },
           "timeoutSeconds": 21600
         },
-        "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "sourceDest": "source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
-        "sourceTreeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "toolchainPlatform": "linux/amd64",
         "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64",
+        "version": "0.25.0-rc.4",
         "workdir": "/src"
       },
       {
@@ -722,7 +722,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796146786"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -739,19 +739,19 @@
           }
         ],
         "needs": [
-          "fetch-source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
+          "fetch-source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
           "pull-ubuntu-installer-iso-amd64"
         ],
         "network": "none",
         "outputType": "raw",
         "platform": "linux/amd64",
-        "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "sourceDest": "source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -797,7 +797,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796146786"
+            "value": "1796738096"
           },
           {
             "name": "TZ",
@@ -815,18 +815,18 @@
         ],
         "needs": [
           "build-dsx-imds-node-attestor-agent",
-          "fetch-source-65741524f3d6ec05e44530c98d1188eee8227eda39023aa2ea90e2d1d5e8fd37"
+          "fetch-source-efdc99b3a89e93c488124532a09741fb53b3cfe835e5619c7d0a4196bbc59dad"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "sourceDest": "source-65741524f3d6ec05e44530c98d1188eee8227eda39023aa2ea90e2d1d5e8fd37",
+        "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "sourceDest": "source-efdc99b3a89e93c488124532a09741fb53b3cfe835e5619c7d0a4196bbc59dad",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "vendorSpecDigest": "sha256:824f5d1d7f2d45a952d5ea326e27ff5eb063f781eded292b4d93c3216428a8cd",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64",
+        "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
@@ -1001,49 +1001,49 @@
         "vendorSpecDigest": "sha256:a39ab027f6ec7c9bb5eeb193fa2a82154d58f234e0308828ad095fd569548adc"
       },
       {
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "dest": "source-65741524f3d6ec05e44530c98d1188eee8227eda39023aa2ea90e2d1d5e8fd37",
-        "id": "fetch-source-65741524f3d6ec05e44530c98d1188eee8227eda39023aa2ea90e2d1d5e8fd37",
+        "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "dest": "source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
+        "id": "fetch-source-6e281fbfe44a57e8125feb18c754cace0953a518627cf4a9734d00c16529ae00",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "vendorCmd": [
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@a3ada540cfe5.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@866777dcb001.sh"
           }
         ],
         "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:824f5d1d7f2d45a952d5ea326e27ff5eb063f781eded292b4d93c3216428a8cd"
+        "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f"
       },
       {
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "dest": "source-714d32e4f6f725c2dce414fb8575c90418125a9c9163cf2fd3529d0e4fc5ae9d",
-        "id": "fetch-source-714d32e4f6f725c2dce414fb8575c90418125a9c9163cf2fd3529d0e4fc5ae9d",
+        "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "dest": "source-75fdbad399f3afeb93df7780bf48ae135fbad8ac3bdcba47ad4c1467179b600f",
+        "id": "fetch-source-75fdbad399f3afeb93df7780bf48ae135fbad8ac3bdcba47ad4c1467179b600f",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "vendorCmd": [
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@281cc8eab63c.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@6e921a9a87f1.sh"
           }
         ],
         "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:4f94170fd8d007470884a31209bb167e08e40253a8d21ab10df90696739f912d"
+        "vendorSpecDigest": "sha256:7133f1076a4f0110e314e5041273ad0f9222a74de1ad60d5678aea53d8fd0c94"
       },
       {
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "dest": "source-7a3d7d2fba187ea6f8652e3ed2db2f63c4b879636a7f17539c568b505ae2d4ee",
-        "id": "fetch-source-7a3d7d2fba187ea6f8652e3ed2db2f63c4b879636a7f17539c568b505ae2d4ee",
+        "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "dest": "source-856f4d084bafec6bd475b662e687d41101c459e7200ed2bd141ba0a516915ec1",
+        "id": "fetch-source-856f4d084bafec6bd475b662e687d41101c459e7200ed2bd141ba0a516915ec1",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "vendorCmd": [
           "bash",
           "-ec",
@@ -1055,22 +1055,22 @@
         "vendorSpecDigest": "sha256:774c5bd9371845bfb953aa8812f6950b551f33ae2d165e3f27523e9470a1f140"
       },
       {
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "dest": "source-8ee1d8b4a30ae381cd7a5487dfaa5d200f0771320453e3a57de55fb6731a557b",
-        "id": "fetch-source-8ee1d8b4a30ae381cd7a5487dfaa5d200f0771320453e3a57de55fb6731a557b",
+        "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "dest": "source-86afeabfe04b880bfa6230b5a3c905d51b84f4d7f5d1eadecdc23a2213cb9aa7",
+        "id": "fetch-source-86afeabfe04b880bfa6230b5a3c905d51b84f4d7f5d1eadecdc23a2213cb9aa7",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "vendorCmd": [
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@6e921a9a87f1.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@281cc8eab63c.sh"
           }
         ],
         "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:7133f1076a4f0110e314e5041273ad0f9222a74de1ad60d5678aea53d8fd0c94"
+        "vendorSpecDigest": "sha256:4f94170fd8d007470884a31209bb167e08e40253a8d21ab10df90696739f912d"
       },
       {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
@@ -1095,22 +1095,22 @@
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "dest": "source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
-        "id": "fetch-source-f95d14b2bf5fddd43f9a833864777ff272c7f7f994aff660b78b66f6e344d79b",
+        "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+        "dest": "source-efdc99b3a89e93c488124532a09741fb53b3cfe835e5619c7d0a4196bbc59dad",
+        "id": "fetch-source-efdc99b3a89e93c488124532a09741fb53b3cfe835e5619c7d0a4196bbc59dad",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
         "vendorCmd": [
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@866777dcb001.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@a3ada540cfe5.sh"
           }
         ],
         "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:8bc7db70d5e5b21b0785816f937744c2a344f9ac60f9496ef5f773ade8f6832f"
+        "vendorSpecDigest": "sha256:824f5d1d7f2d45a952d5ea326e27ff5eb063f781eded292b4d93c3216428a8cd"
       },
       {
         "artifact": "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-live-server-amd64.iso",
@@ -1122,7 +1122,7 @@
         "network": "default",
         "outputType": "raw",
         "platform": "linux/amd64",
-        "version": "643e5eb773a5d9834564089461403e1c16f37b64"
+        "version": "0.25.0-rc.4"
       },
       {
         "id": "verify",
@@ -1197,7 +1197,7 @@
       ],
       "builderType": "oci-hermetic",
       "cgo": true,
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -1205,13 +1205,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1220,7 +1220,7 @@
         }
       ],
       "versionStamp": {
-        "BUILD_VERSION": "643e5eb773a5d9834564089461403e1c16f37b64"
+        "BUILD_VERSION": "v0.25.0-rc.4"
       },
       "writeDir": "agent/bin"
     },
@@ -1235,7 +1235,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "outputType": "tarball",
       "platforms": [
@@ -1243,13 +1243,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796408111,
-      "tag": "v0.24.1",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1302,7 +1302,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "outputType": "tarball",
       "platforms": [
@@ -1310,13 +1310,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796408111,
-      "tag": "v0.24.1",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1337,7 +1337,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "materials": {
         "agent": "nvke-agent",
@@ -1353,13 +1353,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1380,7 +1380,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "outputType": "tarball",
       "platforms": [
@@ -1388,13 +1388,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796408111,
-      "tag": "v0.24.1",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1426,7 +1426,7 @@
         "timeoutSeconds": 21600
       },
       "builderType": "vm-image",
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "disk": {
         "encryption": "luks2",
         "format": "qcow2"
@@ -1476,13 +1476,13 @@
         "linux/amd64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1501,7 +1501,7 @@
         "/src/nvkr-output/installer.iso"
       ],
       "builderType": "oci-hermetic",
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "materials": {
         "installer-source": "ubuntu-installer-iso-amd64"
@@ -1511,13 +1511,13 @@
         "linux/amd64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1538,7 +1538,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": true,
       "materials": {
         "imds-agent": "dsx-imds-node-attestor-agent"
@@ -1549,13 +1549,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4",
       "toolchainImages": {
         "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
       },
-      "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+      "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",
         "-ec",
@@ -1668,7 +1668,7 @@
     },
     {
       "Name": "ubuntu-installer-iso-amd64",
-      "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
+      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1684,8 +1684,8 @@
         "url": "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-live-server-amd64.iso"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796146786,
-      "tag": "643e5eb773a5d9834564089461403e1c16f37b64"
+      "sourceDateEpoch": 1796738096,
+      "tag": "v0.25.0-rc.4"
     }
   ]
 }

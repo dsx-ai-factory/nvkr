@@ -191,7 +191,7 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "third differing source", "candidate-declared exception"} {
+			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "candidate-declared exception"} {
 				t.Run(scenario, func(t *testing.T) {
 					_, plan := nvkeOSScriptPlan(t, arch)
 					pins := nvkeOSQueryPins(t)
@@ -220,10 +220,12 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 					case "retired SPIRE exception":
 						source.Commit = "726f76944404e1106626b8333d3576bdf67b575b"
 						source.TreeHash = "3d6ea77f85d5da2648038425f805a598e23464ba"
-					case "third differing source", "candidate-declared exception":
-						// Remove the [nvke-os, nvke-spire-agent-source] exception
-						// once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2419.
-						// A third source cannot borrow even the approved IMDS identity.
+					case "candidate-declared exception":
+						// The [nvke-os, nvke-spire-agent-source] exception is now vacuous: every
+						// NVKE source selects the one release, which includes
+						// https://github.com/dsx-ai-factory/nvke/pull/2419. A third source that
+						// adopts the SPIRE source's identity therefore matches the release and
+						// is no longer a mismatch. Retiring the exception is a separate change.
 						for _, node := range graph.Nodes {
 							if node.Kind == ir.KindBuild && node.Component == "nvke-cni-calico-diagnostic" {
 								destination = node.SourceDest

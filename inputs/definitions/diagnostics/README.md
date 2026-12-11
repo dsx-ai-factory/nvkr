@@ -6,8 +6,8 @@ source-owned Packer project. Architecture-dependent build and vendor argv use th
 substitution. The AMD64 disk root and ARM64 execution overlay are explicit producer declarations, not one
 architecture-neutral root.
 
-The source lock selects NVKE `v0.24.1` at
-`9261977adfa370f69f818b064e8071af3af3016e`. The release tag alone does not establish
+The source lock selects NVKE `v0.25.0-rc.4` at
+`1dc843d2da6e18a6357922cbc2d354f5852a2837`. The release tag alone does not establish
 build, runtime or coordinated release acceptance.
 
 Local development and CI are parallel supported paths sharing material producers, not substitutes for one another.

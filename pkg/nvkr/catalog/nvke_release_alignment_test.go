@@ -12,24 +12,19 @@ import (
 	"testing"
 )
 
-// The IMDS integration advances only the shared OS and SPIRE source roles.
-// Other releases and explicitly frozen overlay selections remain independent.
-const (
-	nvkeIMDSCommit = "643e5eb773a5d9834564089461403e1c16f37b64"
-	nvkeIMDSTree   = "d6a2a3af5ac4cced018a17663bfeb0b02601413e"
-	nvkeIMDSEpoch  = int64(1796146786)
-)
-
 // NVKE #2639 added the provisioned-provider chart after v0.24.1.
 const nvkeProvisionedChartSource = "nvke-provisioned-provider"
 
 // The maintained NVKE release, and the earlier release that frozen local-KVM
-// and TCG overlay copies retain until their own reviewed change.
+// and TCG overlay copies retain until their own reviewed change. Every NVKE
+// source selects the one release, including the node image's OS and SPIRE
+// sources, which carry the optional IMDS agent packaging (NVKE PR 2419) that
+// v0.24.1 lacks. The release is a candidate tag until NVKE tags v0.25.0.
 const (
-	nvkeReleaseTag    = "v0.24.1"
-	nvkeReleaseCommit = "9261977adfa370f69f818b064e8071af3af3016e"
-	nvkeReleaseTree   = "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18"
-	nvkeReleaseEpoch  = int64(1796408111)
+	nvkeReleaseTag    = "v0.25.0-rc.4"
+	nvkeReleaseCommit = "1dc843d2da6e18a6357922cbc2d354f5852a2837"
+	nvkeReleaseTree   = "0257fa8a1663cf7c76bc5ae47578b43a80591645"
+	nvkeReleaseEpoch  = int64(1796738096)
 
 	nvkeFrozenTag    = "v0.23.0"
 	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
@@ -92,11 +87,6 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
-					// Remove this exact source-name exception once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
-					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
-						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
-					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
@@ -157,20 +147,10 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 					continue
 				}
 				wantTag, wantCommit, wantTree, wantEpoch := tag, commit, tree, epoch
-				// Remove this nvke-os source binding exception once an NVKE rc includes
-				// https://github.com/dsx-ai-factory/nvke/pull/2419.
+				// The diagnostic node image is built from the nvke-os source role, so it
+				// follows the release. The overlay's other components stay frozen.
 				if filepath.Base(path) == "diagnostic-arm64-kvm.yaml" && name == "nvke-node-image-diagnostic" {
-					wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
-				}
-				if filepath.Base(path) == "ubuntu24.json" {
-					// These source-bound copies follow nvke-os. DOCA keeps its
-					// own source pin, and frozen overlays keep their reviewed pins.
-					// Remove this exception once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
-					switch name {
-					case "nvke-agent", "nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64":
-						wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
-					}
+					wantTag, wantCommit, wantTree, wantEpoch = nvkeReleaseTag, nvkeReleaseCommit, nvkeReleaseTree, nvkeReleaseEpoch
 				}
 				if c.Tag != wantTag || c.Commit != wantCommit || c.TreeHash != wantTree || c.SourceDate != wantEpoch {
 					t.Fatalf("%s replaces the reviewed %s source identity", name, wantTag)
