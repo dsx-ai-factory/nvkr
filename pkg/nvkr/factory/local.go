@@ -89,18 +89,19 @@ type LocalNodeResult struct {
 // producer, validation-vector, release, or clearance receipt. Callers must Close
 // it after consuming any held disk observation.
 type LocalRunResult struct {
-	SchemaVersion   string                      `json:"schemaVersion"`
-	Qualification   EvidenceTier                `json:"qualification"`
-	PlanDigest      string                      `json:"planDigest"`
-	Workspace       string                      `json:"workspace"`
-	Nodes           []LocalNodeResult           `json:"nodes"`
-	Selection       *NativeSelectionDescription `json:"selection,omitempty"`
-	nativeSelection *localNativeSelection
-	nativeCompleted bool
-	nativeOwner     *LocalRunResult
+	SchemaVersion string                      `json:"schemaVersion"`
+	Qualification EvidenceTier                `json:"qualification"`
+	PlanDigest    string                      `json:"planDigest"`
+	Workspace     string                      `json:"workspace"`
+	Nodes         []LocalNodeResult           `json:"nodes"`
+	Selection     *NativeSelectionDescription `json:"selection,omitempty"`
 	// DiskRuntimeImages is diagnostic readback of live producer observations,
 	// keyed by exact output name. Deserialization cannot restore execution owners.
 	DiskRuntimeImages map[string]pipeline.ProducedImageBinding `json:"diskRuntimeImages,omitempty"`
+
+	nativeSelection *localNativeSelection
+	nativeCompleted bool
+	nativeOwner     *LocalRunResult
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
@@ -176,6 +177,9 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 		if err != nil {
 			return err
 		}
+	}
+	if err := admitLocalInternalToolsFor(plan, options.nativeSelection); err != nil {
+		return err
 	}
 	var runtimeErr error
 	options.Runtime, runtimeErr = containerruntime.Select(plan.Environment.Runtime.Runtime, options.Runtime)
@@ -304,6 +308,9 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := admitLocalInternalToolsFor(plan, options.nativeSelection); err != nil {
+		return nil, err
 	}
 	var runtimeErr error
 	options.Runtime, runtimeErr = containerruntime.Select(plan.Environment.Runtime.Runtime, options.Runtime)
@@ -877,9 +884,6 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 		return e.New(e.CodeEngineCapability, "Tekton execution policy requires authenticated cluster execution")
 	}
 	if err := plan.Validate(); err != nil {
-		return err
-	}
-	if err := admitLocalInternalTools(plan); err != nil {
 		return err
 	}
 	if len(plan.Environment.GitHubRuntimeSources) != 0 {

@@ -199,12 +199,23 @@ func admitInternalToolExecution(plan *Plan) error {
 // requires the native Linux host. Darwin diagnostics replace these selections
 // through the explicit local toolchain preparation before execution.
 func admitLocalInternalTools(plan *Plan) error {
-	if err := admitRuntimeImageRuntime(plan); err != nil {
+	return admitLocalInternalToolsFor(plan, nil)
+}
+
+func admitLocalInternalToolsFor(plan *Plan, selection *localNativeSelection) error {
+	if err := admitRuntimeImageRuntimeFor(plan, selection); err != nil {
 		return err
 	}
+	producers := artifactProducers(plan.Graph.Artifacts)
 	for _, tool := range plan.InternalTools {
-		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH || tool.Format != authored.OutputOCI {
+		if !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
+		if tool.Format != authored.OutputOCI {
 			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
+		}
+		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH {
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 		if !plan.usesProducedImage(tool.Name) {
 			continue

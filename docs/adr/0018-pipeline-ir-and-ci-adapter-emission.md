@@ -1475,8 +1475,9 @@ this order:
 | Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the first blocking operation by ID |
 | Native | Execution platform matches the host or is empty, and no input comes from a skipped operation | Runs through the ordinary operation owner |
 
-The result is sorted by operation ID. Host admission and helper preparation cover only native operations;
-the scheduler marks every other operation skipped before its first batch. Container producers still require
+The result is sorted by operation ID. Host admission, runtime capability checks and helper preparation cover
+only native operations, including selected Run-built runtimes. The scheduler marks every other operation
+skipped before its first batch. Container producers still require
 their native runtime even if all utility helpers are skipped. `--native-only` keeps each producer's declared
 toolchain or Run-built runtime on its declared platform and introduces neither runtime substitution nor
 emulation. A Run-built runtime and its consumers remain in the same process. The full Plan, Build Digests

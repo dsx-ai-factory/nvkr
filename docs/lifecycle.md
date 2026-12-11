@@ -244,7 +244,8 @@ retains the full expected output set and skipped operations sorted by ID. Add `-
 A missing aggregate child blocks the index and any package that needs it. Successful child builds alone do
 not produce the declared index. `--native-only` keeps each producer's declared toolchain or Run-built runtime
 on its declared platform and introduces neither runtime substitution nor emulation. A foreign Run-built
-runtime and its consumers are skipped.
+runtime and its consumers are skipped. Skipped runtimes do not impose host or Docker requirements on the
+selected work.
 
 `--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
 producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected

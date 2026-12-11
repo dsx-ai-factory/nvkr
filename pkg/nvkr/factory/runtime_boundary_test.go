@@ -58,7 +58,7 @@ func testRuntimeBoundaries(t *testing.T, original *Plan) {
 						t.Fatalf("consumer %s selected without its Run-built runtime", node.ID)
 					}
 				}
-				if err := admitLocalPinnedToolsFor(original, selection); err != nil {
+				if err := admitLocalInternalToolsFor(original, selection); err != nil {
 					t.Fatalf("foreign runtime reached host admission: %v", err)
 				}
 			}
@@ -69,7 +69,7 @@ func testRuntimeBoundaries(t *testing.T, original *Plan) {
 		if runtime.GOOS == "linux" && original.InternalTools[0].Platform == "linux/"+runtime.GOARCH {
 			want = ""
 		}
-		if err := admitLocalPinnedTools(original); factoryErrorCode(err) != want {
+		if err := admitLocalInternalTools(original); factoryErrorCode(err) != want {
 			t.Fatalf("error=%v, want %s", err, want)
 		}
 	})
