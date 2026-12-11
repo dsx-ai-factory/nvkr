@@ -203,6 +203,24 @@ func admitLocalInternalTools(plan *Plan) error {
 }
 
 func admitLocalInternalToolsFor(plan *Plan, selection *localNativeSelection) error {
+	if err := admitLocalInternalToolCapabilities(plan, selection); err != nil {
+		return err
+	}
+	producers := artifactProducers(plan.Graph.Artifacts)
+	for _, tool := range plan.InternalTools {
+		if !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
+		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH {
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
+		}
+	}
+	return nil
+}
+
+// Static capability admission is shared by whole-Plan preparation and selected
+// execution. It reads declared requirements without probing the invoking host.
+func admitLocalInternalToolCapabilities(plan *Plan, selection *localNativeSelection) error {
 	if err := admitRuntimeImageRuntimeFor(plan, selection); err != nil {
 		return err
 	}
@@ -213,9 +231,6 @@ func admitLocalInternalToolsFor(plan *Plan, selection *localNativeSelection) err
 		}
 		if tool.Format != authored.OutputOCI {
 			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
-		}
-		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH {
-			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 		if !plan.usesProducedImage(tool.Name) {
 			continue
