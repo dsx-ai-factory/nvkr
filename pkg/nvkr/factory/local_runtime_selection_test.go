@@ -73,6 +73,13 @@ func TestNativeLocalRuntimeAdmission(t *testing.T) {
 			if nodes["standalone/build-independent"].Status != "dry-run" {
 				t.Fatal("independent native producer was not selected")
 			}
+			if platform == host {
+				for _, id := range []string{"internal/runtime/build-runtime", "rendered/terminal-observe"} {
+					if node := nodes[id]; node.Status != "dry-run" || node.Class != OperationNative {
+						t.Fatalf("native operation %s was not selected: %+v", id, node)
+					}
+				}
+			}
 			if platform != host {
 				if node := nodes["internal/runtime/build-runtime"]; node.Status != "skipped" || node.Class != OperationForeign {
 					t.Fatalf("foreign runtime was not skipped: %+v", node)
@@ -123,6 +130,41 @@ func TestNativeRuntimeImageAdmissionUsesSelection(t *testing.T) {
 			}
 			if err := admitRuntimeImageRuntimeFor(plan, selection); factoryErrorCode(err) != tc.want {
 				t.Fatalf("runtime admission = %v; want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRuntimeImageAdmissionUsesEachProducer(t *testing.T) {
+	plan := &Plan{
+		InternalTools: []InternalToolPlan{
+			{Name: "management", Format: authored.OutputOCI, ArtifactID: "management-image"},
+			{Name: "runtime", Format: authored.OutputOCI, ArtifactID: "runtime-image"},
+		},
+		Graph: ArtifactGraph{Artifacts: []Artifact{
+			{ID: "management-image", Producer: "build-management"},
+			{ID: "runtime-image", Producer: "build-runtime"},
+		}},
+		Definition: authored.Definition{Outputs: []authored.DefinitionOutput{
+			{RuntimeTools: map[string]string{"disk": "runtime"}},
+		}},
+	}
+	plan.Environment.Runtime.Runtime = "podman"
+	for _, tc := range []struct {
+		name  string
+		class NativeOperationClass
+		want  e.Code
+	}{
+		{name: "foreign Docker runtime", class: OperationForeign},
+		{name: "native Docker runtime", class: OperationNative, want: e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selection := &localNativeSelection{operations: map[string]NativeOperation{
+				"build-management": {Class: OperationNative},
+				"build-runtime":    {Class: tc.class},
+			}}
+			if err := admitRuntimeImageRuntimeFor(plan, selection); factoryErrorCode(err) != tc.want {
+				t.Fatalf("per-producer runtime admission = %v; want %s", err, tc.want)
 			}
 		})
 	}
