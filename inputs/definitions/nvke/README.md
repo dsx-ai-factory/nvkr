@@ -1,9 +1,9 @@
 # NVKE composite release inputs
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
-It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 63 payload
-outputs and the composite-owned `aicr-inventory` as the 64th required output.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 63 outputs.
+It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 64 payload
+outputs and the composite-owned `aicr-inventory` as the 65th required output.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 64 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nvke-controller`, `postgresql`,
@@ -30,7 +30,7 @@ does not make their derived inventories into component outputs.
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 27 | Controller, CLI/operator tools, profiles, NICo charts/images and infrastructure images |
+| [Core](core.yaml) | 28 | Controller, CLI/operator tools, profiles, NICo charts/images and provisioned infrastructure provider |
 | [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
@@ -40,8 +40,9 @@ No member carries NKTP. NVKE `v0.24.1` installs the NKTP `0.2.0` chart from NGC'
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
 the chart's version and archive digest.
 
-Core includes the provisioned-provider image. The [NVKE catalog](../../catalogs/nvke/registry.yaml)
-provides its Helm chart for the [planned provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624).
+Core selects the `provisioned-provider-chart` Helm OCI artifact and the `cluster-api-provider-provisioned`
+image index. The [planned provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624)
+can use their digests from the same Release.
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
 owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
@@ -141,7 +142,7 @@ selects their outputs.
 | NICo charts (core family) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
 | NICo images (core family) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
 | Controller profiles (core family only) | `../../catalogs/nvke` | `controller-profiles`, the same `nvke-nico-reference-profiles` build as `nico-reference-profiles-fixture`, which the core family therefore omits: the two NICO test config profiles and their runbooks, not fleet configuration. NVKE's `--release` deploy path requires this artifact name for the controller item, so the Release must carry it even when a site sets `images.profiles` to override the image. The composite selects this name through the core member |
-| Provisioned infrastructure provider | `../../catalogs/nvke` | Existing source-built `cluster-api-provider-provisioned`, independently delivered for both architectures; not CAPNICo or CAPI core |
+| Provisioned infrastructure provider | `../../catalogs/nvke` | `provisioned-provider-chart` and the source-built AMD64/ARM64 `cluster-api-provider-provisioned` index. The packaging runtime stays internal to the Run |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
 | Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
 

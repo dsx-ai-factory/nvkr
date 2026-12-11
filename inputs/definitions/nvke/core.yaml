@@ -13,6 +13,11 @@ internalTools:
   components: [capnico-chart-runtime]
   result: capnico-chart-runtime
   format: oci
+- name: provisioned-provider-chart-runtime
+  format: oci
+  platform: linux/amd64
+  components: [provisioned-provider-chart-runtime]
+  result: provisioned-provider-chart-runtime
 kind: Definition
 metadata:
   description: Build the maintained AMD64 and ARM64 CLI, controller and provider images
@@ -232,4 +237,8 @@ outputs:
   format: executable
   name: operator-tools-linux-arm64
   platform: linux/arm64
+- name: provisioned-provider-chart
+  format: helm-oci
+  platform: linux/amd64
+  components: [cluster-api-provider-provisioned-chart]
 sbomTool: syft-module-tags
