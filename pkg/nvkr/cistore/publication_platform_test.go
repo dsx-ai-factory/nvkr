@@ -34,8 +34,8 @@ func TestPlatformPublicationPackagePolicy(t *testing.T) {
 		{name: "private with opt in", public: true},
 		{name: "missing visibility", public: true, edit: func(p map[string]any) { delete(p, "visibility") }, code: e.CodeTrustPolicyMissing},
 		{name: "unknown visibility", public: true, edit: func(p map[string]any) { p["visibility"] = "future" }, code: e.CodeTrustPolicyMissing},
-		{name: "unlinked private admitted", edit: func(p map[string]any) { delete(p, "repository") }},
-		{name: "null linkage private admitted", edit: func(p map[string]any) { p["repository"] = nil }},
+		{name: "unlinked", edit: func(p map[string]any) { delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+		{name: "null linkage", edit: func(p map[string]any) { p["repository"] = nil }, code: e.CodeTrustPolicyMissing},
 		{name: "wrong repository id", edit: func(p map[string]any) { p["repository"] = map[string]any{"id": 2, "full_name": "Example/Source"} }, code: e.CodeTrustPolicyMissing},
 		{name: "wrong repository name", edit: func(p map[string]any) { p["repository"] = map[string]any{"id": 1, "full_name": "Example/Other"} }, code: e.CodeTrustPolicyMissing},
 		{name: "substituted package", edit: func(p map[string]any) { p["name"] = "source/other" }, code: e.CodeTrustPolicyMissing},
@@ -71,6 +71,51 @@ func TestPlatformPublicationPackagePolicy(t *testing.T) {
 			}
 			if f.transport.calls.Load() != 0 {
 				t.Fatal("platform admission performed a registry operation")
+			}
+		})
+	}
+}
+
+func TestPlatformPublicationPrivateSourcePackagePolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		public bool
+		edit   func(map[string]any)
+		code   e.Code
+	}{
+		{name: "private unlinked", edit: func(p map[string]any) { delete(p, "repository") }},
+		{name: "private null link", edit: func(p map[string]any) { p["repository"] = nil }},
+		{name: "internal unlinked", edit: func(p map[string]any) { p["visibility"] = "internal"; delete(p, "repository") }},
+		{name: "private link", edit: func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/OtherPrivate", "private": true, "visibility": "private"}
+		}},
+		{name: "public link refused", edit: func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/Public", "private": false, "visibility": "public"}
+		}, code: e.CodeTrustPolicyMissing},
+		{name: "identity-less link refused", edit: func(p map[string]any) {
+			p["repository"] = map[string]any{"private": true, "visibility": "private"}
+		}, code: e.CodeTrustPolicyMissing},
+		{name: "public opted in linked", public: true, edit: func(p map[string]any) { p["visibility"] = "public" }},
+		{name: "public opted in unlinked refused", public: true, edit: func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := platformSeedBackend(t, nil, func(packageName string, _ int) (int, any) {
+				p := seededPlatformPackage(packageName)
+				tc.edit(p)
+				return http.StatusOK, p
+			})
+			err := f.b.admitPublication(t.Context(), "Example/Source", []string{"ghcr.io/example/source/releases"}, PublicationOptions{
+				Options: publisherOptions, PlatformToken: true, AllowPublicPackages: tc.public,
+			})
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertCode(t, err, tc.code)
+			}
+			if f.transport.calls.Load() != 0 {
+				t.Fatal("existing destination admission performed a registry operation")
 			}
 		})
 	}

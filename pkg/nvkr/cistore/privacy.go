@@ -137,14 +137,14 @@ func decodeLinkedRepository(raw json.RawMessage) (repositoryRecord, bool) {
 }
 
 // validatePresentPrivateLink admits absent or null repository metadata and
-// refuses a present link that is malformed or does not name a private/internal
-// repository.
+// refuses a present link that is malformed, lacks repository identity, or does
+// not name a private/internal repository.
 func validatePresentPrivateLink(raw json.RawMessage) error {
 	if isAbsentJSON(raw) {
 		return nil
 	}
 	linked, ok := decodeLinkedRepository(raw)
-	if !ok || !isPrivateRepository(linked) {
+	if !ok || linked.ID == 0 || linked.FullName == "" || !isPrivateRepository(linked) {
 		return e.New(e.CodeTrustPolicyMissing, platformTokenLinkedRepoPublicMsg)
 	}
 	return nil
@@ -199,9 +199,9 @@ func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceReposit
 	return source, true, nil
 }
 
-func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+func linkedPackageRepository(record packageRecord, source repositoryRecord) bool {
 	linked, ok := decodeLinkedRepository(record.Repository)
-	return linked, ok && linked.ID == source.ID && linked.FullName == source.FullName
+	return ok && linked.ID == source.ID && linked.FullName == source.FullName
 }
 
 func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) (bool, error) {
@@ -216,7 +216,7 @@ func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, s
 	// example omits the field. Both forms report no association. This is only
 	// provider metadata, not proof of effective grants or future visibility.
 	// https://docs.github.com/en/rest/packages/packages#get-a-package-for-an-organization
-	if len(record.Repository) != 0 && !bytes.Equal(bytes.TrimSpace(record.Repository), []byte("null")) {
+	if !isAbsentJSON(record.Repository) {
 		if requireUnlinked {
 			return false, e.New(e.CodeTrustPolicyMissing, "GHCR package %q must be private/internal and unlinked from repositories", packageName)
 		}

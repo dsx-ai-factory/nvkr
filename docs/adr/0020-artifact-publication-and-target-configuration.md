@@ -912,16 +912,21 @@ access can expose packages to forks of a public source repository; that exposure
 package principals are accepted for this profile. This does not enable fork publication, PR signing or
 untrusted dispatch. Destination visibility is the staged payload's visibility; the platform-token profile does not promise binary
 confidentiality from repository readers or forks. Package identity and visibility must be authenticated by
-the provider; unknown or inaccessible metadata fails closed. For a `private` package, a successful job-token
-read is the grant evidence because `GITHUB_TOKEN` can read only private packages granted to this repository
-(a `private` package granted to several repositories is readable from each, so the read proves "granted to
-this repository", not "owned by it"). `internal` packages remain admitted on the enterprise-wide-read basis
-below with no grant claim. Absent or `null` `repository` link fields stay admitted for `private` and
-`internal` packages across seeding, confirmation, and later runs; on a private/internal publishing repository,
-a present `repository` link that is malformed or names a non-private (public) repository fails closed with
-`NVKR-E-TRUST-POLICY-MISSING`. Because reading a `public` package proves no repository grant, opted-in public
-destinations (`publication.allowPublicPackages: true`) and public publishing repositories with present
-repository metadata continue to require exact publishing-repository linkage.
+the provider; unknown or inaccessible metadata fails closed. For a private/internal publishing repository, a
+successful job-token read of a `private` package is treated as the grant evidence under the assumption that
+`GITHUB_TOKEN` can read only private packages granted to this repository (GitHub documents that isolation for
+registry downloads, not specifically for the Packages REST API read NVKR performs; a `private` package
+granted to several repositories is readable from each, so the read proves "granted to this repository", not
+"owned by it"). `internal` packages remain admitted on the enterprise-wide-read basis below with no grant
+claim. Absent or `null` `repository` link fields stay admitted for `private` and `internal` packages across
+seeding, confirmation, and later runs on private/internal publishing repositories; a present `repository`
+link that is malformed, lacks repository identity, or names a non-private (public) repository fails closed
+with `NVKR-E-TRUST-POLICY-MISSING`. When both `NVKR_CREDENTIAL` and `NVKR_CI_REPOSITORY_TOKEN` are supplied,
+platform-token admission refuses mismatched tokens; as ADR-18 notes, NVKR does not introspect token type or
+scopes with GitHub if a broader credential is supplied in both bindings. Because reading a `public` package
+proves no repository grant and public publishing repositories retain their existing contract, opted-in public
+destinations (`publication.allowPublicPackages: true`) and public publishing repositories continue to require
+exact publishing-repository linkage.
 Destination packages are internal/private by default; an unexpected public package fails admission before
 payload writes. Public destinations require an explicit `publication.allowPublicPackages: true` in the
 Environment. This boolean defaults to false when omitted, is bound into Environment/Plan identity,
@@ -930,13 +935,9 @@ package visibility nor waives identity, signature or evidence checks. The indepe
 its private/internal requirement regardless of this opt-in.
 
 ADR-18 separately admits `githubCarrier: platform-token-v1` for the residual CI carrier. That opt-in
-requires a private/internal source repository and a private/internal carrier readable by the job token;
-destination public-visibility opt-in never relaxes carrier admission. For a `private` carrier package, a
-successful job-token read is the grant evidence (proving "granted to this repository", not "owned by it",
-because a private package granted to several repositories is readable from each); `internal` packages remain
-admitted on the enterprise-wide-read basis with no grant claim. Absent or `null` `repository` link fields stay
-admitted; a present `repository` link that is malformed or names a non-private (public) repository fails
-closed. It is compatible with
+requires a private/internal source repository and a private/internal carrier readable by the job token under
+the same private-grant, internal enterprise-wide-read, and present-link refusal rules above; destination
+public-visibility opt-in never relaxes carrier admission. It is compatible with
 this platform-token publication profile or with no publication, and incompatible with independent
 publication credentials. Uploads may initialize a missing `ci-artifacts` package with the same
 metadata-only seed and private/internal admission below. Downloads never seed a package.
@@ -967,15 +968,12 @@ its complete package set before seeding. The publisher admits the release target
 so its metadata seed may precede inspection of output and evidence destinations. It writes only the
 existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
 It then reads the Packages API with the job token and requires the exact package
-name/type/owner and private/internal visibility. For a `private` package, that successful job-token read is
-the grant evidence because `GITHUB_TOKEN` can read only private packages granted to this repository (a
-private package granted to several repositories is readable from each, so the read proves "granted to this
-repository", not "owned by it"). `internal` packages remain admitted on the enterprise-wide-read basis above
-with no grant claim. Absent or `null` `repository` link fields stay admitted across seeding, confirmation,
-later rechecks, and subsequent runs of existing private/internal destinations; a present `repository` link
-that is malformed or names a non-private (public) repository is refused with `NVKR-E-TRUST-POLICY-MISSING`.
-Opted-in public destinations (`publication.allowPublicPackages: true`) and public publishing repositories with
-present repository metadata continue to verify exact `repository` linkage in package metadata. Confirmation
+name/type/owner, private/internal visibility, and the job-token access and present-link policy above (absent
+or `null` `repository` link fields stay admitted across seeding, confirmation, later rechecks, and subsequent
+runs of existing private/internal destinations on private/internal publishing repositories; a present link
+that is malformed, lacks repository identity, or names a non-private repository fails closed). Opted-in
+public destinations (`publication.allowPublicPackages: true`) and public publishing repositories continue to
+verify exact `repository` linkage in package metadata. Confirmation
 must succeed before the final check that
 allows admission to return. Every check refreshes the publishing repository's visibility while retaining
 its initial ID; a changed ID is refused. Public or unknown visibility, non-private present link metadata,

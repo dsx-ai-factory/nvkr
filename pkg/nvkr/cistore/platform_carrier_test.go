@@ -99,6 +99,9 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 		{"unknown privacy linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
 			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel}
 		}},
+		{"identity-less private linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"private": true, "visibility": "private"}
+		}},
 		{"malformed linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
 			p["repository"] = []any{sentinel}
 		}},

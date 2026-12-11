@@ -624,10 +624,12 @@ Object-store destinations are validated separately by
 The source repository must be authenticated as private/internal. The exact
 `ghcr.io/<owner>/<repository>/ci-artifacts` package must be read with the job token (`GITHUB_TOKEN`) and
 authenticated with the exact package name, type, owner and `private`/`internal` visibility. For a `private`
-package, a successful job-token read is the grant evidence because `GITHUB_TOKEN` can read only private
-packages granted to this repository; `internal` packages remain admitted on ADR-20's enterprise-wide-read
-basis with no grant claim. Absent or `null` `repository` link fields stay admitted; a present `repository`
-link that is malformed or names a non-private (public) repository fails with `NVKR-E-TRUST-POLICY-MISSING`.
+package, a successful job-token read is treated as the grant evidence under the assumption that `GITHUB_TOKEN`
+can read only private packages granted to this repository (GitHub documents that isolation for registry
+downloads, not specifically for the Packages REST API read NVKR performs); `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim. Absent or `null` `repository` link
+fields stay admitted; a present `repository` link that is malformed, lacks repository identity, or names a
+non-private (public) repository fails with `NVKR-E-TRUST-POLICY-MISSING`.
 Limits: a `private` package granted to several repositories is readable from each, so the read proves
 "granted to this repository", not "owned by it"; `internal` packages are readable enterprise-wide and carry
 no repository-grant claim. `NVKR_CI_CARRIER_TOKEN` must be the workflow job token (`GITHUB_TOKEN`): generated

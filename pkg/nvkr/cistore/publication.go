@@ -126,18 +126,13 @@ func (b *backend) checkPublicationPackage(ctx context.Context, packageName strin
 	if !privateVisibility(record.Visibility) && !(opts.AllowPublicPackages && record.Visibility == "public") {
 		return false, e.New(e.CodeTrustPolicyMissing, "destination package %q requires private/internal visibility or publication.allowPublicPackages for public visibility", packageName)
 	}
-	if privateVisibility(record.Visibility) {
-		if isPrivateRepository(source) {
-			if err := validatePresentPrivateLink(record.Repository); err != nil {
-				return false, err
-			}
-			return true, nil
+	if privateVisibility(record.Visibility) && isPrivateRepository(source) {
+		if err := validatePresentPrivateLink(record.Repository); err != nil {
+			return false, err
 		}
-		if isAbsentJSON(record.Repository) {
-			return true, nil
-		}
+		return true, nil
 	}
-	if _, matches := linkedPackageRepository(record, source); !matches {
+	if !linkedPackageRepository(record, source) {
 		return false, e.New(e.CodeTrustPolicyMissing, "platform-token destination package %q must be linked to the authenticated publishing repository", packageName)
 	}
 	return true, nil

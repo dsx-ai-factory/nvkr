@@ -100,7 +100,7 @@ Other execution or registry routes default off and refuse an explicit `push: tru
 The platform-token profile applies
 [destination package admission](../../../../docs/generate-pipeline.md#platform-token-destination-setup) to
 `<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
-publishing repositories and job-token private/internal admission (with exact repository linkage verified for opted-in public destinations and for public publishing repositories when repository link metadata is present). A publishing Definition cannot
+publishing repositories and job-token private/internal admission (with exact repository linkage verified for opted-in public destinations and public publishing repositories). A publishing Definition cannot
 name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
 path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
 can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.

@@ -179,7 +179,7 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   "granted to this repository", not "owned by it"), while `internal` packages remain admitted on the
   enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted across seeding and later
   runs, and present non-private links are refused on private/internal publishing repositories. Opted-in public
-  destinations and public publishing repositories with present repository metadata still verify exact
+  destinations and public publishing repositories still verify exact
   repository linkage. Seeding retains the publishing repository's initial ID through confirmation and final
   admission. Only existing destinations can use the explicit public opt-in;
   new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
