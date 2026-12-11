@@ -144,18 +144,23 @@ Executable platform-set admission, lifecycle integration, generation and publica
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
 defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
 proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
-explicit access and coverage limits. No standalone command, test execution, signed runtime report or
-qualification capability is implemented.
+explicit access and coverage limits. The `nvkr observe` operator command is implemented and contract-tested;
+the comparison and command extension was accepted by njhensley (2026-12-09), and no real-cluster
+acceptance is recorded. It adds no test execution, signed runtime report or qualification capability.
+The command admits local inputs and the destination before Release authentication and retains the live
+target through collection. The release CLI may link client-go `rest`, with oauth2 only through client-go;
+the cloud SDK remains outside it. The final stdout write is synchronous and cannot be interrupted by
+the timeout if the reader stops reading.
 The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
 requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
-installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+installation attribution and runtime measurement. The implemented `nvkr observe` operator command produces
 private descriptive text or JSON; neither it nor the comparison is a release gate.
 Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
 absence. All imports remain unverified for target identity and cannot establish an overall match, even
 with caller-supplied scope, UID or live metadata. Only the live collector issues in-process provenance;
 serialization does not preserve it. Confirmed artifact mismatches remain visible. Placement counts use
 distinct Pod UIDs rather than container rows. A complete live capture with only non-applicable outputs
-and no expected UID reports explicitly non-applicable overall. Comparison acceptance is pending.
+and no expected UID reports explicitly non-applicable overall.
 An import scope input remains a proposed ADR-29 follow-up.
 
 ## Assumptions {#assumptions}
@@ -168,9 +173,11 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   Public NVKE inputs are fetched anonymously with vendored dependencies (ADR-18 §8).
 - Workflow ownership, branch protection, and protected publication environments are security controls in v1.
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
-  For GitHub platform-token publication, the operator configures Write-only package Actions access and
-  disables inheritance. NVKR authenticates package identity, repository linkage and default-private visibility
-  (with an explicit public opt-in), but does not verify roles or prevent deletion by a misconfigured Admin token.
+  ADR-20 proposes that GitHub platform-token publication accept inherited access and package-admin workflow authority for
+  private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
+  identity, repository linkage and visibility; seeding retains the publishing repository's initial ID
+  through confirmation and final admission. Only existing destinations can use the explicit public opt-in;
+  new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
 - Qualified reproduction assumes inputs can be normalized and the execution environment admitted against a
   signed profile. Operators provide the independent conformance evidence and trust policy (ADR-07/08/16).
 - Qualified offline operation requires the retained input/evidence closure and pinned trust material; it is a
@@ -880,9 +887,10 @@ job's parameters; an earlier new anchor owner may change presentation while pres
 The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
 Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
-The opt-in `githubCarrier: platform-token-v1` instead requires an operator-created private/internal
+The opt-in `githubCarrier: platform-token-v1` instead requires a private/internal
 carrier linked to the exact private/internal publishing repository, with job-token access scoped to
-transfer steps and package permissions at job scope. Missing carriers fail without seeding. This profile
+transfer steps and package permissions at job scope. Uploads seed missing carriers with fixed metadata
+alone and confirm private/internal visibility and exact linkage before payload access. Downloads never seed. This profile
 retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider

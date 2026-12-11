@@ -85,7 +85,6 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 		{"public package", "package", 200, func(p map[string]any) { p["visibility"] = "public" }},
 		{"unknown package", "package", 200, func(p map[string]any) { p["visibility"] = "unknown" }},
 		{"wrong package", "package", 200, func(p map[string]any) { p["name"] = "other/ci-artifacts" }},
-		{"missing package", "package", 404, func(map[string]any) {}},
 		{"inaccessible package", "package", 403, func(map[string]any) {}},
 		{"public source", "source", 200, func(p map[string]any) { p["private"], p["visibility"] = false, "public" }},
 		{"unknown source", "source", 200, func(p map[string]any) { delete(p, "private") }},

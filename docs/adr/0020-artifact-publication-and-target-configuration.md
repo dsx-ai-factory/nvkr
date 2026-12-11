@@ -3,6 +3,8 @@
 - **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
+- **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
+  workflow-created package administration under §6.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -922,36 +924,62 @@ ADR-18 separately admits `githubCarrier: platform-token-v1` for the residual CI 
 requires a private/internal source repository and a private/internal carrier linked to that exact
 repository; destination public-visibility opt-in never relaxes carrier admission. It is compatible with
 this platform-token publication profile or with no publication, and incompatible with independent
-publication credentials. The operator creates and links `ci-artifacts` once, using the same external
-package setup and Write-without-Admin obligations below; workflows never seed a missing carrier.
+publication credentials. Uploads may initialize a missing `ci-artifacts` package with the same
+metadata-only seed and private/internal admission below. Downloads never seed a package.
 This changes neither destination-staging migration nor release authority. Hosted carrier support is
 unproven pending an explicitly authorized private/internal repository proof Run with no stored
 credentials.
 
-The operator must disable inherited repository access and set the publishing repository's **Manage Actions
-access** role to **Write**, not **Admin**, on every destination package, including output, evidence and
-release packages. The operator retains deletion and restoration with a human package administrator.
-Workflow `packages: write` alone does not establish this separation. GitHub's public package APIs do not
-expose the repository's Actions role or inheritance setting, so NVKR does not verify them, require an
-operator attestation, or probe deletion/restoration using a canary package. The platform-token profile is
-admitted without a machine role check. Granting Admin or leaving inheritance enabled is an operator
-misconfiguration and accepted operator risk, not an admission failure: a misconfigured job token may delete
-or restore versions. Package identity, association and visibility checks remain mandatory before payload writes.
+For private/internal publishing repositories, this revision proposes reversing the requirement for human
+initialization, disabled inheritance and Write-without-Admin Actions access. NVKR accepts workflow-created
+output, evidence, release, export and carrier packages as-is after authenticating their policy.
+[GitHub documents](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
+that the first workflow push with `GITHUB_TOKEN` creates a private package and automatically links the
+workflow repository. NVKR nevertheless verifies visibility after creation instead of trusting this default.
 
-One-time adopter setup, for each fixed destination package: a human package administrator creates or
-initializes a missing package outside the generated workflow, then uses **Connect repository** on the
-package landing page to select and connect the publishing repository, as documented in
-[GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
-This package association is separate from the Actions access grant and requires no payload rewrite.
-In **Package settings**, disable **Inherit
-access from repository** before configuring package-level roles. Under **Manage Actions access**, add or
-select the publishing repository and set its role to **Write**. Remove or reduce any other grant that gives
-that repository Admin access and retain package administration outside workflow credentials. Repeat this
-setup for newly created fixed packages or changed grants before dispatch. Disposable development-attempt
-names require separate setup support; that route remains deferred below.
-Zero configured
-registry secrets does not mean zero package setup. The [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup)
-records this prerequisite.
+[GitHub's workflow defaults](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows)
+make repository administrators package administrators and grant package-admin access to publishing
+repositories. A workflow token with that
+access may delete or restore versions. This revision proposes accepting that trade-off for private/internal
+repositories. Package administration shares the publishing repository's trust boundary, without requiring settings
+the job token cannot configure. Internal visibility allows enterprise-wide reading. There is no promise
+of independent package principals or deletion isolation.
+[Inheritance is normally enabled but can be disabled by the organization](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions).
+GitHub's public package APIs expose neither inheritance nor Actions roles; NVKR does not verify or change
+them, demand an attestation, or probe deletion/restoration. Creation and metadata access must succeed.
+
+Before any seed, NVKR authenticates a private/internal publishing repository. Each admission call checks
+its complete package set before seeding. The publisher admits the release target separately first,
+so its metadata seed may precede inspection of output and evidence destinations. It writes only the
+existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
+It then reads the Packages API and requires the exact package
+name/type/owner, private/internal visibility and a private/internal linked repository matching the
+publishing repository's initial ID and full name. Confirmation must succeed before the final check that
+allows admission to return. Every check refreshes the publishing repository's visibility while retaining
+its initial ID; a changed ID is refused. Missing or unsafe linkage, public or unknown visibility,
+inaccessible metadata and exhausted confirmation fail closed before payload access. Carrier uploads repeat admission immediately before
+payload writes; downloads only admit existing packages. No seed or payload write changes package settings.
+
+The admission call that seeds a destination requires private/internal visibility at confirmation and
+final revalidation, even with the public opt-in. Later admission calls treat that package as existing
+and apply the existing visibility policy. Carriers always refuse public visibility.
+
+Public publishing repositories cannot use automatic seeding. Their existing destination behavior and
+explicit public-package opt-in remain unchanged, with human initialization and linkage before dispatch.
+For those repositories, operators still disable inherited access and grant **Write**, not **Admin**, under
+**Manage Actions access**; NVKR does not verify those settings. Existing unsuitable packages require
+operator correction.
+
+The `privacy-probe-v1` tag is reserved for NVKR's fixed seed. A Packages API 404
+does not provide atomic create-if-absent: a concurrent creator may create the package before the seed
+push, which can move that tag. The seed contains no product payload and changes no visibility, link
+or access setting; subsequent checks still refuse unsafe package metadata. The
+[pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup) describes both cases.
+Contract tests cover seeding output, evidence, release, export and carrier packages, delayed confirmation,
+unsafe metadata, cancellation and final revalidation. They do not establish hosted GHCR acceptance;
+this seed path has no recorded external proof Run. An authorized hosted proof must start with an absent
+package, record its seeded identity and exact repository link, and then exercise payload transfer through
+the generated workflow. A precreated package does not cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer
@@ -984,10 +1012,9 @@ Repeated metadata checks may use ADR-18's bounded operation-local authenticated 
 admission check is skipped, and errors cannot reuse an earlier successful policy response.
 Unknown or inaccessible policy fails closed. Public packages fail the independent GHCR profile and fail the
 platform-token profile unless its explicit Environment visibility opt-in is admitted.
-For the independent-credential GHCR profile only, a missing package can receive a metadata-only
-seed before admission. Fixed platform-token packages instead require human initialization and operator-managed
-Actions Write access as described above before dispatch. A missing platform-token package fails without seeding.
-After an independent-credential seed, API absence alone permits up to six confirmation attempts with
+Both the independent-credential profile and the private/internal platform-token seed path above reuse
+the metadata-only seed before admission, under their respective linkage policies.
+After a seed, API absence alone permits up to six confirmation attempts with
 2-, 4-, 8-, 16- and 32-second cancellation-aware waits. Each API check retains its existing bounded
 availability/rate-limit retries under the caller's operation deadline. A 404 can also hide a package
 that the credential cannot access; retrying it never grants access or bypasses the privacy check.
@@ -1359,11 +1386,9 @@ canonical non-future attempts of the same development run; ordinary production r
 Each attempt's packages remain independently discoverable for cleanup. Expired or deleted inputs require
 rebuilding the affected dependency closure; a fresh dispatch does not implicitly reuse another run.
 
-Signed development uses the dedicated development credential profile. Its run/attempt-derived package names
-are not available before dispatch, so the fixed-package setup above cannot admit platform-token development.
-That route remains deferred until per-attempt package setup is specified and implemented. Write-only Actions
-access and disabled inheritance remain operator responsibilities for any future platform-token route;
-there is no machine role-verification prerequisite.
+Signed development uses the dedicated development credential profile. Platform-token development
+publication remains deferred; admitting fixed production packages and the CI carrier does not admit
+development publication or its per-attempt package lifecycle.
 The dedicated profile's fixed `github:NVKR_DEV_REGISTRY_WRITE`
 reference selects only the development release publisher, with a distinct stage-only writer for producers.
 Generated publishing/signing steps use that secret and `NVKR_DEV_REGISTRY_WRITE_USER`; verification,
@@ -1378,8 +1403,8 @@ package principals or credential isolation from other packages accessible to the
 Only a release job that signs or attests holds `id-token: write`. The grant is at job scope, so that job's
 publication and verification steps share it (ADR-18 §8). For the dedicated-credential profile, the distinct
 default-branch cleanup environment holds the cleanup token; branch execution receives no deletion credential.
-For the platform-token profile, the operator must configure Write-only Actions access on every destination
-package and keep deletion/restoration with a human administrator; NVKR cannot prove that separation.
+Any future platform-token development profile requires its own deletion/restoration policy.
+ADR-20 proposes accepting package-admin workflow authority for the private/internal production profile above.
 
 Development qualification requires the dedicated development credential profile; the default platform-token
 publication profile does not authorize its qualifier/smoke pair.

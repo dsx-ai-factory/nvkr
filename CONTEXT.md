@@ -40,8 +40,11 @@ Selecting an unavailable transport fails before work; a supported sibling cannot
 substitute for it. An explicit OCI representation selects construction before packaging and signing;
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
-public-visibility opt-in changes Environment and Plan identity. Package Actions roles and inheritance
-remain operator responsibilities, separate from authenticated package identity, linkage and visibility.
+public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
+may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
+and exact repository linkage before payload access, retaining the publishing repository's initial ID
+through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
+workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
 an independent reader; publication namespaces grant no pull access. Unclassified GitHub execution images
 fail admission. Exact source/location bindings preserve logical Build identity; measured local images and
@@ -367,8 +370,10 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and an operator-created private/internal
-carrier linked to the exact private/internal publishing repository. It grants job-level package permissions
+The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
+carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
+It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
 and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
@@ -502,8 +507,12 @@ _Avoid_: Capability, property, environment variable
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
 baseline or test run. Lane none: unsigned and descriptive. Defined in
-[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The bounded live read library exists without a
-command or real-cluster acceptance. The standalone command route is not implemented.
+[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The snapshot reader, bounded live
+read client and `nvkr observe` operator command are implemented and contract-tested. The comparison and
+command extension was accepted by njhensley (2026-12-09); no real-cluster acceptance is recorded.
+Local inputs and the destination are admitted before Release authentication. The live target is retained
+through collection. Client-go is allowed in the release CLI, with oauth2 only through client-go;
+the cloud SDK stays excluded.
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
@@ -518,7 +527,7 @@ Only collector-issued in-process provenance can establish target or overall matc
 and serialized projections cannot restore it. Imports retain per-requirement diagnostics and confirmed
 artifact mismatches. Placement counts use distinct Pod UIDs, not container rows. A complete live capture
 with only non-applicable outputs and no expected UID reports explicitly non-applicable overall.
-The comparison library is implemented with acceptance pending.
+The comparison library is implemented; the extension was accepted by njhensley (2026-12-09).
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:
