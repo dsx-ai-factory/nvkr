@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-local-upstream-ovn",
-  "requiresCatalogDigest": "sha256:a7cdf53425d404267473b76c6ccc77a2be99096f5c350862c64ee8b6b6e2ed42",
+  "requiresCatalogDigest": "sha256:aa5160b960d80e586012365a411a81a371887052adcdf9963c2df5ca6d8be183",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "d6a3812d1bc1c36bf24c7eda0e86e9b13d84907d",
         "treeHash": "ce0cb49cd14f2fc260457e61a5a222c027a07f79",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
-          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
+          "amd64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
+          "arm64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
         },
         "outputType": "tarball",
         "buildCommand": [
@@ -91,8 +91,8 @@
         "commit": "d6a3812d1bc1c36bf24c7eda0e86e9b13d84907d",
         "treeHash": "ce0cb49cd14f2fc260457e61a5a222c027a07f79",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
-          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
+          "amd64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
+          "arm64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
         },
         "outputType": "tarball",
         "buildCommand": [

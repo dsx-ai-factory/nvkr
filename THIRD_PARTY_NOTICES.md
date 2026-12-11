@@ -104,9 +104,9 @@ Regenerate with `make notices`.
 | `go.opentelemetry.io/otel/trace` | v1.47.0 | Apache-2.0 |
 | `go.yaml.in/yaml/v2` | v2.4.5 | Apache-2.0 |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT |
-| `golang.org/x/crypto` | v0.59.0 | BSD-3-Clause |
+| `golang.org/x/crypto` | v0.60.0 | BSD-3-Clause |
 | `golang.org/x/mod` | v0.43.0 | BSD-3-Clause |
-| `golang.org/x/net` | v0.63.0 | BSD-3-Clause |
+| `golang.org/x/net` | v0.64.0 | BSD-3-Clause |
 | `golang.org/x/oauth2` | v0.38.0 | BSD-3-Clause |
 | `golang.org/x/sync` | v0.25.0 | BSD-3-Clause |
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause |
@@ -13783,7 +13783,7 @@ limitations under the License.
 
 ## golang.org/x/crypto
 
-Version: v0.59.0
+Version: v0.60.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13855,7 +13855,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/net
 
-Version: v0.63.0
+Version: v0.64.0
 
 ```
 Copyright 2009 The Go Authors.

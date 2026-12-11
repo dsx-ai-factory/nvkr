@@ -6,7 +6,7 @@ This is an offline catalog experiment in a separate Go module, not an NVKR lifec
 producer. No Definition or generated workflow invokes it. Production rendering,
 signing, import and registration remain disabled/unimplemented.
 
-Use Go 1.27.4 (the repository's `.go-version`) and Git 2.45 or newer with
+Use Go 1.27.5 (the repository's `.go-version`) and Git 2.45 or newer with
 `--no-lazy-fetch` support. The separate `go.mod` and
 `go.sum` pin the schema validator and all transitive dependencies; the root module
 does not import this renderer. Acquire the Go modules once before working offline.

@@ -62,7 +62,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -105,7 +105,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -151,7 +151,7 @@
         "platform": "linux/arm64",
         "url": "https://github.com/NVIDIA/aicr/releases/download/v1.3.0/aicr_1.3.0_linux_arm64.tar.gz"
       },
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4"
     },
     "aicr-gb300-generic-training-helm": {
       "artifactPath": "bin/nvkr-aicr/bundle.tar.gz",
@@ -179,7 +179,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -222,7 +222,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -270,7 +270,7 @@
         "platform": "linux/arm64",
         "url": "https://github.com/NVIDIA/aicr/releases/download/v1.3.0/aicr_1.3.0_linux_arm64.tar.gz"
       },
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4"
     },
     "aicr-gb300-generic-training-terraform": {
       "artifactPath": "bin/nvkr-aicr/bundle.tar.gz",
@@ -298,7 +298,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -342,7 +342,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -386,7 +386,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -430,7 +430,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",
@@ -456,7 +456,7 @@
   "Sources": {
     "aicr": {
       "repo": "https://github.com/NVIDIA/aicr",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "vendorCommand": [
         "bash",
         "-euo",
