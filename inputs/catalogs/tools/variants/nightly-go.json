@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-tools-go-1-27-4",
-  "requiresCatalogDigest": "sha256:d98a9f06cb5a37b01c1162ef1dec4d97db45edfd2919fd01412438ab6038526b",
+  "requiresCatalogDigest": "sha256:194429d97878dd00d29d29dbc02525c6e82a2c0c21cbadc1bb93514ea904e198",
   "components": {
     "nvke-installer-sources": {
       "component": {
