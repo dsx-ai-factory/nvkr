@@ -181,10 +181,18 @@ frozen_definition="${input_root}/definition.yaml"
 # Keep the exact selected catalog stack and source patches local to this attempt.
 # Reject authored drift instead of silently replacing an unexpected catalog.
 "${runner}" definition inspect --definition "${definition_source}" |
-  jq --arg catalog "${definition_catalog}" --arg frozen_catalog "${catalog_source}" --argjson overlays "${definition_overlays}" '
-    if .catalog.base != $catalog or any(.outputs[]; .catalog != null) or
-      (.catalog.overlays // []) != $overlays then
-      error("OS bootstrap requires the maintained catalog and ordered overlays")
+  jq --arg definition "${definition_source}" --arg catalog "${definition_catalog}" --arg frozen_catalog "${catalog_source}" --argjson overlays "${definition_overlays}" '
+    [
+      (.catalog.base | select(. != $catalog) | "catalog base \(tojson)"),
+      ([.outputs[] | select(.catalog != null) | .name] | select(length > 0) | "a per-output catalog on \(tojson)"),
+      ((.catalog.overlays // []) | select(. != $overlays) |
+        if . == [] then "no overlays" else "overlays \(tojson)" end)
+    ] as $differs |
+    if $differs != [] then
+      error("OS bootstrap requires \($definition) to select catalog base \($catalog | tojson), " +
+        (if $overlays == [] then "no overlays" else "overlays \($overlays | tojson) in this order" end) +
+        " and no per-output catalog (paths relative to the Definition), but it selects " +
+        ($differs | join(", ")))
     else . end |
     .catalog.base = $frozen_catalog |
     if .catalog.overlays then .catalog.overlays |= map(split("/") | last) else . end' \
