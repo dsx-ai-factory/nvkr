@@ -51,7 +51,7 @@ func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T
 		{name: "secondary limit invalid delay", status: 403, body: `{"message":"secondary rate limit credential-marker"}`, header: http.Header{"Retry-After": {"credential-marker"}}, calls: 1, code: e.CodeUnavailable},
 		{name: "ordinary forbidden", status: 403, body: `{"message":"denied"}`, header: http.Header{"Retry-After": {"1"}}, calls: 1, code: e.CodeFetchFailed},
 		{name: "ordinary forbidden exhausted primary quota", status: 403, body: `{"message":"denied credential-marker"}`, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeFetchFailed},
-		{name: "oversized secondary limit", status: 403, body: `{"message":"secondary rate limit"}` + strings.Repeat(" ", maxGitHubLocatorAPIBytes+1-len(`{"message":"secondary rate limit"}`)), calls: 1, code: e.CodeFetchFailed},
+		{name: "oversized secondary limit", status: 403, body: secondaryOverCap, calls: 1, code: e.CodeFetchFailed},
 		{name: "ambiguous forbidden", status: 403, body: `{"message":"denied","message":"secondary rate limit"}`, calls: 1, code: e.CodeFetchFailed},
 		{name: "unauthorized", status: 401, calls: 1, code: e.CodeFetchFailed},
 		{name: "not found", status: 404, calls: 1, code: e.CodeFetchFailed},
