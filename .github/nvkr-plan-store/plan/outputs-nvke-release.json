@@ -876,6 +876,15 @@
     "name": "postgresql-image"
   },
   {
+    "artifactId": "package/provisioned-provider-chart",
+    "buildDigest": "sha256:22a6fceab6d6af380f4988e2178b418b44c286accb6cdc806e73eaa8231035c7",
+    "components": [
+      "cluster-api-provider-provisioned-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "provisioned-provider-chart"
+  },
+  {
     "artifactId": "package/spiffe-csi-image",
     "buildDigest": "sha256:983ae56bdbc266cbfb9301cb0a711af1636cca404f8bb4a124cd12c8dc13514b",
     "components": [

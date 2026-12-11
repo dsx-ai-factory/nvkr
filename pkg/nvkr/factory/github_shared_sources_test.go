@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -31,11 +32,20 @@ func TestGitHubSourceSeedsRejectUnknownPlatforms(t *testing.T) {
 }
 
 func TestGitHubSourceSeedsRequireExactPins(t *testing.T) {
-	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree"} {
+	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree", "same floating pin", "same floating pin with git suffix"} {
 		t.Run(scenario, func(t *testing.T) {
 			first := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: "https://example.invalid/source", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
-			second := first
+			repository := first.Repo
+			var runtimeSources []definition.GitHubRuntimeSource
 			want := true
+			if scenario == "same floating pin" || scenario == "same floating pin with git suffix" {
+				runtimeSources = []definition.GitHubRuntimeSource{{Repository: repository, Ref: "refs/heads/main"}}
+				want = false
+				if scenario == "same floating pin with git suffix" {
+					first.Repo += ".git"
+				}
+			}
+			second := first
 			switch scenario {
 			case "different vendor":
 				second.VendorCmd = []string{"different-vendor"}
@@ -49,6 +59,7 @@ func TestGitHubSourceSeedsRequireExactPins(t *testing.T) {
 			}
 			plan := &Plan{Builds: []BuildPlan{{Name: "a", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{first}}}, {Name: "b", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{second}}}}}
 			nodes := []Node{{ID: "a/fetch", Kind: NodeFetch, BuildTarget: "a", IRNode: "fetch"}, {ID: "b/fetch", Kind: NodeFetch, BuildTarget: "b", IRNode: "fetch"}}
+			plan.Environment.GitHubRuntimeSources = runtimeSources
 			seeds, err := githubSourceSeeds(plan, nodes)
 			if err != nil {
 				t.Fatal(err)

@@ -120,6 +120,18 @@
       "platform": "linux/arm64",
       "result": "nvkr-packer-runtime",
       "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "provisioned-provider-chart-runtime"
+      ],
+      "format": "oci",
+      "name": "provisioned-provider-chart-runtime",
+      "platform": "linux/amd64",
+      "result": "provisioned-provider-chart-runtime"
     }
   ],
   "kind": "Definition",
@@ -905,6 +917,22 @@
         "linux/amd64",
         "linux/arm64"
       ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cluster-api-provider-provisioned-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "manager": "cluster-api-provider-provisioned"
+        }
+      },
+      "name": "provisioned-provider-chart",
+      "platform": "linux/amd64"
     },
     {
       "catalog": {

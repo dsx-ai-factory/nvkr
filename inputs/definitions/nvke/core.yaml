@@ -13,10 +13,15 @@ internalTools:
   components: [capnico-chart-runtime]
   result: capnico-chart-runtime
   format: oci
+- name: provisioned-provider-chart-runtime
+  platform: linux/amd64
+  components: [provisioned-provider-chart-runtime]
+  result: provisioned-provider-chart-runtime
+  format: oci
 kind: Definition
 metadata:
   description: Build the maintained AMD64 and ARM64 CLI, controller and provider images
-    with their image-bound controller chart and the reference-profile fixture as controller-profiles,
+    with the image-bound controller and provisioned-provider charts, the controller-profiles fixture,
     and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.
   name: nvke-core
 outputs:
@@ -232,4 +237,14 @@ outputs:
   format: executable
   name: operator-tools-linux-arm64
   platform: linux/arm64
+- catalog:
+    base: ../../catalogs/nvke
+  components:
+  - cluster-api-provider-provisioned-chart
+  format: helm-oci
+  helm:
+    images:
+      manager: cluster-api-provider-provisioned
+  name: provisioned-provider-chart
+  platform: linux/amd64
 sbomTool: syft-module-tags
