@@ -1,4 +1,4 @@
-# ADR-35: Validation results index
+# ADR-35 — Validation results index
 
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Not implemented. The helper subcommand, the projection, the report reference and
