@@ -122,7 +122,7 @@ func TestSeedConfirmationPreservesRateLimitBudget(t *testing.T) {
 				})
 				started := time.Now()
 				source := repositoryRecord{Owner: account{Login: "Example", Type: "Organization"}}
-				if err := b.confirmSeedPrivacy(t.Context(), "source/releases", source, publisherOptions, true); err != nil {
+				if err := b.confirmSeedPrivacy(t.Context(), "source/releases", source, publisherOptions, unlinkedSeed); err != nil {
 					t.Fatal(err)
 				}
 				if calls != tc.limited+2 || time.Since(started) != tc.elapsed {

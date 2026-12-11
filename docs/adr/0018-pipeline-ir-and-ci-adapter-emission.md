@@ -3,6 +3,8 @@
 - **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
+- **Revision proposed (2026-12-10):** Private/internal platform-token carrier seeding under ADR-20's
+  proposed package administration policy.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -615,7 +617,7 @@ Object-store destinations are validated separately by
 [ADR-20's S3 file delivery policy](0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract).
 The exact `ghcr.io/<owner>/<repository>/ci-artifacts` package must be private/internal and linked to
 the authenticated publishing repository by both ID and full name. The source repository and reported
-linked repository must also be private/internal. Missing, public, unlinked, differently linked,
+linked repository must also be private/internal. Public, unlinked, differently linked,
 unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before payload access.
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
@@ -632,7 +634,9 @@ refusals, HTTP scheme mismatches and unrecognized protocol errors return permane
 `NVKR-E-TRUST-POLICY-MISSING` refusals. Among HTTP/2 stream errors, only typed resets received from the
 peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
 classification above; local stream errors and other stream reset categories remain permanent.
-The operator creates and links a missing carrier once outside the workflow; this profile never seeds it.
+Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
+visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
+fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
 Admission repeats immediately before the first payload write and before each private download.
 
 Fixed transfer steps receive the job token and actor as explicit credential bindings. Jobs that upload,
@@ -642,9 +646,9 @@ under this profile, and no transfer token enters a producer container. Package p
 whole job: a producer job can write any package granting its repository write access, including release
 destinations. The carrier loses its independent package principal, and repository package readers can
 read source, helper, intermediate and diagnostic payloads. This exposure is accepted only for a
-private/internal source repository. Operators disable inherited access and grant the repository Write,
-not Admin, in Manage Actions access; provider APIs do not expose these settings, so they remain operator
-obligations rather than machine-verified admission. ADR-20 owns the corresponding destination policy.
+private/internal source repository. Workflow-created packages may retain inherited repository access and
+package-admin workflow authority. Provider APIs do not expose these settings; NVKR neither requires
+changes nor claims to verify them. ADR-20 owns this trade-off and the corresponding destination policy.
 This opt-in complements destination staging and changes neither its migration order nor payload integrity.
 Qualification generation refuses this carrier profile with `NVKR-E-ENGINE-CAPABILITY` before output;
 its reader requires the dedicated unlinked carrier. Hosted support for this opt-in
@@ -1671,8 +1675,8 @@ admission rejects development before qualification evidence collection.
 
 Development publication and signing jobs use `nvkr-dev-release`; native disk jobs use `nvkr-dev-arc`.
 They never inherit the production deployment environments. Signed development requires the dedicated
-credential profile until ADR-20's per-attempt package setup for platform tokens is specified and implemented;
-that route remains deferred. Actions roles and inheritance are operator responsibilities. The dedicated development
+credential profile; platform-token development publication remains deferred under ADR-20.
+Fixed-package and carrier seeding do not admit that route. The dedicated development
 profile keeps separate read, stage-write and release-write bindings. Only the
 fixed stage step receives the stage writer. Only a release job that signs or attests receives OIDC minting
 permission, at job scope. Read-only toolchain preparation requires the Environment-declared independent reader for its private
@@ -1812,10 +1816,10 @@ constraints above. Each release job consumes bounded controls and immutable dest
 authenticates served bytes; it does not restore and repush a payload carrier. OIDC remains job-scoped, so a
 fused producer/release job is rejected. Step-scoped credentials limit what each operation is given; they are
 not a machine boundary between operations in one job. A compromised producer may add unsigned destination
-objects or move non-authoritative tags. Under ADR-20, the operator must configure the publishing repository's
-Actions access role as Write, not Admin, and disable inherited access on every destination package.
-NVKR does not verify those settings or probe deletion/restoration. Admin misconfiguration is the operator's
-risk and does not refuse the platform-token profile; package identity, association and visibility are still
+objects or move non-authoritative tags. Under ADR-20, private/internal publishing repositories may retain
+workflow-created package-admin authority and inherited access, including deletion/restoration risk.
+Public publishing repositories retain their operator-managed Write-only setup. NVKR does not verify
+roles or inheritance or probe deletion/restoration; package identity, association and visibility are still
 authenticated before payload writes. Only the signed release root and subject-bound evidence can authorize
 consumer acceptance; stage presence and tags cannot.
 
