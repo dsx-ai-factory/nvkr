@@ -257,6 +257,7 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 			return recordRunFailure(ctx, recordPath, &runForObservation, err, "recording native selection failure")
 		}
 		nativeSelection = native.NativeSelection()
+		runForObservation.NativeSelection = nativeSelection.Clone()
 		observationSlots = nativeObservationSlots(prepared.run.Expected, names)
 	}
 	if factory.PerOutputPublication(prepared.plan) && options.Publish {
