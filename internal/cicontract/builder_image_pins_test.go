@@ -22,8 +22,8 @@ import (
 // Bump them together with .go-version: every pin of these images under
 // builderPinRoots must use the selected digest for its tag.
 var selectedBuilderImages = map[string]string{
-	"golang:1.27.4":                  "sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-	"golang:1.27.4-bookworm":         "sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+	"golang:1.27.5":                  "sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+	"golang:1.27.5-bookworm":         "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
 	"moby/buildkit:v0.35.1-rootless": "sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
 }
 
@@ -37,21 +37,9 @@ type builderPinException struct {
 }
 
 // builderPinExceptions are keyed by exact reference. A digest without a tag
-// names no version, so every untagged pin must be listed here.
+// names no version, so every untagged pin that is not a selected digest must
+// be listed here.
 var builderPinExceptions = map[string]builderPinException{
-	"golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c": {
-		reason: "Go 1.27.4 local utility image and nightly Go substitution",
-		uses: map[string]int{
-			"inputs/catalogs/nvke/variants/nightly-go.json":  3,
-			"inputs/catalogs/tools/variants/nightly-go.json": 3,
-			"inputs/environments/local-arm64-kvm.json":       1,
-			"inputs/environments/local-arm64-tcg.json":       1,
-			"inputs/environments/local-native-mac.json":      1,
-			"inputs/policies/ovn-producer-overlays.json":     6,
-			"scripts/nvke-full-arm64-local.sh":               1,
-			"toolchains/nvkr-packer/local-bindings.json":     2,
-		},
-	},
 	"golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b": {
 		reason: "Go 1.27.3 local AMD64 KVM utility Environment and built-in local Environment",
 		uses: map[string]int{
@@ -82,9 +70,9 @@ var builderPinExceptions = map[string]builderPinException{
 		reason: "NICO upstream Go 1.26.4",
 		uses:   map[string]int{"inputs/catalogs/nico/registry.yaml": 1},
 	},
-	"golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf": {
-		reason: "proposed GitLab harness pins its own index of the Go tag",
-		uses:   map[string]int{"toolchains/gitlab-docker/pins.json": 1},
+	"golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5": {
+		reason: "nvkr-site-identity builds a pinned revision that requires exactly Go 1.27.4",
+		uses:   map[string]int{"inputs/catalogs/tools/registry.yaml": 1},
 	},
 	"golang@sha256:0d1d3a794be25f809dd2cb3160d8c73276c4056a9f8242a138e908ddeee7b6b6": {
 		reason: "Go 1.26.6 in examples that keep their recorded inputs",
@@ -150,7 +138,7 @@ func TestBuilderImagePinsMatchSelection(t *testing.T) {
 	selected := map[string]bool{}
 	uses := map[string]map[string]int{}
 	for _, pin := range pins {
-		excepted, err := checkBuilderPin(pin)
+		excepted, image, err := checkBuilderPin(pin)
 		switch {
 		case err != nil:
 			t.Error(err)
@@ -160,7 +148,7 @@ func TestBuilderImagePinsMatchSelection(t *testing.T) {
 			}
 			uses[pin.reference][pin.file]++
 		default:
-			selected[pin.image] = true
+			selected[image] = true
 		}
 	}
 	for _, image := range slices.Sorted(maps.Keys(selectedBuilderImages)) {
@@ -178,43 +166,55 @@ func TestBuilderImagePinsMatchSelection(t *testing.T) {
 	}
 }
 
-// checkBuilderPin reports whether pin is a declared exception for its file and
-// returns an error when it drifts from the selection.
-func checkBuilderPin(pin builderImagePin) (excepted bool, err error) {
+// checkBuilderPin reports whether pin is a declared exception for its file or
+// else which selected image it pins, and returns an error when it drifts from
+// the selection.
+func checkBuilderPin(pin builderImagePin) (excepted bool, image string, err error) {
 	if !sha256Hex.MatchString(strings.TrimPrefix(pin.digest, "sha256:")) {
-		return false, fmt.Errorf("%s:%d pins %s, which is not a sha256 digest", pin.file, pin.line, pin.reference)
+		return false, "", fmt.Errorf("%s:%d pins %s, which is not a sha256 digest", pin.file, pin.line, pin.reference)
 	}
 	if exception, ok := builderPinExceptions[pin.reference]; ok {
 		if _, ok := exception.uses[pin.file]; ok {
-			return true, nil
+			return true, "", nil
 		}
-		return false, fmt.Errorf("%s:%d pins %s, which is excepted only in %s", pin.file, pin.line, pin.reference, strings.Join(slices.Sorted(maps.Keys(exception.uses)), ", "))
+		return false, "", fmt.Errorf("%s:%d pins %s, which is excepted only in %s", pin.file, pin.line, pin.reference, strings.Join(slices.Sorted(maps.Keys(exception.uses)), ", "))
 	}
-	digest, ok := selectedBuilderImages[pin.image]
+	image = pin.image
+	digest, ok := selectedBuilderImages[image]
+	if !ok && !strings.Contains(image, ":") {
+		// An untagged pin of a selected digest is that selected image.
+		for candidate, selectedDigest := range selectedBuilderImages {
+			if strings.HasPrefix(candidate, image+":") && selectedDigest == pin.digest {
+				image, digest, ok = candidate, selectedDigest, true
+			}
+		}
+	}
 	switch {
 	case !ok:
-		return false, fmt.Errorf("%s:%d pins %s, which is not a selected builder image", pin.file, pin.line, pin.reference)
+		return false, "", fmt.Errorf("%s:%d pins %s, which is not a selected builder image", pin.file, pin.line, pin.reference)
 	case pin.digest != digest:
-		return false, fmt.Errorf("%s:%d pins %s, want the selected digest %s", pin.file, pin.line, pin.reference, digest)
+		return false, "", fmt.Errorf("%s:%d pins %s, want the selected digest %s", pin.file, pin.line, pin.reference, digest)
 	}
-	return false, nil
+	return false, image, nil
 }
 
 func TestCheckBuilderPin(t *testing.T) {
-	selectedGo := selectedBuilderImages["golang:1.27.4"]
+	selectedGo := selectedBuilderImages["golang:1.27.5"]
 	other := "sha256:" + strings.Repeat("b", 64)
-	nightly := "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c"
+	kvm := "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
 	for _, tc := range []struct {
-		name, file, reference, wantErr string
-		excepted                       bool
+		name, file, reference, wantErr, image string
+		excepted                              bool
 	}{
-		{name: "selected", file: "inputs/x.yaml", reference: "golang:1.27.4@" + selectedGo},
-		{name: "selected tag with another digest", file: "inputs/x.yaml", reference: "golang:1.27.4@" + other, wantErr: "want the selected digest"},
+		{name: "selected", file: "inputs/x.yaml", reference: "golang:1.27.5@" + selectedGo, image: "golang:1.27.5"},
+		{name: "untagged selected digest", file: "inputs/x.yaml", reference: "golang@" + selectedGo, image: "golang:1.27.5"},
+		{name: "selected tag with another digest", file: "inputs/x.yaml", reference: "golang:1.27.5@" + other, wantErr: "want the selected digest"},
+		{name: "older tag with the selected digest", file: "inputs/x.yaml", reference: "golang:1.27.4@" + selectedGo, wantErr: "not a selected builder image"},
 		{name: "stale untagged buildkit", file: "inputs/x.yaml", reference: "moby/buildkit@" + other, wantErr: "not a selected builder image"},
 		{name: "unselected tag", file: "inputs/x.yaml", reference: "golang:_local@" + selectedGo, wantErr: "not a selected builder image"},
-		{name: "exception in its file", file: "inputs/environments/local-arm64-tcg.json", reference: nightly, excepted: true},
-		{name: "exception copied elsewhere", file: "scripts/demo-release-consumer.sh", reference: nightly, wantErr: "excepted only in"},
-		{name: "malformed digest", file: "inputs/x.yaml", reference: "golang:1.27.4@" + selectedGo + "a", wantErr: "not a sha256 digest"},
+		{name: "exception in its file", file: "inputs/environments/local-amd64-kvm.json", reference: kvm, excepted: true},
+		{name: "exception copied elsewhere", file: "scripts/demo-release-consumer.sh", reference: kvm, wantErr: "excepted only in"},
+		{name: "malformed digest", file: "inputs/x.yaml", reference: "golang:1.27.5@" + selectedGo + "a", wantErr: "not a sha256 digest"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			match := builderPinPattern.FindStringSubmatch(tc.reference)
@@ -222,10 +222,10 @@ func TestCheckBuilderPin(t *testing.T) {
 				t.Fatalf("%q does not match the pin pattern", tc.reference)
 			}
 			pin := newBuilderImagePin(tc.file, 1, match)
-			excepted, err := checkBuilderPin(pin)
+			excepted, image, err := checkBuilderPin(pin)
 			if tc.wantErr == "" {
-				if err != nil || excepted != tc.excepted {
-					t.Fatalf("checkBuilderPin(%s in %s) = %v, %v; want %v, nil", tc.reference, tc.file, excepted, err, tc.excepted)
+				if err != nil || excepted != tc.excepted || image != tc.image {
+					t.Fatalf("checkBuilderPin(%s in %s) = %v, %q, %v; want %v, %q, nil", tc.reference, tc.file, excepted, image, err, tc.excepted, tc.image)
 				}
 				return
 			}
