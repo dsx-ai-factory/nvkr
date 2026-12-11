@@ -254,9 +254,6 @@ jobs:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
       - name: Observe exact image manifests
         timeout-minutes: 3
-        env:
-          NVKR_TOOLCHAIN_READ_TOKEN: '${{ secrets.NVKR_REGISTRY_READ }}'
-          NVKR_TOOLCHAIN_READ_USER: '${{ vars.NVKR_REGISTRY_READ_USER }}'
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke-nightly/plan.json --runner arc-amd64-kvm
     permissions:
       actions: read
@@ -277,9 +274,6 @@ jobs:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
       - name: Observe exact image manifests
         timeout-minutes: 3
-        env:
-          NVKR_TOOLCHAIN_READ_TOKEN: '${{ secrets.NVKR_REGISTRY_READ }}'
-          NVKR_TOOLCHAIN_READ_USER: '${{ vars.NVKR_REGISTRY_READ_USER }}'
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke-nightly/plan.json --runner arc-arm64-kvm
     permissions:
       actions: read
@@ -299,9 +293,6 @@ jobs:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
       - name: Observe exact image manifests
         timeout-minutes: 3
-        env:
-          NVKR_TOOLCHAIN_READ_TOKEN: '${{ secrets.NVKR_REGISTRY_READ }}'
-          NVKR_TOOLCHAIN_READ_USER: '${{ vars.NVKR_REGISTRY_READ_USER }}'
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke-nightly/plan.json --runner ubuntu-24.04
     permissions:
       actions: read
@@ -321,9 +312,6 @@ jobs:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
       - name: Observe exact image manifests
         timeout-minutes: 3
-        env:
-          NVKR_TOOLCHAIN_READ_TOKEN: '${{ secrets.NVKR_REGISTRY_READ }}'
-          NVKR_TOOLCHAIN_READ_USER: '${{ vars.NVKR_REGISTRY_READ_USER }}'
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke-nightly/plan.json --runner ubuntu-24.04-arm
     permissions:
       actions: read
@@ -954,7 +942,8 @@ jobs:
         id: run-runtime
         timeout-minutes: 360
         run: ./nvkr-exec factory github run-runtime --plan .github/nvkr-run-nvke-nightly/plan.json --stage nvkr-runtime-linux-amd64
-      - name: collect node outputs part-2
+      - &operation-collect-node-outputs-part-2
+        name: collect node outputs part-2
         uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
         with:
           parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-2'] }}
@@ -977,6 +966,819 @@ jobs:
         with:
           parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-5'] }}
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-amd64-runtime)'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-fde-amd64:
+    name: 'Build and package producer evidence for nvke-node-fde-amd64'
+    runs-on: 'arc-amd64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942, nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b, nvkr-tool-syft-amd64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-amd64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - &prepare-stage-nvkr-exec-arc-amd64-kvm
+        name: Prepare NVKR runner and job parameters
+        id: nvkr-context
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/prepare-stage
+        with:
+          runner-artifact: 'nvkr-exec-arc-amd64-kvm'
+          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-fde-amd64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-amd64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - &operation-collect-node-outputs-part-6
+        name: collect node outputs part-6
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-6'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-7
+        name: collect node outputs part-7
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-7'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-8
+        name: collect node outputs part-8
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-8'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-9
+        name: collect node outputs part-9
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-9'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-10
+        name: collect node outputs part-10
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-10'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-11
+        name: collect node outputs part-11
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-11'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-12
+        name: collect node outputs part-12
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-12'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-13
+        name: collect node outputs part-13
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-13'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-14
+        name: collect node outputs part-14
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-14'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-15
+        name: collect node outputs part-15
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-15'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-16
+        name: collect node outputs part-16
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-16'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-17
+        name: collect node outputs part-17
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-17'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-18
+        name: collect node outputs part-18
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-18'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-19
+        name: collect node outputs part-19
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-19'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-20
+        name: collect node outputs part-20
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-20'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-21
+        name: collect node outputs part-21
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-21'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-22
+        name: collect node outputs part-22
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-22'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-23
+        name: collect node outputs part-23
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-23'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-24
+        name: collect node outputs part-24
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-24'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-25
+        name: collect node outputs part-25
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-25'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - &operation-collect-node-outputs-part-26
+        name: collect node outputs part-26
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
+        with:
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-26'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-arm64-runtime)'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-arm-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-fde-arm64:
+    name: 'Build and package producer evidence for nvke-node-fde-arm64'
+    runs-on: 'arc-arm64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991, nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a, nvkr-tool-syft-arm64-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-arm64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - &prepare-stage-nvkr-exec-arc-arm64-kvm
+        name: Prepare NVKR runner and job parameters
+        id: nvkr-context
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/prepare-stage
+        with:
+          runner-artifact: 'nvkr-exec-arc-arm64-kvm'
+          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-fde-arm64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-arm64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-ubuntu24-amd64-runtime)'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-fde-ubuntu24-amd64:
+    name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
+    runs-on: 'arc-amd64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c, nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7, nvkr-tool-syft-amd64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-amd64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-ubuntu24-amd64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-ubuntu24-arm64-runtime)'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-arm-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-fde-ubuntu24-arm64:
+    name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
+    runs-on: 'arc-arm64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435, nvkr-process-nvke-node-fde-ubuntu24-arm64-9bc7d927f771, nvkr-tool-syft-arm64-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-arm64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-ubuntu24-arm64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-amd64-runtime)'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-image-amd64:
+    name: 'Build and package producer evidence for nvke-node-image-amd64'
+    runs-on: 'arc-amd64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6, nvkr-process-nvke-node-image-amd64-fetch-3fd22856f227, nvkr-tool-syft-amd64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-amd64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-image-amd64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-amd64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-arm64-runtime)'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-arm-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-image-arm64:
+    name: 'Build and package producer evidence for nvke-node-image-arm64'
+    runs-on: 'arc-arm64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca, nvkr-process-nvke-node-image-arm64-fetch-c36e91a7bdec, nvkr-tool-syft-arm64-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-arm64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-image-arm64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-arm64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-ubuntu24-amd64-runtime)'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-image-ubuntu24-amd64:
+    name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
+    runs-on: 'arc-amd64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221, nvkr-process-nvke-node-image-ubuntu24-amd-d56791e19392, nvkr-tool-syft-amd64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-amd64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-ubuntu24-amd64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
+    permissions:
+      actions: read
+      contents: read
+  nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417:
+    name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-ubuntu24-arm64-runtime)'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 60
+    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-arm-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-disk-nvke-node-image-ubuntu24-arm64:
+    name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
+    runs-on: 'arc-arm64-kvm'
+    timeout-minutes: 1345
+    needs: [nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417, nvkr-process-nvke-node-image-ubuntu24-arm-a39156ac9355, nvkr-tool-syft-arm64-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-arc'
+    steps:
+      - *check-native-linux-arm64
+      - name: Check runner KVM access before transfer
+        timeout-minutes: 1
+        run: |-
+          set -eu
+          runner_fault() {
+            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
+            exit 29
+          }
+          kvm_access() {
+            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
+          }
+          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
+            runner_fault 'missing non-symlink /dev/kvm character device'
+          fi
+          if ! kvm_access 2>/dev/null; then
+            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
+            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
+              runner_fault 'unable to prepare /dev/kvm access'
+            fi
+          fi
+          if ! kvm_access; then
+            id >&2 || true
+            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
+            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
+          fi
+          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *operation-prepare-inputs-part-1
+      - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
+        id: run-disk
+        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-ubuntu24-arm64
+      - name: Upload failed Packer diagnostics
+        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
+        with:
+          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
+          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
+          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
+        timeout-minutes: 5
+      - *operation-collect-node-outputs-part-2
+      - *operation-collect-node-outputs-part-3
+      - *operation-collect-node-outputs-part-4
+      - *operation-collect-node-outputs-part-5
+      - *operation-collect-node-outputs-part-6
+      - *operation-collect-node-outputs-part-7
+      - *operation-collect-node-outputs-part-8
+      - *operation-collect-node-outputs-part-9
+      - *operation-collect-node-outputs-part-10
+      - *operation-collect-node-outputs-part-11
+      - *operation-collect-node-outputs-part-12
+      - *operation-collect-node-outputs-part-13
+      - *operation-collect-node-outputs-part-14
+      - *operation-collect-node-outputs-part-15
+      - *operation-collect-node-outputs-part-16
+      - *operation-collect-node-outputs-part-17
+      - *operation-collect-node-outputs-part-18
+      - *operation-collect-node-outputs-part-19
+      - *operation-collect-node-outputs-part-20
+      - *operation-collect-node-outputs-part-21
+      - *operation-collect-node-outputs-part-22
+      - *operation-collect-node-outputs-part-23
+      - *operation-collect-node-outputs-part-24
+      - *operation-collect-node-outputs-part-25
+      - *operation-collect-node-outputs-part-26
     permissions:
       actions: read
       contents: read
@@ -1254,1037 +2056,146 @@ jobs:
     permissions:
       actions: read
       contents: read
-  nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f:
+  nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b:
     name: 'Fetch pinned sources for nvke-node-fde-amd64'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 360
+    timeout-minutes: 240
     needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-amd64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
-      - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-fde-amd64:
-    name: 'Build and package producer evidence for nvke-node-fde-amd64'
-    runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-amd64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - &prepare-stage-nvkr-exec-arc-amd64-kvm
-        name: Prepare NVKR runner and job parameters
-        id: nvkr-context
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/prepare-stage
-        with:
-          runner-artifact: 'nvkr-exec-arc-amd64-kvm'
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-      - *operation-prepare-inputs-part-1
-      - &operation-prepare-images-part-2
-        name: prepare images part-2
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/prepare-images
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-2'] }}
-      - name: 'Build and package producer evidence for nvke-node-fde-amd64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-amd64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - &operation-collect-node-outputs-part-6
-        name: collect node outputs part-6
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-6'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-7
-        name: collect node outputs part-7
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-7'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-8
-        name: collect node outputs part-8
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-8'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-9
-        name: collect node outputs part-9
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-9'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-10
-        name: collect node outputs part-10
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-10'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-11
-        name: collect node outputs part-11
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-11'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-12
-        name: collect node outputs part-12
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-12'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-13
-        name: collect node outputs part-13
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-13'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-14
-        name: collect node outputs part-14
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-14'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-15
-        name: collect node outputs part-15
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-15'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-16
-        name: collect node outputs part-16
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-16'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-17
-        name: collect node outputs part-17
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-17'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - &operation-collect-node-outputs-part-18
-        name: collect node outputs part-18
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/collect-node-outputs
-        with:
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-18'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-  nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275:
-    name: 'Fetch pinned sources for nvke-node-fde-amd64 (part 2)'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 180
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-  nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1:
+  nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a:
     name: 'Fetch pinned sources for nvke-node-fde-arm64'
     runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f]
+    timeout-minutes: 240
+    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-arm64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
-      - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-fde-arm64:
-    name: 'Build and package producer evidence for nvke-node-fde-arm64'
-    runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-arm64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - &prepare-stage-nvkr-exec-arc-arm64-kvm
-        name: Prepare NVKR runner and job parameters
-        id: nvkr-context
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/prepare-stage
-        with:
-          runner-artifact: 'nvkr-exec-arc-arm64-kvm'
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-fde-arm64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-arm64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717:
-    name: 'Fetch pinned sources for nvke-node-fde-arm64 (part 2)'
-    runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 180
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-arm64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-  nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9:
+  nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7:
     name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f]
+    timeout-minutes: 300
+    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-amd64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
       - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-fde-ubuntu24-amd64:
-    name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
-    runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad, nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-amd64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-ubuntu24-amd64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad:
-    name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-amd64 (part 2)'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 240
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-      - *operation-execute-node-part-4
-  nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607:
+  nvkr-process-nvke-node-fde-ubuntu24-arm64-9bc7d927f771:
     name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1]
+    timeout-minutes: 300
+    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a, nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-arm64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
       - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-fde-ubuntu24-arm64:
-    name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
-    runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-arm64-6ab8368dcebd, nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-arm64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-fde-ubuntu24-arm64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-fde-ubuntu24-arm64-6ab8368dcebd:
-    name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-arm64 (part 2)'
-    runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 240
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-arm64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-      - *operation-execute-node-part-4
-  nvkr-process-nvke-node-image-amd64-fetch-57283c953423:
+  nvkr-process-nvke-node-image-amd64-fetch-3fd22856f227:
     name: 'Fetch pinned sources for nvke-node-image-amd64'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f]
+    timeout-minutes: 240
+    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-amd64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
-      - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-image-amd64:
-    name: 'Build and package producer evidence for nvke-node-image-amd64'
-    runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-image-amd64-fetch-57283c953423, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-amd64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-image-amd64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-amd64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45:
-    name: 'Fetch pinned sources for nvke-node-image-amd64 (part 2)'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 180
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-  nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc:
+  nvkr-process-nvke-node-image-arm64-fetch-c36e91a7bdec:
     name: 'Fetch pinned sources for nvke-node-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1]
+    timeout-minutes: 240
+    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-arm64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
-      - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-image-arm64:
-    name: 'Build and package producer evidence for nvke-node-image-arm64'
-    runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5, nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-arm64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-image-arm64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-arm64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5:
-    name: 'Fetch pinned sources for nvke-node-image-arm64 (part 2)'
-    runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 180
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-arm64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-  nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002:
+  nvkr-process-nvke-node-image-ubuntu24-amd-d56791e19392:
     name: 'Fetch pinned sources for nvke-node-image-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9]
+    timeout-minutes: 300
+    needs: [nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-amd64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
       - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-image-ubuntu24-amd64:
-    name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
-    runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb, nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-amd64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-ubuntu24-amd64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb:
-    name: 'Fetch pinned sources for nvke-node-image-ubuntu24-amd64 (part 2)'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 240
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-      - *operation-execute-node-part-4
-  nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3:
+  nvkr-process-nvke-node-image-ubuntu24-arm-a39156ac9355:
     name: 'Fetch pinned sources for nvke-node-image-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607]
+    timeout-minutes: 300
+    needs: [nvkr-process-nvke-node-fde-ubuntu24-arm64-9bc7d927f771]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - *check-native-linux-arm64
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+      - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
       - *operation-execute-node-part-5
-      - *operation-execute-node-part-6
-  nvkr-disk-nvke-node-image-ubuntu24-arm64:
-    name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
-    runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
-    needs: [nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3, nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-arc'
     permissions:
       actions: read
       contents: read
-    steps:
-      - *check-native-linux-arm64
-      - name: Check runner KVM access before transfer
-        timeout-minutes: 1
-        run: |-
-          set -eu
-          runner_fault() {
-            printf 'NVKR-E-ENGINE-CAPABILITY: runner-capability fault on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$1" >&2
-            exit 29
-          }
-          kvm_access() {
-            /usr/bin/timeout --kill-after=5s 5s /bin/sh -c 'exec 3<>/dev/kvm && exec 3>&-'
-          }
-          if [ -L /dev/kvm ] || [ ! -c /dev/kvm ]; then
-            runner_fault 'missing non-symlink /dev/kvm character device'
-          fi
-          if ! kvm_access 2>/dev/null; then
-            printf 'Preparing /dev/kvm access on the operator-trusted ARC runner\n'
-            if ! /usr/bin/timeout --kill-after=5s 15s /usr/bin/sudo -n -- /usr/bin/chmod 0666 /dev/kvm; then
-              runner_fault 'unable to prepare /dev/kvm access'
-            fi
-          fi
-          if ! kvm_access; then
-            id >&2 || true
-            stat -c 'uid=%u gid=%g mode=%a' /dev/kvm >&2 || true
-            runner_fault 'cannot open /dev/kvm read/write or access check timed out'
-          fi
-          printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
-      - *operation-prepare-inputs-part-1
-      - *operation-prepare-images-part-2
-      - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
-        id: run-disk
-        run: ./nvkr-exec factory github run-disk --plan .github/nvkr-run-nvke-nightly/plan.json --output nvke-node-image-ubuntu24-arm64
-      - name: Upload failed Packer diagnostics
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/upload-carrier
-        with:
-          with-path: '${{ steps.run-disk.outputs.packer_diagnostics }}'
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['transfer-1'] }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-        if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
-        timeout-minutes: 5
-      - *operation-collect-node-outputs-part-3
-      - *operation-collect-node-outputs-part-4
-      - *operation-collect-node-outputs-part-5
-      - *operation-collect-node-outputs-part-6
-      - *operation-collect-node-outputs-part-7
-      - *operation-collect-node-outputs-part-8
-      - *operation-collect-node-outputs-part-9
-      - *operation-collect-node-outputs-part-10
-      - *operation-collect-node-outputs-part-11
-      - *operation-collect-node-outputs-part-12
-      - *operation-collect-node-outputs-part-13
-      - *operation-collect-node-outputs-part-14
-      - *operation-collect-node-outputs-part-15
-      - *operation-collect-node-outputs-part-16
-      - *operation-collect-node-outputs-part-17
-      - *operation-collect-node-outputs-part-18
-  nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909:
-    name: 'Fetch pinned sources for nvke-node-image-ubuntu24-arm64 (part 2)'
-    runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 240
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - *check-native-linux-arm64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
-      - name: execute node part-1
-        uses: ./.github/nvkr-run-nvke-nightly/actions/shared/execute-node
-        with:
-          nvkr-toolchain-read-token: ${{ secrets.NVKR_REGISTRY_READ }}
-          nvkr-toolchain-read-user: ${{ vars.NVKR_REGISTRY_READ_USER }}
-          parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-      - *operation-execute-node-part-2
-      - *operation-execute-node-part-3
-      - *operation-execute-node-part-4
   nvkr-process-nvkectl-linux-arm64-fetch-nv-2a335eb44985:
     name: 'Build and prepare nvkectl-linux-arm64'
     runs-on: 'ubuntu-24.04-arm'
@@ -2921,6 +2832,16 @@ jobs:
     permissions:
       actions: read
       contents: read
+  nvkr-tool-syft-amd64:
+    name: 'Acquire pinned syft-amd64'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-node
+    permissions:
+      actions: read
+      contents: read
   nvkr-process-attest-sboms-output-nvke-nod-d860882864cf:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-amd64'
     runs-on: 'ubuntu-24.04'
@@ -2964,49 +2885,11 @@ jobs:
           parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-4'] }}
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-  nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c:
-    name: 'Attest, publish, sign and verify output-nvke-node-fde-arm64'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-tool-cosign-module-tags]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-release'
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - *operation-execute-node-part-1
-      - *operation-execute-publication-part-2
-      - *operation-execute-registry-part-3
-      - *operation-execute-registry-part-4
   nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
     needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    environment: 'nvkr-release'
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
-      - *operation-execute-node-part-1
-      - *operation-execute-publication-part-2
-      - *operation-execute-registry-part-3
-      - *operation-execute-registry-part-4
-  nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380:
-    name: 'Attest, publish, sign and verify output-nvke-node-fde-ubuntu24-arm64'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3040,11 +2923,11 @@ jobs:
       - *operation-execute-publication-part-2
       - *operation-execute-registry-part-3
       - *operation-execute-registry-part-4
-  nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080:
-    name: 'Attest, publish, sign and verify output-nvke-node-image-arm64'
+  nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d:
+    name: 'Attest, publish, sign and verify output-nvke-node-image-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-arm64, nvkr-tool-cosign-module-tags]
+    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3059,11 +2942,59 @@ jobs:
       - *operation-execute-publication-part-2
       - *operation-execute-registry-part-3
       - *operation-execute-registry-part-4
-  nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d:
-    name: 'Attest, publish, sign and verify output-nvke-node-image-ubuntu24-amd64'
+  nvkr-tool-syft-arm64-linux-arm64:
+    name: 'Acquire pinned syft-arm64/linux/arm64'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 60
+    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    steps: *steps-ubuntu-24-04-arm-node
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c:
+    name: 'Attest, publish, sign and verify output-nvke-node-fde-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
+    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380:
+    name: 'Attest, publish, sign and verify output-nvke-node-fde-ubuntu24-arm64'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: 'nvkr-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080:
+    name: 'Attest, publish, sign and verify output-nvke-node-image-arm64'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-disk-nvke-node-image-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4519,7 +4450,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-00'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-nvke-gb200-ubuntu-train-ae5a6b7e9d75, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1, nvkr-process-nvke-node-fde-ubuntu24-arm64-6ab8368dcebd, nvkr-process-spiffe-csi-image-linux-amd64-5589a07f5777, nvkr-process-spire-oidc-image-linux-amd64-c02891b30af8, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, preflight-images-arc-amd64-kvm]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-nvke-gb200-ubuntu-train-ae5a6b7e9d75, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-spiffe-csi-image-linux-amd64-5589a07f5777, nvkr-process-spire-oidc-image-linux-amd64-c02891b30af8, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, preflight-images-arc-amd64-kvm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4532,7 +4463,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-capnico-chart-fetch-capnico-chart, nvkr-disk-nvke-node-fde-amd64, nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e, nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275, nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
+    needs: [nvkr-capnico-chart-fetch-capnico-chart, nvkr-disk-nvke-node-fde-amd64, nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e, nvkr-process-nvke-node-image-ubuntu24-arm-a39156ac9355, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4558,7 +4489,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-03'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-controller-imag-8be13631085c, nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-syft-module-tags-linux-arm64, preflight-images-ubuntu-24-04]
+    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-controller-imag-8be13631085c, nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-syft-amd64, nvkr-tool-syft-module-tags-linux-arm64, preflight-images-ubuntu-24-04]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4571,7 +4502,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-04'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef, nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-nico-core-image-linux-arm64-c72a220a6135, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607, nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5, nvkr-process-operator-tools-linux-arm64-p-951bb0e12424, nvkr-process-operator-tools-pull-helm-ope-a5bc189b41b6, nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
+    needs: [nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef, nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-nico-core-image-linux-arm64-c72a220a6135, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607, nvkr-process-operator-tools-linux-arm64-p-951bb0e12424, nvkr-process-operator-tools-pull-helm-ope-a5bc189b41b6, nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4597,7 +4528,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-06'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-capnico-controller-linux-arm-ae87ca23780c, nvkr-process-controller-profiles-linux-ar-337ab3a17e54, nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
+    needs: [nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c, nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-capnico-controller-linux-arm-ae87ca23780c, nvkr-process-controller-profiles-linux-ar-337ab3a17e54, nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-process-nvke-node-fde-ubuntu24-arm64-9bc7d927f771, nvkr-process-nvke-node-image-arm64-fetch-c36e91a7bdec, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4610,7 +4541,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-07'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0, nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607, nvkr-process-package-local-path-provision-bba011a459b5, nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-runtime-linux-amd64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0, nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a, nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7, nvkr-process-package-local-path-provision-bba011a459b5, nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-runtime-linux-amd64]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4623,7 +4554,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-08'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-capi-con-210011b0b1fe, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-capnico-controller-linux-amd-2a462bdf52a9, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0, nvkr-process-package-release-publish-rele-e70edb401cae, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-postgresql-image-linux-amd64-c181bfd29e2a, nvkr-process-spire-controller-manager-ima-f96752d22e48, nvkr-process-spire-test-busybox-image-lin-3af53bc445ef, nvkr-process-spire-test-busybox-image-lin-e47f636a6849, nvkr-process-spire-test-step-image-linux-0431143b8fae]
+    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942, nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca, nvkr-process-attest-sboms-output-capi-con-210011b0b1fe, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-capnico-controller-linux-amd-2a462bdf52a9, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0, nvkr-process-package-release-publish-rele-e70edb401cae, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-postgresql-image-linux-amd64-c181bfd29e2a, nvkr-process-spire-controller-manager-ima-f96752d22e48, nvkr-process-spire-test-busybox-image-lin-3af53bc445ef, nvkr-process-spire-test-busybox-image-lin-e47f636a6849, nvkr-process-spire-test-step-image-linux-0431143b8fae]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4636,7 +4567,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-09'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, nvkr-disk-nvke-node-image-arm64, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
+    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, nvkr-disk-nvke-node-image-arm64, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nvke-node-image-ubuntu24-amd-d56791e19392, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4649,7 +4580,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0a'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-capi-kub-826c7355df5a, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-capi-kubeadm-bootstrap-image-8aa2795ece39, nvkr-process-local-path-provisioner-arm64-2d1824d3a217, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-postgresql-image-linux-arm64-2ffee9858b11, nvkr-process-spire-bash-image-linux-amd64-e0c29c1dae47, nvkr-process-spire-server-image-linux-arm-1205db8bb12d, nvkr-process-spire-tpm-server-image-linux-83c8aa777a2d, nvkr-process-spire-tpm-server-image-linux-d89b893da8f0]
+    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991, nvkr-process-attest-sboms-output-capi-kub-826c7355df5a, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-capi-kubeadm-bootstrap-image-8aa2795ece39, nvkr-process-local-path-provisioner-arm64-2d1824d3a217, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-postgresql-image-linux-arm64-2ffee9858b11, nvkr-process-spire-bash-image-linux-amd64-e0c29c1dae47, nvkr-process-spire-server-image-linux-arm-1205db8bb12d, nvkr-process-spire-tpm-server-image-linux-83c8aa777a2d, nvkr-process-spire-tpm-server-image-linux-d89b893da8f0]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4662,7 +4593,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0b'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-process-attest-sboms-output-aicr-inv-a373c6e21c34, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9, nvkr-process-nvke-node-image-amd64-fetch-57283c953423, nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
+    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-process-attest-sboms-output-aicr-inv-a373c6e21c34, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4675,7 +4606,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0c'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-cert-manager-cainjector-imag-11301e7eda33, nvkr-process-controller-profiles-linux-am-0594064517bf, nvkr-process-csi-node-driver-registrar-im-a713af2c1e08, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-spire-agent-image-linux-amd6-90b0cb57b57a, nvkr-tool-cosign-module-tags, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04-arm]
+    needs: [nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-cert-manager-cainjector-imag-11301e7eda33, nvkr-process-controller-profiles-linux-am-0594064517bf, nvkr-process-csi-node-driver-registrar-im-a713af2c1e08, nvkr-process-nvke-node-image-amd64-fetch-3fd22856f227, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-spire-agent-image-linux-amd6-90b0cb57b57a, nvkr-tool-cosign-module-tags, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4688,7 +4619,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0d'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-module-tags]
+    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6, nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221, nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-arm64-linux-arm64, nvkr-tool-syft-module-tags]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4701,7 +4632,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0e'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc, nvkr-process-cert-manager-startupapicheck-d35440cd8768, nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717, nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002, nvkr-process-nvkectl-linux-arm64-fetch-nv-2a335eb44985, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-process-temporal-server-image-linux-30be41db4d4b]
+    needs: [nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc, nvkr-process-cert-manager-startupapicheck-d35440cd8768, nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b, nvkr-process-nvkectl-linux-arm64-fetch-nv-2a335eb44985, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-process-temporal-server-image-linux-30be41db4d4b]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4714,7 +4645,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0f'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-sign-output-local-path-provi-4812b64bcec3, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4, nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8]
+    needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435, nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-sign-output-local-path-provi-4812b64bcec3, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4, nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -4815,7 +4746,7 @@ jobs:
             status=Failed
           elif [ "$skipped" -gt 0 ] || [ "${NVKR_FINALIZE_OUTCOME:-}" = skipped ]; then
             status='Incomplete (skipped)'
-          elif [ "$total" -eq 216 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
+          elif [ "$total" -eq 218 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
             status=Completed
           fi
           {

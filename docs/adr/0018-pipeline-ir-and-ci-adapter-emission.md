@@ -122,7 +122,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
@@ -705,9 +705,9 @@ cgroups and the provider's nesting policy. A mounted privileged Docker socket re
 Missing prerequisites fail capability admission. Arbitrary self-hosted labels are not admitted by the native disk route.
 
 The pipeline-attested `githubARC: native-kvm-v1` Environment policy admits only native Linux AMD64 and ARM64
-direct-Packer QCOW2 outputs with required KVM. Plain outputs retain their strict or build-provenance evidence
-selection. ADR-10's explicit public-bootstrap LUKS2 outputs require `diskEvidence: build-provenance-v1` for
-publication; secret-valued FDE, encrypted inspection and qualified execution fail admission before work.
+direct-Packer QCOW2 outputs with required KVM. Plain and ADR-10's explicit public-bootstrap LUKS2 outputs
+admit `guest-inventory-v1` and the `build-provenance-v1` fallback for publication. Secret-valued FDE,
+out-of-band encrypted inspection and qualified execution fail admission before work.
 Their execution classes select exactly
 `arc-amd64-kvm` and `arc-arm64-kvm`. This is an explicit operator-trusted runner/daemon boundary: it does not
 claim an authenticated provider allocation, subordinate identity, independent sandbox attestation or qualification.
@@ -732,8 +732,10 @@ job bound covers transfer, recovery and exact-byte observation; it does not rebu
 If the catalog selects a private pin set, existing catalog-source credentials remain scoped to the
 final catalog-recompilation step; they are not passed to recovery or disk execution.
 The pool's configured scratch capacity is not a provider reservation or an observed finalizer capacity proof.
-Private native toolchain preparation reads only the Environment-declared private roots with its
-independently declared reader; its temporary read-only credential remains outside producer execution. This mode does not use publication configuration
+Maintained disk jobs build and load their selected Packer runtime in the same Run. Any separately selected
+private execution image is pulled by image preparation, which reads only the Environment-declared private
+roots with the independently declared reader. Its temporary read-only credential remains outside producer
+execution. This build-only diagnostic mode does not use publication configuration
 as a surrogate for build credentials. Real native FDE execution is acceptance evidence recorded separately.
 
 The operator must provision ephemeral single-job runners and restrict pool access to reviewed workflows and
@@ -747,9 +749,9 @@ Production `nvkr-arc`/`nvkr-release` and development `nvkr-dev-arc`/`nvkr-dev-re
 and the corresponding signing identity must admit each selected ref.
 It permits no arbitrary setup, injected environment, job container or services.
 Docker is the initial admitted runtime. For publication workflows, bootstrap, source fetch, release metadata publication,
-attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, inspection
+attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, guest inventory
 and packaging operations into one bounded helper invocation against the complete Plan. The original producer
-session and held disk survive through packaging; strict mode additionally requires reconciliation. The raw disk has no independent
+session and held disk survive through packaging; guest inventory retains the same attempt's pinned scanner report. The raw disk has no independent
 carrier; its standard OCI wrapper carries its exact bytes. All component evidence and producer-result slots
 remain required. Only fixed source-fetch steps receive private-source credentials. ARC producer commands
 receive no source token, registry credential or OIDC signing token. After packaging, one fixed stage step
@@ -768,7 +770,7 @@ Environment `toolchainAccess` declares transport access separately from publicat
 `privateRoots` and `publicRoots` contain explicit registry/repository paths, with no overlap or trailing
 slash; at most 128 roots are admitted. Each root matches its repository and path-component descendants.
 Every digest-pinned execution image selected by a GitHub Plan, including producer and vendor images,
-utility operations, strict disk inspection, startup containers and services, must match exactly one class.
+utility operations, startup containers and services, must match exactly one class.
 The owning inventory derives consumers from producer IR and utility instructions before renderer job
 grouping. Local image IDs and native bundle digests are separate sources, never registry references.
 Standalone CLI diagnostics classify their selected registry image through the same classifier and require
@@ -788,8 +790,8 @@ reference, comparing names case-insensitively; it does not establish the grants 
 development mode and build-only mode grant no image access. Private toolchains use a separate preparation
 step with `contents: read` and no workflow package scope. Only preparation and the manifest preflight below receive the declared secret and
 account variable; foreign owners and lookalike paths outside the declared roots receive no reader.
-Maintained Environments declare `ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains` and the independent
-`NVKR_REGISTRY_READ` / `NVKR_REGISTRY_READ_USER` references. Adding an output namespace requires no
+Maintained disk Environments build their native Packer runtime in the job and no longer declare the
+private native-toolchain root or its reader credentials. Adding an output namespace requires no
 code allowlist or security-test enrollment. The access declaration changes Environment/Plan identity,
 not logical Build identity; existing GitHub Environments, including ordinary hosted configurations, must
 declare their complete selected image roots before regeneration. Private startup containers/services and
@@ -808,11 +810,13 @@ defaults are admitted only with the absent image role. The helper admits the com
 native platform and disk host requirements before pulling; it uses a private temporary Docker
 configuration and deletes it on success or failure before source or producer execution.
 One pipeline-owned image admission path accepts an already-local exact repository subject and checks
-its platform and local config ID. The config ID and registry manifest digest remain distinct. Only an
+its platform and local image ID. Docker's classic store uses the config digest as
+that ID; its containerd store uses the manifest digest. Config and manifest remain
+distinct identities. Only an
 explicit anonymous route can pull after a failed local lookup, within a ten-minute admission bound.
 Private and measured-local consumers never pull: an unavailable private image requires a new invocation
 of the separately credential-bearing preparation step. Present mismatched or ambiguous metadata fails
-without retry. A process-local prepared-image receipt binds subject, platform, config ID and observed
+without retry. A process-local prepared-image receipt binds subject, platform, local image ID and observed
 runtime identity; it grants neither qualification nor provider authority. Factory utility and ordinary
 producer launches reauthenticate locally through this owner and use `--pull=never`. Held source and
 qualified observers retain their held executable/daemon authentication while using the same image
@@ -825,7 +829,7 @@ gets its own probe job, including native ARC placements under their protected En
 jobs require successful preflight; completion-scheduled verification also retains explicit preflight
 success predicates through dependency reduction and reusable worker projection. Probe jobs load the
 delivered final Plan, never a separately authored image list. The current selection covers projected
-execution images and strict disk inspectors; the complete cross-owner image-use inventory remains a
+registry-backed execution images; in-Run images are admitted from their live producer instead. The complete cross-owner image-use inventory remains a
 separate capability. Explicitly public job/service startup images may be probed; private startup
 images have no admitted provider startup credential route and fail before bundle output.
 
@@ -875,21 +879,23 @@ not a retained capability or execution authorization.
 Before toolchain preparation or producer work the helper binds the native host and observes cgroup-capped
 CPU/memory, held-workspace capacity and KVM through the existing single-use VM admission. It repeats admission
 inside the producer deadline, uses the same guarded Docker device projection, and closes/joins all held owners.
-Published native Packer pins remain required. The strict disk-evidence mode additionally requires the full
-inspector image and measured executable pins. Explicit candidate `diskEvidence: build-provenance-v1` omits inspector
-preparation and execution; it authenticates live producer/material evidence under ADR-13/20 instead.
-This is the NVKE and M3 MVP producer-provenance scope; full inspection and material reconciliation remain
-deferred hardening (ADR-13 §6).
+The group builds the native Packer runtime through rootless BuildKit and loads the computed image into
+the job daemon under its original producer owner. `guest-inventory-v1` collects pinned offline Syft
+inventory in the plain or FDE guest before shutdown and binds it to the final QCOW2. The fallback
+`build-provenance-v1` authenticates live producer/material evidence without inventory. The strict
+out-of-band inspector and its diagnostic transport are retired (ADR-13 §6).
+Local execution also retains each disk's validated runtime image binding in its completed factory
+Run record, keyed by the exact output name. Diagnostic boot smoke checks that binding against the
+Plan's runtime producer and native platform, then checks the recorded Docker local image digest,
+which must equal the authenticated config or manifest digest. This readback
+cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
 root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
-share the helper deadline; the hour is not a separate allowance for each operation. Strict inspection additionally
-reuses the selected profile's per-member plus acquisition join budget. Beyond the helper deadline, the job
+share the helper deadline; the hour is not a separate allowance for each operation. Beyond the helper deadline, the job
 reserves fifteen minutes shared across provider pre-steps and successful carrier packing/uploads, and five
-minutes each for cleanup and failed Packer diagnostic upload. Strict inspection reserves another five minutes
-for its independently bounded, always-run diagnostic upload; build-provenance mode does not charge that absent
-upload. Each producer is
+minutes each for cleanup and failed Packer diagnostic upload. Each producer is
 independently bounded; earlier caller deadlines still win. GitHub permits at most six hours for an explicit
 [step timeout](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepstimeout-minutes),
 including on self-hosted runners. The disk step emits that timeout only when its full helper deadline plus
@@ -906,15 +912,14 @@ sealing emits no route. Diagnostic transport grants no artifact, receipt or rele
 Current availability is not a capacity reservation. The local runtime observations
 remain unqualified descriptions; the complete hosted finalizer, signing and consumer checks own the production claim.
 
-Native preparation is a separate read-only-permission workflow that builds both images and records exact local
-image/tool measurements on matching native hosts. Measurements do not supply publication approval or registry
-pins. Toolchain publication gates and full generated NVKE operational acceptance remain unresolved until separately
-recorded; the generation contract must not fill those inputs with placeholders.
+The generated disk job owns native runtime production and consumption on matching native hosts.
+Runtime observation records exact archive, manifest and config identities; it makes no byte-reproducibility
+claim. Full generated NVKE operational acceptance must be recorded separately for both architectures.
 
 Held Linux Podman execution uses a package-owned, initially empty `XDG_CONFIG_HOME`, removed by the same
 runtime owner on close. It does not inherit caller Podman configuration or ambient storage-driver overrides;
 this is configuration isolation, not a new user-namespace or provider boundary. An explicit typed
-`podmanStorageDriver` is supported by the held inspector and Environment-bound direct-Packer admission,
+`podmanStorageDriver` is supported by Environment-bound direct-Packer admission,
 where command arguments and observed driver must agree. Complete-Plan local, GitHub and execute-node
 adapters reject nonempty overrides before work because other runner, utility and producer routes do not
 yet project that setting. Empty preserves the runtime's existing store selection.
@@ -1849,20 +1854,9 @@ authenticated Run or Release verdict. Missing or unwritable summary files cannot
 loss, force cancellation or a pending deployment environment may prevent the final summary from running;
 two summaries are a ceiling, not an availability guarantee.
 
-Strict native disk inspection retains the sanitized bounded progress log in one atomically published, no-replace regular file beneath
-the original held workspace. The helper drains progress into a package-owned memory collector and writes to
-caller log sinks only after the owned operation stops. The generated one-day, always-run diagnostic upload
-has a five-minute timeout and is optional and failure-tolerant; only its exact output-bound descriptor may tolerate a missing file. Required
-evidence and payload uploads remain mandatory. Retention failure is reported with a bounded, quoted cause and cannot replace the inspection verdict.
-Temporary siblings are not upload targets; publication happens only after complete writing and file sync.
-An existing destination is rejected, not overwritten or authenticated as this attempt's log; operators must
-retain the ephemeral, single-job workspace policy. Failure snapshots are folded in job logs with the same
-truncation marker as retained files, and logs show the last accepted inspection phase. Successful operations
-do not dump the snapshot. Graceful-timeout retention does not promise recovery after runner loss or `SIGKILL`. The explicit NVKE
-build-provenance mode emits neither inspection work nor its diagnostic upload. Changing the helper requires
-rebuilding and repinning its complete inspection image before claiming hosted operation.
-Retention uses a separate ten-second cleanup context with cancellation checks between filesystem operations;
-an already-entered regular-file syscall cannot be interrupted, so this is not a hard filesystem deadline.
+The retired out-of-band disk inspection mode and its diagnostic upload are absent. Guest inventory is
+collected during Packer provisioning and retained through the existing bounded producer output path.
+Neither diagnostic logs nor a successful provisioner independently authenticate the final filesystem.
 
 The compiler creates a private release preparation, a production SBOM-attestation operation, and a
 publish/sign/verify route. The attestation operation binds and verifies each CycloneDX document before final

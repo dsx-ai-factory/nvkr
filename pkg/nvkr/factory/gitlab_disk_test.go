@@ -37,7 +37,6 @@ func gitlabDiskPlan(t *testing.T, platform string, kvm bool, change func(*author
 	env.Signing, env.Publication = nil, nil
 	env.DiskEvidence = ""
 	env.DiskEvidenceOverrides = nil
-	env.DiskInspectionProfiles = nil
 	for i := range env.ExecutionClasses {
 		env.ExecutionClasses[i].RunsOn = ""
 		if !kvm {
@@ -898,9 +897,6 @@ func TestGitLabDiskBuildOnlyGates(t *testing.T) {
 		func(p *Plan) { p.Qualification = TierPipelineAttested },
 		func(p *Plan) { p.Environment.DiskEvidence = "build-provenance-v1" },
 		func(p *Plan) { p.Environment.DiskEvidenceOverrides = map[string]string{"image": ""} },
-		func(p *Plan) {
-			p.Environment.DiskInspectionProfiles = map[string]authored.DiskInspectionProfile{"linux/amd64": {}}
-		},
 	} {
 		copy := *plan
 		copy.Environment = plan.Environment.Clone()
