@@ -36,7 +36,7 @@ func TestAdmissionRevalidatesPrivacyAndNeverUsesStaleSuccess(t *testing.T) {
 		etag   string
 		held   string
 		body   string
-		fail   bool
+		fail   error
 		cancel bool
 		code   e.Code
 	}{
@@ -52,8 +52,9 @@ func TestAdmissionRevalidatesPrivacyAndNeverUsesStaleSuccess(t *testing.T) {
 		{name: "rate limited", status: 429, code: e.CodeUnavailable},
 		{name: "malformed replacement", status: 200, etag: `"bad-v2"`, body: `{`, code: e.CodeTrustPolicyMissing},
 		{name: "contradictory validator", status: 304, etag: `"different"`, code: e.CodeTrustPolicyMissing},
-		{name: "transport failure", fail: true, code: e.CodeFetchFailed},
-		{name: "canceled request", fail: true, cancel: true, code: e.CodeTimeout},
+		{name: "transport failure", fail: io.ErrUnexpectedEOF, code: e.CodeUnavailable},
+		{name: "request timeout", fail: context.DeadlineExceeded, code: e.CodeTimeout},
+		{name: "canceled request", fail: io.ErrUnexpectedEOF, cancel: true, code: e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -86,8 +87,8 @@ func TestAdmissionRevalidatesPrivacyAndNeverUsesStaleSuccess(t *testing.T) {
 				if tc.cancel {
 					cancel()
 				}
-				if tc.fail {
-					return nil, context.DeadlineExceeded
+				if tc.fail != nil {
+					return nil, tc.fail
 				}
 				return admissionResponseFor(r, tc.status, tc.etag, tc.body), nil
 			})

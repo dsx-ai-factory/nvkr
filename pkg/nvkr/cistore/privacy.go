@@ -81,11 +81,52 @@ func (b *backend) source(ctx context.Context, repository string, opts Options) (
 	return record, nil
 }
 
-// Transfer packages must have no reported repository association even while the
-// source repository is private. Independent publication enforces the same boundary.
+// Default transfer packages must have no reported repository association even
+// while the source is private. The explicit job-token profile requires linkage.
 // Neither check proves independent grants; operators retain that ACL obligation.
 func (b *backend) checkPrivacy(ctx context.Context, request Request, source repositoryRecord, opts Options) (bool, error) {
+	if opts.PlatformTokenCarrier {
+		return b.checkPlatformTokenCarrier(ctx, request, opts)
+	}
 	return b.checkPackagePrivacy(ctx, strings.ToLower(strings.Split(request.Repository, "/")[1])+"/ci-artifacts", source, opts, true)
+}
+
+// Reauthenticate source privacy at every carrier boundary, including the final
+// pre-write check. A prior source record is not authority for current visibility.
+func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request, opts Options) (bool, error) {
+	source, err := b.source(ctx, request.Repository, opts)
+	if err != nil {
+		if ctx.Err() != nil || e.Retryable(err) {
+			return false, err
+		}
+		return false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token carrier source metadata is unavailable")
+	}
+	if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
+		return false, e.New(e.CodeTrustPolicyMissing, "platform-token carrier requires a private/internal source repository")
+	}
+	packageName := strings.ToLower(strings.Split(request.Repository, "/")[1]) + "/ci-artifacts"
+	record, exists, err := b.lookupPackage(ctx, packageName, source, opts)
+	if err != nil {
+		if ctx.Err() != nil || e.Retryable(err) {
+			return false, err
+		}
+		return false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token carrier package metadata is unavailable")
+	}
+	if !exists {
+		return false, e.New(e.CodeTrustPolicyMissing, "platform-token carrier must be created and linked by its operator before transfer")
+	}
+	linked, matches := linkedPackageRepository(record, source)
+	if !privateVisibility(record.Visibility) || !matches ||
+		linked.Private == nil || !*linked.Private || !privateRepositoryVisibility(linked.Visibility) {
+		return false, e.New(e.CodeTrustPolicyMissing, "platform-token carrier requires the exact private/internal package linked to its private/internal source repository")
+	}
+	return true, nil
+}
+
+func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+	var linked repositoryRecord
+	err := json.Unmarshal(record.Repository, &linked)
+	return linked, err == nil && linked.ID == source.ID && linked.FullName == source.FullName
 }
 
 func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) (bool, error) {
@@ -244,7 +285,7 @@ func (b *backend) get(ctx context.Context, endpoint, token string, result any) (
 	const bodyLimit = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(response.Body, bodyLimit+1))
 	if err != nil {
-		return 0, safeIOError(ctx, e.CodeFetchFailed, "reading CI storage admission response")
+		return 0, safeIOError(ctx, admissionFailureCode(err), "reading CI storage admission response")
 	}
 	if len(raw) > bodyLimit || canonical.ValidateJSONDocument(raw) != nil || json.Unmarshal(raw, result) != nil {
 		return 0, e.New(e.CodeTrustPolicyMissing, "CI storage admission response is malformed or oversized")

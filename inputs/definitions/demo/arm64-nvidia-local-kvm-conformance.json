@@ -190,7 +190,7 @@
         "base": "../../catalogs/nvke"
       },
       "components": [
-        "nktp-chart-native-site"
+        "nktp-chart-ngc-native-site"
       ],
       "format": "helm-oci",
       "name": "nktp",

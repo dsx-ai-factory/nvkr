@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -528,4 +529,21 @@ func gitlabAliasExpansionFixture() string {
 		raw.WriteString("  " + string(key) + ": &" + string(key) + " [*" + string(key-1) + ", *" + string(key-1) + "]\n")
 	}
 	return raw.String()
+}
+
+func TestGitLabBridgeLongReferenceAliases(t *testing.T) {
+	raw := []byte(gitlabTestBridgeRoot + "job:\n  script:\n    - &ref !reference [.safe, " + strings.Repeat("MixedCase", 1<<15) + "]\n" + strings.Repeat("    - *ref\n", 256))
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := admitGitLabBridgeRoot(raw)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Includes YAML decoding, source tracking and alias admission. Repeated
+	// folding alone would allocate over 64 MiB for this bounded input.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 32<<20 {
+		t.Fatalf("alias admission allocated %d bytes for %d input bytes", allocated, len(raw))
+	}
 }

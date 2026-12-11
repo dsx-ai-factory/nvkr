@@ -92,7 +92,7 @@ func TestDiagnosticDockerfileMatchesSourceLock(t *testing.T) {
 		"sha256sum /usr/bin/virt-inspector /usr/bin/qemu-img /usr/bin/guestfish /usr/bin/dpkg-deb /usr/local/bin/syft",
 		"USER 65534:65534",
 		"ARG UBUNTU_SNAPSHOT",
-		`nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT}"`,
+		`nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "${TARGETARCH}" noble "${UBUNTU_SNAPSHOT:-}"`,
 		"nvkr_ubuntu_apt update --error-on=any",
 		"amd64) qemu_package=qemu-system-x86 ;;",
 		"arm64) qemu_package=qemu-system-arm ;;",
