@@ -662,6 +662,11 @@ limited selected-artifact receipts after original authentication and cleanup. Ge
 both phases as separate provider jobs that Run finalization requires; production rendering and external
 provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
 
+Host-native local execution narrows work under the full Plan's identity and required outputs.
+[ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+owns selection, admission and acceptance limits; [ADR-17 §6](adr/0017-cli-sdk-foundation-and-package-topology.md#6-one-run-is-one-immutable-attempt)
+owns the successful `partial` record, which grants no complete-Run authority.
+
 Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped
 `pipeline-attested` consumers for `authenticity` and `artifact-publication` are implemented. Authenticity

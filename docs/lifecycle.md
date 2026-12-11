@@ -203,6 +203,69 @@ location as `package:` separately from the Artifact's transport reference, which
 stays empty. The local archive remains unqualified and supplies no installation,
 signing or publication proof. Dry-runs retain no package and print no package path.
 
+### Run this host's native operations
+
+On Linux amd64 or arm64, use `--native-only` to check the operations your host can execute from a
+multi-platform Definition. Keep both platforms in the Definition and use the same local-compatible Environment
+when comparing with `run plan`. NVKR validates the full Plan and preserves its digest and required outputs;
+only execution is narrowed. Cross-target producers are selected by their execution platform, not their output platform.
+
+If the hosted Environment selects `githubCarrier: platform-token-v1`, use a local Environment without
+`githubCarrier` for the comparison, preview and local `--native-only` execution.
+That local Environment has a different identity, so its Plan digest differs from the hosted Plan's.
+
+From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection first:
+
+```sh
+nvkr run local --definition definition.yaml --environment environment.yaml \
+  --attempt native-preview --native-only --dry-run --ui=plain
+```
+
+The preview lists every operation as run or skipped, with its class and reason. Native operations have the
+host's execution platform or require none. Foreign operations name their required platform; blocked operations
+name a skipped dependency. Publication operations are always skipped. Dry-run creates no attempt and leaves
+the descriptive status `pending`; it proves neither runtime availability nor successful production.
+
+Configure the Environment's `utilityContainers` map for every output platform and its default
+`utilityPlatform`. Each value is a digest-pinned utility image; the default entry must match `utilityContainer`.
+This keeps observation, SBOM and output packaging on their output's platform. With only one utility platform,
+another host may build bytes but skip the operations needed to observe that output. The preview makes this
+visible. See the [utility-platform contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
+
+After reviewing the preview, execute with a fresh attempt name and the ordinary local prerequisites:
+
+```sh
+nvkr run local --definition definition.yaml --environment environment.yaml \
+  --attempt native-build-001 --native-only --ui=plain
+```
+
+The command returns 0 when the selected work, recording and cleanup succeed. The Run is `partial` on the
+`unqualified-local-execution` lane, even if all named outputs were observed. Its summary gives the host
+platform, counts of native, foreign, blocked and publication operations, and outputs not produced. The record
+retains the full expected output set and skipped operations sorted by ID. Add `--format json` for the descriptive
+`nativeSelection` metadata alongside the usual status and output membership.
+
+A missing aggregate child blocks the index and any package that needs it. Successful child builds alone do
+not produce the declared index. `--native-only` keeps each producer's declared toolchain or Run-built runtime
+on its declared platform and introduces neither runtime substitution nor emulation. A foreign Run-built
+runtime and its consumers are skipped. With an explicit Environment, skipped runtimes do not impose host or
+Docker requirements on the selected work.
+
+Without `--environment`, the built-in Environment uses Docker and checks every runtime's format and consumers
+before selecting native work. Host compatibility is checked after selection. Full Definition validation applies
+with either Environment; native selection cannot bypass it.
+
+`--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
+producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected
+operation failure still fails the Run. A retained partial Run has no content subject and cannot pass release,
+qualification or validation paths that require `complete`. Separate hosts' partial Runs cannot be joined or
+resumed. Use a hosted Run to build and assemble the full platform set. Older NVKR binaries reject the new
+`partial` status. Without the flag, execution and completion rules are unchanged; Linux foreign-platform
+refusals now suggest `--native-only`.
+
+The [native selection contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+states the contract-test coverage and remaining external acceptance work.
+
 ### Choose local Run presentation
 
 `run local --ui=auto` selects a terminal dashboard only with interactive standard
@@ -243,7 +306,7 @@ Cancellation waits for owned work to stop. Esc otherwise navigates. The dashboar
 has no force-exit or implicit deployment cleanup action. A successful or failed
 command restores the terminal and returns to the shell with its original owning
 outcome; a reporting failure can separately
-fail the command. A complete retained Run with incomplete cleanup keeps its
+fail the command. A complete or partial retained Run with incomplete cleanup keeps its
 observed outputs while returning the coded failure.
 
 While the dashboard is open, a shared memory buffer retains the last 128 KiB of
@@ -262,6 +325,12 @@ notices go to stderr. Do not combine the old and new selectors.
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
 membership, status, lane, code, exit status and record/cleanup availability.
+Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
+also include the selected platform, native operation count and sorted skipped operations with their classes
+and reasons.
+A failed Run retains the selection only when NVKR reads the selection from the completed native execution
+and successfully records the failed Run. The JSON result omits the selection when a selected operation fails
+or the failed Run cannot be recorded.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
 receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.

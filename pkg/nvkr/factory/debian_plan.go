@@ -22,15 +22,29 @@ func rejectUnjoinedDebianPlan(plan *Plan, adapter string) error {
 }
 
 func admitLocalDebianHost(plan *Plan, options LocalRunOptions) error {
+	producers := artifactProducers(plan.Graph.Artifacts)
+	outputProducers := make(map[string]string, len(plan.LifecycleOutputs))
+	for _, output := range plan.LifecycleOutputs {
+		outputProducers[output.Name] = producers[output.ArtifactID]
+	}
 	for _, output := range plan.Definition.Outputs {
 		if output.Format != authored.OutputDebianPackage {
 			continue
+		}
+		if options.nativeSelection != nil {
+			producer := outputProducers[output.Name]
+			if producer == "" {
+				return e.New(e.CodePipelineDrift, "Debian output %q has no lifecycle producer", output.Name)
+			}
+			if !options.nativeSelection.includes(producer) {
+				continue
+			}
 		}
 		if options.DryRun {
 			continue
 		}
 		if runtime.GOOS != "linux" || output.Platform != "linux/"+runtime.GOARCH {
-			return e.New(e.CodeEngineCapability, "raw Debian execution requires its native Linux host")
+			return e.New(e.CodeEngineCapability, "raw Debian output %q requires native host %s%s", output.Name, output.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil

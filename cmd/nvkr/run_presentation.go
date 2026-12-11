@@ -19,6 +19,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/urfave/cli/v2"
@@ -99,6 +100,9 @@ func runLocalCommand(c *cli.Context, execute localLifecycleExecutor) error {
 // failure. Plain and JSON modes keep their existing stream routing, and reporting
 // failures preserve the owning code and any retained complete Run.
 func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor, services runPresentationServices) error {
+	if err := factory.AdmitLocalSelection(factory.LocalRunOptions{NativeOnly: c.Bool("native-only"), DryRun: c.Bool("dry-run"), Publish: c.Bool("publish")}); err != nil {
+		return err
+	}
 	view, err := selectRunPresentationWithEligibility(c, !c.Bool("dry-run"), services.eligible)
 	if err != nil {
 		return err
@@ -161,11 +165,16 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		// Raw bytes remain in bounded private memory, outside safe snapshots.
 		// Failure reporting waits until the presenter restores and joins work.
 		stdout, stderr = &diagnostics, &diagnostics
+		if c.Bool("native-only") && c.Bool("dry-run") {
+			// Keep the dry-run's complete operation/reason
+			// listing visible before entering the static alternate-screen view.
+			stdout = commandOutput(c)
+		}
 	}
 	var result *lifecycle.Run
 	work := func(ctx context.Context) error {
 		var workErr error
-		result, workErr = execute(ctx, prepared, lifecycle.LocalOptions{AttemptsRoot: c.String("attempts-root"), RunnerSource: c.String("runner-source"), Jobs: c.Int("jobs"), Runtime: c.String("runtime"), Go: c.String("go"), Publish: c.Bool("publish"), DryRun: c.Bool("dry-run"), Verbose: c.Bool("verbose"), Stdout: stdout, Stderr: stderr, Activity: activity, Progress: monitor})
+		result, workErr = execute(ctx, prepared, lifecycle.LocalOptions{AttemptsRoot: c.String("attempts-root"), RunnerSource: c.String("runner-source"), Jobs: c.Int("jobs"), Runtime: c.String("runtime"), Go: c.String("go"), Publish: c.Bool("publish"), DryRun: c.Bool("dry-run"), NativeOnly: c.Bool("native-only"), Verbose: c.Bool("verbose"), Stdout: stdout, Stderr: stderr, Activity: activity, Progress: monitor})
 		if result == nil && workErr == nil {
 			workErr = e.New(e.CodeInternal, "local execution returned no Run result")
 		}
@@ -187,12 +196,13 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		workErr = work(c.Context)
 	}
 	err = preserveRunError(workErr, presentationErr)
+	retained := result != nil && (result.Status == lifecycle.RunComplete || result.Status == lifecycle.RunPartial)
 	if view.json {
-		return preserveRunError(err, writeLocalRunJSON(commandOutput(c), prepared, result, err, c.Bool("dry-run"), result != nil && result.Status == lifecycle.RunComplete && workErr != nil))
+		return preserveRunError(err, writeLocalRunJSON(commandOutput(c), prepared, result, err, c.Bool("dry-run"), retained && workErr != nil))
 	}
-	if view.tui && err != nil && (result == nil || result.Status != lifecycle.RunComplete) {
+	if view.tui && err != nil && !retained {
 		err = preserveRunError(err, printSafeLocalFailure(c, prepared, result, err))
-	} else if result != nil && (workErr == nil || result.Status == lifecycle.RunComplete) {
+	} else if result != nil && (workErr == nil || retained) {
 		err = preserveRunError(err, printLocalRunResult(c, result))
 	}
 	if view.tui {
@@ -295,6 +305,22 @@ func printLocalRunResult(c *cli.Context, result *lifecycle.Run) error {
 	workspace := filepath.Join(c.String("attempts-root"), c.String("attempt"))
 	var out strings.Builder
 	fmt.Fprintf(&out, "\nattempt: %s\nrun: %s\nlane: %s\nstatus: %s\nobserved outputs: %d\n", result.Attempt, result.PlanDigest, result.Lane, result.Status, len(result.Observed))
+	if selection := result.NativeSelection; selection != nil {
+		counts := make(map[factory.NativeOperationClass]int)
+		for _, operation := range selection.Skipped {
+			counts[operation.Class]++
+		}
+		fmt.Fprintf(&out, "native platform: %s\noperations: %d native, %d foreign, %d blocked, %d publication\n", selection.Platform, selection.Native, counts[factory.OperationForeign], counts[factory.OperationBlocked], counts[factory.OperationPublication])
+		observed := make(map[string]bool, len(result.Observed))
+		for _, output := range result.Observed {
+			observed[output.Name] = true
+		}
+		for _, output := range result.Expected {
+			if !c.Bool("dry-run") && !observed[output.Name] {
+				fmt.Fprintf(&out, "not produced: %s\n", output.Name)
+			}
+		}
+	}
 	if !c.Bool("dry-run") {
 		fmt.Fprintf(&out, "record: %s\n", filepath.Join(workspace, "lifecycle.json"))
 		for _, observed := range result.Observed {

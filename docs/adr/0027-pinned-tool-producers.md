@@ -297,7 +297,7 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` on Linux | Supported once implemented; `static-unqualified` |
+| `run local` on Linux | Supported once implemented; `static-unqualified`. `--native-only` admits only selected native producers under the full Plan and records `partial` (ADR-17 §6, ADR-18 §8). A foreign Run-built runtime and its consumers are skipped; no runtime substitution or emulation is admitted. |
 | `run local` on another host | `engine-capability`; held executable capabilities are Linux-only |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing |
 | Native ARC disk route | Pinned tools cannot execute in an ARC group (`engine-capability`). A separate generic native Run-built runtime group may coexist with unrelated ARC disk jobs in the same Plan. |
