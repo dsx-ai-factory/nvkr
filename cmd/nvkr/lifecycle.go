@@ -129,7 +129,7 @@ func cmdRun() *cli.Command {
 type localLifecycleExecutor func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error)
 
 func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
-	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (proposed; maintainer review pending)"})
+	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (unsigned; ADR-20 publication remains proposed)"})
 	command := &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
 		cmdRunFinalizeGitLab(),
 		{Name: "finalize", Hidden: true, Usage: "finalize one generated hosted Run from restored carriers", Flags: append(lifecycleInputFlags(),
