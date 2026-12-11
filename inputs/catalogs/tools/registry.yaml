@@ -440,7 +440,7 @@ components:
     source: vmnet-helper
 imports:
 - path: ../shared/installer-tools.yaml
-  sha256: f3f1a51924e6fabeee85673700b49bec540fc838496ca088a1a43d581a91637b
+  sha256: 62e07d0b4ed07563096ad05e5353cdef9f5c67f4ef8933d494842fa8bdff6098
   sources:
     clusterctl-installer-hosted: clusterctl
     kind-installer-hosted: kind
@@ -487,7 +487,7 @@ sources:
     constraint: 4.2.4
     repo: https://github.com/helm/helm
     toolchainImagesByArch:
-      arm64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+      arm64: docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
     vendorCommand:
     - bash
     - -euc
@@ -557,7 +557,7 @@ sources:
   nerdctl-site:
     constraint: 2.4.1
     repo: https://github.com/containerd/nerdctl
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - -euc
@@ -572,7 +572,7 @@ sources:
   nvke-cli:
     constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - -euc
@@ -588,13 +588,13 @@ sources:
   nvke-deploy:
     constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   nvke-nicosim:
     constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      amd64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
-      arm64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      arm64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - -euc
@@ -611,7 +611,7 @@ sources:
     constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
+      arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
     vendorCommand:
     - bash
     - -euc

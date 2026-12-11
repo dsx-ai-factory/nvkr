@@ -144,7 +144,7 @@ func completeLocalMockDisk(ctx context.Context, plan *Plan, node Node, workspace
 	}
 	switch role {
 	case "evidence":
-		if err := CompleteHostedDiskPublication(ctx, relocated, expected, owner, nil); err != nil {
+		if err := CompleteHostedDiskPublication(ctx, relocated, expected, owner); err != nil {
 			return err
 		}
 		// The local scheduler records both operations itself as each finishes.

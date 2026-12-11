@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:1047a972023d6a6de865ff4076e508596e9d528ec7fc1d1fd3989b84f78870f0",
+  "buildDigest": "sha256:bc8aef8af5eb38e840dfd44db05ce863f85e97b415245214537feeadf68b6db9",
   "components": [
     "nvkectl-module-tags"
   ],
@@ -69,25 +69,25 @@
         "id": "build-nvkectl-module-tags",
         "kind": "build",
         "needs": [
-          "fetch-source-2b945e3def40f032af27ec2959ce0e7d9f12dc3ec9b97446c6f0c430cd738fbf"
+          "fetch-source-4bdc4005588b7032d3352dd2a721dadce7dbdd9f132c98d1afef1c07f9442c9c"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/amd64",
         "sourceCommit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
-        "sourceDest": "source-2b945e3def40f032af27ec2959ce0e7d9f12dc3ec9b97446c6f0c430cd738fbf",
+        "sourceDest": "source-4bdc4005588b7032d3352dd2a721dadce7dbdd9f132c98d1afef1c07f9442c9c",
         "sourceReadOnly": true,
         "sourceTreeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
-        "toolchain": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-        "vendorSpecDigest": "sha256:3775774a95e0cf8103b179515cc23c8c121047e80e19eb8d67483933a9dbb281",
+        "toolchain": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+        "vendorSpecDigest": "sha256:6b33ccde6096a9feb41bab8899e7e311a719537eb9ebc3ecf8acba173620ef38",
         "version": "0.25.0-rc.4",
         "workdir": "/src",
         "writeDir": "cli/bin"
       },
       {
         "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
-        "dest": "source-2b945e3def40f032af27ec2959ce0e7d9f12dc3ec9b97446c6f0c430cd738fbf",
-        "id": "fetch-source-2b945e3def40f032af27ec2959ce0e7d9f12dc3ec9b97446c6f0c430cd738fbf",
+        "dest": "source-4bdc4005588b7032d3352dd2a721dadce7dbdd9f132c98d1afef1c07f9442c9c",
+        "id": "fetch-source-4bdc4005588b7032d3352dd2a721dadce7dbdd9f132c98d1afef1c07f9442c9c",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
@@ -99,8 +99,8 @@
             "file": ".github/nvkr-plan-store/scripts/nvke/vendor@093f880cf15a.sh"
           }
         ],
-        "vendorImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-        "vendorSpecDigest": "sha256:3775774a95e0cf8103b179515cc23c8c121047e80e19eb8d67483933a9dbb281"
+        "vendorImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+        "vendorSpecDigest": "sha256:6b33ccde6096a9feb41bab8899e7e311a719537eb9ebc3ecf8acba173620ef38"
       },
       {
         "id": "verify",
@@ -137,7 +137,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1796738096,
       "tag": "v0.25.0-rc.4",
-      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+      "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
       "treeHash": "0257fa8a1663cf7c76bc5ae47578b43a80591645",
       "vendorCommand": [
         "bash",

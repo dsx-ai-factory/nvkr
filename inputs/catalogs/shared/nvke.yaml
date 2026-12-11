@@ -8,7 +8,7 @@ sources:
   nvke-cli:
     repo: https://github.com/dsx-ai-factory/nvke
     constraint: v0.25.0-rc.4
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - "-euc"
@@ -26,7 +26,7 @@ sources:
   nvke-cli-local-site-arm64:
     repo: https://github.com/dsx-ai-factory/nvke.git
     constraint: v0.25.0-rc.4
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - "-euc"
@@ -64,7 +64,7 @@ components:
     - sh
     - "-ec"
     - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
-      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
       --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --opt "build-arg:GIT_VERSION=$GIT_VERSION"
       --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
   nvkectl:

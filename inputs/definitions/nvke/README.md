@@ -134,7 +134,7 @@ selects their outputs.
 | CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.25.0-rc.4 source pin |
 | Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.4` installs; no output selects it |
 | Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
-| Node images | `../../catalogs/node-images`, `../../catalogs/node-images/variants/native-toolchains.yaml` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
+| Node images | `../../catalogs/node-images` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
 | Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
 | CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.3.0 source commit |
 | Default StorageClass (services family only) | `../../catalogs/local-path-provisioner` | Source-packaged `local-path-provisioner` chart from Rancher `v0.0.37`, one chart per native architecture with its acquired provisioner and BusyBox helper images bound by digest |
@@ -293,7 +293,7 @@ These updated inputs do not establish a new build, source-review acceptance or r
 The pinned commit's source-owned direct-Packer contract receives `capture_apt_acquisitions=true` and exports
 `non-fde/apt-acquisitions.tar` or `fde/apt-acquisitions.tar`, which each producer declares through `packer.acquisitionArchive`.
 The source's composition command receives the required explicit native `--architecture` argument.
-The selected material projection binds `image-inputs` as `archive` and `installer-iso` as `disk-image`
+The selected material projection binds `image-inputs` as `archive`, `installer-iso` as `disk-image`, and `guest-syft` as `executable`
 under `nvke.nvidia.com/os-image-materials/v1`; every selected material and disk target retains its own architecture.
 
 This composite remains a candidate; its selection does not complete product acceptance. The production target Environment reuses
@@ -302,62 +302,35 @@ the separately authored `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix. The
 admits only `main`; the temporary branch-test exception has been removed after the
 cancelled attempt. Candidate execution is not organizational publication acceptance. Native disk
 execution classes select the two ARC KVM pools under `githubARC: native-kvm-v1`. They describe requested
-capacity, not observed allocation. `../../catalogs/node-images/variants/native-toolchains.yaml` substitutes the exact published native
-Packer pin for the nine plain-image AMD64 producers plus the FDE root, retaining the separate BuildKit pin.
-The OS catalog directly retains its published ARM64 Docker Packer pin.
-The two inspector profiles use measured executable hashes and published native image manifests.
-Their bounded budgets cover up to an 8 GiB subject and 16 GiB filesystem: 28 GiB inspection memory,
-224 GiB private scratch and a ten-minute deadline. Execution classes request 36 GiB memory to
-include the held subject snapshot. These are admission budgets, not measured full-NVKE usage.
-The inspector and Packer source locks retain their outstanding organizational approval gates;
-the [candidate exception and publication evidence](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-native-arc.md)
-records the narrower authorization and exact registry read-back.
-The retained measurements came from developer-host preparation and publication. A hosted toolchain build,
-its matching measurements and provenance, and completed organizational clearance are not recorded here;
-native preparation commands alone do not supply that evidence.
-The candidate exception's organizational acceptance owner and expiry are not recorded. Leaving that exception
-requires recorded license/security clearance and the hosted closure/measurement/provenance evidence; a
-developer-host image push does not supply those approvals.
+capacity, not observed allocation. Each disk job builds the selected Packer runtime
+from the repository Dockerfile with rootless BuildKit, loads it into the job's
+Docker daemon, and admits the computed image identity. Runtime archives and use
+records remain bound to the original Run. No separately published Packer or
+inspector image, private toolchain root, or reader credential is required.
 The candidate Environment selects Docker through the existing typed runtime controls;
 it declares no storage-driver field or ambient runtime-variable workaround. Storage behavior
 is admitted and observed by the existing runtime owner. The historical explicit-VFS probe
 is diagnostic evidence, not this Environment's configuration or production approval.
-Runner labels do not supply runtime-capacity or full-inspector profile authority.
-The maintained development, production and nightly Environments retain
-`diskEvidence: build-provenance-v1`. Package mode is implemented, but their currently
-pinned appliances embed helpers that discard the observed distro/vendor. Activation
-requires authorized publication of refreshed AMD64/ARM64 appliances and measured
-pins in all three Environments. Only then select the policy below and regenerate:
+Runner labels do not establish observed runtime capacity.
+The maintained development, production and nightly Environments select:
 
 ```yaml
-diskEvidence: installed-packages-v1
-diskEvidenceOverrides:
-  nvke-node-fde-amd64: build-provenance-v1
-  nvke-node-fde-arm64: build-provenance-v1
-  nvke-node-fde-ubuntu24-amd64: build-provenance-v1
-  nvke-node-fde-ubuntu24-arm64: build-provenance-v1
+diskEvidence: guest-inventory-v1
 ```
 
-Package evidence carries observed Debian names, versions, architectures, vendor and
-purls bound to the final QCOW2 digest; missing vendor fails closed. Every held disk
-and its material producers remain authenticated. FDE evidence reports inspection as `not-performed`: no
-authenticated pre-encryption inventory handoff exists. Full disk inspection and
-material reconciliation remain separate hardening
-([ADR-13](../../../docs/adr/0013-supply-chain-evidence.md#6-pipeline-sbom-and-acquisition-scope)).
-The product acceptance floor remains AMD64; this candidate retains the separately selected ARM64
-extension, and all eight disk outputs remain mandatory for completion of this Definition.
-Omitting producer `diskEvidence` still selects the strict contract. A complete producer-provenance
-composite candidate requires publication, signatures and consumer verification for every selected output.
-The [failed delivery attempt](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-m2-release-carrier-transport.md)
-records the earlier aggregate transport failure; the per-output route below avoids aggregate payload downloads.
-Per-output storage peaks still require measured admission.
-The signed disk mode is descriptive. `VerificationPolicy.minimumDiskEvidence` defaults to `build-provenance-v1`
-for pipeline-attested verification. Explicit `packages` accepts package-only or strict
-evidence and rejects producer-only FDE members; `strict` accepts only reconciled
-evidence. Qualified policy defaults to strict and rejects weaker minima. The selected minimum is
-policy-digest-bound. The historical validation run below predates these consumer-policy and timeout changes
-and does not validate this updated head, current main execution, strict inspection or independent full-payload
-consumer acceptance.
+Pinned offline Syft runs as the last Packer provisioner, including for FDE. The
+CycloneDX report is downloaded to the host and removed with the scanner from the
+guest before shutdown. Publication binds that report to the final QCOW2 digest.
+This is a producer-guest inventory before shutdown, not an independent inspection
+of the final filesystem or a bootability claim. Empty producer mode retains the
+`build-provenance-v1` fallback. The former strict and installed-package modes are retired.
+
+The product acceptance floor remains AMD64; this candidate retains ARM64 and all
+eight disk outputs remain mandatory. `VerificationPolicy.minimumDiskEvidence`
+defaults to `build-provenance-v1`; `guest-inventory-v1` rejects fallback evidence.
+The selected minimum is policy-digest-bound. Qualified disk publication remains
+unavailable. Historical runs below do not validate this runtime or evidence change;
+the [live evidence reference](../../../docs/nvke-os-live-inspection.md#validation-boundary) describes validation limits.
 
 The [customer choices guide](../../../docs/nvke-customer-choices.md) explains supplier replacement through
 the existing catalog interfaces and the precise scope of its graph tests. The
@@ -365,12 +338,8 @@ the existing catalog interfaces and the precise scope of its graph tests. The
 failed candidate's storage exhaustion and why correcting carrier selection alone does not complete delivery.
 
 The [toolchain preparation guide](../../../toolchains/nvkr-packer/README.md)
-lists repository-owned native preparation and measurement commands, their current
-toolchain license/security gates, and the missing production inputs. The inspector's source
-README gives separate AMD64 and ARM64 assembly commands. The generated workflow uses isolated
-read-only image preparation with `NVKR_REGISTRY_READ` and `NVKR_REGISTRY_READ_USER`; provision access
-independently of the repository token, as described in the
-[production credential setup](../../../docs/generate-pipeline.md). Maintained manual dispatch and
+lists repository-owned source locks, in-Run runtime admission and local diagnostic
+preparation. Maintained manual dispatch and
 production signing admit only `main`. The October 7 branch attempt at `562a609` used a temporary exact
 `codex/nvke-native-arc-foundation` authored exception; it was cancelled after GitHub environment
 protection rejected that branch before attestation, disk execution and finalization steps ran
@@ -389,8 +358,9 @@ The direct-Packer contract opts into APT capture and declares the matching plain
 source-owned material projection. Capture byte correspondence alone does not authenticate repository
 origin or establish a complete installed-software inventory.
 
-The maintained Environment retains producer-only evidence pending the appliance
-refresh and activation described above. The composite authenticates each held
+The maintained Environment selects `guest-inventory-v1`: the pinned offline scanner
+collects inventory before guest shutdown, bound to the final qcow2 digest. This remains
+producer evidence; hosted acceptance is pending for both architectures. The composite authenticates each held
 disk and its live producer/material subjects, signing the actual per-output scope.
 Deep content inspection and reconciliation remain separate from package inventory.
 A successful composite pipeline still
@@ -402,8 +372,8 @@ cannot substitute for those gates or establish qualified reproduction.
 `nvke-node-fde-amd64` and `nvke-node-fde-arm64` select the pinned source's
 `nvke-node-fde.qemu.nvke-fde` target and `fde/nvke-node.qcow2` output. They reuse each architecture's existing
 material producers and native toolchain. Each explicitly declares the public bootstrap `luks_passphrase: changeit`;
-no private passphrase or new secret channel is admitted. Build-provenance publication binds `luks2` through
-the wrapper and signed release metadata. Strict FDE inspection/publication and qualified reproduction remain
+no private passphrase or new secret channel is admitted. Guest-inventory publication binds `luks2` through
+the wrapper and signed release metadata. Independent post-build FDE inspection and qualified reproduction remain
 unsupported. The [historical source audit](../diagnostics/fde-audit.md) records the prior pin's shared-key
 limitations; it is not an audit of the beta update. These diagnostic images make no deployed confidentiality
 claim, even after TPM enrollment. `swtpm` is not required for the bake.
@@ -413,9 +383,9 @@ The Disks Ubuntu 24 family's `nvke-node-image-ubuntu24-<arch>` and `nvke-node-fd
 installers, the agent, DOCA OVS and the four disk producers with their 24.04 declarations; the targets,
 passphrase, evidence mode and every other material producer are unchanged. The
 [Ubuntu 24 inputs](../diagnostics/ubuntu24/README.md) record the agent's libc contract and installer pins.
-The composite Environment keeps the native ARC route, execution classes and inspection
-profiles; all Ubuntu 24 disks retain `build-provenance-v1` pending the same appliance
-refresh.
+The composite Environment keeps the native ARC route and execution classes;
+all Ubuntu 24 disks select `guest-inventory-v1`, including FDE. Native Run evidence
+must identify the exact outputs and commit; contract tests do not establish hosted acceptance.
 
 The [recorded AMD64 diagnostic Run](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035)
 completed a standalone FDE bake and raw artifact retention. It did not exercise FDE publication, an ARM64
@@ -427,18 +397,11 @@ FDE bake, or the maintained release composite. Those operational acceptance chec
 budgets, not observed allocation or general runner-capacity guarantees. Docker uses the typed runtime
 and producer-declared build-network controls; no ambient storage-driver workaround is selected.
 
-`../../catalogs/node-images` directly retains the historical published ARM64 Docker Packer candidate.
-`../../catalogs/node-images/variants/native-toolchains.yaml` substitutes the measured published AMD64 Packer pin for its nine NVKE
-source-map consumers and the FDE root, preserving OVN's separate BuildKit pin. These historical images do not establish
-reproduction of the current Dockerfile or bootstrap compiler. Internal Packer/inspector images were
-published under the user's scoped candidate exception. Their source locks retain unresolved general
-license/security approval gates; the exception does not mark those reviews complete. See
-[Packer preparation and selection](../../../toolchains/nvkr-packer/README.md#native-preparation-and-catalog-selection)
-and [inspector measurement](../../../toolchains/nvkr-disk-inspect/README.md#local-measurement-not-publication-admission).
-
-Strict profiles contain actual native image/executable pins and conservative bounds: up to an 8 GiB
-subject, 16 GiB filesystem, 28 GiB inspection memory, 224 GiB private scratch and a ten-minute deadline.
-These retained profiles do not demonstrate a successful full NVKE inspection or measured peak usage.
+The node-image catalog selects an in-Run Packer runtime for each native disk job.
+The runtime Build identity binds its source inputs; observed archive and image
+identities bind execution. [Packer preparation and selection](../../../toolchains/nvkr-packer/README.md#native-preparation-and-catalog-selection)
+describes the separate local diagnostic path. No current inspector profile or
+published Packer pin is selected.
 
 Publication uses the separate `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix and
 `publication.mode: per-output-v1`. Each output is packaged, published, signed and verified independently.
@@ -446,10 +409,8 @@ Assembly authenticates same-Plan, same-workflow metadata and evidence; it does n
 The release remains one signed entry point. Retry assembly may retain earlier attempt identities. Successful independent retry qualification remains unproved.
 
 Source retrieval and pinned-source revalidation read the public NVKE and OVN repositories anonymously;
-native build jobs receive verified source bytes. Internal toolchain preparation uses separate ephemeral read-only package access, removed
-before producer execution. Grant the dedicated reader account only its required package roles and retire
-source-repository Actions access after migrating and validating the new workflow, as described in the
-[production credential setup](../../../docs/generate-pipeline.md). Restrict `nvkr-arc`, `nvkr-release`
+native build jobs receive verified source bytes. Runtime preparation uses public
+pinned inputs. Restrict `nvkr-arc`, `nvkr-release`
 and the signing identity to the selected refs. Maintained production inputs
 admit `main` only and contain no validation-branch dispatch exception. Ephemeral runner isolation and
 provider access restrictions remain operator obligations.

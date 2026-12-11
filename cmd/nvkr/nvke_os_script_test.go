@@ -11,21 +11,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-func TestOSPlanQueriesSelectDiskAndEmitLoadableOverlay(t *testing.T) {
+func TestOSPlanQueriesSelectDisk(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS wrapper requires jq")
 	}
@@ -41,8 +37,6 @@ func TestOSPlanQueriesSelectDiskAndEmitLoadableOverlay(t *testing.T) {
 				t.Fatal(err)
 			}
 			build := plan.Builds[0]
-			baseline := build.CatalogSnapshot.Components[root].ToolchainImages[arch]
-			var components []string
 			var disk ir.Node
 			for _, node := range build.Graph.Nodes {
 				if node.Kind == ir.KindBuild && node.BuilderType == ir.BuilderVMImage {
@@ -51,36 +45,6 @@ func TestOSPlanQueriesSelectDiskAndEmitLoadableOverlay(t *testing.T) {
 			}
 			if disk.Component != root {
 				t.Fatalf("query selected %q, want %q", root, disk.Component)
-			}
-			for _, name := range build.Components {
-				component := build.CatalogSnapshot.Components[name]
-				if component.FromSource && component.ToolchainImages[arch] == baseline {
-					components = append(components, name)
-				}
-			}
-			encodedComponents, err := json.Marshal(components)
-			if err != nil {
-				t.Fatal(err)
-			}
-			image := "sha256:" + strings.Repeat("e", 64)
-			overlayRaw, err := runOSPlanQuery(t, nil,
-				"toolchain_overlay($arch; $from; $to; $digest; $components)", "-n",
-				"--arg", "arch", arch, "--arg", "from", baseline, "--arg", "to", image,
-				"--arg", "digest", build.CatalogDigest, "--argjson", "components", string(encodedComponents))
-			if err != nil {
-				t.Fatalf("overlay emission: %v: %s", err, overlayRaw)
-			}
-			path := filepath.Join(t.TempDir(), "overlay.json")
-			if err := os.WriteFile(path, overlayRaw, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			overlay, err := catalog.LoadOverlayContext(t.Context(), path)
-			if err != nil {
-				t.Fatalf("script overlay cannot be loaded: %v", err)
-			}
-			stack, err := catalog.ApplyStack(build.CatalogSnapshot, overlay)
-			if err != nil || stack.Catalog.Components[root].ToolchainImages[arch] != image {
-				t.Fatalf("script overlay cannot bind the observed image: %v", err)
 			}
 			for _, test := range []struct {
 				name  string
@@ -390,9 +354,9 @@ func TestOSDockerBootstrapUsesPrivateSharedTemporaryDirectory(t *testing.T) {
 				"inputs/catalogs/node-images/pins.lock.yaml":                     "fixture",
 				"inputs/catalogs/shared/node-images.yaml":                        "fixture",
 				"inputs/catalogs/node-images/variants/diagnostic-arm64-kvm.yaml": "fixture",
-				"bin/docker":                      "#!/bin/sh\nexit 99\n",
-				"bin/uname":                       "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo \"$TEST_MACHINE\";; *) exit 99;; esac\n",
-				"toolchains/nvkr-packer/build.sh": "#!/bin/sh\nprintf '%s' \"$TMPDIR\" >\"$TEST_TMP_RECORD\"\nexit 42\n",
+				"bin/docker": "#!/bin/sh\nexit 99\n",
+				"bin/uname":  "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo \"$TEST_MACHINE\";; *) exit 99;; esac\n",
+				"bin/make":   "#!/bin/sh\nprintf '%s' \"$TMPDIR\" >\"$TEST_TMP_RECORD\"\nexit 42\n",
 			}
 			for path, contents := range files {
 				path = filepath.Join(root, path)
@@ -417,7 +381,7 @@ func TestOSDockerBootstrapUsesPrivateSharedTemporaryDirectory(t *testing.T) {
 			output, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 42 {
-				t.Fatalf("did not reach toolchain preparation: %v\n%s", err, output)
+				t.Fatalf("did not reach runner compilation: %v\n%s", err, output)
 			}
 			raw, err := os.ReadFile(record)
 			if err != nil {
@@ -486,185 +450,71 @@ func TestOSBootstrapRejectsUnsupportedRoutesBeforeOutput(t *testing.T) {
 	}
 }
 
-// The real CLI compiles both maintained and frozen inputs. Only the native
-// toolchain build and final execution are substituted; no Docker or KVM runs.
-func TestOSBootstrapFreezesSelectedUbuntuRecipe(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("OS wrapper requires jq")
-	}
-	repository := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
-	executable, err := os.Executable()
+// Runner compilation is substituted; the launcher must hand the maintained
+// selection to Run without building a container image beforehand.
+func TestOSBootstrapSelectsRuntimeProducingRecipe(t *testing.T) {
+	source, err := os.ReadFile(demoScript(t, "nvke-os-local.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, ubuntu := range []string{"", "24.04"} {
+		for _, ubuntu := range []string{"26.04", "24.04"} {
 			t.Run(arch+"/"+ubuntu, func(t *testing.T) {
-				root, err := filepath.EvalSymlinks(t.TempDir())
-				if err != nil {
-					t.Fatal(err)
+				root := t.TempDir()
+				definition := "inputs/definitions/diagnostics/os-" + arch + ".yaml"
+				if ubuntu == "24.04" {
+					definition = "inputs/definitions/diagnostics/ubuntu24/definition-" + arch + ".yaml"
 				}
-				for _, directory := range []string{"inputs/definitions/diagnostics", "inputs/environments", "inputs/catalogs/node-images", "inputs/catalogs/shared"} {
-					if err := os.CopyFS(filepath.Join(root, directory), os.DirFS(filepath.Join(repository, directory))); err != nil {
-						t.Fatal(err)
-					}
-				}
-				for _, file := range []string{"scripts/nvke-os-local.sh", "scripts/nvke-os-plan.jq"} {
-					raw, err := os.ReadFile(filepath.Join(repository, file))
-					if err != nil {
-						t.Fatal(err)
-					}
-					writeOSBootstrapFixture(t, root, file, string(raw))
-				}
-				image := "sha256:" + strings.Repeat("e", 64)
-				writeOSBootstrapFixture(t, root, "toolchains/nvkr-packer/build.sh", "#!/bin/sh\nprintf '%s\\n' '"+image+"'\n")
+				environment := "inputs/environments/local-linux-" + arch + "-kvm.yaml"
+				writeOSBootstrapFixture(t, root, "scripts/nvke-os-local.sh", string(source))
+				writeOSBootstrapFixture(t, root, definition, "selected definition")
+				writeOSBootstrapFixture(t, root, environment, "selected environment")
 				writeOSBootstrapFixture(t, root, "bin/uname", "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo \"$TEST_MACHINE\";; *) exit 99;; esac\n")
-				writeOSBootstrapFixture(t, root, "bin/docker", `#!/bin/sh
-cp "$TEST_RUNNER" .nvkr/bootstrap/test-attempt/nvkr
-chmod 700 .nvkr/bootstrap/test-attempt/nvkr
+				writeOSBootstrapFixture(t, root, "bin/docker", "#!/bin/sh\ntouch \"$TEST_RUNTIME_MARKER\"\nexit 99\n")
+				writeOSBootstrapFixture(t, root, "bin/make", `#!/bin/sh
+set -eu
+test "$GOENV" = off
+test "$GOWORK" = off
+test "$GOFLAGS" = ''
+test "$GOTOOLCHAIN" = local
+for argument in "$@"; do
+  case "$argument" in
+    BIN=*) cp "$TEST_RUNNER" "${argument#BIN=}"; exit 0 ;;
+  esac
+done
+exit 99
 `)
-				writeOSBootstrapFixture(t, root, "runner", `#!/bin/sh
-if [ "$1" = run ] && [ "$2" = local ]; then
-  printf '%s\n' "$@" >"$TEST_RUN_RECORD"
-  exit 0
-fi
-exec "$NVKR_AUTHORING_TEST_EXE" -test.run='^TestAuthoringLabCLIProcess$' -- "$@"
-`)
+				writeOSBootstrapFixture(t, root, "runner", "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$TEST_RUN_RECORD\"\n")
 				machine := "aarch64"
 				if arch == "amd64" {
 					machine = "x86_64"
 				}
-				ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-				defer cancel()
-				cmd := exec.CommandContext(ctx, "bash", filepath.Join(root, "scripts/nvke-os-local.sh"), "test-attempt")
 				record := filepath.Join(root, "run-record")
-				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"),
+				marker := filepath.Join(root, "runtime-called")
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				command := exec.CommandContext(ctx, "bash", filepath.Join(root, "scripts/nvke-os-local.sh"), "test-attempt", "3")
+				command.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"),
+					"GOENV=ambient", "GOWORK=ambient", "GOFLAGS=-tags=ambient", "GOTOOLCHAIN=auto",
 					"CONTAINER_RUNTIME=docker", "NVKE_OS_ARCH="+arch, "NVKE_OS_UBUNTU_VERSION="+ubuntu, "NVKE_LOCAL_CLONE=",
-					"TEST_MACHINE="+machine, "TEST_RUNNER="+filepath.Join(root, "runner"), "TEST_RUN_RECORD="+record,
-					"NVKR_AUTHORING_TEST_HELPER=1", "NVKR_AUTHORING_TEST_EXE="+executable)
-				if output, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("freezing selected recipe: %v\n%s", err, output)
+					"TEST_MACHINE="+machine, "TEST_RUNNER="+filepath.Join(root, "runner"), "TEST_RUN_RECORD="+record, "TEST_RUNTIME_MARKER="+marker)
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("launch selected recipe: %v\n%s", err, output)
 				}
 				raw, err := os.ReadFile(record)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(string(raw), ".nvkr/inputs/test-attempt/definition-attempt.json\n") {
-					t.Fatalf("run did not receive frozen Definition: %s", raw)
+				want := []string{"run", "local", "--definition", definition, "--environment", environment,
+					"--attempt", "test-attempt", "--attempts-root", ".nvkr/runs", "--runner-source", ".", "--jobs", "3", "--runtime", "docker", "--ui=plain"}
+				if got := strings.Fields(string(raw)); !slices.Equal(got, want) {
+					t.Fatalf("Run selection = %q, want %q", got, want)
 				}
-				// A later shared-declaration edit must not change an already frozen
-				// attempt or force it to read outside its own input directory.
-				if err := os.WriteFile(filepath.Join(root, "inputs/catalogs/shared/node-images.yaml"), []byte("changed after freezing\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				t.Chdir(root)
-				planRaw, err := runCLIWithCapturedStdout(t, newApp(), "nvkr", "run", "plan",
-					"--definition", ".nvkr/inputs/test-attempt/definition-attempt.json",
-					"--environment", ".nvkr/inputs/test-attempt/environment-local.yaml", "--format", "json")
-				if err != nil {
-					t.Fatal(err)
-				}
-				var plan factory.Plan
-				if err := json.Unmarshal(planRaw, &plan); err != nil {
-					t.Fatal(err)
-				}
-				assertOSBootstrapImageAccess(t, &plan)
-				build := plan.Builds[0]
-				rootRaw, err := runOSPlanQuery(t, planRaw, "disk_root")
-				if err != nil {
-					t.Fatal(err)
-				}
-				var diskRoot string
-				if err := json.Unmarshal(rootRaw, &diskRoot); err != nil {
-					t.Fatal(err)
-				}
-				if build.CatalogSnapshot.Components[diskRoot].ToolchainImages[arch] != image {
-					t.Fatal("frozen disk did not bind the observed Packer image")
-				}
-				agentName := "nvke-agent-diagnostic"
-				if ubuntu == "24.04" {
-					agentName = "nvke-agent"
-				}
-				agent := build.CatalogSnapshot.Components[agentName].ToolchainImages[arch]
-				if ubuntu == "24.04" {
-					if !strings.Contains(build.Name, "ubuntu24") || agent == image || agent != "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34" {
-						t.Fatalf("Ubuntu 24 selection lost its compatible agent toolchain: output=%s, agent=%s", build.Name, agent)
-					}
-					// The frozen disk carries exactly the Packer version-pin patch: dropping it restores pins the toolchain refuses.
-					if patches := build.CatalogSnapshot.Components[diskRoot].Patches; len(patches) != 1 || patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" {
-						t.Fatal("frozen disk must carry the Packer version-pin patch and no other source change")
-					}
-					for _, name := range []string{"native-toolchains.yaml", "ubuntu24.json"} {
-						if _, err := os.Stat(filepath.Join(root, ".nvkr/inputs/test-attempt", name)); err != nil {
-							t.Fatal(err)
-						}
-					}
-				} else if strings.Contains(build.Name, "ubuntu24") || agent != image {
-					t.Fatalf("default recipe changed: output=%s, agent=%s", build.Name, agent)
+				if _, err := os.Stat(marker); !os.IsNotExist(err) {
+					t.Fatalf("launcher performed container work before Run: %v", err)
 				}
 			})
 		}
-	}
-}
-
-// Read expected consumers from producer IR and utility instructions, rather
-// than duplicating the Environment's roots or the access inventory's traversal.
-func assertOSBootstrapImageAccess(t *testing.T, plan *factory.Plan) {
-	t.Helper()
-	type subject struct{ role, image string }
-	want := map[string]subject{}
-	for _, build := range plan.Builds {
-		for _, node := range build.Graph.Nodes {
-			switch {
-			case node.Kind == ir.KindBuild && node.Toolchain != "":
-				want[build.Name+"/"+node.ID] = subject{"producer", node.Toolchain}
-			case node.Kind == ir.KindFetch && node.VendorImage != "":
-				want[build.Name+"/"+node.ID] = subject{"vendor", node.VendorImage}
-			}
-		}
-	}
-	for _, node := range plan.Graph.Nodes {
-		if node.IRNode != "" || node.Container == "" {
-			continue
-		}
-		role := "utility"
-		if node.Kind == factory.NodeSBOM {
-			role = "inspector"
-		}
-		want[node.ID] = subject{role, node.Container}
-	}
-	uses, err := plan.ImageUses("local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]subject{}
-	roles := map[string]int{}
-	for _, use := range uses {
-		if _, duplicate := got[use.ConsumerID]; duplicate {
-			t.Fatalf("duplicate image consumer %q", use.ConsumerID)
-		}
-		got[use.ConsumerID] = subject{use.Role, use.Reference}
-		roles[use.Role]++
-		route := factory.ImageAnonymous
-		if canonical.IsDigest(use.Reference) {
-			route = factory.ImageMeasuredLocal
-		}
-		if use.Route != route || use.Reader != (definition.ToolchainReader{}) {
-			t.Fatalf("OS bootstrap changed local/anonymous access: %+v", use)
-		}
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("image inventory differs from producer IR and utility instructions: got %v, want %v", got, want)
-	}
-	for _, role := range []string{"producer", "vendor", "utility"} {
-		if roles[role] == 0 {
-			t.Errorf("OS bootstrap did not exercise %s image access", role)
-		}
-	}
-	// These build-only disk selections deliberately omit SBOM inspection; do not
-	// turn the adapter regression into a publication or qualification selection.
-	if roles["inspector"] != 0 {
-		t.Fatal("build-only OS bootstrap unexpectedly selected an inspector")
 	}
 }
 

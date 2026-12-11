@@ -10,7 +10,6 @@
   {
     "catalog": "node-images",
     "arch": "amd64",
-    "from": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -20,12 +19,22 @@
       "nvke-node-image-amd64",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"
+    ],
+    "fromRun": true,
+    "runtimeProducers": [
+      {
+        "buildDigest": "sha256:53573cb6cc6cd962821e762efb848acb68fc89e920c64ec9197188c1dea2fbac",
+        "component": "nvkr-packer-runtime"
+      },
+      {
+        "buildDigest": "sha256:6556b17b77bbb88dcf9fcf8d26128282faf9c509ea9ff5a4798e10775a023011",
+        "component": "nvkr-packer-runtime-nightly"
+      }
     ]
   },
   {
     "catalog": "node-images",
     "arch": "arm64",
-    "from": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -39,12 +48,19 @@
       "nvke-patched-installer-iso",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"
+    ],
+    "fromRun": true,
+    "runtimeProducers": [
+      {
+        "buildDigest": "sha256:7bdd20c4b9e22d0e5f9acd45e95cbbffde866e196ef7a20a44992e37791fe2f3",
+        "component": "nvkr-packer-runtime"
+      }
     ]
   },
   {
     "catalog": "nvke",
     "arch": "amd64",
-    "from": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+    "from": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nvke-controller-chart-native-site"
     ]
@@ -52,7 +68,7 @@
   {
     "catalog": "nvke",
     "arch": "arm64",
-    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+    "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nvke-controller-chart-native-site"
     ]
@@ -60,7 +76,7 @@
   {
     "catalog": "tools",
     "arch": "amd64",
-    "from": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+    "from": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nico-sim",
       "nico-sim-runtime-assets",
@@ -70,7 +86,7 @@
   {
     "catalog": "tools",
     "arch": "arm64",
-    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+    "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nico-sim",
       "nico-sim-runtime-assets",

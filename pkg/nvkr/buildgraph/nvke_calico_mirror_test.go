@@ -22,8 +22,7 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 		{"../../../inputs/catalogs/node-images", "nvke-cni-calico", nil},
 		{"../../../inputs/catalogs/node-images", "nvke-cni-calico-diagnostic", nil},
 		{"../../../inputs/experiments/nvsentinel/catalog", "nvke-cni-calico", nil},
-		{"../../../inputs/catalogs/node-images", "nvke-cni-calico", []string{"native-toolchains.yaml"}},
-		{"../../../inputs/catalogs/node-images", "nvke-cni-calico", []string{"native-toolchains.yaml", "ubuntu24.json"}},
+		{"../../../inputs/catalogs/node-images", "nvke-cni-calico", []string{"ubuntu24.json"}},
 	} {
 		name := tc.data + "/" + tc.producer
 		if len(tc.overlays) > 0 {
@@ -34,7 +33,6 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			baseComponent := cat.Components[tc.producer]
 			var overlays []catalog.Overlay
 			for _, path := range tc.overlays {
 				overlay, err := catalog.LoadOverlayContext(t.Context(), tc.data+"/variants/"+path)
@@ -54,12 +52,24 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 			if !ok {
 				t.Fatal("Calico producer is missing")
 			}
+			if tc.data == "../../../inputs/catalogs/node-images" && !component.ToolchainFromRun {
+				t.Fatal("node-image Calico must use the in-Run runtime")
+			}
 			for _, arch := range []string{"amd64", "arm64"} {
 				t.Run(arch, func(t *testing.T) {
-					graph := mustCompile(t, &Resolved{
+					resolved := &Resolved{
 						Platform:   "linux/" + arch,
 						Components: []catalog.NamedComponent{{Name: tc.producer, Component: component}},
-					})
+					}
+					var runtimeTools map[string]ir.ProducedToolchain
+					producer := ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime"}
+					if component.ToolchainFromRun {
+						runtimeTools = map[string]ir.ProducedToolchain{tc.producer: producer}
+					}
+					graph, err := CompileWithRuntimeTools(resolved, nil, runtimeTools)
+					if err != nil {
+						t.Fatal(err)
+					}
 					want := []string{"bash", "-ec", "CNI_DOCKERHUB_MIRROR=mirror.gcr.io make -C os-image/packages/cni-calico bundle nfpm \\\n  ARCH=" + arch + " BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm\n"}
 					var build *ir.Node
 					for i := range graph.Nodes {
@@ -94,36 +104,26 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 					if image == "" {
 						image = component.ToolchainImage
 					}
-					identity, err := ir.VendorSpecIdentity(want, image)
+					if component.ToolchainFromRun {
+						if fetch.VendorImage != "" || fetch.ProducedToolchain == nil || *fetch.ProducedToolchain != producer ||
+							build.ProducedToolchain == nil || *build.ProducedToolchain != producer {
+							t.Fatal("Calico fetch and build must bind their selected in-Run runtime producer")
+						}
+					} else if fetch.VendorImage != image || fetch.ProducedToolchain != nil {
+						t.Fatal("Calico fetch must bind the selected pinned toolchain image")
+					}
+					identity, err := ir.FetchVendorSpecIdentity(*fetch)
 					if err != nil {
 						t.Fatal(err)
 					}
-					if fetch.VendorImage != image || fetch.VendorSpecDigest != identity {
-						t.Fatal("Calico fetch must bind the selected toolchain image and mirrored argv")
-					}
-					if len(tc.overlays) > 0 {
-						baseImage := baseComponent.ToolchainImages[arch]
-						if baseImage == "" {
-							baseImage = baseComponent.ToolchainImage
-						}
-						baseIdentity, err := ir.VendorSpecIdentity(want, baseImage)
-						if err != nil {
-							t.Fatal(err)
-						}
-						switch arch {
-						case "amd64":
-							if fetch.VendorImage == baseImage || fetch.VendorSpecDigest == baseIdentity {
-								t.Fatal("AMD64 release overlay must select a distinct image and vendor identity")
-							}
-						case "arm64":
-							if fetch.VendorImage != baseImage || fetch.VendorSpecDigest != baseIdentity {
-								t.Fatal("ARM64 release overlay must retain the base image and mirrored vendor identity")
-							}
-						}
+					if fetch.VendorSpecDigest != identity {
+						t.Fatal("Calico fetch must bind the selected toolchain and mirrored argv")
 					}
 					unmirrored := slices.Clone(want)
 					unmirrored[2] = strings.TrimPrefix(unmirrored[2], "CNI_DOCKERHUB_MIRROR=mirror.gcr.io ")
-					oldIdentity, err := ir.VendorSpecIdentity(unmirrored, fetch.VendorImage)
+					original := *fetch
+					original.VendorCmd = unmirrored
+					oldIdentity, err := ir.FetchVendorSpecIdentity(original)
 					if err != nil {
 						t.Fatal(err)
 					}

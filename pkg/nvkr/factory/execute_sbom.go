@@ -209,23 +209,10 @@ func (plan *Plan) validateSBOMGraph() error {
 			continue
 		}
 		if plan.hasCompiledDiskTarget(node.BuildTarget, artifacts) {
-			if diskBuildProvenance(plan, node.BuildTarget) {
+			if diskProducerEvidence(plan, node.BuildTarget) {
 				continue
 			}
-			var selected BuildPlan
-			for _, build := range plan.Builds {
-				if build.Name == node.BuildTarget {
-					selected = build
-				}
-			}
-			platform, profile, err := diskPublicationInspectionProfile(selected, plan.Environment)
-			if err != nil {
-				return err
-			}
-			if node.Container != profile.Image || node.Platform != platform || node.Network != ir.NetworkNone {
-				return e.New(e.CodeEngineCapability, "disk SBOM requires its exact offline Plan-selected inspection profile")
-			}
-			continue
+			return e.New(e.CodeEngineCapability, "unsupported disk evidence mode")
 		}
 		tool := sbomToolName(plan, node)
 		if tool != "" {
@@ -239,14 +226,16 @@ func (plan *Plan) validateSBOMGraph() error {
 			if err != nil {
 				return err
 			}
-			if node.Container != profile.Image || node.Platform != plan.Environment.UtilityPlatform || node.Network != ir.NetworkNone {
+			runtimeTool, ok := plan.runtimeToolForNode(node)
+			if !ok || runtimeTool.Name != profile.RuntimeTool || node.Container != "" || node.Platform != plan.Environment.UtilityPlatform || node.Network != ir.NetworkNone {
 				return e.New(e.CodeEngineCapability, "Debian SBOM requires its exact offline reader/scanner tooling profile")
 			}
 		}
 		if tool == "" && !plan.hasBundleTarget(node.BuildTarget) {
 			continue
 		}
-		if node.Network != ir.NetworkNone || node.Container == "" || (tool != "" && !containsString(node.Inputs, "tool/"+tool)) {
+		_, runtimeTool := plan.runtimeToolForNode(node)
+		if node.Network != ir.NetworkNone || (node.Container == "" && !runtimeTool) || (tool != "" && !containsString(node.Inputs, "tool/"+tool)) {
 			return e.New(e.CodeEngineCapability, "SBOM inspection must be offline with explicit scanner input")
 		}
 		for _, input := range node.Inputs {
