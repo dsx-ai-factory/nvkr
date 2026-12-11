@@ -59,7 +59,7 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 	wantComponents := strings.Fields(`
 		dsx-imds-node-attestor-agent guest-syft
 		nvke-agent nvke-cni-calico nvke-cni-ovn nvke-doca-ovs nvke-image-inputs nvke-kubeadm-distro
-		nvke-node-fde-amd64 nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
+		nvke-node-fde-amd64 nvke-node-sysconfig nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
 		ubuntu-installer-iso-amd64`)
 	if roots != 1 || !slices.Equal(build.Components, wantComponents) ||
 		len(build.ResolvedComponents) != len(wantComponents) {
@@ -164,7 +164,7 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 			}
 			build := plan.Builds[index]
 			wantComponents := []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
-				name, tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
+				name, "nvke-node-sysconfig", tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
 				tc.installer}
 			if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != len(wantComponents) {
 				t.Fatalf("unexpected native FDE closure: platform=%s components=%v", build.Platform, build.Components)

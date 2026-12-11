@@ -933,6 +933,22 @@ six-hour cap. These configured allowances provide neither per-step transfer budg
 proof, nor a measurement of remaining provider-job time. Near the ceiling, slow image pulls or successful
 carrier transfers can exhaust the shared reserves; fifteen minutes is an allowance, not evidence that those
 transfers fit. Runner capacity and transfer headroom require separate operational evidence.
+
+The maintained NVKE native plain and FDE producers declare a 359-minute (21,540-second) VM deadline,
+instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` contract. This is a
+one-minute producer-deadline contract change, not an adapter budget exception. The sysconfig material
+keeps its own default 60-minute Build allowance and its independently pinned source; its unvendored
+fetch stays outside the disk job. All other material/runtime producer allowances and the shared completion
+hour remain unchanged. With that closure, the helper budget is 1,379 minutes. Development destination
+staging adds its existing one-minute writer preflight and 35-minute push allowance to the 25 minutes
+of provider, cleanup and failure-diagnostic reserves: the complete job is exactly 1,440 minutes.
+Without destination staging it is 1,404 minutes. The class ceiling remains 360 minutes; the authored
+producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
+selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
+minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
+transfers fit these bounds. There is no timeout-only non-VM requirement admission or receipt handoff
+between jobs; a different scheduling contract requires its own design and evidence.
+
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads
 only that bounded route, with one-day retention (14 days for the dispatch-frozen multi-source lane)
 and a five-minute upload limit; early admission or failed

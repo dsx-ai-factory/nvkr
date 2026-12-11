@@ -865,6 +865,11 @@ an additional prerequisite; the job waits for acquisition and restores the tool 
 acquisition prevents that job. The root tool acquisition never gains members. A source fetch that holds
 a source credential and an object publication keep their own jobs; the explicit ARC
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
+The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
+class ceiling. With the sysconfig material's full default hour, their helper budget is 1,379 minutes;
+the development job totals 1,440 minutes including all provider, cleanup, diagnostic and destination
+staging reserves (ADR-18 §8). This one-minute deadline reduction is an input contract change and applies
+to the same recipes in local native selections; it is not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.

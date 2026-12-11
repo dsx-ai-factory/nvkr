@@ -249,6 +249,95 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 }
 
+func TestOSPlanSysconfigRequiresOwnSource(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("OS validation requires jq")
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "IMDS pin", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				_, plan := nvkeOSScriptPlan(t, arch)
+				type sourcePin struct {
+					Commit     string   `json:"commit"`
+					TreeHash   string   `json:"treeHash"`
+					Components []string `json:"components"`
+				}
+				var pins struct {
+					Release    sourcePin            `json:"release"`
+					Exceptions map[string]sourcePin `json:"exceptions"`
+				}
+				if err := json.Unmarshal([]byte(nvkeOSQueryPins(t)), &pins); err != nil {
+					t.Fatal(err)
+				}
+				const sourceName = "nvke-node-sysconfig-source"
+				graph := plan.Builds[0].Graph
+				var destination string
+				for i := range graph.Nodes {
+					node := &graph.Nodes[i]
+					if node.Kind == ir.KindBuild && node.Component == "nvke-node-sysconfig" {
+						destination = node.SourceDest
+						if scenario == "other consumer" {
+							node.Component = "nvke-cni-calico-diagnostic"
+						}
+					}
+				}
+				var source *ir.Node
+				for i := range graph.Nodes {
+					node := &graph.Nodes[i]
+					if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
+						source = node
+					}
+				}
+				if source == nil {
+					t.Fatal("fixture omits the sysconfig source edge")
+				}
+				switch scenario {
+				case "changed commit":
+					source.Commit = strings.Repeat("a", 40)
+				case "changed tree":
+					source.TreeHash = strings.Repeat("a", 40)
+				case "release pin":
+					source.Commit, source.TreeHash = pins.Release.Commit, pins.Release.TreeHash
+				case "IMDS pin":
+					pin := pins.Exceptions["nvke-os"]
+					source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
+				case "missing exception":
+					delete(pins.Exceptions, sourceName)
+				case "extra exception":
+					pins.Exceptions["foreign"] = pins.Exceptions[sourceName]
+				case "missing membership":
+					pin := pins.Exceptions[sourceName]
+					pin.Components = nil
+					pins.Exceptions[sourceName] = pin
+				case "ambiguous membership":
+					pin := pins.Exceptions["nvke-os"]
+					pin.Components = append(pin.Components, "nvke-node-sysconfig")
+					pins.Exceptions["nvke-os"] = pin
+				}
+				raw, err := json.Marshal(plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pinJSON, err := json.Marshal(pins)
+				if err != nil {
+					t.Fatal(err)
+				}
+				output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", string(pinJSON))
+				if scenario == "exact" {
+					if err != nil || strings.TrimSpace(string(output)) != "true" {
+						t.Fatalf("sysconfig source rejected: %v: %s", err, output)
+					}
+					return
+				}
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
+					t.Fatalf("sysconfig source mismatch not rejected: %v: %s", err, output)
+				}
+			})
+		}
+	}
+}
+
 func nvkeOSQueryPins(t *testing.T) string {
 	t.Helper()
 	read := func(name string) json.RawMessage {
@@ -259,10 +348,11 @@ func nvkeOSQueryPins(t *testing.T) string {
 		}
 		return raw
 	}
-	// Remove this exact source-name exception once an NVKE rc includes
+	// Remove the nvke-os and nvke-spire-agent-source exceptions once an NVKE rc includes
 	// https://github.com/dsx-ai-factory/nvke/pull/2419.
+	// Sysconfig remains independently pinned until a release includes its package.
 	exceptions := map[string]json.RawMessage{}
-	for _, name := range []string{"nvke-os", "nvke-spire-agent-source"} {
+	for _, name := range []string{"nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"} {
 		exceptions[name] = read(name)
 	}
 	raw, err := json.Marshal(map[string]any{"release": read("nvke-cni-calico-source"), "exceptions": exceptions})

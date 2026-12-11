@@ -17,6 +17,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"
     ],
@@ -45,6 +46,7 @@
       "nvke-node-fde-arm64",
       "nvke-node-image",
       "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"

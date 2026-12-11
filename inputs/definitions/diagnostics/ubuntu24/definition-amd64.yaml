@@ -31,6 +31,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-image-amd64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -43,6 +44,7 @@ outputs:
     nvke-cni-calico: nvke-node-image-ubuntu24-amd64-runtime
     nvke-doca-ovs: nvke-node-image-ubuntu24-amd64-runtime
     nvke-image-inputs: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-node-sysconfig: nvke-node-image-ubuntu24-amd64-runtime
     nvke-kubeadm-distro: nvke-node-image-ubuntu24-amd64-runtime
     nvke-node-image-amd64: nvke-node-image-ubuntu24-amd64-runtime
     nvke-patched-installer-iso-amd64: nvke-node-image-ubuntu24-amd64-runtime
