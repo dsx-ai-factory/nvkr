@@ -206,9 +206,12 @@ signing or publication proof. Dry-runs retain no package and print no package pa
 ### Run this host's native operations
 
 On Linux amd64 or arm64, use `--native-only` to check the operations your host can execute from a
-multi-platform Definition. Keep both platforms in the Definition and use the same Environment when comparing
-with `run plan`. NVKR validates the full Plan and preserves its digest and required outputs; only execution
-is narrowed. Cross-target producers are selected by their execution platform, not their output platform.
+multi-platform Definition. Keep both platforms in the Definition and use the same local-compatible Environment
+when comparing with `run plan`. NVKR validates the full Plan and preserves its digest and required outputs;
+only execution is narrowed. Cross-target producers are selected by their execution platform, not their output platform.
+
+If the hosted Environment selects `githubCarrier: platform-token-v1`, use a local Environment without
+`githubCarrier` for the comparison, preview and local `--native-only` execution.
 
 From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection first:
 
@@ -321,8 +324,9 @@ notices go to stderr. Do not combine the old and new selectors.
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
 membership, status, lane, code, exit status and record/cleanup availability.
-Partial native-only results and native-only previews also include the selected platform, native operation
-count and sorted skipped operations with their classes and reasons.
+Partial native-only results, native-only previews and native-only Runs that fail after their selected work
+completes also include the selected platform, native operation count and sorted skipped operations with their
+classes and reasons.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
 receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.
