@@ -69,6 +69,7 @@ const (
 	DiskEvidenceStrict          DiskEvidenceRequirement = "strict"
 	DiskEvidencePackages        DiskEvidenceRequirement = "packages"
 	DiskEvidenceBuildProvenance DiskEvidenceRequirement = sbom.DiskBuildProvenance
+	DiskEvidenceGuestInventory  DiskEvidenceRequirement = sbom.DiskGuestInventory
 )
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
@@ -131,9 +132,6 @@ type Run struct {
 	// after every provider job succeeded. They are descriptive locators for
 	// consumers to pin, never selected-artifact receipts (ADR-20).
 	BootInventories []factory.BootInventoryLocator `json:"bootInventories,omitempty"`
-	// Diagnostic inventories are returned only by this live execution. JSON
-	// cannot restore them, and they grant no live or full-SBOM authority.
-	diskInventories []factory.DiskInstalledInventoryDescription
 }
 
 type requiredOutput struct {
@@ -190,7 +188,11 @@ func (policy VerificationPolicy) Validate() error {
 		}
 	}
 	switch policy.MinimumDiskEvidence {
-	case "", DiskEvidenceStrict, DiskEvidencePackages, DiskEvidenceBuildProvenance:
+	case "", DiskEvidenceBuildProvenance, DiskEvidenceGuestInventory:
+	case DiskEvidenceStrict:
+		if policy.Lane != LaneQualified {
+			return e.New(e.CodeTrustPolicyMissing, "strict out-of-band disk evidence is retired")
+		}
 	default:
 		return e.New(e.CodeTrustPolicyMissing, "minimum disk evidence %q is unsupported", policy.MinimumDiskEvidence)
 	}

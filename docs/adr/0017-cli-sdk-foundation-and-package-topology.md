@@ -56,18 +56,18 @@ command/Packer, disk, public-variable, material-edge, execution-class, and host-
 wrap the QCOW2 as a binary bundle. Local unencrypted direct-Packer execution and held-QCOW2 observation are
 supported as described below. The compiler can describe disk publication and its evidence graph, and dry-run
 can inspect that Plan. The ordinary local scheduler rejects disk publication with `engine-capability` before
-runtime, source, subprocess or workspace work until its grouped live inspector/package executor is connected.
+runtime, source, subprocess or workspace work; local publication remains unavailable.
 ADR-18 separately admits generated native ARC jobs for unencrypted direct-Packer outputs. The recorded
 NVKE candidate exercised that pipeline-attested publication route with `build-provenance-v1`, explicitly
 deferring inspection, under a validation-branch exception. A separate native ARC build-only route omits
 publication and signing, retains exact raw QCOW2 bytes and producer records, and finalizes a static-unqualified
 Run. It admits ADR-10's explicitly public-bootstrap FDE producer as well as plain disks. Native ARC also admits
-public-bootstrap FDE publication with explicit `build-provenance-v1` evidence and exact encryption metadata
-binding. General hosted VM adapters, secret-valued FDE, encrypted inspection, strict FDE publication and
-qualified execution remain capability-gated.
-The strict live full-disk evidence/publication path has guarded APIs
-without a successful real NVKE join; main-only execution, independent full-payload disk consumption,
-strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps.
+public-bootstrap FDE publication with `build-provenance-v1` or `guest-inventory-v1` evidence and exact
+encryption metadata binding. Maintained native disk jobs build their runtime in the Run and collect pinned
+offline guest inventory before shutdown. General hosted VM adapters, secret-valued FDE and qualified
+execution remain capability-gated. The strict out-of-band inspection stack is retired.
+Current hosted guest execution, independent full-payload disk consumption,
+M3 qualification acceptance and organizational acceptance remain separate gaps.
 
 Definition v5, Run/Release v4, and compiled Run Plan/artifact graph v5 records reject the
 retired cluster, role, category and composition fields. Signer policy roles remain a distinct security concept.
@@ -266,8 +266,9 @@ ADR-20 release index: delivery owns its metadata/descriptor/evidence join, check
 artifact references, exact Definition, Environment, Plan and content identities, and release content projection.
 Lifecycle applies consumer policy and assembles the Release
 view. `VerificationPolicy.minimumDiskEvidence` is part of the policy digest. Pipeline-attested policy defaults
-to `build-provenance-v1`; explicitly selecting `strict` requires inspected evidence. Qualified policy defaults
-to strict and rejects the producer-only minimum. Inspected evidence satisfies either minimum; producer metadata
+to `build-provenance-v1`; explicitly selecting `guest-inventory-v1` requires guest inventory for every
+selected disk, including FDE. Retired strict and package minima are rejected for pipeline-attested policy.
+Qualified disk publication remains unavailable. Guest inventory satisfies either current minimum; producer metadata
 cannot weaken the selected consumer policy. The signed mode remains
 descriptive and does not grant authority.
 
@@ -491,17 +492,18 @@ selection, Run binding or building, suite execution and the ValidationResult to 
 authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is
 `validators`.
 
-The non-owning installed-inventory receipt in ADR-13 borrows the issuing Run's
-lifetime; it has no separate close obligation or resource ownership. The Run's
-idempotent `Close` revokes every borrowed receipt and shallow copy. Live receipt
-validation requires that original open owner; a description cannot restore it.
+The `client/v1.LocalRunOptions` facade still aliases lifecycle options. The retired out-of-band disk
+inspection route removes `LocalRunOptions.DiskInspection`, `sbom.DiskInspectionRuntime` and
+`Run.InstalledDiskInventories`; SDK callers must remove those options and calls. Guest inventory is
+collected by the original Packer owner during a Run, with no separately constructed inspection runtime.
+The Run's idempotent `Close` revokes its borrowed production capabilities and shallow copies.
 
-The current diagnostic `client/v1.LocalRunOptions` facade aliases the lifecycle options, including
-`DiskInspection`; callers therefore open and own the concrete `sbom.DiskInspectionRuntime` using the
-pipeline selection type. `Run.InstalledDiskInventories` exposes factory subject descriptions and SBOM package
-metadata, never a receipt. This deliberately retains the existing deep-owner types for the optional diagnostic
-instead of adding a second runtime or inventory schema. A facade-only construction API and independent
-`client/v1` acceptance harness remain deferred; direct deep-package tests do not establish that acceptance.
+Consumers select `VerificationPolicy.minimumDiskEvidence: guest-inventory-v1` to require the producer's
+guest report, or `build-provenance-v1` to permit the fallback. Neither claims independent final-filesystem
+inspection. Historical releases carrying retired installed/strict disk modes are refused by current
+verification; they are not silently reinterpreted as guest inventory. Retain the compatible historical
+verifier and its policy for archival evaluation, or rebuild and publish under the current contract.
+An independent `client/v1` acceptance harness remains deferred; deep-package tests do not establish it.
 
 The provisional downstream diagnostic `demo.WithSite` delegates to the existing native site owner.
 `Config`, `RunInputs` and `Resources` alias its descriptive configuration;

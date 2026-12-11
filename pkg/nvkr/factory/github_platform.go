@@ -24,7 +24,8 @@ func (plan *Plan) GitHubExecutionFor(node Node) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	if len(plan.Environment.GitHubRunners) == 0 || githubDiskOutput(plan, node) != "" {
+	group := githubDiskOutput(plan, node)
+	if len(plan.Environment.GitHubRunners) == 0 || group != "" && !plan.debianPublicationTarget(group) {
 		return node, nil
 	}
 	platform := node.Platform

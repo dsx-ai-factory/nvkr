@@ -98,12 +98,14 @@ type LocalRunResult struct {
 	nativeSelection *localNativeSelection
 	nativeCompleted bool
 	nativeOwner     *LocalRunResult
+	// DiskRuntimeImages is diagnostic readback of live producer observations,
+	// keyed by exact output name. Deserialization cannot restore execution owners.
+	DiskRuntimeImages map[string]pipeline.ProducedImageBinding `json:"diskRuntimeImages,omitempty"`
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
 	diskClosed             bool
 	diskClosing            bool
-	diskInspectionCancel   context.CancelFunc
 	diskPublicationPending map[string]bool
 	diskPublicationWait    sync.WaitGroup
 	diskCompletions        []diskProducerCompletion
@@ -111,6 +113,7 @@ type LocalRunResult struct {
 	// runPlan is the executed Plan, which carries a profile Run's invocation.
 	runPlan              *Plan
 	internalExecutables  map[string]*pipeline.ProducedExecutable
+	internalImages       map[string]*pipeline.ProducedImage
 	internalRuntimes     map[string]*pipeline.ProducedRuntime
 	internalToolEvidence map[string]map[string]string
 }
@@ -436,6 +439,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, relocateErr
 		}
 		options.vmDrivers, err = options.vmResolver.Admit(ctx, relocated, options.producers, vmDriverRunConfig{
+			Owner: owner, DeferProduced: true,
 			Runtime: options.Runtime, Workspace: options.Workspace, Stdout: options.Stdout, Stderr: options.Stderr,
 			Diagnostics: options.Diagnostics, Activity: options.Activity,
 		})
@@ -579,6 +583,12 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].ID < result.Nodes[j].ID })
+	if !options.DryRun {
+		result.DiskRuntimeImages, err = result.diskRuntimeObservations(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	raw, err := canonical.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -869,7 +879,7 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
-	if err := admitInternalToolExecution(plan); err != nil {
+	if err := admitLocalInternalTools(plan); err != nil {
 		return err
 	}
 	if len(plan.Environment.GitHubRuntimeSources) != 0 {

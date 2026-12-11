@@ -15,6 +15,26 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
+func TestGitHubDebianBudgetHasNoPackerDiagnosticReserve(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []uint64{0, 1} {
+		t.Run((time.Duration(extra) * time.Second).String(), func(t *testing.T) {
+			seconds := uint64((githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes)*60) + extra
+			stage := githubStage{ID: "package", DiskOutput: "agent", Nodes: []Node{{Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}}}}
+			_, minutes, err := githubDiskStageBudget(plan, stage)
+			if extra != 0 {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil || minutes != githubMaximumDiskJobTimeoutMinutes {
+				t.Fatalf("package-only provider boundary: %d, %v", minutes, err)
+			}
+		})
+	}
+}
+
 func TestGitHubDiskStepTimeoutRespectsProviderMaximum(t *testing.T) {
 	for _, test := range []struct {
 		name        string
@@ -101,7 +121,7 @@ func TestGitHubLongDiskStepKeepsHelperAndJobBudgets(t *testing.T) {
 	}
 }
 
-func TestGitHubDiskBudgetRejectsSummedAndInspectionBounds(t *testing.T) {
+func TestGitHubDiskBudgetRejectsSummedBounds(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		for _, test := range []struct {
 			name, wantMessage string
@@ -110,15 +130,9 @@ func TestGitHubDiskBudgetRejectsSummedAndInspectionBounds(t *testing.T) {
 			materialSeconds   []uint64
 		}{
 			{"summed producers under individual caps", `GitHub disk stage "disk" exceeds its job duration bound`, false, 600, []uint64{21600, 21600, 21600}},
-			{"strict inspection pushes bounded producer sum over maximum", `GitHub disk stage "disk" inspection exceeds its job duration bound`, true, 600, []uint64{60600}},
-			{"strict inspection profile exceeds owning bound", "disk evidence join requires its selected bounded inspection timeout", true, 601, []uint64{60}},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
-				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance,
-					DiskInspectionProfiles: map[string]definition.DiskInspectionProfile{platform: {TimeoutSeconds: test.profileSeconds}}}}
-				if test.strict {
-					plan.Environment.DiskEvidence = ""
-				}
+				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{{ID: "root", Kind: NodeBuild,
 					Requirements:     &execution.Requirements{TimeoutSeconds: 21600},
 					ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}}}}
@@ -149,7 +163,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 			wantCode    e.Code
 		}{
 			{"producer provenance", nil, 505, ""},
-			{"strict scans each member plus acquisitions once", func(p *Plan, _ *githubStage) { p.Environment.DiskEvidence = "" }, 540, ""},
 			// This is a scheduling projection only. The owning VM runtime
 			// admission still requires a positive authored producer timeout.
 			{"scheduling-only zero timeout uses class ceiling", func(_ *Plan, s *githubStage) { s.Nodes[0].Requirements.TimeoutSeconds = 0 }, 505, ""},
@@ -158,10 +171,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 			{"missing ceiling", func(_ *Plan, s *githubStage) { s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = 0 }, 0, e.CodeEngineCapability},
 			{"missing root", func(_ *Plan, s *githubStage) { s.Nodes[0].ExecutionBinding = nil }, 0, e.CodeEngineCapability},
 			{"two roots", func(_ *Plan, s *githubStage) { s.Nodes = append(s.Nodes, s.Nodes[0]) }, 0, e.CodeEngineCapability},
-			{"missing strict profile", func(p *Plan, _ *githubStage) {
-				p.Environment.DiskEvidence = ""
-				p.Environment.DiskInspectionProfiles = nil
-			}, 0, e.CodeEngineCapability},
 			{"provider exact maximum", func(_ *Plan, s *githubStage) {
 				s.Nodes = s.Nodes[:1]
 				s.Nodes[0].Requirements.TimeoutSeconds = (githubMaximumDiskJobTimeoutMinutes - githubDefaultStageTimeoutMinutes - githubDiskProviderOverheadMinutes - githubDiskCleanupHeadroomMinutes - githubDiskDiagnosticUploadMinutes) * 60
@@ -172,26 +181,12 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 				s.Nodes[0].Requirements.TimeoutSeconds = (githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes-githubDiskDiagnosticUploadMinutes)*60 + 1
 				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
 			}, 0, e.CodeEngineCapability},
-			// One root and its acquisition carrier each receive ten minutes of
-			// inspection; both optional diagnostic uploads need separate bounds.
-			{"strict provider exact maximum", func(p *Plan, s *githubStage) {
-				p.Environment.DiskEvidence = ""
-				s.Nodes = s.Nodes[:1]
-				s.Nodes[0].Requirements.TimeoutSeconds = 1330 * 60
-				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
-			}, 1440, ""},
-			{"strict provider lacks upload headroom", func(p *Plan, s *githubStage) {
-				p.Environment.DiskEvidence = ""
-				s.Nodes = s.Nodes[:1]
-				s.Nodes[0].Requirements.TimeoutSeconds = 1330*60 + 1
-				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
-			}, 0, e.CodeEngineCapability},
 			{"overflow", func(_ *Plan, s *githubStage) {
 				s.Nodes[1].Requirements = &execution.Requirements{TimeoutSeconds: ^uint64(0)}
 			}, 0, e.CodeEngineCapability},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
-				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance, DiskInspectionProfiles: map[string]definition.DiskInspectionProfile{platform: {TimeoutSeconds: 600}}}}
+				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{
 					{ID: "root", Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: 21600}, ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}},
 					{ID: "material", Kind: NodeAcquire},
@@ -216,9 +211,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 					t.Fatal("helper deadline leaves no cleanup headroom")
 				}
 				boundedSteps := int((budget+time.Minute-1)/time.Minute) + githubDiskProviderOverheadMinutes + githubDiskCleanupHeadroomMinutes + githubDiskDiagnosticUploadMinutes
-				if !diskBuildProvenance(plan, stage.DiskOutput) {
-					boundedSteps += githubDiskDiagnosticUploadMinutes
-				}
 				if boundedSteps > minutes {
 					t.Fatalf("bounded preparation/run/upload steps %d exceed job timeout %d", boundedSteps, minutes)
 				}

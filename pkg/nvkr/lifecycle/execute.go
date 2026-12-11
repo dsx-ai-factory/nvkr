@@ -17,7 +17,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 // defaultAttemptsRoot holds local attempts when LocalOptions.AttemptsRoot is empty.
@@ -47,12 +46,6 @@ type LocalOptions struct {
 	Activity *buildactivity.Sink
 	// Progress carries bounded descriptions, never execution or output authority.
 	Progress *progress.Monitor
-	// DiskInspection opts into diagnostic installed-package inspection. The
-	// caller owns this already-admitted runtime and keeps it open for execution.
-	// Omitting it preserves the existing build-only path, not an inspection claim.
-	// DryRun does not admit or execute this runtime: it returns only the pending,
-	// static-unqualified Run description, without observed outputs or inventories.
-	DiskInspection *sbom.DiskInspectionRuntime
 }
 
 // ExecuteLocal performs one new attempt and independently observes every output
@@ -106,8 +99,6 @@ type localExecutionDependencies struct {
 	openDiagnostics  func(context.Context, string) (*localPackerDiagnostics, error)
 	writeRecordState func(context.Context, string, *Run) (bool, error)
 	beginDiskCommit  func(string) (*diskAttemptTransaction, error)
-	admitInspection  func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error
-	inspectDisks     func(context.Context, *factory.Plan, localExecutionResult, *sbom.DiskInspectionRuntime) ([]factory.DiskInstalledInventoryDescription, error)
 }
 
 func executeLocalWithFactoryRunner(ctx context.Context, prepared *PreparedRun, options LocalOptions,
@@ -145,12 +136,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if deps.nativeOwner == nil {
 		deps.nativeOwner = originalNativeOwner
 	}
-	if deps.inspectDisks == nil {
-		deps.inspectDisks = inspectLocalDisks
-	}
-	if deps.admitInspection == nil {
-		deps.admitInspection = admitDiskInspection
-	}
 	root := options.AttemptsRoot
 	if root == "" {
 		root = defaultAttemptsRoot
@@ -174,18 +159,8 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
 	}
-	if options.DiskInspection != nil && !options.DryRun {
-		// A publishing per-output Run finalizes from its reference release, which
-		// carries no installed inventories; refuse the request before any work.
-		if factory.PerOutputPublication(prepared.plan) && options.Publish {
-			return nil, e.New(e.CodeEngineCapability, "installed-package disk inspection is not available for a publishing per-output local Run")
-		}
-		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
-			return nil, err
-		}
-	}
-	// Run-time S3 access is read only for an admitted Plan, host, signer and
-	// inspection request, and its endpoint is probed before the attempt is reserved.
+	// Run-time S3 access is read only for an admitted Plan, host and signer,
+	// and its endpoint is probed before the attempt is reserved.
 	if objectCopy {
 		var err error
 		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
@@ -294,18 +269,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 			return recordRunFailure(ctx, recordPath, &runForObservation, cause,
 				"recording failed Run after live material retention")
 		}
-	}
-	if options.DiskInspection != nil {
-		installed, err := deps.inspectDisks(ctx, prepared.plan, result, options.DiskInspection)
-		if err == nil && len(installed) == 0 {
-			err = e.New(e.CodeVerifyFailed, "requested disk inspection returned no installed inventories")
-		}
-		if err != nil {
-			cause := closeLocalExecutionResult(result, err)
-			return recordRunFailure(ctx, recordPath, &runForObservation, cause,
-				"recording failed Run after installed-package inspection")
-		}
-		runForObservation.diskInventories = installed
 	}
 	artifacts := make(map[string]factory.Artifact, len(prepared.plan.Graph.Artifacts))
 	for _, artifact := range prepared.plan.Graph.Artifacts {
