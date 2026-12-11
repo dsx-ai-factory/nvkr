@@ -241,6 +241,14 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
+	overlay, err := catalog.LoadOverlayContext(t.Context(), "inputs/catalogs/node-images/variants/ubuntu24.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedAgent := overlay.Components["nvke-agent"].Component
+	if pinnedAgent == nil {
+		t.Fatal("Ubuntu 24 overlay must select the Bookworm agent")
+	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			hosted, err := CompileFiles(t.Context(), "inputs/definitions/diagnostics/ubuntu24/definition-github-image-"+arch+".yaml",
@@ -258,6 +266,13 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 				t.Fatal("local Ubuntu 24 selection must contain one unqualified disk")
 			}
 			build := nvkeUbuntu24Build(t, plan, "nvke-node-image-ubuntu24-"+arch)
+			want := pinnedAgent.ToolchainImages[arch]
+			if !strings.HasPrefix(want, "docker.io/library/golang:") || !strings.Contains(want, "-bookworm@sha256:") {
+				t.Fatalf("Ubuntu 24 pinned agent toolchain for %s must be Bookworm: %q", arch, want)
+			}
+			if got := build.CatalogSnapshot.Components["nvke-agent"].ToolchainImages[arch]; got != want {
+				t.Fatalf("Ubuntu 24 agent toolchain for %s = %q, want %q", arch, got, want)
+			}
 			if build.BuildDigest != nvkeUbuntu24Build(t, hosted, build.Name).BuildDigest {
 				t.Fatal("local and hosted Ubuntu 24 selections must retain identical logical Build inputs")
 			}
