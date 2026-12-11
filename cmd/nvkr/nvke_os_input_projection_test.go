@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const start = "  jq --arg catalog \"${definition_catalog}\" --arg frozen_catalog \"${catalog_source}\" --argjson overlays \"${definition_overlays}\" '\n"
+	const start = "  jq --arg definition \"${definition_source}\" --arg catalog \"${definition_catalog}\" --arg frozen_catalog \"${catalog_source}\" --argjson overlays \"${definition_overlays}\" '\n"
 	_, remainder, found := strings.Cut(string(script), start)
 	if !found {
 		t.Fatal("OS freeze projection invocation is missing")
@@ -84,7 +85,14 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			changes := []string{"unchanged", "foreign catalog", "output override", "foreign overlay"}
+			definitionSource := "inputs/definitions/diagnostics/" + selection.definition
+			expected := "catalog base " + jsonText(t, selection.catalog) + ", no overlays"
+			if len(selection.overlays) > 0 {
+				expected = "catalog base " + jsonText(t, selection.catalog) + ", overlays " + string(overlays) + " in this order"
+			}
+			refusal := "OS bootstrap requires " + definitionSource + " to select " + expected +
+				" and no per-output catalog (paths relative to the Definition), but it selects "
+			changes := []string{"unchanged", "foreign catalog", "output override", "foreign overlay", "foreign catalog and overlay"}
 			if len(selection.overlays) > 0 {
 				changes = append(changes, "missing overlays")
 			}
@@ -94,28 +102,42 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 			for _, change := range changes {
 				t.Run(change, func(t *testing.T) {
 					selected := original.Clone()
+					foreignOverlay := `overlays ["../../catalogs/node-images/variants/nvidia-tcg.json"]`
+					var differs string
 					switch change {
 					case "foreign catalog":
 						selected.Catalog.Base = "foreign/catalog"
+						differs = `catalog base "foreign/catalog"`
 					case "output override":
 						selected.Outputs[0].Catalog = &definition.Catalog{Base: selected.Catalog.Base}
+						differs = "a per-output catalog on " + jsonText(t, []string{selected.Outputs[0].Name})
 					case "foreign overlay":
 						selected.Catalog.Overlays = []string{"../../catalogs/node-images/variants/nvidia-tcg.json"}
+						differs = foreignOverlay
+					case "foreign catalog and overlay":
+						selected.Catalog.Base = "foreign/catalog"
+						selected.Catalog.Overlays = []string{"../../catalogs/node-images/variants/nvidia-tcg.json"}
+						differs = `catalog base "foreign/catalog", ` + foreignOverlay
 					case "missing overlays":
 						selected.Catalog.Overlays = nil
+						differs = "no overlays"
 					case "missing first overlay":
 						selected.Catalog.Overlays = selected.Catalog.Overlays[1:]
+						differs = "overlays " + jsonText(t, selected.Catalog.Overlays)
 					case "missing last overlay":
 						selected.Catalog.Overlays = selected.Catalog.Overlays[:len(selected.Catalog.Overlays)-1]
+						differs = "overlays " + jsonText(t, selected.Catalog.Overlays)
 					case "reordered overlays":
 						slices.Reverse(selected.Catalog.Overlays)
+						differs = "overlays " + jsonText(t, selected.Catalog.Overlays)
 					}
 					raw, err := json.Marshal(selected)
 					if err != nil {
 						t.Fatal(err)
 					}
 					frozenCatalog := "inputs/catalogs/node-images/" + filepath.Base(selection.catalog)
-					command := exec.CommandContext(t.Context(), "jq", "--arg", "catalog", selection.catalog,
+					command := exec.CommandContext(t.Context(), "jq", "--arg", "definition", definitionSource,
+						"--arg", "catalog", selection.catalog,
 						"--arg", "frozen_catalog", frozenCatalog,
 						"--argjson", "overlays", string(overlays), projection)
 					command.Stdin = bytes.NewReader(raw)
@@ -123,6 +145,13 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 					if change != "unchanged" {
 						if err == nil || len(output) != 0 {
 							t.Fatal("unsupported catalog selection produced frozen inputs")
+						}
+						var exit *exec.ExitError
+						if !errors.As(err, &exit) {
+							t.Fatal(err)
+						}
+						if got, want := strings.TrimSpace(string(exit.Stderr)), refusal+differs; !strings.HasSuffix(got, want) {
+							t.Fatalf("refusal = %q, want it to end with %q", got, want)
 						}
 						return
 					}
@@ -149,4 +178,13 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func jsonText(t *testing.T, value any) string {
+	t.Helper()
+	text, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
 }
