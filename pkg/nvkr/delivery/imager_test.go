@@ -341,7 +341,7 @@ func TestImagerZbootHeaderBounds(t *testing.T) {
 		virtualSize   uint32
 		peOffset      uint32
 	}{
-		{"short zboot header", "kernel architecture", 60, 64},
+		{"short zboot header", "kernel architecture", 63, 64},
 		{"nested PE beyond cap", "kernel bounds", 1<<20 + 7, 1<<20 + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

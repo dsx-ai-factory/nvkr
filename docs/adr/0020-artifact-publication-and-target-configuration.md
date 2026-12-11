@@ -472,7 +472,8 @@ step 3 and [NVKE #2365](https://github.com/dsx-ai-factory/nvke/issues/2365), fol
 boot evidence. [#517](https://github.com/dsx-ai-factory/nvkr/issues/517) remains open for those integrations.
 The delivery constructor records `inspection: pe-uki-v1` in the original binary-bundle v2 boot
 metadata only after checking the same captured bytes it packages: bounded PE/UKI layout, executable
-stub, kernel architecture magic and an initrd. Selected boot consumption requires that marker;
+stub, kernel architecture headers (including the amd64 64-bit load flag) and an initrd.
+Selected boot consumption requires that marker;
 legacy uninspected metadata remains readable only as a description. The marker is a producer claim
 authenticated with the original subject, not a caller-issued receipt, firmware trust, profile
 compatibility or boot evidence. The existing `nvkrbootmock` test-only binary permits uninspected

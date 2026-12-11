@@ -192,6 +192,28 @@ func TestNestedBuildCannotLaunchWithoutReceipt(t *testing.T) {
 	}
 }
 
+func TestProducedRuntimeFetchRejectsNestedBuildReceiptBeforeImageAcquisition(t *testing.T) {
+	node := testFetchNode("fetch-source", "https://example.invalid/source.git", strings.Repeat("a", 40), strings.Repeat("b", 40), "source", "", "")
+	node.ProducedToolchain = &ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("c", 64), Component: "runtime"}
+	node.ToolchainPlatform, node.VendorCmd = "linux/amd64", []string{"must-not-run"}
+	var err error
+	node.VendorSpecDigest, err = ir.FetchVendorSpecIdentity(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// No image capability is supplied: the unrelated receipt must be refused
+	// before image acquisition, not hidden by its missing-capability error.
+	result, err := (Local{}).ExecNode(node, RunOptions{
+		Ctx: t.Context(), Runtime: "docker", Launch: true, NestedBuild: &NestedBuildAdmission{},
+	})
+	if result != nil || code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "undeclared nested-build admission") {
+		t.Fatalf("undeclared receipt refusal = %+v, %v", result, err)
+	}
+}
+
 func TestNestedBuildTransportReauthenticatesService(t *testing.T) {
 	runtime, image, dir := imageAdmissionRuntimeFixture(t)
 	node := nestedBuildNode(image)

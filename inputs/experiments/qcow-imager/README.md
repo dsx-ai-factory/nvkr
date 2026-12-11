@@ -69,8 +69,9 @@ crates.io on arm64; this Git pin does not authenticate either acquisition. Its C
 and the Rust distribution bytes still need to be captured in the runtime lock.
 The runtime must be built during the Run from its complete acquisition lock. The producer must then
 build offline with admitted Linux namespace capabilities, without invoking the wrapper's host setup
-or changing host sysctls. The existing in-Run runtime owner is being integrated separately in
-https://github.com/dsx-ai-factory/nvkr/pull/597.
+or changing host sysctls. The in-Run runtime owner from
+https://github.com/dsx-ai-factory/nvkr/pull/597 is merged on main. This candidate's mkosi runtime
+and complete package closure remain unintegrated.
 
 The original binary bundle must bind the exact `qcow-imager.efi` member, bytes, size, architecture and
 versioned profile name. The name is an original producer declaration, not a check of the profile's

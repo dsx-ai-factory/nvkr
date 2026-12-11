@@ -32,6 +32,11 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
 	}
 	if n.ProducedToolchain != nil {
+		// Produced-runtime fetches launch directly below; reject unrelated
+		// nested-build receipts before acquiring the runtime image.
+		if err := admitBuildKit(n, opts); err != nil {
+			return nil, err
+		}
 		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
 			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
 		}
