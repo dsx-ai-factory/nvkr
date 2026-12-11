@@ -622,10 +622,10 @@ unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
-The 403 diagnostic body is capped at 1 MiB. Primary-quota and retry-delay headers are considered only
+The 403 diagnostic body is capped at 1 MiB. For a 403 response, primary-quota and retry-delay headers are considered only
 after a complete body within that cap identifies a secondary rate limit. An exhausted primary quota
 or an invalid or excessive retry delay then returns `NVKR-E-UNAVAILABLE` before any wait. Eligible
-retries are bounded to four total requests and at most 120 seconds per wait. Ordinary or oversized
+retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
 403 bodies remain permanent `NVKR-E-TRUST-POLICY-MISSING` refusals regardless of those headers.
 Diagnostic read errors instead retain their classified timeout, availability or permanent cause
 and the known HTTP status in a sanitized message.

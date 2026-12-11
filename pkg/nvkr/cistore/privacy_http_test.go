@@ -20,6 +20,9 @@ const admissionSource = `{"id":1,"full_name":"Example/Source","owner":{"login":"
 
 func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	const secondaryBody = `{"message":"secondary rate limit"}`
+	secondaryAtCap := secondaryBody + strings.Repeat(" ", (1<<20)-len(secondaryBody))
+	secondaryOverCap := secondaryAtCap + " "
 	for _, tc := range []struct {
 		name       string
 		status     int
@@ -43,6 +46,8 @@ func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T
 		{name: "secondary limit", status: 403, body: `{"message":"You have exceeded a secondary rate limit."}`, header: http.Header{"Retry-After": {"3"}}, calls: 2, waits: []time.Duration{3 * time.Second}},
 		{name: "secondary fallback", status: 403, body: `{"message":"secondary rate limit"}`, calls: 2, waits: []time.Duration{time.Minute}},
 		{name: "secondary limit exhausted primary quota", status: 403, body: `{"message":"secondary rate limit credential-marker"}`, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeUnavailable},
+		{name: "secondary at cap with exhausted quota", status: 403, body: secondaryAtCap, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeUnavailable},
+		{name: "secondary over cap with exhausted quota", status: 403, body: secondaryOverCap, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeFetchFailed},
 		{name: "secondary limit invalid delay", status: 403, body: `{"message":"secondary rate limit credential-marker"}`, header: http.Header{"Retry-After": {"credential-marker"}}, calls: 1, code: e.CodeUnavailable},
 		{name: "ordinary forbidden", status: 403, body: `{"message":"denied"}`, header: http.Header{"Retry-After": {"1"}}, calls: 1, code: e.CodeFetchFailed},
 		{name: "ordinary forbidden exhausted primary quota", status: 403, body: `{"message":"denied credential-marker"}`, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeFetchFailed},
