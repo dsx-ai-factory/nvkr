@@ -42,7 +42,10 @@ func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T
 		{name: "503 Retry-After", status: 503, header: http.Header{"Retry-After": {"30"}}, calls: 2, waits: []time.Duration{30 * time.Second}},
 		{name: "secondary limit", status: 403, body: `{"message":"You have exceeded a secondary rate limit."}`, header: http.Header{"Retry-After": {"3"}}, calls: 2, waits: []time.Duration{3 * time.Second}},
 		{name: "secondary fallback", status: 403, body: `{"message":"secondary rate limit"}`, calls: 2, waits: []time.Duration{time.Minute}},
+		{name: "secondary limit exhausted primary quota", status: 403, body: `{"message":"secondary rate limit credential-marker"}`, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeUnavailable},
+		{name: "secondary limit invalid delay", status: 403, body: `{"message":"secondary rate limit credential-marker"}`, header: http.Header{"Retry-After": {"credential-marker"}}, calls: 1, code: e.CodeUnavailable},
 		{name: "ordinary forbidden", status: 403, body: `{"message":"denied"}`, header: http.Header{"Retry-After": {"1"}}, calls: 1, code: e.CodeFetchFailed},
+		{name: "ordinary forbidden exhausted primary quota", status: 403, body: `{"message":"denied credential-marker"}`, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, calls: 1, code: e.CodeFetchFailed},
 		{name: "oversized secondary limit", status: 403, body: `{"message":"secondary rate limit"}` + strings.Repeat(" ", maxGitHubLocatorAPIBytes+1-len(`{"message":"secondary rate limit"}`)), calls: 1, code: e.CodeFetchFailed},
 		{name: "ambiguous forbidden", status: 403, body: `{"message":"denied","message":"secondary rate limit"}`, calls: 1, code: e.CodeFetchFailed},
 		{name: "unauthorized", status: 401, calls: 1, code: e.CodeFetchFailed},
@@ -89,8 +92,10 @@ func TestAdmissionSourceRetriesAvailabilityWithoutWeakeningIdentity(t *testing.T
 				if tc.status != 200 && !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tc.status)) {
 					t.Fatalf("failure omitted provider status: %v", err)
 				}
-				if strings.Contains(err.Error(), "credential-marker") {
-					t.Fatal("provider data leaked into error")
+				for _, private := range []string{"credential-marker", "repository-only", "package-only", "https://api.github.com"} {
+					if strings.Contains(err.Error(), private) {
+						t.Fatal("provider data leaked into error")
+					}
 				}
 			} else if err != nil || record.ID != 1 {
 				t.Fatalf("valid repository was not admitted after retry: %v", err)

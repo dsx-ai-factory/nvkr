@@ -214,6 +214,8 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 	networkFailure := &net.OpError{Op: "read", Err: errors.New("synthetic network failure")}
 	joinedRemote := errors.Join(networkFailure, remoteAlert)
 	joinedLocal := errors.Join(networkFailure, localAlert)
+	wrappedJoinedRemote := &net.OpError{Op: "read", Err: errors.Join(errors.New(privateMarker), remoteAlert)}
+	wrappedJoinedLocal := &net.OpError{Op: "read", Err: errors.Join(errors.New(privateMarker), localAlert)}
 	var hiddenAlert error = remoteAlert
 	for range maxChunkDiagnosticNodes {
 		hiddenAlert = fmt.Errorf("wrapped: %w", hiddenAlert)
@@ -260,6 +262,12 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "local TLS alert", transportErr: &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined remote TLS alert", transportErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined local TLS alert", transportErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "wrapped joined remote TLS alert", transportErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "wrapped joined local TLS alert", transportErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body wrapped joined remote TLS alert", bodyErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body wrapped joined local TLS alert", bodyErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body wrapped joined remote TLS alert", status: http.StatusForbidden, bodyErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body wrapped joined local TLS alert", status: http.StatusForbidden, bodyErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined TLS first", transportErr: errors.Join(remoteAlert, networkFailure), code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined refused before TLS", transportErr: errors.Join(syscall.ECONNREFUSED, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "joined EOF before TLS", transportErr: errors.Join(io.EOF, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
@@ -516,6 +524,14 @@ func TestAdmissionTLSAlertTraversalBounds(t *testing.T) {
 }
 
 func TestPlatformTokenCarrierRealHTTP2BodyReset(t *testing.T) {
+	bodies := make(map[string]string)
+	for endpoint, metadata := range map[string]any{"source": platformCarrierRepository(), "package": platformCarrierPackage()} {
+		raw, err := json.Marshal(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies[endpoint] = string(raw)
+	}
 	for _, endpoint := range []string{"source", "package"} {
 		for _, tc := range []struct {
 			name  string
@@ -529,17 +545,21 @@ func TestPlatformTokenCarrierRealHTTP2BodyReset(t *testing.T) {
 			{"cancel rejected", http2.ErrCodeCancel, e.CodeTrustPolicyMissing, 25},
 		} {
 			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
-				client, api := newHTTP2ChunkServer(t, [][]byte{[]byte(`{"private":true,"visibility":"private"}`)}, 1, tc.reset)
+				// The peer resets after half the advertised bytes. Padding leaves
+				// complete valid metadata before the reset, so ignoring the read
+				// error would admit the carrier.
+				body := bodies[endpoint]
+				client, api := newHTTP2ChunkServer(t, [][]byte{[]byte(body + strings.Repeat(" ", len(body)))}, 1, tc.reset)
 				transport := client.Transport
 				t.Cleanup(transport.(*http.Transport).CloseIdleConnections)
 				resets := 0
 				client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
-					if (request.URL.Path == "/repos/Example/Source") != (endpoint == "source") {
-						raw, err := json.Marshal(platformCarrierRepository())
-						if err != nil {
-							return nil, err
-						}
-						return admissionResponseFor(request, http.StatusOK, "", string(raw)), nil
+					requested := "package"
+					if request.URL.Path == "/repos/Example/Source" {
+						requested = "source"
+					}
+					if requested != endpoint {
+						return admissionResponseFor(request, http.StatusOK, "", bodies[requested]), nil
 					}
 					request = request.Clone(request.Context())
 					request.URL.Path, request.URL.RawPath = "/0", ""
@@ -556,7 +576,7 @@ func TestPlatformTokenCarrierRealHTTP2BodyReset(t *testing.T) {
 						}
 						var stream http2.StreamError
 						if !errors.As(err, &stream) || stream.Code != tc.reset || stream.StreamID == 0 ||
-							stream.Cause == nil || stream.Cause.Error() != "received from peer" || n == 0 {
+							stream.Cause == nil || stream.Cause.Error() != "received from peer" || n != len(body) {
 							t.Errorf("expected real peer reset after metadata body progress: %T, bytes=%d", err, n)
 						}
 						resets++
