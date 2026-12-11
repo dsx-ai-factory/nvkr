@@ -86,7 +86,8 @@ The boundary has synthetic structural tests for both architectures, malformed se
 pathname substitution. It checks the [PE header](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 and a single-profile [UKI layout](https://uapi-group.org/specifications/specs/unified_kernel_image/), requiring
 an initrd for this installer use. It checks the stub's machine type and the embedded kernel's
-architecture magic (`HdrS` for x86; `ARM\x64` for an arm64 Image, or Linux zboot
+architecture headers (`HdrS` plus the [64-bit x86 load flag](https://docs.kernel.org/arch/x86/boot.html)
+within the kernel's file-backed virtual bytes; `ARM\x64` for an arm64 Image, or Linux zboot
 signatures plus a bounded embedded ARM64 PE machine header). These are structural fixtures;
 the first native build must still establish the actual kernel format. The entry point must be within file-backed
 virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no

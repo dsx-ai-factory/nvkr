@@ -81,6 +81,9 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(cat.Components) != 2 || cat.Components["qcow-imager-amd64"].ExclusionReason == "" || cat.Components["qcow-imager-arm64"].ExclusionReason == "" {
+		t.Fatalf("candidate must declare exactly the two excluded architecture components: %v", cat.Components)
+	}
 	for name, component := range cat.Components {
 		if component.ExclusionReason == "" || component.FromSource || component.Prebuilt != nil || component.ToolchainImage != "" {
 			t.Fatalf("candidate %s enabled execution before runtime/package closure admission", name)

@@ -43,6 +43,7 @@ func UKI(arch string) []byte {
 		copy(raw[1024+0x38:], "ARM\x64")
 	} else {
 		copy(raw[1024+0x202:], "HdrS")
+		put16(1024+0x236, 1) // XLF_KERNEL_64
 	}
 	return raw
 }

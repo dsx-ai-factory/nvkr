@@ -148,6 +148,8 @@ func TestImagerRefusalGuards(t *testing.T) {
 				{"short optional header", "header counts", func(b []byte) []byte { binary.LittleEndian.PutUint16(b[148:], 16); return b }},
 				{"large optional header", "header counts", oversizedImagerOptionalHeader},
 				{"no sections", "header counts", func(b []byte) []byte { binary.LittleEndian.PutUint16(b[134:], 0); return b }},
+				{"too many sections", "header counts", func(b []byte) []byte { b[134] = 97; return b }},
+				{"PE offset beyond cap", "bounded DOS/PE", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[60:], 0xffffffff); return b }},
 				{"DOS overlaps PE", "bounded DOS/PE", func(b []byte) []byte {
 					copy(b[32:288], b[128:384])
 					binary.LittleEndian.PutUint32(b[60:], 32)
@@ -157,10 +159,17 @@ func TestImagerRefusalGuards(t *testing.T) {
 				{"duplicate section", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".linux") }},
 				{"multiple profiles", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".profile") }},
 				{"string table name", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, "/42") }},
+				{"empty section name", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, "") }},
+				{"embedded NUL section name", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".a\x00b") }},
 				{"raw overlaps headers", "captured payload bytes", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[284:], 480); return b }},
 				{"virtual overlaps headers", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[356:], 480); return b }},
 				{"virtual exceeds image", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[208:], 0x3100); return b }},
 				{"entry before text", "executable stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0xfff); return b }},
+				{"entry in executable payload section", "executable stub", func(b []byte) []byte {
+					binary.LittleEndian.PutUint32(b[340:], 0x60000020)
+					binary.LittleEndian.PutUint32(b[168:], 0x2000)
+					return b
+				}},
 				{"entry in file padding", "executable stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0x100a); return b }},
 				{"entry in zero fill", "executable stub", func(b []byte) []byte {
 					binary.LittleEndian.PutUint32(b[272:], 1024)
@@ -169,6 +178,8 @@ func TestImagerRefusalGuards(t *testing.T) {
 				}},
 				{"kernel header too short", "kernel header is too short", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[312:], 16); return b }},
 				{"zero kernel", "kernel architecture", func(b []byte) []byte { clear(b[1024:2048]); return b }},
+				{"empty initrd", "nonempty, file-backed .initrd", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[352:], 0); return b }},
+				{"virtual initrd tail", "nonempty, file-backed .initrd", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[352:], 513); return b }},
 				{"wrong kernel architecture", "kernel architecture", func(b []byte) []byte {
 					other := "amd64"
 					if arch == other {
@@ -319,6 +330,89 @@ func TestImagerZbootKernelArchitectureAndBounds(t *testing.T) {
 						t.Fatalf("refusal exposed output: %v", err)
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestImagerZbootHeaderBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		virtualSize   uint32
+		peOffset      uint32
+	}{
+		{"short zboot header", "kernel architecture", 60, 64},
+		{"nested PE beyond cap", "kernel bounds", 1<<20 + 7, 1<<20 + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Keep the complete nested header file-backed, including for the
+			// cap case: a later read error must not mask the intended guard.
+			rawSize := max(tc.virtualSize, 1024)
+			raw := make([]byte, 1024+rawSize+512)
+			copy(raw, testimager.UKI("arm64"))
+			binary.LittleEndian.PutUint32(raw[312:], tc.virtualSize)
+			binary.LittleEndian.PutUint32(raw[320:], rawSize)
+			binary.LittleEndian.PutUint32(raw[364:], 1024+rawSize)
+			binary.LittleEndian.PutUint32(raw[356:], 0x2000+rawSize)
+			binary.LittleEndian.PutUint32(raw[208:], 0x2000+rawSize+512)
+			kernel := raw[1024 : 1024+rawSize]
+			clear(kernel)
+			copy(kernel, "MZ\x00\x00zimg")
+			binary.LittleEndian.PutUint32(kernel[0x38:], 0x818223cd)
+			binary.LittleEndian.PutUint32(kernel[60:], tc.peOffset)
+			copy(kernel[tc.peOffset:], "PE\x00\x00")
+			binary.LittleEndian.PutUint16(kernel[tc.peOffset+4:], 0xaa64)
+			input := filepath.Join(t.TempDir(), "imager")
+			if err := os.WriteFile(input, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "bundle")
+			_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, "arm64"))
+			assertRegistryCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("wrong refusal: %v; want %q", err, tc.message)
+			}
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("refusal exposed output: %v", err)
+			}
+		})
+	}
+}
+
+func TestImagerX86KernelLoadFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		flags         uint16
+		virtualSize   uint32
+	}{
+		{"64 bit", "", 1, 0x238},
+		{"64 bit with other flags", "", 3, 0x238},
+		{"32 bit", "not a 64-bit x86 kernel", 0, 1024},
+		{"other flag alone", "not a 64-bit x86 kernel", 2, 1024},
+		{"flags cross virtual end", "too short for x86 load flags", 1, 0x237},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := testimager.UKI("amd64")
+			binary.LittleEndian.PutUint16(raw[1024+0x236:], tc.flags)
+			binary.LittleEndian.PutUint32(raw[312:], tc.virtualSize)
+			input := filepath.Join(t.TempDir(), "imager")
+			if err := os.WriteFile(input, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "bundle")
+			_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, "amd64"))
+			if tc.message == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertRegistryCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("wrong refusal: %v; want %q", err, tc.message)
+			}
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("refusal exposed output: %v", err)
 			}
 		})
 	}

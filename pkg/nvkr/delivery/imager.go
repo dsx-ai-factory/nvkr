@@ -176,6 +176,21 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 					return e.New(e.CodeVerifyFailed, "imager zboot kernel architecture differs from %s", arch)
 				}
 			}
+			if arch == "amd64" {
+				// Linux boot protocol: XLF_KERNEL_64 is bit 0 of xloadflags.
+				// HdrS alone also identifies 32-bit x86 kernels. Keep the
+				// flag read inside the initialized virtual kernel bytes.
+				if section.VirtualSize < 0x238 {
+					return e.New(e.CodeVerifyFailed, "imager kernel header is too short for x86 load flags")
+				}
+				flags, err := read(int64(raw.start)+0x236, 2)
+				if err != nil {
+					return err
+				}
+				if binary.LittleEndian.Uint16(flags)&1 == 0 {
+					return e.New(e.CodeVerifyFailed, "imager kernel is not a 64-bit x86 kernel")
+				}
+			}
 		}
 	}
 	if !entryExecutable || !seen[".linux"] || !seen[".initrd"] {
