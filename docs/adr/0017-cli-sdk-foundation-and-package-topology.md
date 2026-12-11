@@ -456,7 +456,8 @@ points at qualification evidence and the release manifest by digest; it adds no 
 receipt or authority. `resultspublish` owns the ADR-31 results index: the bucket layout, the TestGrid
 projection and the create-only publishing protocol, in the same lane. It writes through a store interface, holds
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
-part of the release CLI.
+part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
+`resultspublish` projection for validation results. Neither exists yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 

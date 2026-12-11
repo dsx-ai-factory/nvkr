@@ -247,6 +247,13 @@ held throughout; otherwise it is an execution error. Neither rule proves exhaust
 establishes that testing was
 complete.
 
+A suite's `results` may name its report: a `testReport` with a format, a path relative to the directory NVKR
+collects reports from, the SHA-256 of the report's exact bytes and its byte length. The field is optional and is
+omitted when a suite wrote no report. A ValidationResult for an executor that does not bind a Run, such as
+`nvke-e2e-gotest`, has a null `build.run` and omits `testEnvironment` and each suite's `documentDigest`, `inputs`,
+`testOrigin`, `executionImage` and `cleanup`, so those fields are optional. The executor registry (ADR-32) says
+which an executor requires. ADR-35 (proposed) publishes a result to the TestGrid index.
+
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
 
