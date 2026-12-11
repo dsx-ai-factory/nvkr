@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:95894a501b7342e910eb4f9796927b6938b83cbdba983e4dd490da2c71fdb142",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "temporal-ui-image"
   ],

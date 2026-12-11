@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:992cdab61632476c86f18bec2fc118ec3b1cf35e3893361e144aa20a84a0dcdc",
-  "catalogDigest": "sha256:952f1aff3e104dcd9c9ef604ad2f7572f74d71ec2324705fe047f1b5b2ef88a7",
   "components": [
     "spire-test-busybox-image"
   ],

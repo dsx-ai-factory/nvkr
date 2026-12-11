@@ -4,7 +4,7 @@ This directory defines the OCI toolchain consumed by NVKR's local direct-Packer
 executor. The default host-platform images contain Packer 1.16.2, the QEMU plugin 1.1.8,
 QEMU for both supported guest architectures, AMD64 and ARM64 UEFI firmware, `qemu-img`,
 `ssh-keygen`, Python, `tar`, a shell and the core utilities used by the NVKE
-Packer project. It also contains Go 1.27.4, crane 0.22.1, nfpm 2.48.0,
+Packer project. It also contains Go 1.27.5, crane 0.22.1, nfpm 2.48.0,
 Helm 4.3.1 and ORAS 1.3.6,
 `dpkg-scanpackages`, `cloud-localds`, a native C compiler, Git, GnuPG, 7-Zip
 and xorriso. Those are the preparation and ISO-composition tools required by the
@@ -89,6 +89,14 @@ them through read-only build mounts and applies the same archive and executable
 checksum checks. Missing or corrupt inputs fail; local mode never falls back to
 downloading release archives. The pinned base images and signed Ubuntu snapshot
 still require network access. Both optional inputs require Docker Buildx.
+
+Set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` to use a reachable snapshot mirror.
+It travels through a BuildKit secret and keeps the locked timestamp.
+See [Ubuntu sources](../README.md#ubuntu-sources-for-native-toolchains) for URL limits and identity scope.
+`NVKR_UBUNTU_SOURCE=archive` is an emergency, non-reproducible local mode.
+It requires `--diagnostic-local` and refuses `--nightly` or a mirror override.
+Its image carries `dev.nvkr.toolchain.ubuntu-source=archive` and native maintenance refuses it.
+It must not be used for release or production.
 
 ```sh
 CONTAINER_RUNTIME=docker NVKR_BUILD_ARCHIVES=/absolute/path/to/archives \

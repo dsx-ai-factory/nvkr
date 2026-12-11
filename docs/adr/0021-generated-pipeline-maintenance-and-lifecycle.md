@@ -170,7 +170,8 @@ and workflow path. It stores no per-file hashes, Plan Digest or workflow digest.
 never lists itself. No self-referential identity is permitted.
 
 Phase 2 means the merge-friendly storage change defined in this section. This revision implements
-the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
+the v2 manifest and v5 Plan tree readers and writers, legacy v1 manifest and v1–v4 tree readers,
+on-demand `run index` command, merge-gate Plan identity report and
 index artifact, merge-equivalence contracts, and removal of the committed navigation index and
 per-job index comments.
 The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) and
@@ -186,7 +187,7 @@ The migration separates the following concerns:
 | Record | Phase 2 representation | Preserved guarantee |
 | --- | --- | --- |
 | Producer manifest | Indented v2 path/mode inventory; no per-file or Plan/workflow hashes | Ownership, safe namespaces and byte-exact regeneration |
-| Plan root | Tree v4; ordered snapshot references, no graph digest | Reconstructed canonical Plan and unchanged typed identities |
+| Plan root | Tree v5; ordered snapshot references and per-build catalog digests, no graph digest | Reconstructed canonical Plan and unchanged typed identities |
 | Qualification manifest | V2 without Plan summary; policy digest and both workflow hashes retained | Qualification policy and workflow binding |
 | Navigation | On-demand JSON and merge-gate artifact; no committed index | Descriptive inspection, without executable authority |
 
@@ -199,10 +200,10 @@ removing that conflict is outside this storage change. Legacy manifests and tree
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
-The loader also admits v1 through v3 trees under their original contracts. New generation retires old
-manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
-stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
+The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v5`, outside the executable Plan schema.
+The loader also admits v1 through v4 trees under their original contracts. New generation retires old
+manifest-owned objects. Like v3 and v4, v5 does not store the artifact graph. After admitting and joining the
+stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 and v5 store
 no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
 manifest. The merge-gate report shows maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
@@ -255,13 +256,22 @@ Runs remains deferred. A leftover store `index.json` fails drift checking as unr
 by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
 on-demand view reflects the published records. Navigation does not change executable identity.
-Each bundle's `plan.json` retains scalar metadata, ordered build names and references, and a
+Each bundle's `plan.json` retains scalar metadata, ordered build names, catalog digests and references, and a
 `catalogSnapshots` list sorted by filename. Each snapshot's typed digest is recomputed at load.
 Every distinct snapshot is stored once; identical snapshots across bundles share the same object under `plan/`.
 Snapshots keep component and source configuration inline. Each step record keeps its resolved component
 configuration inline beside the unchanged target name, platform, Build Digest, component selection,
 overlays and execution graph, whose source operations carry their exact source commits. There are no
 separate component, source or resolved-component pointer records. Loading never resolves them again.
+V5 stores each build's `catalogDigest` in its root entry beside `file` and `name`, and omits it from
+the step record. The loader joins these fields before restoring the catalog snapshot and validating
+the canonical build. A missing root digest, a digest without a snapshot, or a step that also supplies
+the digest fails admission. V4 retains step ownership of that field. A catalog edit that leaves a
+build's resolved inputs and overlay pins unchanged can change its root binding without rewriting
+its step. Overlay builds retain `appliedOverlays` input and output catalog digests in their steps.
+For a build with applied overlays, a change to its base catalog digest changes its overlay pins and
+rewrites its step, even when its selected producers are unchanged. Canonical Plan bytes, Plan
+Digest and every Build Digest retain their existing contracts; overlay predecessor pins are unchanged.
 Structured top-level fields are shared records too. Environment-specific graph fields, including runners,
 execution bindings, utility containers/platforms and derived publication prefixes, are reconstructed by
 the compiler and have no stored node-binding copy. The per-environment targets record retains the derived
@@ -791,6 +801,12 @@ disallowed; that ambiguity is what makes forgotten-regen drift possible.
 Native Packer/inspector maintenance is a separate authored hosted workflow. It reuses native preparation,
 retains exact source/archive/image/executable measurements, and requires a reviewed main-branch per-image
 candidate exception with approver, scope, expiry and license/security review references before publication.
+Candidate description and native publication require the image label
+`dev.nvkr.toolchain.ubuntu-source=snapshot`; missing, empty, archive and unknown values
+fail with `NVKR-E-GATE-UNMET`. This native maintenance gate is implemented; admission
+by other release or production consumers remains deferred. A snapshot mirror is secret
+transport, with URL-free use recorded in a retained preparation source log; Ubuntu signatures
+do not prove the mirror served the locked snapshot. Archive mode is local diagnostic only.
 Publication rejects changed build inputs between the preparation commit and the current main revision.
 The guarded set is the union of the static inspector's module-local Go dependency package directories
 at both revisions, resolved with `go list -deps` for Linux AMD64 and ARM64 with CGO disabled, plus
