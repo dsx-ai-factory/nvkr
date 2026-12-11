@@ -310,6 +310,16 @@
       "builderType": "oci-hermetic",
       "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
       "fromSource": true,
+      "helm": {
+        "chart": ".",
+        "images": {
+          "manager": {
+            "values": {
+              "digest": "manager.image.digest"
+            }
+          }
+        }
+      },
       "outputType": "tarball",
       "platforms": [
         "linux/amd64",
