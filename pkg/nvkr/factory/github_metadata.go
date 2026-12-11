@@ -141,10 +141,10 @@ func snapshotGitHubMetadata(ctx context.Context, artifact Artifact, carrier stri
 			}
 			entry.Directory = true
 		case tar.TypeReg:
-			total += header.Size
-			if header.Size <= 0 || header.Size > 8<<20 || total > cistore.MaxMetadataTextBytes || (header.Mode != 0o644 && header.Mode != 0o600) {
-				return content, e.New(e.CodeVerifyFailed, "metadata file exceeds its bound or has executable permissions")
+			if err := validateGitHubMetadataFile(header, total); err != nil {
+				return content, err
 			}
+			total += header.Size
 			text, err := io.ReadAll(reader)
 			if err != nil {
 				return content, e.Wrap(e.CodeVerifyFailed, err, "read metadata document")
@@ -204,6 +204,20 @@ func snapshotGitHubMetadata(ctx context.Context, artifact Artifact, carrier stri
 		}
 	}
 	return content, validateGitHubMetadata(ctx, artifact, temporary, content)
+}
+
+func validateGitHubMetadataFile(header *tar.Header, total int64) error {
+	switch {
+	case header.Size <= 0:
+		return e.New(e.CodeVerifyFailed, "metadata file must have a positive size")
+	case header.Size > 8<<20:
+		return e.New(e.CodeVerifyFailed, "metadata file exceeds the 8 MiB per-file limit")
+	case total+header.Size > cistore.MaxMetadataTextBytes:
+		return e.New(e.CodeVerifyFailed, "metadata carrier exceeds the 64 MiB total text limit")
+	case header.Mode != 0o644 && header.Mode != 0o600:
+		return e.New(e.CodeVerifyFailed, "metadata file mode must be 0644 or 0600")
+	}
+	return nil
 }
 
 func metadataJSON(text string, target any) error {

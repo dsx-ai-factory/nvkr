@@ -432,12 +432,48 @@ func TestGitHubLocatorZIPRejectsUnexpectedMembersAndBounds(t *testing.T) {
 		{"extra member", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, raw, true)},
 		{"wrong path", githubLocatorZIPFixture(t, "../"+testRequest.Name+locatorSuffix, raw, false)},
 		{"large member", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, bytes.Repeat([]byte("a"), MaxLocatorBytes+1), false)},
-		{"large archive", make([]byte, maxGitHubLocatorZIPBytes+1)},
+		{"empty archive", nil},
 		{"noncanonical", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, append(raw, '\n'), false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := unpackGitHubLocator(t.Context(), tc.archive, testRequest, false)
 			assertCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestGitHubLocatorZIPDownloadBound(t *testing.T) {
+	raw, err := canonical.Marshal(githubAdapterLocator(testRequest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, raw, false)
+	// Exercise the real declared limit and a one-byte overflow on a small
+	// unknown-length stream without allocating a maximum-size archive.
+	for _, tc := range []struct {
+		name          string
+		length, limit int64
+		want          string
+	}{
+		{"declared", maxGitHubLocatorZIPBytes + 1, maxGitHubLocatorZIPBytes, "CI locator HTTP response exceeds its byte bound"},
+		{"streamed", -1, int64(len(archive) - 1), "CI locator HTTP response size is invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGitHubLocatorClient("test-repository-token")
+			g.client.Transport = chunkRoundTripper(func(*http.Request) (*http.Response, error) {
+				response := githubLocatorHTTPFixture(http.StatusOK, archive, nil)
+				response.ContentLength = tc.length
+				return response, nil
+			})
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/locator.zip", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = g.get(t.Context(), request, tc.limit)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
 		})
 	}
 }

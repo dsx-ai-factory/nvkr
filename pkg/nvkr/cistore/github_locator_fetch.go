@@ -149,7 +149,7 @@ func (g *githubLocatorClient) fetch(ctx context.Context, request Request, index 
 			artifacts = append(artifacts, artifact)
 		}
 	}
-	// The complete selection has a shared 128 MiB bound. No member is written until
+	// All candidates share the maxGitHubIndexBytes bound. No member is written until
 	// every selected archive's provider digest and exact locator binding pass.
 	locators := make([]githubLocatorBytes, 0, len(artifacts))
 	totalBytes := 0

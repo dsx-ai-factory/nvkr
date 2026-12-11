@@ -23,11 +23,11 @@ import (
 
 const (
 	metadataSchema = "nvkr.dev/ci-metadata/v1"
-	// MaxMetadataRecordBytes bounds a public record including JSON escaping.
-	MaxMetadataRecordBytes = 32 << 20
-	MaxMetadataTextBytes   = 16 << 20
+	// MaxMetadataRecordBytes allows twice the text budget for JSON escaping and framing.
+	MaxMetadataRecordBytes = 2 * MaxMetadataTextBytes
+	MaxMetadataTextBytes   = 64 << 20
 	MaxMetadataEntries     = 4096
-	maxGitHubIndexBytes    = 128 << 20
+	maxGitHubIndexBytes    = 256 << 20
 )
 
 // MetadataEntry describes exact text bytes, never an executable or opaque blob.
