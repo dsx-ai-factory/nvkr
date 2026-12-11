@@ -306,10 +306,10 @@ signed documents keep their original bytes and scope; new consumers do not silen
 reinterpret their retired modes as producer evidence.
 
 Only the explicit native ARC publication route admits these evidence modes. The
-proposed unsigned GitLab build-only disk route admits no disk evidence mode. Any
+unsigned GitLab build-only disk route admits no disk evidence mode. Any
 non-empty `diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk
 output fails capability admission with `engine-capability` and no partial output.
-On that proposed route an empty default runs no disk inspector and emits no disk
+On that route an empty default runs no disk inspector and emits no disk
 evidence document, SBOM or attestation.
 
 Consumer acceptance is controlled separately by the policy-digested

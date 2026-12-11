@@ -43,8 +43,8 @@ paths; macOS builds and runs tests and diagnostics.
 
 1. Current ADR-01–31 contain the engineering contracts directly, accepted by njhensley on 2026-11-14.
    Each section states its lane and any deferred capability; this is one maintainer's acceptance, not an
-   organizational one. Sections explicitly marked proposed, including the GitLab extension, remain outside
-   that acceptance.
+   organizational one. Sections explicitly marked proposed, including ADR-20's GitLab publication extension,
+   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09.
 2. Code and tests establish implementation; unit tests do not prove external services or production workflows.
 
 `docs/sadd.md` explains architecture, `CONTEXT.md` defines vocabulary, `docs/milestones.md` is the outcome
@@ -82,7 +82,7 @@ retains its original scope; superseded requirements and plans are available only
    do not prove registries, CI, signing services, or runners.
 5. **Generated GitHub CI defaults to generic hosted runners.** ADR-18 permits only the explicit `native-kvm-v1`
    ARC disk route on `arc-amd64-kvm` and `arc-arm64-kvm`; no arbitrary GitHub self-hosted labels or qualified
-   claims. Execution targets are local, GitHub, ADR-18's native Tekton route and its proposed bounded unsigned GitLab
+   claims. Execution targets are local, GitHub, ADR-18's native Tekton route and its bounded unsigned GitLab
    route. GitLab has no hosted-runner default: operators provision runners selected by authored native tags.
    Bootstrap images must be digest-pinned; GitLab grants no signing or qualification capability.
    Tekton publication and signing require explicit cluster keys; external acceptance
