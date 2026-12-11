@@ -105,6 +105,14 @@ func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request
 	return exists, err
 }
 
+const (
+	platformTokenPackageVisibilityMsg = "platform-token package visibility is not private or internal"
+	platformTokenLinkMissingMsg       = "platform-token package linked repository metadata is absent or invalid"
+	platformTokenLinkMismatchMsg      = "platform-token package linked repository does not match the source repository"
+	platformTokenLinkNotPrivateMsg    = "platform-token package linked repository is not marked private"
+	platformTokenLinkVisibilityMsg    = "platform-token package linked repository visibility is not private or internal"
+)
+
 // Seeded job-token destinations and carriers share the same private, exact-link
 // admission. Absence permits only a metadata seed, never payload access.
 func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceRepository, packageName string, opts Options) (repositoryRecord, bool, error) {
@@ -128,18 +136,40 @@ func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceReposit
 	if !exists {
 		return source, false, nil
 	}
-	linked, matches := linkedPackageRepository(record, source)
-	if !privateVisibility(record.Visibility) || !matches ||
-		linked.Private == nil || !*linked.Private || !privateRepositoryVisibility(linked.Visibility) {
-		return source, false, e.New(e.CodeTrustPolicyMissing, "platform-token package requires the exact private/internal package linked to its private/internal source repository")
+	if !privateVisibility(record.Visibility) {
+		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenPackageVisibilityMsg)
+	}
+	linked, ok := decodeLinkedRepository(record.Repository)
+	if !ok {
+		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkMissingMsg)
+	}
+	if linked.ID != source.ID || linked.FullName != source.FullName {
+		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkMismatchMsg)
+	}
+	if linked.Private == nil || !*linked.Private {
+		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkNotPrivateMsg)
+	}
+	if !privateRepositoryVisibility(linked.Visibility) {
+		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkVisibilityMsg)
 	}
 	return source, true, nil
 }
 
-func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+func decodeLinkedRepository(raw json.RawMessage) (repositoryRecord, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return repositoryRecord{}, false
+	}
 	var linked repositoryRecord
-	err := json.Unmarshal(record.Repository, &linked)
-	return linked, err == nil && linked.ID == source.ID && linked.FullName == source.FullName
+	if err := json.Unmarshal(trimmed, &linked); err != nil {
+		return repositoryRecord{}, false
+	}
+	return linked, true
+}
+
+func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+	linked, ok := decodeLinkedRepository(record.Repository)
+	return linked, ok && linked.ID == source.ID && linked.FullName == source.FullName
 }
 
 func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) (bool, error) {
