@@ -68,7 +68,7 @@ func bindDemoQualificationScope(p *lifecycle.LocalQualificationPolicy, plan *fac
 		"spire-server-image-arm64": "spire-server-image", "spire-tpm-server-image-arm64": "spire-tpm-server-image",
 		"temporal-admin-tools-image-arm64": "temporal-admin-tools-image", "temporal-server-image-arm64": "temporal-server-image", "temporal-ui-image-arm64": "temporal-ui-image",
 	}
-	charts := map[string]string{"controller-chart": "nvke-controller-chart-native-site", "nktp": "nktp-chart-native-site", "ovn-chart-arm64": "ovn-kubernetes-chart", "postgresql": "postgresql-chart-native-site", "spire": "spire-chart-native-site", "spire-crds": "spire-crds-chart-native-site", "temporal": "temporal-chart-native-site"}
+	charts := map[string]string{"controller-chart": "nvke-controller-chart-native-site", "nktp": "nktp-chart-ngc-native-site", "ovn-chart-arm64": "ovn-kubernetes-chart", "postgresql": "postgresql-chart-native-site", "spire": "spire-chart-native-site", "spire-crds": "spire-crds-chart-native-site", "temporal": "temporal-chart-native-site"}
 	cli := "nvkectl-native-site"
 	disk := "nvke-node-image-arm64"
 	if mode == "upstream-ovn" {
@@ -78,7 +78,7 @@ func bindDemoQualificationScope(p *lifecycle.LocalQualificationPolicy, plan *fac
 		images["controller-profiles-upstream-ovn"] = "nvke-local-profiles-upstream"
 		images["cluster-api-provider-provisioned-arm64"] = "cluster-api-provider-provisioned"
 		images["nvke-controller"] = "nvke-controller-local-site"
-		charts["controller-chart"], charts["nktp"] = "nvke-controller-chart-local-site", "nktp-chart"
+		charts["controller-chart"], charts["nktp"] = "nvke-controller-chart-local-site", "nktp-chart-ngc"
 		charts["postgresql"], charts["spire"], charts["spire-crds"], charts["temporal"] = "postgresql-chart", "spire-chart", "spire-crds-chart", "temporal-chart"
 		cli = "nvkectl-local-site"
 		images["upstream-ovn-image-arm64"] = "ovn-kube-ubuntu"
