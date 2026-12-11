@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"time"
 
@@ -84,19 +83,8 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 func admissionFailureCode(err error) e.Code {
 	budget := maxChunkDiagnosticNodes
 	diagnostic := classifyChunkCause(err, &budget)
-	if diagnostic.category == "network-failure" {
-		// crypto/tls wraps alerts in remote/local operation errors. Traverse
-		// wrappers within the same bound used by the general classifier.
-		for cause, remaining := err, maxChunkDiagnosticNodes; cause != nil && remaining > 0; remaining-- {
-			if networkErr, ok := cause.(*net.OpError); ok && (networkErr.Op == "remote error" || networkErr.Op == "local error") {
-				return e.CodeFetchFailed
-			}
-			wrapped, ok := cause.(interface{ Unwrap() error })
-			if !ok {
-				break
-			}
-			cause = wrapped.Unwrap()
-		}
+	if diagnostic.code == e.CodeUnavailable && diagnostic.tlsAlert {
+		return e.CodeFetchFailed
 	}
 	return diagnostic.code
 }

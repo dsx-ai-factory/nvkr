@@ -136,7 +136,10 @@ func checkReleaseOrigin(release Release, t Target) error {
 	// A named release component limits the sources to those that built it, so a
 	// planner cannot pair one component with the source of another.
 	if c, ok := t.Inputs.Components[o.Component]; ok && o.Component != "" && c.Origin == OriginRelease {
-		sources = componentSources(release, c)
+		var ambiguous bool
+		if sources, ambiguous = componentSources(release, c); ambiguous {
+			return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from component %q, whose version %q the release records with different sources, so no source can be held to the component%s", t.ID, o.Component, c.Version, ambiguityAdvice(release, c.Version))
+		}
 	}
 	for _, s := range sources {
 		if s.Commit == o.Commit && s.TreeHash == o.TreeHash && RepositoryKey(s.Repo) == RepositoryKey(o.Repo) && (o.Tag == "" || o.Tag == s.Tag) {
@@ -150,17 +153,17 @@ func checkReleaseOrigin(release Release, t Target) error {
 // names: the output its reference or payload digest names, or else the sources
 // of the outputs and the release that record its version. A version alone does
 // not say which output built the component, so when what records it holds
-// sources that differ, none is returned and no origin matches. A component that
-// names nothing has no source either.
-func componentSources(release Release, c Component) (sources []BuiltSource) {
+// sources that differ, the result is ambiguous and carries none. A component
+// that names nothing has no source either.
+func componentSources(release Release, c Component) (sources []BuiltSource, ambiguous bool) {
 	if c.Reference != "" || c.PayloadDigest != "" {
 		if out, count := matchingOutput(release, c); count == 1 {
-			return out.Sources
+			return out.Sources, false
 		}
-		return nil
+		return nil, false
 	}
 	if c.Version == "" {
-		return nil
+		return nil, false
 	}
 	for _, out := range release.Outputs {
 		if slices.Contains(outputVersions(out), c.Version) {
@@ -178,9 +181,24 @@ func componentSources(release Release, c Component) (sources []BuiltSource) {
 		distinct[identity{RepositoryKey(source.Repo), source.Commit, source.TreeHash}] = true
 	}
 	if len(distinct) > 1 {
-		return nil
+		return nil, true
 	}
-	return sources
+	return sources, false
+}
+
+// ambiguityAdvice says how a planner can resolve a version whose recorded
+// sources differ. Naming an output helps only when an output that records the
+// version carries sources to bind, and naming it by reference always names one
+// output where a payload digest that outputs share may not. An output with none leaves nothing to bind,
+// so when only the release's own sources can supply one, they conflict with each
+// other and no output can be named.
+func ambiguityAdvice(release Release, version string) string {
+	for _, out := range release.Outputs {
+		if len(out.Sources) > 0 && slices.Contains(outputVersions(out), version) {
+			return ". Name the output that built it by reference"
+		}
+	}
+	return ", and no output that records it carries sources, so the release's own sources conflict with each other and naming an output cannot resolve it"
 }
 
 func originScope(o *TestOrigin) string {

@@ -17,9 +17,11 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   referenced pinned upstream metadata. Omission is not applicable. The comparison does not establish customized
   or installed composition; the NVKE OS image build team owns embedded software correctness and runtime validation.
 - V1 production acceptance retains its AMD64-only product floor. NVKE requires producer provenance; M3 adds
-  authenticated build/evidence checks while retaining producer-only disk scope. The
-  approved initial scope
-  defers strict inspection and material reconciliation; scope approval is not organizational ADR ratification.
+  authenticated build/evidence checks while preserving the selected disk-evidence scope. Maintained disks add
+  producer-reported guest inventory before shutdown. The evidence mode is selected before execution;
+  an omitted selection defaults to provenance-only evidence. Guest-inventory collection failures or
+  missing or malformed reports fail the Run rather than switching to provenance-only evidence.
+  Independent final-disk inspection and material reconciliation remain deferred; scope approval is not organizational ADR ratification.
   ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.
   The selected execution route must admit the OS build's
@@ -40,8 +42,9 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   publication plus qualification identity and verdicts, manifest membership and revocation state; the M3/M4
   scope). An unavailable scope fails; it never falls back to the weaker one.
 - Every built artifact has a per-artifact software bill of materials (CycloneDX), bound to the observed digest
-  and published as a signed attestation. NVKE disk documents describe exact producer/material subjects and state
-  that disk inspection was not performed; M3 preserves that explicit scope. The signed release
+  and published as a signed attestation. NVKE disk documents describe exact producer/material subjects and the
+  selected guest-inventory or provenance-only scope; M3 preserves that scope. Guest inventory is reported by
+  the producer before shutdown and does not independently inspect the final filesystem. The signed release
   index binds required evidence membership; Run completion is a separate record. SBOMs verify no upstream signature.
 - Workflows use generic GitHub-hosted runners, with only the narrowly admitted operator-trusted native
   virtualization-pool exception for disk jobs. Pool isolation and capacity require separate evidence.
@@ -213,8 +216,9 @@ these named outputs to the exact delivered artifacts.
 - **The OS image artifact.** One AMD64 disk-image artifact, with provenance naming the NVKE
   commit and tree hash. Pushed as a single-layer artifact if the registry's blob limit permits,
   otherwise chunked, with the whole-image digest in the run record and provenance.
-  NVKE binds those bytes to the successful producer and authenticated materials. M3 retains that producer-only
-  scope; installed-content inventory and reconciliation are deferred hardening. NVKE owns the correctness and runtime
+  NVKE binds those bytes to the successful producer and authenticated materials. M3 preserves the selected
+  producer-reported guest inventory or provenance-only evidence; independent final-filesystem inspection
+  and reconciliation remain deferred. NVKE owns the correctness and runtime
   validation of embedded software; NVKR attests production and composition under the admitted evidence contract.
   Matching dependency or inventory evidence never promotes this wrapped disk to a reproduction claim.
 - **Composition inputs and optional metadata.** The OS image's selected source and material inputs account for
@@ -223,8 +227,9 @@ these named outputs to the exact delivered artifacts.
   remain bound to production evidence. An embedded-component metadata declaration is optional. If
   authored, its complete member list, versions and known source pins must match the referenced upstream metadata
   at the pinned commit; omission is not applicable. This comparison does not apply build customizations or
-  establish installed contents. NVKE and M3 MVP producer evidence report inspection as not performed. Read-only
-  final-disk inspection and material reconciliation remain deferred hardening.
+  establish installed contents. Provenance-only evidence reports inspection as not performed. Maintained
+  guest inventory reports the running guest before shutdown; independent final-disk inspection and material
+  reconciliation remain deferred hardening.
 - **Image and blob publication.** Pushing container-image layouts by digest with the pinned digest preserved,
   and raw blobs (tarballs, images) as OCI artifacts; every push refuses to move an existing tag to a different
   digest and skips content that is already present, so re-runs are cheap and mirrors are idempotent.
@@ -281,8 +286,7 @@ Successful qualification produces independently verifiable evidence under an ide
 builder. Release issuance requires successful qualification and evidence publication for the complete selected set.
 
 This specification records the current scope, including optional embedded-component
-metadata. The initial scope decision
-establishes producer-only disk evidence and the deferred capabilities described below. The
+metadata, producer-reported guest inventory or provenance-only evidence selected before execution, and the deferred capabilities described below. The
 implementation plan separates artifact
 authentication, delivered-tool smoke, independent evidence publication and acceptance demonstrations.
 Scope approval does not establish completed implementation or organizational ADR ratification. The reviewed
@@ -315,7 +319,8 @@ merge and repository tests do not satisfy those criteria.
 
 **Deferred scope.** Full disk-content inspection and material reconciliation, including embedded disk-content
 verification; waived verdicts; offline pull-request qualification; a dedicated verify-only dispatch; cross-run
-qualification reuse. Disk evidence explicitly remains producer-only. Cluster end-to-end tests, boot validation,
+qualification reuse. Guest inventory describes the running guest before shutdown; provenance-only
+evidence contains no inventory. Cluster end-to-end tests, boot validation,
 vulnerability scanning and byte-identical reproduction are outside this MVP. External suites outside scope
 are explicitly reported as not evaluated, never passed. Any later required suite must supply authenticated
 results bound to exact artifact subjects; missing or failing required results block qualification.

@@ -313,7 +313,7 @@ func validateGitHubSBOMMetadata(content cistore.MetadataContent) error {
 	}
 	expectedFiles := len(index.Entries) + 1
 	if raw, ok := files[internalToolUseFile]; ok {
-		var record internalToolUseRecord
+		var record packageRuntimeUse
 		if err := metadataJSON(raw, &record); err != nil {
 			return err
 		}
