@@ -2,19 +2,8 @@
   "apiVersion": "nvkr.dev/producer-overlay-maintenance/v1",
   "overlays": [
     {
-      "name": "nvke-os-arm64-tcg-local",
-      "destination": "inputs/catalogs/node-images/variants/nvidia-tcg.json",
       "base": "inputs/catalogs/node-images",
-      "producers": [
-        {
-          "catalog": "inputs/catalogs/ovn/nvidia",
-          "components": [
-            "nvke-cni-ovn",
-            "ovn-kube-ubuntu",
-            "ovn-kubernetes-chart"
-          ]
-        }
-      ],
+      "destination": "inputs/catalogs/node-images/variants/nvidia-tcg.json",
       "frozen": {
         "nvke-node-image": {
           "component": {
@@ -69,21 +58,21 @@
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
               "variables": {
+                "boot_wait": "30s",
                 "capture_apt_acquisitions": "true",
+                "cpu_model": "cortex-a57",
                 "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
                 "efi_firmware_vars": "/usr/share/AAVMF/AAVMF_VARS.fd",
                 "guest_memory_mib": "4096",
                 "ssh_timeout": "180m",
-                "cpu_model": "cortex-a57",
-                "boot_wait": "30s",
                 "ubuntu_series": "26.04"
               }
             },
             "patches": [
               {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
                 "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
               }
             ],
             "platforms": [
@@ -92,24 +81,32 @@
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
             "sourceDateEpoch": 1793236039,
             "tag": "v0.23.0",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
+            "toolchainFromRun": true,
             "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
             "vendorCommand": [
               "bash",
               "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
           }
         }
-      }
+      },
+      "name": "nvke-os-arm64-tcg-local",
+      "producers": [
+        {
+          "catalog": "inputs/catalogs/ovn/nvidia",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ]
+        }
+      ]
     },
     {
-      "name": "nvke-local-upstream-ovn",
-      "destination": "inputs/catalogs/node-images/variants/upstream-tcg.json",
       "base": "inputs/catalogs/node-images",
+      "destination": "inputs/catalogs/node-images/variants/upstream-tcg.json",
+      "name": "nvke-local-upstream-ovn",
       "predecessors": [
         "inputs/catalogs/node-images/variants/nvidia-tcg.json"
       ],
@@ -125,27 +122,14 @@
       ]
     },
     {
-      "name": "nvke-os-arm64-nvidia-local-kvm",
-      "destination": "inputs/catalogs/node-images/variants/nvidia-local-kvm.json",
       "base": "inputs/catalogs/node-images",
-      "predecessors": [
-        "inputs/catalogs/node-images/variants/nvidia-tcg.json"
-      ],
+      "destination": "inputs/catalogs/node-images/variants/nvidia-local-kvm.json",
       "frozen": {
         "nvke-node-image": {
           "component": {
-            "platforms": [
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "non-fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/arm64"
               ],
@@ -155,40 +139,44 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
+            "builderType": "vm-image",
             "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
               "variables": {
                 "boot_wait": "30s",
                 "capture_apt_acquisitions": "true",
@@ -202,129 +190,132 @@
             },
             "patches": [
               {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
                 "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
               }
             ],
+            "platforms": [
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
+            "tag": "v0.23.0",
+            "toolchainFromRun": true,
+            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+            "vendorCommand": [
+              "bash",
+              "-ec",
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+            ]
+          }
+        }
+      },
+      "name": "nvke-os-arm64-nvidia-local-kvm",
+      "predecessors": [
+        "inputs/catalogs/node-images/variants/nvidia-tcg.json"
+      ]
+    },
+    {
+      "base": "inputs/catalogs/node-images",
+      "destination": "inputs/catalogs/node-images/variants/upstream-local-kvm.json",
+      "frozen": {
+        "nvke-node-image": {
+          "component": {
+            "artifactPath": "non-fde/nvke-node.qcow2",
+            "buildNetwork": "default",
+            "buildRequirements": {
+              "allowedHostPlatforms": [
+                "linux/arm64"
+              ],
+              "capabilities": [
+                {
+                  "name": "kvm",
+                  "policy": "required"
+                }
+              ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
+              "timeoutSeconds": 21600
+            },
+            "builderType": "vm-image",
+            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
             "materials": {
               "image-inputs": "nvke-image-inputs",
               "installer-iso": "nvke-patched-installer-iso"
             },
-            "artifactPath": "non-fde/nvke-node.qcow2",
+            "outputType": "disk-image",
+            "packer": {
+              "acceleratorVariable": "accelerator",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
+              "materialManifest": {
+                "kinds": {
+                  "image-inputs": "archive",
+                  "installer-iso": "disk-image"
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
+              },
+              "materialManifestVariable": "material_manifest",
+              "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
+              "sshPrivateKeyVariable": "ssh_private_key_file",
+              "sshPublicKeyVariable": "ssh_public_key_file",
+              "variables": {
+                "boot_wait": "30s",
+                "capture_apt_acquisitions": "true",
+                "cpu_model": "host",
+                "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
+                "efi_firmware_vars": "/usr/share/AAVMF/AAVMF_VARS.fd",
+                "guest_memory_mib": "4096",
+                "ssh_timeout": "60m",
+                "ubuntu_series": "26.04"
+              }
+            },
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              }
+            ],
+            "platforms": [
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
+            "tag": "v0.23.0",
+            "toolchainFromRun": true,
+            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
             "vendorCommand": [
               "bash",
               "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
-            ],
-            "sourceDateEpoch": 1793236039
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+            ]
           }
         }
-      }
-    },
-    {
+      },
       "name": "nvke-os-arm64-upstream-local-kvm",
-      "destination": "inputs/catalogs/node-images/variants/upstream-local-kvm.json",
-      "base": "inputs/catalogs/node-images",
       "predecessors": [
         "inputs/catalogs/node-images/variants/nvidia-tcg.json",
         "inputs/catalogs/node-images/variants/upstream-tcg.json"
-      ],
-      "frozen": {
-        "nvke-node-image": {
-          "component": {
-            "platforms": [
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
-            "buildNetwork": "default",
-            "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
-              "allowedHostPlatforms": [
-                "linux/arm64"
-              ],
-              "capabilities": [
-                {
-                  "name": "kvm",
-                  "policy": "required"
-                }
-              ],
-              "timeoutSeconds": 21600
-            },
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
-            "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
-            "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
-              "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
-              "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
-                "kinds": {
-                  "image-inputs": "archive",
-                  "installer-iso": "disk-image"
-                }
-              },
-              "outputDirectoryVariable": "output_directory",
-              "sshPrivateKeyVariable": "ssh_private_key_file",
-              "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
-              "variables": {
-                "boot_wait": "30s",
-                "capture_apt_acquisitions": "true",
-                "cpu_model": "host",
-                "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
-                "efi_firmware_vars": "/usr/share/AAVMF/AAVMF_VARS.fd",
-                "guest_memory_mib": "4096",
-                "ssh_timeout": "60m",
-                "ubuntu_series": "26.04"
-              }
-            },
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso"
-            },
-            "artifactPath": "non-fde/nvke-node.qcow2",
-            "vendorCommand": [
-              "bash",
-              "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
-            ],
-            "sourceDateEpoch": 1793236039
-          }
-        }
-      }
+      ]
     },
     {
-      "name": "nvke-native-arm64-nvidia",
-      "destination": "inputs/catalogs/node-images/variants/native-nvidia.json",
       "base": "inputs/catalogs/node-images",
+      "destination": "inputs/catalogs/node-images/variants/native-nvidia.json",
+      "name": "nvke-native-arm64-nvidia",
       "producers": [
         {
           "catalog": "inputs/catalogs/node-images",
@@ -337,112 +328,104 @@
       ]
     },
     {
-      "name": "nvke-native-toolchains",
-      "destination": "inputs/catalogs/node-images/variants/native-toolchains.yaml",
       "base": "inputs/catalogs/node-images",
-      "toolchainSubstitutions": [
-        {
-          "arch": "amd64",
-          "components": [
-            "nvke-agent",
-            "nvke-cni-calico",
-            "nvke-doca-ovs",
-            "nvke-image-inputs",
-            "nvke-kubeadm-distro",
-            "nvke-node-fde-amd64",
-            "nvke-node-image-amd64",
-            "nvke-patched-installer-iso-amd64",
-            "nvke-spire-agent"
-          ],
-          "from": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "to": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70"
-        }
-      ]
-    },
-    {
-      "name": "nvke-os-ubuntu24",
       "destination": "inputs/catalogs/node-images/variants/ubuntu24.json",
-      "base": "inputs/catalogs/node-images",
-      "predecessors": [
-        "inputs/catalogs/node-images/variants/native-toolchains.yaml"
-      ],
+      "frozen": {
+        "ubuntu-installer-iso": {
+          "outputType": "raw",
+          "prebuilt": {
+            "digests": {
+              "arm64": "sha256:f12484464c7d4d73e2167e0a7dbda1e669f8fae9bcf778dc0944937034b320cb"
+            },
+            "evidence": {
+              "none": true
+            },
+            "url": "https://cdimage.ubuntu.com/ubuntu/releases/24.04.5/release/ubuntu-24.04.5-live-server-arm64.iso"
+          },
+          "sourceDateEpoch": 1791257393,
+          "version": "24.04.5"
+        },
+        "ubuntu-installer-iso-amd64": {
+          "outputType": "raw",
+          "prebuilt": {
+            "digests": {
+              "amd64": "sha256:97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8"
+            },
+            "evidence": {
+              "none": true
+            },
+            "url": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-live-server-amd64.iso"
+          },
+          "sourceDateEpoch": 1791257393,
+          "version": "24.04.5"
+        }
+      },
+      "name": "nvke-os-ubuntu24",
       "sourceBound": {
         "nvke-agent": {
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-agent",
           "producer": {
+            "builderType": "oci-hermetic",
+            "cgo": true,
+            "fromSource": true,
+            "outputType": "host-package",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
             ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
+            "sourceRecipe": {
+              "artifactPath": "agent/bin/nvke-agent.deb",
+              "buildCommand": [
+                "bash",
+                "-ec",
+                "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' \u003e\u00262; exit 1;\n}\nPATH=\"/src/.nvkr-tools/go/bin:$PATH\" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \\\n  VERSION={{.Tag}} \\\n  NFPM_BIN=/src/agent/nvkr-tools/nfpm \\\n  DEB_OUTPUT=/src/agent/bin/nvke-agent.deb\n# Match the pinned source's build-guest.sh: the agent is dynamic, but\n# its updater must remain static. A failed check denies the package output.\nbash /src/os-image/nix/check-ubuntu-elf.sh --arch {{.Arch}} \\\n  /src/agent/bin/linux_{{.Arch}}/nvke-agent\nreadonly updater=/src/agent/bin/linux_{{.Arch}}/nvke-agent-updater\ntest -f \"$updater\" || { echo 'expected updater binary' \u003e\u00262; exit 1; }\nheaders=$(readelf -lW \"$updater\")\n[[ \"$headers\" != *INTERP* ]] || {\n  echo 'expected a static updater, found a program interpreter' \u003e\u00262; exit 1;\n}\n"
+              ]
+            },
             "toolchainImages": {
               "amd64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
               "arm64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
             },
-            "cgo": true,
-            "outputType": "host-package",
-            "writeDir": "agent/bin",
             "vendorCommand": [
               "bash",
               "-ec",
-              "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' >&2; exit 1;\n}\n# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(GOTOOLCHAIN=local go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n# Capture the exact packaging executable alongside the vendored source.\n# The build phase remains offline and cannot bootstrap another nfpm.\nreadonly package_arch='{{.Arch}}'\ncase \"$package_arch\" in\n  amd64) release_arch=x86_64; archive_sha=0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783; binary_sha=17133a2467ffb7cec851c2d7bae0c6098d09d7ed7d3d101a9605f6a473323936 ;;\n  arm64) release_arch=arm64; archive_sha=1c0f5f2999b9a974bfb04fdb0cc3306096de530ac5dbb25d739cc5f5219c919c; binary_sha=4d7ddf169945f7f557ac5373035d373429050d00476925953560e1ac65e16c74 ;;\n  *) echo 'unsupported nfpm architecture' >&2; exit 1 ;;\nesac\nmkdir nvkr-tools\ncurl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 67108864 \\\n  --output nvkr-tools/nfpm.tar.gz \\\n  \"https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_${release_arch}.tar.gz\"\nprintf '%s  %s\\n' \"$archive_sha\" nvkr-tools/nfpm.tar.gz | sha256sum --strict -c -\n# The vendor step runs as root, where GNU tar would restore the archive's unmapped owner.\ntar --no-same-owner -xzf nvkr-tools/nfpm.tar.gz -C nvkr-tools nfpm LICENSE.md\nprintf '%s  %s\\n' \"$binary_sha\" nvkr-tools/nfpm | sha256sum --strict -c -\nchmod 0755 nvkr-tools/nfpm\n"
+              "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' \u003e\u00262; exit 1;\n}\n# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(GOTOOLCHAIN=local go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n# Capture the exact packaging executable alongside the vendored source.\n# The build phase remains offline and cannot bootstrap another nfpm.\nreadonly package_arch='{{.Arch}}'\ncase \"$package_arch\" in\n  amd64) release_arch=x86_64; archive_sha=0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783; binary_sha=17133a2467ffb7cec851c2d7bae0c6098d09d7ed7d3d101a9605f6a473323936 ;;\n  arm64) release_arch=arm64; archive_sha=1c0f5f2999b9a974bfb04fdb0cc3306096de530ac5dbb25d739cc5f5219c919c; binary_sha=4d7ddf169945f7f557ac5373035d373429050d00476925953560e1ac65e16c74 ;;\n  *) echo 'unsupported nfpm architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir nvkr-tools\ncurl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 67108864 \\\n  --output nvkr-tools/nfpm.tar.gz \\\n  \"https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_${release_arch}.tar.gz\"\nprintf '%s  %s\\n' \"$archive_sha\" nvkr-tools/nfpm.tar.gz | sha256sum --strict -c -\n# The vendor step runs as root, where GNU tar would restore the archive's unmapped owner.\ntar --no-same-owner -xzf nvkr-tools/nfpm.tar.gz -C nvkr-tools nfpm LICENSE.md\nprintf '%s  %s\\n' \"$binary_sha\" nvkr-tools/nfpm | sha256sum --strict -c -\nchmod 0755 nvkr-tools/nfpm\n"
             ],
-            "sourceRecipe": {
-              "buildCommand": [
-                "bash",
-                "-ec",
-                "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' >&2; exit 1;\n}\nPATH=\"/src/.nvkr-tools/go/bin:$PATH\" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \\\n  VERSION={{.Tag}} \\\n  NFPM_BIN=/src/agent/nvkr-tools/nfpm \\\n  DEB_OUTPUT=/src/agent/bin/nvke-agent.deb\n# Match the pinned source's build-guest.sh: the agent is dynamic, but\n# its updater must remain static. A failed check denies the package output.\nbash /src/os-image/nix/check-ubuntu-elf.sh --arch {{.Arch}} \\\n  /src/agent/bin/linux_{{.Arch}}/nvke-agent\nreadonly updater=/src/agent/bin/linux_{{.Arch}}/nvke-agent-updater\ntest -f \"$updater\" || { echo 'expected updater binary' >&2; exit 1; }\nheaders=$(readelf -lW \"$updater\")\n[[ \"$headers\" != *INTERP* ]] || {\n  echo 'expected a static updater, found a program interpreter' >&2; exit 1;\n}\n"
-              ],
-              "artifactPath": "agent/bin/nvke-agent.deb"
-            }
+            "writeDir": "agent/bin"
           }
         },
         "nvke-doca-ovs": {
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-doca-ovs",
           "producer": {
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "toolchainImages": {
-              "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
-            "outputType": "tarball",
+            "artifactPath": "nvkr-output/nvke-doca-ovs.tar",
             "buildCommand": [
               "bash",
               "-ec",
               "# NVIDIA publishes these DOCA OVS debs without source; the vendor stage\n# verified each against NVKE's committed lock.\ncd /src/os-image/packages/doca-ovs/nvkr-debs\npackages=(*.deb)\ntest \"${#packages[@]}\" -eq 8\nswitch=(doca-openvswitch-switch_*_{{.Arch}}.deb)\ntest \"${#switch[@]}\" -eq 1\ntest -f \"${switch[0]}\"\ntest \"$(dpkg-deb --field \"${switch[0]}\" Package)\" = doca-openvswitch-switch\ntest \"$(dpkg-deb --field \"${switch[0]}\" Architecture)\" = \"{{.Arch}}\"\nmkdir -p /src/nvkr-output\n# The composer accepts only .deb archive members.\ntar --format=ustar --sort=name --mtime=\"@$SOURCE_DATE_EPOCH\" \\\n  --owner=0 --group=0 --numeric-owner \\\n  -cf /src/nvkr-output/nvke-doca-ovs.tar -- *.deb\n"
             ],
-            "artifactPath": "nvkr-output/nvke-doca-ovs.tar",
-            "writeDir": "nvkr-output",
+            "fromSource": true,
+            "outputType": "tarball",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
               "test ! -e os-image/packages/doca-ovs/nvkr-debs\ntest ! -L os-image/packages/doca-ovs/nvkr-debs\n# The source Makefile owns the DOCA version, package set and committed\n# per-deb SHA-256 lock. Stage beside the checkout; protected vendors\n# mount /tmp with noexec.\nbundle_root=\"$(mktemp -d \"$(dirname \"$PWD\")/nvkr-doca.XXXXXXXX\")\"\ntrap 'rm -rf -- \"$bundle_root\"' EXIT\ntimeout --kill-after=10s 540s make -C os-image/packages/doca-ovs debs \\\n  ARCH={{.Arch}} UBUNTU_SERIES=24.04 \\\n  DIST_DIR=\"$bundle_root/dist\" OUT_DIR=\"$bundle_root/debs\"\nmkdir os-image/packages/doca-ovs/nvkr-debs\ncp \"$bundle_root/debs/\"*.deb os-image/packages/doca-ovs/nvkr-debs/\n"
-            ]
+            ],
+            "writeDir": "nvkr-output"
           }
         },
         "nvke-node-fde-amd64": {
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-node-fde-amd64",
           "producer": {
-            "platforms": [
-              "linux/amd64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/amd64"
               ],
@@ -452,43 +435,47 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "toolchainImages": {
-              "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "builderType": "vm-image",
+            "disk": {
+              "encryption": "luks2",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "guest-syft": "guest-syft",
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso-amd64"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "luks2"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-fde.qemu.nvke-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-fde.qemu.nvke-fde",
+              "guestSBOMFile": "fde/guest.cdx.json",
+              "guestScannerBinding": "guest-syft",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
+                  "guest-syft": "executable",
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "fde/apt-acquisitions.tar",
               "variables": {
                 "capture_apt_acquisitions": "true",
                 "efi_firmware_code": "/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -498,15 +485,26 @@
                 "ubuntu_series": "24.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso-amd64"
-            },
-            "artifactPath": "fde/nvke-node.qcow2",
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              },
+              {
+                "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n--- /dev/null\n+++ b/os-image/packer/scripts/guest-inventory.sh\n@@ -0,0 +1,51 @@\n+#!/bin/sh\n+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION \u0026 AFFILIATES. All rights reserved.\n+# SPDX-License-Identifier: Apache-2.0\n+set -eu\n+\n+stage=/var/tmp/nvkr-guest-scan\n+upload=/var/tmp/nvkr-syft\n+report=\"$stage/guest.cdx.json\"\n+case \"${NVKR_GUEST_ACTION:?}\" in\n+  scan)\n+    # A fresh root-owned directory prevents replacement between verification and\n+    # execution. Verify the installed copy, never the user-writable upload.\n+    sudo mkdir -m 0755 \"$stage\"\n+    sudo install -m 0755 \"$upload\" \"$stage/syft\"\n+    printf '%s  %s\\n' \"${NVKR_GUEST_SCANNER_SHA256:?}\" \"$stage/syft\" | sudo sha256sum -c -\n+    sudo mkdir -m 0700 \"$stage/cache\"\n+    printf '{}\\n' | sudo tee \"$stage/config.yaml\" \u003e/dev/null\n+    sudo unshare --net env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \\\n+      HOME=\"$stage\" XDG_CACHE_HOME=\"$stage/cache\" SYFT_CACHE_DIR=\"$stage/cache\" \\\n+      SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 \\\n+      SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false \\\n+      SYFT_JAVA_USE_NETWORK=false \\\n+      \"$stage/syft\" -c \"$stage/config.yaml\" scan dir:/ \\\n+      --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run \\\n+      --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest-scan \\\n+      --output \"cyclonedx-json@1.5=$report\"\n+    sudo test -f \"$report\"\n+    sudo test ! -L \"$report\"\n+    bytes=$(sudo stat -c %s \"$report\")\n+    case \"$bytes\" in ''|*[!0-9]*) exit 1 ;; esac\n+    if [ \"$bytes\" -eq 0 ] || [ \"$bytes\" -gt 33554432 ]; then\n+      echo 'Guest inventory must be nonempty and at most 32 MiB before download.' \u003e\u00262\n+      exit 1\n+    fi\n+    sudo chmod 0644 \"$report\"\n+    ;;\n+  cleanup)\n+    # Only this invocation's fresh staging directory is removed. Existing Syft\n+    # caches in /root or /home/ubuntu are outside the cleanup scope.\n+    sudo test -d \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo find \"$stage\" -depth -delete\n+    sudo unlink \"$upload\"\n+    sudo test ! -e \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo test ! -e \"$upload\"\n+    sudo test ! -L \"$upload\"\n+    sudo fstrim -av || true\n+    ;;\n+  *) echo 'Unsupported guest inventory action.' \u003e\u00262; exit 1 ;;\n+esac\n",
+                "name": "patches/guest-syft.patch",
+                "sha256": "sha256:dcf3bfb067288136e09849ce15af58468d897d2d9549cdae80838f7863a01b82"
+              }
+            ],
+            "platforms": [
+              "linux/amd64"
+            ],
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
-              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
           }
         },
@@ -514,18 +512,9 @@
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-node-fde-arm64",
           "producer": {
-            "platforms": [
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/arm64"
               ],
@@ -535,43 +524,47 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "builderType": "vm-image",
+            "disk": {
+              "encryption": "luks2",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "guest-syft": "guest-syft",
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "luks2"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-fde.qemu.nvke-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-fde.qemu.nvke-fde",
+              "guestSBOMFile": "fde/guest.cdx.json",
+              "guestScannerBinding": "guest-syft",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
+                  "guest-syft": "executable",
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "fde/apt-acquisitions.tar",
               "variables": {
                 "capture_apt_acquisitions": "true",
                 "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
@@ -582,15 +575,26 @@
                 "ubuntu_series": "24.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso"
-            },
-            "artifactPath": "fde/nvke-node.qcow2",
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              },
+              {
+                "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n--- /dev/null\n+++ b/os-image/packer/scripts/guest-inventory.sh\n@@ -0,0 +1,51 @@\n+#!/bin/sh\n+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION \u0026 AFFILIATES. All rights reserved.\n+# SPDX-License-Identifier: Apache-2.0\n+set -eu\n+\n+stage=/var/tmp/nvkr-guest-scan\n+upload=/var/tmp/nvkr-syft\n+report=\"$stage/guest.cdx.json\"\n+case \"${NVKR_GUEST_ACTION:?}\" in\n+  scan)\n+    # A fresh root-owned directory prevents replacement between verification and\n+    # execution. Verify the installed copy, never the user-writable upload.\n+    sudo mkdir -m 0755 \"$stage\"\n+    sudo install -m 0755 \"$upload\" \"$stage/syft\"\n+    printf '%s  %s\\n' \"${NVKR_GUEST_SCANNER_SHA256:?}\" \"$stage/syft\" | sudo sha256sum -c -\n+    sudo mkdir -m 0700 \"$stage/cache\"\n+    printf '{}\\n' | sudo tee \"$stage/config.yaml\" \u003e/dev/null\n+    sudo unshare --net env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \\\n+      HOME=\"$stage\" XDG_CACHE_HOME=\"$stage/cache\" SYFT_CACHE_DIR=\"$stage/cache\" \\\n+      SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 \\\n+      SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false \\\n+      SYFT_JAVA_USE_NETWORK=false \\\n+      \"$stage/syft\" -c \"$stage/config.yaml\" scan dir:/ \\\n+      --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run \\\n+      --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest-scan \\\n+      --output \"cyclonedx-json@1.5=$report\"\n+    sudo test -f \"$report\"\n+    sudo test ! -L \"$report\"\n+    bytes=$(sudo stat -c %s \"$report\")\n+    case \"$bytes\" in ''|*[!0-9]*) exit 1 ;; esac\n+    if [ \"$bytes\" -eq 0 ] || [ \"$bytes\" -gt 33554432 ]; then\n+      echo 'Guest inventory must be nonempty and at most 32 MiB before download.' \u003e\u00262\n+      exit 1\n+    fi\n+    sudo chmod 0644 \"$report\"\n+    ;;\n+  cleanup)\n+    # Only this invocation's fresh staging directory is removed. Existing Syft\n+    # caches in /root or /home/ubuntu are outside the cleanup scope.\n+    sudo test -d \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo find \"$stage\" -depth -delete\n+    sudo unlink \"$upload\"\n+    sudo test ! -e \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo test ! -e \"$upload\"\n+    sudo test ! -L \"$upload\"\n+    sudo fstrim -av || true\n+    ;;\n+  *) echo 'Unsupported guest inventory action.' \u003e\u00262; exit 1 ;;\n+esac\n",
+                "name": "patches/guest-syft.patch",
+                "sha256": "sha256:dcf3bfb067288136e09849ce15af58468d897d2d9549cdae80838f7863a01b82"
+              }
+            ],
+            "platforms": [
+              "linux/arm64"
+            ],
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
-              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
           }
         },
@@ -598,18 +602,9 @@
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-node-image",
           "producer": {
-            "platforms": [
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "non-fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/arm64"
               ],
@@ -619,43 +614,47 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "builderType": "vm-image",
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "guest-syft": "guest-syft",
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
+              "guestSBOMFile": "non-fde/guest.cdx.json",
+              "guestScannerBinding": "guest-syft",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
+                  "guest-syft": "executable",
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
               "variables": {
                 "capture_apt_acquisitions": "true",
                 "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
@@ -665,15 +664,26 @@
                 "ubuntu_series": "24.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso"
-            },
-            "artifactPath": "non-fde/nvke-node.qcow2",
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              },
+              {
+                "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n--- /dev/null\n+++ b/os-image/packer/scripts/guest-inventory.sh\n@@ -0,0 +1,51 @@\n+#!/bin/sh\n+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION \u0026 AFFILIATES. All rights reserved.\n+# SPDX-License-Identifier: Apache-2.0\n+set -eu\n+\n+stage=/var/tmp/nvkr-guest-scan\n+upload=/var/tmp/nvkr-syft\n+report=\"$stage/guest.cdx.json\"\n+case \"${NVKR_GUEST_ACTION:?}\" in\n+  scan)\n+    # A fresh root-owned directory prevents replacement between verification and\n+    # execution. Verify the installed copy, never the user-writable upload.\n+    sudo mkdir -m 0755 \"$stage\"\n+    sudo install -m 0755 \"$upload\" \"$stage/syft\"\n+    printf '%s  %s\\n' \"${NVKR_GUEST_SCANNER_SHA256:?}\" \"$stage/syft\" | sudo sha256sum -c -\n+    sudo mkdir -m 0700 \"$stage/cache\"\n+    printf '{}\\n' | sudo tee \"$stage/config.yaml\" \u003e/dev/null\n+    sudo unshare --net env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \\\n+      HOME=\"$stage\" XDG_CACHE_HOME=\"$stage/cache\" SYFT_CACHE_DIR=\"$stage/cache\" \\\n+      SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 \\\n+      SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false \\\n+      SYFT_JAVA_USE_NETWORK=false \\\n+      \"$stage/syft\" -c \"$stage/config.yaml\" scan dir:/ \\\n+      --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run \\\n+      --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest-scan \\\n+      --output \"cyclonedx-json@1.5=$report\"\n+    sudo test -f \"$report\"\n+    sudo test ! -L \"$report\"\n+    bytes=$(sudo stat -c %s \"$report\")\n+    case \"$bytes\" in ''|*[!0-9]*) exit 1 ;; esac\n+    if [ \"$bytes\" -eq 0 ] || [ \"$bytes\" -gt 33554432 ]; then\n+      echo 'Guest inventory must be nonempty and at most 32 MiB before download.' \u003e\u00262\n+      exit 1\n+    fi\n+    sudo chmod 0644 \"$report\"\n+    ;;\n+  cleanup)\n+    # Only this invocation's fresh staging directory is removed. Existing Syft\n+    # caches in /root or /home/ubuntu are outside the cleanup scope.\n+    sudo test -d \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo find \"$stage\" -depth -delete\n+    sudo unlink \"$upload\"\n+    sudo test ! -e \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo test ! -e \"$upload\"\n+    sudo test ! -L \"$upload\"\n+    sudo fstrim -av || true\n+    ;;\n+  *) echo 'Unsupported guest inventory action.' \u003e\u00262; exit 1 ;;\n+esac\n",
+                "name": "patches/guest-syft.patch",
+                "sha256": "sha256:dcf3bfb067288136e09849ce15af58468d897d2d9549cdae80838f7863a01b82"
+              }
+            ],
+            "platforms": [
+              "linux/arm64"
+            ],
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
-              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
           }
         },
@@ -681,18 +691,9 @@
           "catalog": "inputs/catalogs/node-images",
           "component": "nvke-node-image-amd64",
           "producer": {
-            "platforms": [
-              "linux/amd64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "non-fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/amd64"
               ],
@@ -702,43 +703,47 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "toolchainImages": {
-              "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "builderType": "vm-image",
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "guest-syft": "guest-syft",
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso-amd64"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
+              "guestSBOMFile": "non-fde/guest.cdx.json",
+              "guestScannerBinding": "guest-syft",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
+                  "guest-syft": "executable",
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
               "variables": {
                 "capture_apt_acquisitions": "true",
                 "efi_firmware_code": "/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -747,116 +752,79 @@
                 "ubuntu_series": "24.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso-amd64"
-            },
-            "artifactPath": "non-fde/nvke-node.qcow2",
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              },
+              {
+                "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,34 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=scan\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest-scan/guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    script = \"${local.project_root}/scripts/guest-inventory.sh\"\n+    environment_vars = [\n+      \"NVKR_GUEST_ACTION=cleanup\",\n+      \"NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}\",\n+    ]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n--- /dev/null\n+++ b/os-image/packer/scripts/guest-inventory.sh\n@@ -0,0 +1,51 @@\n+#!/bin/sh\n+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION \u0026 AFFILIATES. All rights reserved.\n+# SPDX-License-Identifier: Apache-2.0\n+set -eu\n+\n+stage=/var/tmp/nvkr-guest-scan\n+upload=/var/tmp/nvkr-syft\n+report=\"$stage/guest.cdx.json\"\n+case \"${NVKR_GUEST_ACTION:?}\" in\n+  scan)\n+    # A fresh root-owned directory prevents replacement between verification and\n+    # execution. Verify the installed copy, never the user-writable upload.\n+    sudo mkdir -m 0755 \"$stage\"\n+    sudo install -m 0755 \"$upload\" \"$stage/syft\"\n+    printf '%s  %s\\n' \"${NVKR_GUEST_SCANNER_SHA256:?}\" \"$stage/syft\" | sudo sha256sum -c -\n+    sudo mkdir -m 0700 \"$stage/cache\"\n+    printf '{}\\n' | sudo tee \"$stage/config.yaml\" \u003e/dev/null\n+    sudo unshare --net env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \\\n+      HOME=\"$stage\" XDG_CACHE_HOME=\"$stage/cache\" SYFT_CACHE_DIR=\"$stage/cache\" \\\n+      SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 \\\n+      SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false \\\n+      SYFT_JAVA_USE_NETWORK=false \\\n+      \"$stage/syft\" -c \"$stage/config.yaml\" scan dir:/ \\\n+      --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run \\\n+      --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest-scan \\\n+      --output \"cyclonedx-json@1.5=$report\"\n+    sudo test -f \"$report\"\n+    sudo test ! -L \"$report\"\n+    bytes=$(sudo stat -c %s \"$report\")\n+    case \"$bytes\" in ''|*[!0-9]*) exit 1 ;; esac\n+    if [ \"$bytes\" -eq 0 ] || [ \"$bytes\" -gt 33554432 ]; then\n+      echo 'Guest inventory must be nonempty and at most 32 MiB before download.' \u003e\u00262\n+      exit 1\n+    fi\n+    sudo chmod 0644 \"$report\"\n+    ;;\n+  cleanup)\n+    # Only this invocation's fresh staging directory is removed. Existing Syft\n+    # caches in /root or /home/ubuntu are outside the cleanup scope.\n+    sudo test -d \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo find \"$stage\" -depth -delete\n+    sudo unlink \"$upload\"\n+    sudo test ! -e \"$stage\"\n+    sudo test ! -L \"$stage\"\n+    sudo test ! -e \"$upload\"\n+    sudo test ! -L \"$upload\"\n+    sudo fstrim -av || true\n+    ;;\n+  *) echo 'Unsupported guest inventory action.' \u003e\u00262; exit 1 ;;\n+esac\n",
+                "name": "patches/guest-syft.patch",
+                "sha256": "sha256:dcf3bfb067288136e09849ce15af58468d897d2d9549cdae80838f7863a01b82"
+              }
+            ],
+            "platforms": [
+              "linux/amd64"
+            ],
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
-              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
-          }
-        }
-      },
-      "frozen": {
-        "ubuntu-installer-iso": {
-          "version": "24.04.5",
-          "sourceDateEpoch": 1791257393,
-          "outputType": "raw",
-          "prebuilt": {
-            "url": "https://cdimage.ubuntu.com/ubuntu/releases/24.04.5/release/ubuntu-24.04.5-live-server-arm64.iso",
-            "digests": {
-              "arm64": "sha256:f12484464c7d4d73e2167e0a7dbda1e669f8fae9bcf778dc0944937034b320cb"
-            },
-            "evidence": {
-              "none": true
-            }
-          }
-        },
-        "ubuntu-installer-iso-amd64": {
-          "version": "24.04.5",
-          "sourceDateEpoch": 1791257393,
-          "outputType": "raw",
-          "prebuilt": {
-            "url": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-live-server-amd64.iso",
-            "digests": {
-              "amd64": "sha256:97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8"
-            },
-            "evidence": {
-              "none": true
-            }
           }
         }
       }
     },
     {
-      "name": "nvke-native-local-kvm",
-      "destination": "inputs/catalogs/node-images/variants/native-local-kvm.json",
       "base": "inputs/catalogs/node-images",
-      "predecessors": [
-        "inputs/catalogs/node-images/variants/native-nvidia.json"
-      ],
+      "destination": "inputs/catalogs/node-images/variants/native-local-kvm.json",
       "frozen": {
         "nvke-agent": {
           "component": {
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
-            "cgo": true,
-            "outputType": "host-package",
+            "artifactPath": "agent/bin/nvke-agent.deb",
             "buildCommand": [
               "bash",
               "-ec",
               "GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \\\n  VERSION=\"${BUILD_VERSION:?}\" \\\n  NFPM_BIN=/usr/local/bin/nfpm \\\n  DEB_OUTPUT=/src/agent/bin/nvke-agent.deb\ntest -f \"/src/agent/bin/nvke-agent.deb\"\ntest \"$(dpkg-deb --field \"/src/agent/bin/nvke-agent.deb\" Package)\" = \"nvke-agent\"\ntest \"$(dpkg-deb --field \"/src/agent/bin/nvke-agent.deb\" Architecture)\" = \"{{.Arch}}\"\n"
             ],
-            "artifactPath": "agent/bin/nvke-agent.deb",
-            "writeDir": "agent/bin",
-            "vendorCommand": [
-              "bash",
-              "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
-            ],
-            "sourceDateEpoch": 1793236039,
-            "versionStamp": {
-              "BUILD_VERSION": "{{.Commit}}"
-            }
-          }
-        },
-        "nvke-image-inputs": {
-          "component": {
+            "builderType": "oci-hermetic",
+            "cgo": true,
+            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+            "fromSource": true,
+            "outputType": "host-package",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
             ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
             "tag": "v0.23.0",
-            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+            "toolchainFromRun": true,
             "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "vendorCommand": [
+              "bash",
+              "-ec",
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+            ],
+            "versionStamp": {
+              "BUILD_VERSION": "{{.Commit}}"
             },
-            "outputType": "tarball",
+            "writeDir": "agent/bin"
+          }
+        },
+        "nvke-image-inputs": {
+          "component": {
+            "artifactPath": "nvkr-output/image-inputs.tar",
             "buildCommand": [
               "bash",
               "-ec",
-              "# Keep DHCP identity stable when NVKE moves L3 to its OVS bridge.\n# Stage authored VM configuration; never modify the pinned source tree.\nreadonly files=/src/nvkr-output/native-image-files\nmkdir -p \"$files\"\ncp -a /src/os-image/files/. \"$files/\"\ncat >\"$files/00-dhcp-all.yaml\" <<'NETPLAN'\nnetwork:\n  version: 2\n  renderer: networkd\n  ethernets:\n    all-en:\n      match:\n        name: \"e*\"\n      dhcp4: true\n      dhcp6: true\n      dhcp-identifier: mac\n      optional: true\nNETPLAN\npython3 /src/os-image/packer/scripts/compose-image-inputs.py \\\n  --architecture {{.Arch}} \\\n  --materials-dir /nvkr/inputs/materials \\\n  --source-files-dir \"$files\" \\\n  --output /src/nvkr-output/image-inputs.tar \\\n  --source-date-epoch \"$SOURCE_DATE_EPOCH\"\n"
+              "# Keep DHCP identity stable when NVKE moves L3 to its OVS bridge.\n# Stage authored VM configuration; never modify the pinned source tree.\nreadonly files=/src/nvkr-output/native-image-files\nmkdir -p \"$files\"\ncp -a /src/os-image/files/. \"$files/\"\ncat \u003e\"$files/00-dhcp-all.yaml\" \u003c\u003c'NETPLAN'\nnetwork:\n  version: 2\n  renderer: networkd\n  ethernets:\n    all-en:\n      match:\n        name: \"e*\"\n      dhcp4: true\n      dhcp6: true\n      dhcp-identifier: mac\n      optional: true\nNETPLAN\npython3 /src/os-image/packer/scripts/compose-image-inputs.py \\\n  --architecture {{.Arch}} \\\n  --materials-dir /nvkr/inputs/materials \\\n  --source-files-dir \"$files\" \\\n  --output /src/nvkr-output/image-inputs.tar \\\n  --source-date-epoch \"$SOURCE_DATE_EPOCH\"\n"
             ],
+            "builderType": "oci-hermetic",
+            "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+            "fromSource": true,
             "materials": {
               "agent": "nvke-agent",
               "calico": "nvke-cni-calico",
@@ -865,30 +833,29 @@
               "ovn": "nvke-cni-ovn",
               "spire-agent": "nvke-spire-agent"
             },
-            "artifactPath": "nvkr-output/image-inputs.tar",
-            "writeDir": "nvkr-output",
+            "outputType": "tarball",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
+            "tag": "v0.23.0",
+            "toolchainFromRun": true,
+            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
             "vendorCommand": [
               "bash",
               "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ],
-            "sourceDateEpoch": 1793236039
+            "writeDir": "nvkr-output"
           }
         },
         "nvke-node-image": {
           "component": {
-            "platforms": [
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "non-fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 8000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/arm64"
               ],
@@ -898,47 +865,44 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 8000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
+            "builderType": "vm-image",
             "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "patches": [
-              {
-                "name": "patches/packer-toolchain-version.patch",
-                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
-                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
-              }
-            ],
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.16.2",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.16.2",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
               "variables": {
                 "boot_wait": "30s",
                 "capture_apt_acquisitions": "true",
@@ -950,52 +914,49 @@
                 "ubuntu_series": "26.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso"
-            },
-            "artifactPath": "non-fde/nvke-node.qcow2",
+            "patches": [
+              {
+                "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
+                "name": "patches/packer-toolchain-version.patch",
+                "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+              }
+            ],
+            "platforms": [
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
+            "tag": "v0.23.0",
+            "toolchainFromRun": true,
+            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
             "vendorCommand": [
               "bash",
               "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
-            ],
-            "sourceDateEpoch": 1793236039
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+            ]
           }
         }
-      }
+      },
+      "name": "nvke-native-local-kvm",
+      "predecessors": [
+        "inputs/catalogs/node-images/variants/native-nvidia.json"
+      ]
     },
     {
-      "name": "nvke-current-main-doca-ovs",
-      "destination": "inputs/catalogs/node-images/variants/current-main-doca-ovs.json",
       "base": "inputs/catalogs/node-images",
-      "predecessors": [
-        "inputs/catalogs/node-images/variants/native-nvidia.json",
-        "inputs/catalogs/node-images/variants/native-local-kvm.json"
-      ],
+      "destination": "inputs/catalogs/node-images/variants/current-main-doca-ovs.json",
       "frozen": {
         "nvke-image-inputs": {
           "component": {
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
-            "commit": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
-            "treeHash": "94b1b7a18148ef98bdc1bee6118cdcdcf2632df5",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
-            "outputType": "tarball",
+            "artifactPath": "nvkr-output/image-inputs.tar",
             "buildCommand": [
               "bash",
               "-ec",
-              "# Keep DHCP identity stable when NVKE moves L3 to its OVS bridge.\n# Stage authored VM configuration; never modify the pinned source tree.\nreadonly files=/src/nvkr-output/native-image-files\nmkdir -p \"$files\"\ncp -a /src/os-image/files/. \"$files/\"\ncat >\"$files/00-dhcp-all.yaml\" <<'NETPLAN'\nnetwork:\n  version: 2\n  renderer: networkd\n  ethernets:\n    all-en:\n      match:\n        name: \"e*\"\n      dhcp4: true\n      dhcp6: true\n      dhcp-identifier: mac\n      optional: true\nNETPLAN\nreadonly out=/src/nvkr-output\nreadonly materials=\"$out/materials\"\nmkdir -p \"$materials\"\n# The composer refuses symlinks. Copy into this private writable view while\n# preserving every original read-only material unchanged.\nfor binding in agent calico kubeadm-distro ovn spire-agent; do\n  cp --reflink=auto \"/nvkr/inputs/materials/$binding\" \"$materials/$binding\"\ndone\n# The composer accepts only .deb archive members, not the Make-generated index.\n(cd /src/os-image/packages/doca-ovs/nvkr-debs && \\\n  tar --format=ustar --sort=name --mtime=\"@$SOURCE_DATE_EPOCH\" \\\n    --owner=0 --group=0 --numeric-owner \\\n    -cf \"$materials/doca-ovs\" -- *.deb)\nexec python3 /src/os-image/packer/scripts/compose-image-inputs.py \\\n  --architecture {{.Arch}} \\\n  --materials-dir \"$materials\" \\\n  --source-files-dir \"$files\" \\\n  --output \"$out/image-inputs.tar\" \\\n  --source-date-epoch \"$SOURCE_DATE_EPOCH\"\n"
+              "# Keep DHCP identity stable when NVKE moves L3 to its OVS bridge.\n# Stage authored VM configuration; never modify the pinned source tree.\nreadonly files=/src/nvkr-output/native-image-files\nmkdir -p \"$files\"\ncp -a /src/os-image/files/. \"$files/\"\ncat \u003e\"$files/00-dhcp-all.yaml\" \u003c\u003c'NETPLAN'\nnetwork:\n  version: 2\n  renderer: networkd\n  ethernets:\n    all-en:\n      match:\n        name: \"e*\"\n      dhcp4: true\n      dhcp6: true\n      dhcp-identifier: mac\n      optional: true\nNETPLAN\nreadonly out=/src/nvkr-output\nreadonly materials=\"$out/materials\"\nmkdir -p \"$materials\"\n# The composer refuses symlinks. Copy into this private writable view while\n# preserving every original read-only material unchanged.\nfor binding in agent calico kubeadm-distro ovn spire-agent; do\n  cp --reflink=auto \"/nvkr/inputs/materials/$binding\" \"$materials/$binding\"\ndone\n# The composer accepts only .deb archive members, not the Make-generated index.\n(cd /src/os-image/packages/doca-ovs/nvkr-debs \u0026\u0026 \\\n  tar --format=ustar --sort=name --mtime=\"@$SOURCE_DATE_EPOCH\" \\\n    --owner=0 --group=0 --numeric-owner \\\n    -cf \"$materials/doca-ovs\" -- *.deb)\nexec python3 /src/os-image/packer/scripts/compose-image-inputs.py \\\n  --architecture {{.Arch}} \\\n  --materials-dir \"$materials\" \\\n  --source-files-dir \"$files\" \\\n  --output \"$out/image-inputs.tar\" \\\n  --source-date-epoch \"$SOURCE_DATE_EPOCH\"\n"
             ],
+            "builderType": "oci-hermetic",
+            "commit": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
+            "fromSource": true,
             "materials": {
               "agent": "nvke-agent",
               "calico": "nvke-cni-calico",
@@ -1003,37 +964,40 @@
               "ovn": "nvke-cni-ovn",
               "spire-agent": "nvke-spire-agent"
             },
-            "artifactPath": "nvkr-output/image-inputs.tar",
-            "writeDir": "nvkr-output",
+            "outputType": "tarball",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793307557,
+            "tag": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
+            "toolchainFromRun": true,
+            "treeHash": "94b1b7a18148ef98bdc1bee6118cdcdcf2632df5",
             "vendorCommand": [
               "bash",
               "-ec",
               "test ! -e os-image/packages/doca-ovs/nvkr-debs\ntest ! -L os-image/packages/doca-ovs/nvkr-debs\n# The source Makefile owns the DOCA version, package set and committed lock.\n# Stage beside the checkout; protected vendors mount /tmp with noexec.\nbundle_root=\"$(mktemp -d \"$(dirname \"$PWD\")/nvkr-doca.XXXXXXXX\")\"\ntrap 'rm -rf -- \"$bundle_root\"' EXIT\ntimeout --kill-after=10s 540s make -C os-image/packages/doca-ovs debs \\\n  ARCH={{.Arch}} UBUNTU_SERIES=26.04 \\\n  DIST_DIR=\"$bundle_root/dist\" OUT_DIR=\"$bundle_root/debs\"\nmkdir os-image/packages/doca-ovs/nvkr-debs\ncp \"$bundle_root/debs/\"*.deb os-image/packages/doca-ovs/nvkr-debs/\n"
             ],
-            "sourceDateEpoch": 1793307557
+            "writeDir": "nvkr-output"
           }
         }
-      }
+      },
+      "name": "nvke-current-main-doca-ovs",
+      "predecessors": [
+        "inputs/catalogs/node-images/variants/native-nvidia.json",
+        "inputs/catalogs/node-images/variants/native-local-kvm.json"
+      ]
     },
     {
-      "name": "nvke-native-local-amd64-kvm",
-      "destination": "inputs/catalogs/node-images/variants/nvidia-amd64-kvm.json",
       "base": "inputs/catalogs/node-images",
+      "destination": "inputs/catalogs/node-images/variants/nvidia-amd64-kvm.json",
       "frozen": {
         "nvke-node-image-amd64": {
           "component": {
-            "platforms": [
-              "linux/amd64"
-            ],
-            "fromSource": true,
-            "builderType": "vm-image",
+            "artifactPath": "non-fde/nvke-node.qcow2",
             "buildNetwork": "default",
             "buildRequirements": {
-              "resources": {
-                "cpuMillis": 4000,
-                "memoryMiB": 10240,
-                "ephemeralStorageMiB": 65536
-              },
               "allowedHostPlatforms": [
                 "linux/amd64"
               ],
@@ -1043,40 +1007,44 @@
                   "policy": "required"
                 }
               ],
+              "resources": {
+                "cpuMillis": 4000,
+                "ephemeralStorageMiB": 65536,
+                "memoryMiB": 10240
+              },
               "timeoutSeconds": 21600
             },
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.23.0",
+            "builderType": "vm-image",
             "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-            "toolchainImages": {
-              "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
+            "disk": {
+              "encryption": "none",
+              "format": "qcow2"
+            },
+            "fromSource": true,
+            "materials": {
+              "image-inputs": "nvke-image-inputs",
+              "installer-iso": "nvke-patched-installer-iso-amd64"
             },
             "outputType": "disk-image",
-            "disk": {
-              "format": "qcow2",
-              "encryption": "none"
-            },
             "packer": {
-              "projectPath": "os-image/packer",
-              "packerVersion": "1.15.4",
-              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
-              "architectureVariable": "architecture",
               "acceleratorVariable": "accelerator",
-              "materialManifestVariable": "material_manifest",
+              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+              "architectureVariable": "architecture",
+              "buildLogDirectoryVariable": "build_log_directory",
+              "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
               "materialManifest": {
-                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
                 "kinds": {
                   "image-inputs": "archive",
                   "installer-iso": "disk-image"
-                }
+                },
+                "schemaVersion": "nvke.nvidia.com/os-image-materials/v1"
               },
+              "materialManifestVariable": "material_manifest",
               "outputDirectoryVariable": "output_directory",
+              "packerVersion": "1.15.4",
+              "projectPath": "os-image/packer",
               "sshPrivateKeyVariable": "ssh_private_key_file",
               "sshPublicKeyVariable": "ssh_public_key_file",
-              "buildLogDirectoryVariable": "build_log_directory",
-              "acquisitionArchive": "non-fde/apt-acquisitions.tar",
               "variables": {
                 "capture_apt_acquisitions": "true",
                 "efi_firmware_code": "/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -1085,198 +1053,184 @@
                 "ubuntu_series": "26.04"
               }
             },
-            "materials": {
-              "image-inputs": "nvke-image-inputs",
-              "installer-iso": "nvke-patched-installer-iso-amd64"
-            },
-            "artifactPath": "non-fde/nvke-node.qcow2",
+            "platforms": [
+              "linux/amd64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1793236039,
+            "tag": "v0.23.0",
+            "toolchainFromRun": true,
+            "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
             "vendorCommand": [
               "bash",
               "-ec",
-              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
-            ],
-            "sourceDateEpoch": 1793236039
+              "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+            ]
           }
         }
       },
-      "toolchainSubstitutions": [
-        {
-          "arch": "amd64",
-          "from": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "to": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-          "components": [
-            "nvke-agent",
-            "nvke-cni-calico",
-            "nvke-doca-ovs",
-            "nvke-image-inputs",
-            "nvke-kubeadm-distro",
-            "nvke-node-image-amd64",
-            "nvke-patched-installer-iso-amd64",
-            "nvke-spire-agent"
-          ]
-        }
-      ],
+      "name": "nvke-native-local-amd64-kvm",
       "predecessors": [
         "inputs/catalogs/node-images/variants/native-nvidia.json"
       ]
     },
     {
-      "name": "nvke-nightly-tools-go-1-27-4",
-      "destination": "inputs/catalogs/tools/variants/nightly-go.json",
       "base": "inputs/catalogs/tools",
+      "destination": "inputs/catalogs/tools/variants/nightly-go.json",
       "frozen": {
         "nvke-installer-sources": {
           "component": {
+            "artifactPath": "bin/nvke-installer-sources.tar.gz",
+            "buildCommand": [
+              "bash",
+              "-euc",
+              "set -o pipefail\nexport LC_ALL=C\nprintf '%s\\n' \"${NKECTL_COMMIT:?}\" \u003e bin/SOURCE_COMMIT\nunset CAPI_VERSION\nmake --no-print-directory -s -f make/tool-versions.mk \\\n  --eval='nvkr-capi-version: ; @printf \"%s\\n\" \"$(CAPI_VERSION)\"' \\\n  nvkr-capi-version \u003e bin/CAPI_VERSION\n# Keep sibling charts together for source-owned file:// dependencies.\ncharts=(controller/deploy/charts/*/)\ntar --sort=name --format=ustar --mtime=\"@${SOURCE_DATE_EPOCH:?}\" \\\n  --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \\\n  -cf - make/tool-versions.mk deploy/nvke-deploy.sh deploy/lib deploy/nico \\\n  cli/internal/bootstrap/sitespec/template.yaml \\\n  \"${charts[@]%/}\" \\\n  controller/hack/apply-capi-spiffe-exec-auth.sh \\\n  controller/deploy/k8s/capi-spiffe-exec-auth \\\n  controller/test/fixtures/releases \\\n  controller/nico-sim/internal/seed/default-seed.yaml controller/nico-sim/ui \\\n  -C bin SOURCE_COMMIT CAPI_VERSION | gzip -n \u003e bin/nvke-installer-sources.tar.gz\n"
+            ],
+            "builderType": "oci-hermetic",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "fromSource": true,
+            "outputType": "tarball",
             "platforms": [
               "darwin/arm64",
               "linux/amd64",
               "linux/arm64"
             ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.24.1",
-            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-            "outputType": "tarball",
-            "buildCommand": [
-              "bash",
-              "-euc",
-              "set -o pipefail\nexport LC_ALL=C\nprintf '%s\\n' \"${NKECTL_COMMIT:?}\" > bin/SOURCE_COMMIT\nunset CAPI_VERSION\nmake --no-print-directory -s -f make/tool-versions.mk \\\n  --eval='nvkr-capi-version: ; @printf \"%s\\n\" \"$(CAPI_VERSION)\"' \\\n  nvkr-capi-version > bin/CAPI_VERSION\n# Keep sibling charts together for source-owned file:// dependencies.\ncharts=(controller/deploy/charts/*/)\ntar --sort=name --format=ustar --mtime=\"@${SOURCE_DATE_EPOCH:?}\" \\\n  --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \\\n  -cf - make/tool-versions.mk deploy/nvke-deploy.sh deploy/lib deploy/nico \\\n  cli/internal/bootstrap/sitespec/template.yaml \\\n  \"${charts[@]%/}\" \\\n  controller/hack/apply-capi-spiffe-exec-auth.sh \\\n  controller/deploy/k8s/capi-spiffe-exec-auth \\\n  controller/test/fixtures/releases \\\n  controller/nico-sim/internal/seed/default-seed.yaml controller/nico-sim/ui \\\n  -C bin SOURCE_COMMIT CAPI_VERSION | gzip -n > bin/nvke-installer-sources.tar.gz\n"
-            ],
-            "artifactPath": "bin/nvke-installer-sources.tar.gz",
-            "writeDir": "bin",
             "sourceDateEpoch": 1796408111,
+            "tag": "v0.24.1",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "versionStamp": {
               "NKECTL_COMMIT": "{{.Commit}}"
-            }
+            },
+            "writeDir": "bin"
           }
         },
         "nvkectl": {
           "component": {
-            "platforms": [
-              "darwin/arm64",
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.24.1",
-            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-            "outputType": "host-package",
+            "artifactPath": "cli/bin/nvkectl",
             "buildCommand": [
               "bash",
               "-euc",
               "export GOENV=off GOWORK=off GOTOOLCHAIN=local\ntarget_os=\"${GOOS:?}\"\ntarget_arch=\"${GOARCH:?}\"\nenv -u GOOS -u GOARCH make -C cli build-cross DIST=bin NVKECTL_PLATFORMS=\"$target_os/$target_arch\" \\\n  LEGACY_BINARY_NAME= NVKECTL_VERSION=\"git-${NKECTL_COMMIT}\" NVKECTL_COMMIT=\"${NKECTL_COMMIT}\" \\\n  NVKECTL_DATE=\"${NKECTL_DATE}\" NVKECTL_TREE=clean\ncp \"cli/bin/nvkectl-$target_os-$target_arch\" cli/bin/nvkectl\n"
             ],
-            "artifactPath": "cli/bin/nvkectl",
-            "writeDir": "cli/bin",
+            "builderType": "oci-hermetic",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "fromSource": true,
+            "outputType": "host-package",
+            "platforms": [
+              "darwin/arm64",
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1796408111,
+            "tag": "v0.24.1",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "vendorCommand": [
               "bash",
               "-euc",
               "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# Follow the CLI's local replace lines; Go validates the module file during download.\nlocal_modules=\"$(awk '$1 != \"//\" { for (i = 1; i < NF; i++) if ($i == \"=>\" && $(i+1) ~ /^\\.\\.\\//) print $(i+1) }' go.mod)\"\ntest -n \"$local_modules\" || { echo 'CLI has no local replace targets' >&2; exit 1; }\nset -- go.mod go.sum\nwhile IFS= read -r module; do\n  set -- \"$@\" \"$module/go.mod\"\n  if test -e \"$module/go.sum\"; then\n    set -- \"$@\" \"$module/go.sum\"\n  fi\ndone <<EOF\n$local_modules\nEOF\npins=\"$(sha256sum \"$@\")\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
             ],
-            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "NKECTL_COMMIT": "{{.Commit}}",
               "NKECTL_DATE": "{{.Date}}"
-            }
+            },
+            "writeDir": "cli/bin"
           }
         }
       },
+      "name": "nvke-nightly-tools-go-1-27-4",
       "toolchainSubstitutions": [
         {
           "arch": "amd64",
-          "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
           "components": [
             "nico-sim",
             "nico-sim-runtime-assets",
             "nico-simctl"
-          ]
+          ],
+          "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4"
         }
       ]
     },
     {
-      "name": "nvke-nightly-site-go-1-27-4",
-      "destination": "inputs/catalogs/nvke/variants/nightly-go.json",
       "base": "inputs/catalogs/nvke",
+      "destination": "inputs/catalogs/nvke/variants/nightly-go.json",
       "frozen": {
         "nvke-controller-native-site": {
           "component": {
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "fromSource": true,
-            "builderType": "buildkit-rootless",
-            "repo": "https://github.com/dsx-ai-factory/nvke.git",
-            "tag": "v0.24.1",
-            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-            "outputType": "oci-image",
+            "artifactPath": "bin/nvke-controller-image-{{.Arch}}.oci.tar",
             "buildCommand": [
               "sh",
               "-ec",
               "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
             ],
-            "artifactPath": "bin/nvke-controller-image-{{.Arch}}.oci.tar",
-            "writeDir": "bin",
-            "sourceDateEpoch": 1796408111,
-            "versionStamp": {
-              "BUILD_VERSION": "{{.Commit}}",
-              "GIT_VERSION": "{{.Commit}}"
-            }
-          }
-        },
-        "nvkectl-native-site": {
-          "component": {
+            "builderType": "buildkit-rootless",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "fromSource": true,
+            "outputType": "oci-image",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
             ],
-            "fromSource": true,
-            "builderType": "oci-hermetic",
             "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1796408111,
             "tag": "v0.24.1",
-            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
             "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-            "outputType": "host-package",
+            "versionStamp": {
+              "BUILD_VERSION": "{{.Commit}}",
+              "GIT_VERSION": "{{.Commit}}"
+            },
+            "writeDir": "bin"
+          }
+        },
+        "nvkectl-native-site": {
+          "component": {
+            "artifactPath": "cli/bin/nvkectl",
             "buildCommand": [
               "bash",
               "-euc",
               "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor\nmake -C cli build NVKECTL_TREE=clean\n"
             ],
-            "artifactPath": "cli/bin/nvkectl",
-            "writeDir": "cli/bin",
+            "builderType": "oci-hermetic",
+            "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+            "fromSource": true,
+            "outputType": "host-package",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "repo": "https://github.com/dsx-ai-factory/nvke.git",
+            "sourceDateEpoch": 1796408111,
+            "tag": "v0.24.1",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+            "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
             "vendorCommand": [
               "bash",
               "-euc",
               "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# The source-owned charts module has no dependencies or go.sum.\ntest ! -e controller/deploy/charts/go.sum\n# Follow the CLI's local replace lines; Go validates the module file during download.\nlocal_modules=\"$(awk '$1 != \"//\" { for (i = 1; i < NF; i++) if ($i == \"=>\" && $(i+1) ~ /^\\.\\.\\//) print $(i+1) }' cli/go.mod)\"\ntest -n \"$local_modules\" || { echo 'CLI has no local replace targets' >&2; exit 1; }\nset -- cli/go.mod cli/go.sum\nwhile IFS= read -r module; do\n  set -- \"$@\" \"${module#../}/go.mod\"\n  if test -e \"${module#../}/go.sum\"; then\n    set -- \"$@\" \"${module#../}/go.sum\"\n  fi\ndone <<EOF\n$local_modules\nEOF\npins=\"$(sha256sum \"$@\")\"\ncd cli\ntimeout --kill-after=10s 540s go mod download\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\ncd ..\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\ntest ! -e controller/deploy/charts/go.sum\n"
             ],
-            "sourceDateEpoch": 1796408111,
             "versionStamp": {
               "NVKECTL_COMMIT": "{{.Commit}}",
               "NVKECTL_DATE": "{{.Date}}",
               "NVKECTL_VERSION": "git-{{.Commit}}"
-            }
+            },
+            "writeDir": "cli/bin"
           }
         }
       },
+      "name": "nvke-nightly-site-go-1-27-4",
       "toolchainSubstitutions": [
         {
           "arch": "amd64",
-          "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
           "components": [
             "nvke-controller-chart-native-site"
-          ]
+          ],
+          "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4"
         }
       ]
     },
@@ -1354,13 +1308,11 @@
             "platforms": [
               "linux/arm64"
             ],
-            "toolchainImages": {
-              "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-            },
+            "toolchainFromRun": true,
             "vendorCommand": [
               "bash",
               "-ec",
-              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' >&2; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' >&2; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' >&2; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' >&2; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' >&2; exit 1;\n}\n"
+              "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
             ]
           }
         }

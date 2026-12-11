@@ -9,16 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -121,12 +118,6 @@ func hostedDiskObservationFixture(t *testing.T) (*factory.Plan, requiredOutput, 
 	environment.Signing = &Signing{Mode: factory.SigningModeCosign, Identity: "^builder$", Issuer: "issuer"}
 	inputs.CosignTool = "cosign"
 	pin := "sha256:" + repeat("1", 64)
-	environment.DiskInspectionProfiles = map[string]definition.DiskInspectionProfile{"linux/amd64": {
-		Image: "example.test/inspection@" + pin, InspectorDigest: pin, CodecDigest: pin, GuestfishDigest: pin,
-		ScannerDigest: pin, PackageReaderDigest: pin, Resources: execution.ResourceRequest{
-			CPUMillis: 1000, MemoryMiB: 2048, EphemeralStorageMiB: 2048},
-		TimeoutSeconds: 60, MaxFilesystemBytes: 1 << 20, ScratchStorage: "private-volume",
-	}}
 	snapshot := prepared.plan.CatalogSnapshot
 	root := snapshot.Components["nvke-node-non-fde"]
 	packer := *root.Packer
@@ -205,20 +196,10 @@ func hostedDiskPublicationRequest(t *testing.T, wrapper, arch string, output Art
 	if err != nil {
 		t.Fatal(err)
 	}
-	bom.Metadata.Component.Type = "operating-system"
-	bom, err = sbom.ForSubject(bom, output.Disk.PayloadDigest, "build-output", output.Disk.PayloadDigest)
+	bom, err = sbom.ForDiskBuildProvenance(bom, output.Disk.PayloadDigest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "fixture-installed-package", Version: "1"}},
-		"disk-reconciled/v1", output.BuildDigest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
-		bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: output.BuildDigest})
-	}
-	sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
 	semantic, err := bom.Digest()
 	if err != nil {
 		t.Fatal(err)

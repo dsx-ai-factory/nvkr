@@ -478,13 +478,12 @@ func TestMaintainedGitHubBundles(t *testing.T) {
 				})
 			}
 			if selected.privateDiskProducers >= 0 {
-				// The emitted jobs, not only their logical reference, keep each
-				// image credential in its read-only preparation step.
+				// Emitted native disk jobs also omit retired private preparation.
 				emittedJobs := map[string]githubJob{}
 				for _, name := range slices.Sorted(maps.Keys(emitted)) {
 					maps.Copy(emittedJobs, emitted[name].Jobs)
 				}
-				assertGitHubPrivateImageJobs(t, emittedJobs, selected.privateDiskProducers)
+				assertGitHubProducedDiskJobs(t, emittedJobs, selected.privateDiskProducers)
 			}
 			workflow := decodeGitHubWorkflow(t, bundle.Files[bundle.WorkflowPath])
 			projection, err := githubNeedsForPlan(t.Context(), plan)

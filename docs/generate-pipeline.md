@@ -41,11 +41,57 @@ bin/nvkr run graph --plan "$NVKR_PIPELINE_DIR/plan.json" \
 Open the `.mmd` file in a Mermaid-compatible viewer. A planned signing or verification step describes
 intended work; it does not establish that the step succeeded.
 
+## Declare execution image access
+
+Each GitHub Environment declares image access independently of its publication prefix:
+
+```yaml
+toolchainAccess:
+  privateRoots:
+    - ghcr.io/example/private-build-tools
+  publicRoots:
+    - docker.io/library/golang
+    - docker.io/moby/buildkit
+  reader:
+    credentialRef: github:NVKR_REGISTRY_READ
+    usernameRef: github:NVKR_REGISTRY_READ_USER
+```
+
+These example roots must be replaced or extended for the Plan's selected images. Roots are sorted,
+unique registry/repository paths without trailing slashes; each covers the repository and descendants
+at a slash boundary. Roots cannot overlap, including across classes, and at most 128 are admitted.
+Every selected registry execution image (producer, vendor, utility, startup container or service)
+must be digest-pinned and classified. Public roots select anonymous pulls; they do not prove visibility.
+Private roots currently support GHCR with `native-kvm-v1`; private ordinary-hosted and startup routes
+remain unavailable. Missing classification or a required reader fails before bundle output.
+
+The reader secret and username variable are confined to manifest preflight and per-job image preparation.
+They must not reuse publication credentials or the fixed production/development writer references;
+comparison is case-insensitive. There is no repository-token fallback for this reader. Operators own
+actual account grants: a root declaration does not constrain the token's provider permissions.
+Preflight checks manifests and configs without layers; it does not replace fresh runtime verification.
+
+Replace the former `runtime.toolchainRegistry` with explicit source-to-destination bindings when needed:
+
+```yaml
+runtime:
+  imageLocations:
+    mirror.invalid/compiler: ghcr.io/example/build-tools/compiler
+```
+
+The catalog pins the source key with its exact digest; compilation preserves that digest at the destination.
+Declare access for the destination separately. Direct public references need no relocation. Measured
+local image IDs, in-Run produced images and native bundle digests are not registry references and are
+never relocated. Location changes preserve logical Build identity but change the complete Plan.
+Access changes alter Environment and Plan digests. Regenerate maintained bundles with
+`make workflows-generate` and check them with `make workflows-check`.
+
 ## Generate and check the bundle
 
-Before generation, [declare consumer image access](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/toolchain-maintenance.md#declare-consumer-access)
-for every selected producer, vendor, utility, inspector and startup image. Ordinary hosted Environments
-require explicit public roots too. Private ordinary-hosted and startup routes are refused.
+Before generation, declare `toolchainAccess.publicRoots` for selected producer, vendor,
+utility and startup images. A private image route also requires its explicit private root
+and scoped reader; private ordinary-hosted and startup routes are refused. Packer
+runtime images are built and admitted inside each disk job and need no private registry reader.
 
 For one Definition whose generated workflow is too large, the Environment can permit a fallback with
 `githubExecutionPartitions: true`. Generation renders the flat workflow first. Only when that workflow
@@ -192,24 +238,25 @@ destination replacement are outside the retry boundary. Error reports include on
 chunk number and byte counts, keeping provider URLs and response bodies out of logs.
 
 The maintained independent-credential publication profile uses registry credentials separate from CI storage. Configure repository secret
-`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering release,
-toolchain and smoke-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
+`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering private release,
+smoke-image and other selected private execution-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
 `NVKR_REGISTRY_WRITE_USER` in the protected `nvkr-release` environment for publication, signing and
 qualification. Use separate accounts and tokens with read-only versus write package scopes; copying a
 write-capable PAT into the reader secret does not narrow its authority. The existing CI storage secrets
-remain unchanged. Native image access scopes its reader to manifest preflight and per-job preparation.
+remain unchanged. Private execution-image access scopes its reader to manifest preflight and per-job preparation.
 
 The repository-level `NVKR_REGISTRY_READ` secret and `NVKR_REGISTRY_READ_USER` variable are also
-required for private native toolchain and smoke-image pulls in development and
+required for private smoke-image and other selected private execution-image pulls in development and
 `github:GITHUB_TOKEN` output-publication profiles. Development output credentials do not replace this
-shared image reader. A missing reader refuses the pull; there is no workflow-token fallback.
+shared image reader. Packer runtimes built inside disk jobs need no private runtime-package reader.
+A missing reader refuses a selected private pull; there is no workflow-token fallback.
 The entry workflow passes both reader values explicitly into composite actions, scoped to preflight
 and preparation. After final Plan validation or refresh, separate jobs check exact manifests and image
 configs on each selected runner placement before producers can start. These point-in-time observations
 download no layers and do not replace per-job pulls or runtime byte/platform checks. A failed reader
 check stops producer fan-out; source and publication credentials are never fallback readers.
 
-The following checklist applies to the default dedicated-credential CI-storage package, private toolchain
+The following checklist applies to the default dedicated-credential CI-storage package, private execution-image
 and smoke-image packages, and release destinations using the independent-credential publication profile.
 For a `githubCarrier: platform-token-v1` carrier or `github:GITHUB_TOKEN` release destinations, follow
 [platform-token destination setup](#platform-token-destination-setup) instead: those profiles require the
@@ -389,7 +436,7 @@ worker and selected-platform matrix (ADR-21).
 
 The accepted [destination-staging decision](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#destination-staging-and-release-by-reference)
 defines the adopter default using the publishing repository's GHCR namespace and job tokens, with no configured
-publication secrets. Private native toolchain and smoke-image pulls still require the independent image reader
+publication secrets. Private smoke-image and other selected private execution-image pulls still require the independent image reader
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
@@ -579,7 +626,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.

@@ -7,13 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // LocalToolchainBinding declares compatibility, not image availability. Catalog
@@ -21,10 +24,14 @@ import (
 // complete validated snapshot and exact predecessor pin. Equal image strings
 // or catalog names alone never authorize another component.
 type LocalToolchainBinding struct {
-	Catalog    string   `json:"catalog"`
-	Arch       string   `json:"arch"`
-	From       string   `json:"from"`
-	Components []string `json:"components"`
+	Catalog string `json:"catalog"`
+	Arch    string `json:"arch"`
+	From    string `json:"from,omitempty"`
+	FromRun bool   `json:"fromRun,omitempty"`
+	// RuntimeProducers binds compatibility to exact logical producers, separately
+	// from the measured replacement image that Scopes selects later.
+	RuntimeProducers []ir.ProducedToolchain `json:"runtimeProducers,omitempty"`
+	Components       []string               `json:"components"`
 }
 
 // LocalToolchainScope is one catalog overlay and its exact selected outputs.
@@ -129,7 +136,24 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 		if binding.Catalog == "" || strings.TrimSpace(binding.Catalog) != binding.Catalog || (binding.Arch != "amd64" && binding.Arch != "arm64") || len(binding.Components) == 0 || !slices.IsSorted(binding.Components) {
 			return nil, e.New(e.CodeInvalidCatalog, "local toolchain binding requires catalog, architecture and sorted explicit components")
 		}
-		probe := catalog.Overlay{APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind, Name: "local-binding", RequiresCatalogDigest: localPreparationProbe, ToolchainSubstitutions: []catalog.ToolchainSubstitution{{Arch: binding.Arch, From: binding.From, To: localPreparationProbe, Components: binding.Components}}}
+		if binding.FromRun == (binding.From != "") {
+			return nil, e.New(e.CodeInvalidCatalog, "local binding requires exactly one static predecessor or in-Run producer")
+		}
+		if binding.FromRun != (len(binding.RuntimeProducers) != 0) {
+			return nil, e.New(e.CodeInvalidCatalog, "in-Run local binding requires explicit compatible runtime Build identities")
+		}
+		for i, producer := range binding.RuntimeProducers {
+			if !canonical.IsDigest(producer.BuildDigest) || producer.Component == "" || slices.Contains(binding.RuntimeProducers[:i], producer) {
+				return nil, e.New(e.CodeInvalidCatalog, "local binding has an invalid or repeated runtime producer")
+			}
+		}
+		predecessor := binding.From
+		if binding.FromRun {
+			// Reuse the overlay owner's component-list validation without a
+			// no-op substitution. This placeholder never selects runtime bytes.
+			predecessor = "sha256:" + strings.Repeat("1", 64)
+		}
+		probe := catalog.Overlay{APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind, Name: "local-binding", RequiresCatalogDigest: localPreparationProbe, ToolchainSubstitutions: []catalog.ToolchainSubstitution{{Arch: binding.Arch, From: predecessor, To: localPreparationProbe, Components: binding.Components}}}
 		if err := probe.Validate(); err != nil {
 			return nil, err
 		}
@@ -149,7 +173,25 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 				continue
 			}
 			component := build.CatalogSnapshot.Components[name]
-			if !component.FromSource || component.ToolchainImages[arch] != rule.From {
+			// A native-Packer overlay may already have replaced this one consumer.
+			if rule.FromRun && !component.ToolchainFromRun {
+				if err := admitPreparedNativePacker(ctx, &baseline, component, arch); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if rule.FromRun {
+				matched := false
+				for _, node := range build.Graph.Nodes {
+					if node.Component == name && node.Kind == ir.KindBuild && node.ProducedToolchain != nil {
+						matched = slices.Contains(rule.RuntimeProducers, *node.ProducedToolchain)
+					}
+				}
+				if !matched {
+					return nil, e.New(e.CodeUnverifiedRef, "local toolchain runtime predecessor differs for %s/%s", build.Name, name)
+				}
+			}
+			if !component.FromSource || (!rule.FromRun && component.ToolchainImages[arch] != rule.From) {
 				return nil, e.New(e.CodeUnverifiedRef, "local toolchain predecessor differs for %s/%s: expected %q, observed %q", build.Name, name, rule.From, component.ToolchainImages[arch])
 			}
 			group := groups[build.CatalogDigest]
@@ -159,6 +201,23 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 			}
 			if !slices.Contains(group.Outputs, build.Name) {
 				group.Outputs = append(group.Outputs, build.Name)
+			}
+			if rule.FromRun {
+				component.ToolchainFromRun, component.ToolchainImages, component.ToolchainImage = false, nil, localPreparationProbe
+				if component.BuilderType == catalog.BuilderVMImage {
+					host := execution.HostPlatform("linux/" + arch)
+					if component.BuildRequirements == nil || !slices.Contains(component.BuildRequirements.AllowedHostPlatforms, host) {
+						return nil, e.New(e.CodeEngineCapability, "local runtime replacement requires an admitted native host for %s", name)
+					}
+					component.BuildRequirements = execution.Clone(component.BuildRequirements)
+					component.BuildRequirements.AllowedHostPlatforms = []execution.HostPlatform{host}
+					component.ToolchainImages = map[string]string{arch: localPreparationProbe}
+				}
+				if group.Overlay.Components == nil {
+					group.Overlay.Components = make(map[string]catalog.ComponentReplacement)
+				}
+				group.Overlay.Components[name] = catalog.ComponentReplacement{Component: &component}
+				continue
 			}
 			index := slices.IndexFunc(group.Overlay.ToolchainSubstitutions, func(s catalog.ToolchainSubstitution) bool { return s.From == rule.From })
 			if index < 0 {
@@ -198,6 +257,26 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 
 const localPreparationProbe = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
+func admitPreparedNativePacker(ctx context.Context, plan *Plan, component catalog.Component, arch string) error {
+	requirements := component.BuildRequirements
+	native, ok := plan.Environment.Runtime.NativeToolchains[component.ToolchainImage]
+	if !ok || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || arch != "arm64" || !component.FromSource || component.BuilderType != catalog.BuilderVMImage || component.Packer == nil ||
+		component.Packer.GuestSBOMFile != "" || component.ToolchainImages[arch] != component.ToolchainImage || requirements == nil ||
+		!slices.Equal(requirements.AllowedHostPlatforms, []execution.HostPlatform{execution.HostPlatformDarwinARM64}) || len(requirements.Capabilities) != 1 ||
+		requirements.Capabilities[0].Name != execution.CapabilityHVF ||
+		(requirements.Capabilities[0].Policy != execution.CapabilityRequired && requirements.Capabilities[0].Policy != execution.CapabilityForbidden) {
+		return e.New(e.CodeUnverifiedRef, "in-Run local compatibility cannot skip an unrelated static toolchain")
+	}
+	toolchain, err := openNativePackerBundle(ctx, native.Layout, native.Bundle, component.ToolchainImage, runtime.GOOS+"/"+runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	if err := toolchain.Close(); err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "closing prepared native Packer compatibility check")
+	}
+	return nil
+}
+
 // Scopes produces predecessor-bound overlays for the measured image ID. Runtime
 // bytes must still be authenticated by the local image execution owner.
 func (p *LocalToolchainPreparation) Scopes(ctx context.Context, image string) ([]LocalToolchainScope, error) {
@@ -219,7 +298,21 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 	stacks := map[string]*catalog.Stack{}
 	scopes := []LocalToolchainScope{}
 	for _, group := range p.groups {
-		overlay := group.Overlay
+		// Returned descriptions must not share mutable component maps with the retained Plan.
+		raw, err := canonical.Marshal(group.Overlay)
+		if err != nil {
+			return nil, nil, err
+		}
+		var overlay catalog.Overlay
+		if err := canonical.UnmarshalExact(raw, &overlay); err != nil {
+			return nil, nil, err
+		}
+		for _, replacement := range overlay.Components {
+			replacement.Component.ToolchainImage = image
+			for arch := range replacement.Component.ToolchainImages {
+				replacement.Component.ToolchainImages[arch] = image
+			}
+		}
 		overlay.ToolchainSubstitutions = nil
 		for _, original := range group.Overlay.ToolchainSubstitutions {
 			if original.From == image {
@@ -229,7 +322,7 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 			original.Components = slices.Clone(original.Components)
 			overlay.ToolchainSubstitutions = append(overlay.ToolchainSubstitutions, original)
 		}
-		if len(overlay.ToolchainSubstitutions) == 0 {
+		if len(overlay.ToolchainSubstitutions) == 0 && len(overlay.Components) == 0 {
 			continue
 		}
 		index := slices.IndexFunc(baseline.Builds, func(b BuildPlan) bool { return b.CatalogDigest == overlay.RequiresCatalogDigest })
@@ -249,6 +342,17 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 		}
 	}
 	definition := baseline.Definition.Clone()
+	for _, scope := range scopes {
+		for i := range definition.Outputs {
+			if !slices.Contains(scope.Outputs, definition.Outputs[i].Name) {
+				continue
+			}
+			for name := range scope.Overlay.Components {
+				delete(definition.Outputs[i].RuntimeTools, name)
+			}
+		}
+	}
+	removeReplacedLocalRuntimeTools(&definition, baseline.Definition)
 	// Explicit target stacks keep default-catalog siblings independently scoped.
 	for i := range definition.Outputs {
 		if definition.Outputs[i].Catalog == nil {
