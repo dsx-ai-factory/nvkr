@@ -212,6 +212,7 @@ only execution is narrowed. Cross-target producers are selected by their executi
 
 If the hosted Environment selects `githubCarrier: platform-token-v1`, use a local Environment without
 `githubCarrier` for the comparison, preview and local `--native-only` execution.
+That local Environment has a different identity, so its Plan digest differs from the hosted Plan's.
 
 From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection first:
 
@@ -324,9 +325,12 @@ notices go to stderr. Do not combine the old and new selectors.
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
 membership, status, lane, code, exit status and record/cleanup availability.
-Partial native-only results, native-only previews and native-only Runs that fail after their selected work
-completes also include the selected platform, native operation count and sorted skipped operations with their
-classes and reasons.
+Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
+also include the selected platform, native operation count and sorted skipped operations with their classes
+and reasons.
+A failed Run retains the selection only when the failure is recorded after NVKR reads it from the completed
+native execution. A failed selected operation, a Packer diagnostic close failure and a failed Run that cannot
+be recorded omit it.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
 receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.
