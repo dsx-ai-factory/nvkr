@@ -190,8 +190,15 @@ to build jobs. Producer commands do not receive them.
 To opt into job-token carrier access, set `githubCarrier: platform-token-v1` in the GitHub Environment.
 Hosted support is unproven; the contract requires a private/internal publishing repository (the repository
 that runs the workflow) and the exact private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` package
-linked to it. Uploads can initialize this package with fixed metadata alone, then confirm package identity,
-private/internal visibility and exact repository linkage before accessing payloads. Downloads never
+readable by its job token. For a `private` package, a successful job-token read is the grant evidence because
+`GITHUB_TOKEN` can read only private packages granted to this repository (a private package granted to several
+repositories is readable from each, so the read proves "granted to this repository", not "owned by it").
+`internal` packages stay admitted on ADR-20's enterprise-wide-read basis with no grant claim. Absent or `null`
+`repository` link fields stay admitted; a present `repository` link that is malformed or names a non-private
+(public) repository fails closed. `NVKR_CI_CARRIER_TOKEN` must be the workflow job token (`GITHUB_TOKEN`) and
+must match `NVKR_CI_REPOSITORY_TOKEN`; see ADR-18 for what NVKR does and does not verify about that token.
+Uploads can initialize this package with fixed metadata alone, then confirm package identity, private/internal
+visibility, and absent-or-private link metadata with the job token before accessing payloads. Downloads never
 initialize a package. See [platform-token destination setup](#platform-token-destination-setup) for the
 verification sequence. ADR-20 proposes accepting package-admin authority for private/internal publishing
 repositories. NVKR does not require inheritance changes or a Write-only Actions role for those repositories.
@@ -206,8 +213,10 @@ and non-GitHub engines are refused. Qualification generation is unsupported with
 and fails admission before output because its reader requires the dedicated unlinked carrier.
 Destination staging remains a separate migration.
 
-Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package and require opposite
-linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
+Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package with incompatible
+repository access requirements (the dedicated carrier refuses repository linkage and removes Actions access,
+while `platform-token-v1` requires job-token package access for the publishing repository), so a publishing
+repository runs one carrier profile at a time. To migrate an existing dedicated
 carrier, first inventory the workflows. Signed development requires an independent publication writer and
 cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
 development builds. Also retire or convert other workflows that require independent publication
@@ -460,18 +469,27 @@ precede inspection of output and evidence destinations.
 It pushes the existing empty-image seed at `privacy-probe-v1`, containing fixed metadata with no payload
 layers, source labels or Run data. GitHub documents that a
 [first workflow push creates a private package and automatically links the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images).
-NVKR then reads the Packages API and requires the exact package name, type and owner, private/internal
-visibility, and a private/internal repository link matching the publishing repository's initial ID and full name.
+NVKR then reads the Packages API with the job token and requires the exact package name, type, owner and
+private/internal visibility. For a `private` package, that successful job-token read is the grant evidence
+because `GITHUB_TOKEN` can read only private packages granted to this repository (a private package granted
+to several repositories is readable from each, so the read proves "granted to this repository", not "owned
+by it"). `internal` packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim.
+Absent or `null` `repository` link fields stay admitted across seeding, confirmation, and later runs of
+existing private/internal destinations; on a private/internal publishing repository, a present `repository`
+link that is malformed or names a non-private (public) repository fails closed. Opted-in public destinations
+(`publication.allowPublicPackages: true`) and public publishing repositories with present repository metadata
+still verify exact `repository` linkage in package metadata.
 After confirmation succeeds, NVKR checks again before admission returns. Each check refreshes the
 publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
-Public or unknown visibility, an absent or different link, and inaccessible metadata stop the operation.
+Public or unknown visibility, non-private present link metadata, wrong package identity and inaccessible
+metadata stop the operation.
 Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.
 Confirmation never repeats the seed or uploads payloads.
 
 This ordering permits only fixed seed metadata before visibility is known. Product bytes wait for
 API confirmation. NVKR cannot lock future GitHub visibility changes. During the admission call that
 seeds a destination, public visibility is refused even with `publication.allowPublicPackages`.
-Later admissions treat that package as existing and apply the configured visibility policy.
+Later admissions treat that package as existing and apply the configured visibility and access policy.
 The carrier always refuses public visibility.
 
 Private/internal repositories may keep workflow-created package settings. Repository administrators
@@ -480,7 +498,8 @@ package-admin workflow access. A job token with that access may delete or restor
 ADR-20 proposes accepting this shared administration for private/internal repositories. NVKR does not require
 disabled inheritance or Write-without-Admin access, and does not claim to verify those settings.
 
-Existing packages still need the correct link and workflow access. If admission refuses one, a package
+Existing packages still need workflow access (and exact repository linkage for opted-in public destinations,
+or for public publishing repositories when repository link metadata is present). If admission refuses one, a package
 administrator must use **Connect repository** to select the publishing repository. For private/internal
 publishing repositories, grant **Write** or **Admin** under **Manage Actions access**, or enable inherited
 repository access where organization policy permits it. This also applies when migrating an existing
@@ -489,7 +508,7 @@ dedicated carrier whose setup removed the repository's Actions access. See
 NVKR does not change package visibility, links or access settings. Reserve `privacy-probe-v1` for NVKR's
 fixed seed. A Packages API 404 does not atomically reserve the package: another writer may create it
 before the seed push, which can move that tag. Subsequent admission still checks identity, visibility
-and linkage before any payload write.
+and the profile's access policy before any payload write.
 
 Public publishing repositories cannot seed missing packages. Before dispatch, their administrators
 must initialize each destination, connect the publishing repository, disable **Inherit access from

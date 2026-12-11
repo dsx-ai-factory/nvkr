@@ -14,19 +14,21 @@ import (
 
 func TestPlatformCarrierCommandCredentials(t *testing.T) {
 	for _, tc := range []struct {
-		name, profile, token, user string
-		code                       e.Code
+		name, profile, token, repoToken, user string
+		code                                  e.Code
 	}{
-		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "actor", ""},
-		{"missing token", definition.GitHubCarrierPlatformToken, "", "actor", e.CodeTrustPolicyMissing},
-		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", e.CodeTrustPolicyMissing},
-		{"unknown profile", "unknown", "synthetic-job-token", "actor", e.CodeEngineCapability},
-		{"default", "", "", "", ""},
+		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", ""},
+		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
+		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing},
+		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
+		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing},
+		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability},
+		{"default", "", "", "synthetic-job-token", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for key, value := range map[string]string{
 				"GITHUB_ACTIONS": "true", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "Example/Source",
-				"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "NVKR_CI_REPOSITORY_TOKEN": "synthetic-job-token",
+				"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "NVKR_CI_REPOSITORY_TOKEN": tc.repoToken,
 				"NVKR_CI_CARRIER_PROFILE": tc.profile, "NVKR_CI_CARRIER_TOKEN": tc.token, "NVKR_CI_CARRIER_USER": tc.user,
 				"NVKR_CI_STORAGE_TOKEN": "synthetic-dedicated-token", "NVKR_CI_STORAGE_USER": "dedicated-owner",
 			} {

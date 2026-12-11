@@ -41,8 +41,12 @@ substitute for it. An explicit OCI representation selects construction before pa
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
-may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
-and exact repository linkage before payload access, retaining the publishing repository's initial ID
+may initialize missing packages with fixed metadata alone, then authenticate package identity,
+private/internal visibility, and absent-or-private link metadata with the job token before payload access
+(for `private` packages, a successful job-token read proves "granted to this repository", not "owned by it";
+`internal` packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or
+`null` links stay admitted across seeding and later runs, while present non-private links fail closed),
+retaining the publishing repository's initial ID
 through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
 workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
@@ -370,8 +374,10 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
-carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+The opt-in `githubCarrier: platform-token-v1` uses the job token with a private/internal
+publishing repository and a private/internal carrier readable by that job token (for `private` packages, the
+read proves "granted to this repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, and present non-private links fail closed). Uploads may initialize a missing
 carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
 It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity

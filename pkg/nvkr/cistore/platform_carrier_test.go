@@ -68,12 +68,11 @@ func platformCarrierFixture(t *testing.T, policy func(string, int) (int, any)) *
 }
 
 func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
-	if platformTokenPackageVisibilityMsg != "platform-token package visibility is not private or internal" ||
-		platformTokenLinkMissingMsg != "platform-token package linked repository metadata is absent or invalid" ||
-		platformTokenLinkMismatchMsg != "platform-token package linked repository does not match the source repository" ||
-		platformTokenLinkNotPrivateMsg != "platform-token package linked repository is not marked private" ||
-		platformTokenLinkVisibilityMsg != "platform-token package linked repository visibility is not private or internal" {
-		t.Fatal("platform-token refusal messages changed")
+	if platformTokenPackageVisibilityMsg != "platform-token package visibility is not private or internal" {
+		t.Fatal("platform-token package visibility refusal message changed")
+	}
+	if platformTokenLinkedRepoPublicMsg != "platform-token package linked repository is not private or internal" {
+		t.Fatal("platform-token linked repository refusal message changed")
 	}
 	const sentinel = "synthetic-response-sentinel"
 	for _, tc := range []struct {
@@ -84,29 +83,25 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 		wrapped  bool
 		edit     func(map[string]any)
 	}{
-		{"unlinked", "package", 200, platformTokenLinkMissingMsg, false, func(p map[string]any) { delete(p, "repository") }},
-		{"null link", "package", 200, platformTokenLinkMissingMsg, false, func(p map[string]any) { p["repository"] = nil }},
-		{"non-object link array", "package", 200, platformTokenLinkMissingMsg, false, func(p map[string]any) { p["repository"] = []any{sentinel} }},
-		{"non-object link string", "package", 200, platformTokenLinkMissingMsg, false, func(p map[string]any) { p["repository"] = sentinel }},
-		{"malformed link object", "package", 200, platformTokenLinkMissingMsg, false, func(p map[string]any) { p["repository"] = map[string]any{"id": sentinel} }},
-		{"wrong repository ID", "package", 200, platformTokenLinkMismatchMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
-		{"wrong repository name", "package", 200, platformTokenLinkMismatchMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/" + sentinel }},
-		{"unknown link", "package", 200, platformTokenLinkMismatchMsg, false, func(p map[string]any) { p["repository"] = map[string]any{} }},
-		{"public link", "package", 200, platformTokenLinkNotPrivateMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
-		{"public link private and visibility", "package", 200, platformTokenLinkNotPrivateMsg, false, func(p map[string]any) {
-			r := p["repository"].(map[string]any)
-			r["private"], r["visibility"] = false, "public"
-		}},
-		{"missing link private", "package", 200, platformTokenLinkNotPrivateMsg, false, func(p map[string]any) { delete(p["repository"].(map[string]any), "private") }},
-		{"null link private", "package", 200, platformTokenLinkNotPrivateMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["private"] = nil }},
-		{"public link visibility", "package", 200, platformTokenLinkVisibilityMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "public" }},
-		{"unknown link visibility", "package", 200, platformTokenLinkVisibilityMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = sentinel }},
-		{"null link visibility", "package", 200, platformTokenLinkVisibilityMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = nil }},
-		{"empty link visibility", "package", 200, platformTokenLinkVisibilityMsg, false, func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "" }},
 		{"public package", "package", 200, platformTokenPackageVisibilityMsg, false, func(p map[string]any) { p["visibility"] = "public" }},
 		{"public unlinked package", "package", 200, platformTokenPackageVisibilityMsg, false, func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }},
 		{"unknown package", "package", 200, platformTokenPackageVisibilityMsg, false, func(p map[string]any) { p["visibility"] = sentinel }},
 		{"missing package visibility", "package", 200, platformTokenPackageVisibilityMsg, false, func(p map[string]any) { delete(p, "visibility") }},
+		{"public linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": false, "visibility": "public"}
+		}},
+		{"non-private linked repository omitted visibility", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": false}
+		}},
+		{"contradictory public visibility link", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": true, "visibility": "public"}
+		}},
+		{"unknown privacy linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel}
+		}},
+		{"malformed linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = []any{sentinel}
+		}},
 		{"wrong package", "package", 200, "platform-token package metadata is unavailable", true, func(p map[string]any) { p["name"] = "other/ci-artifacts" }},
 		{"inaccessible package", "package", 403, "platform-token package metadata is unavailable", true, func(map[string]any) {}},
 		{"public source", "source", 200, "platform-token package requires a private/internal source repository", false, func(p map[string]any) { p["private"], p["visibility"] = false, "public" }},
@@ -173,32 +168,63 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 
 func TestPlatformTokenCarrierRoundTrip(t *testing.T) {
 	for _, visibility := range []string{"private", "internal"} {
-		t.Run(visibility, func(t *testing.T) {
-			f := platformCarrierFixture(t, func(endpoint string, _ int) (int, any) {
-				body := platformCarrierPackage()
-				if endpoint == "source" {
-					body = platformCarrierRepository()
-				} else {
-					body["repository"].(map[string]any)["visibility"] = visibility
+		for _, link := range []struct {
+			name string
+			edit func(map[string]any)
+		}{
+			{"unlinked", func(p map[string]any) { delete(p, "repository") }},
+			{"null link", func(p map[string]any) { p["repository"] = nil }},
+			{"linked", func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = visibility }},
+			{"private link", func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/OtherPrivate", "private": true, "visibility": visibility}
+			}},
+			{"private link omitted visibility", func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/OtherPrivate", "private": true}
+			}},
+		} {
+			t.Run(visibility+"/"+link.name, func(t *testing.T) {
+				f := platformCarrierFixture(t, func(endpoint string, _ int) (int, any) {
+					body := platformCarrierPackage()
+					if endpoint == "source" {
+						body = platformCarrierRepository()
+					} else {
+						link.edit(body)
+					}
+					body["visibility"] = visibility
+					return 200, body
+				})
+				opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
+				root := t.TempDir()
+				writePayload(t, root, "payload", "private payload", 0600)
+				locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
+				if err != nil {
+					t.Fatal(err)
 				}
-				body["visibility"] = visibility
-				return 200, body
+				destination := filepath.Join(root, "download")
+				if err := f.b.download(t.Context(), testRequest, locator, destination, opts); err != nil {
+					t.Fatal(err)
+				}
+				if raw, err := os.ReadFile(filepath.Join(destination, "payload")); err != nil || string(raw) != "private payload" {
+					t.Fatalf("payload = %q, %v", raw, err)
+				}
 			})
-			opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
-			root := t.TempDir()
-			writePayload(t, root, "payload", "private payload", 0600)
-			locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			destination := filepath.Join(root, "download")
-			if err := f.b.download(t.Context(), testRequest, locator, destination, opts); err != nil {
-				t.Fatal(err)
-			}
-			if raw, err := os.ReadFile(filepath.Join(destination, "payload")); err != nil || string(raw) != "private payload" {
-				t.Fatalf("payload = %q, %v", raw, err)
-			}
-		})
+		}
+	}
+}
+
+func TestPlatformTokenCarrierRejectsMismatchedTokens(t *testing.T) {
+	f := platformCarrierFixture(t, func(string, int) (int, any) {
+		t.Fatal("mismatched tokens must fail before contacting GitHub API")
+		return 200, nil
+	})
+	opts := Options{Token: "package-token", RepositoryToken: "different-job-token", Username: "actor", PlatformTokenCarrier: true}
+	_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
+	assertCode(t, err, e.CodeTrustPolicyMissing)
+	if e.ExitCode(err) != 25 || e.Retryable(err) {
+		t.Fatalf("mismatched token exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
+	}
+	if f.transport.calls.Load() != 0 {
+		t.Fatal("mismatched tokens touched registry payloads")
 	}
 }
 
