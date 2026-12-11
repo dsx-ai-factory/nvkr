@@ -370,6 +370,10 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, build := range plan.Builds {
+				// The chart's runtime is selected by core with its chart producer.
+				if family.name == "core" && build.Name == "internal/provisioned-provider-chart-runtime" {
+					continue
+				}
 				// Multi-platform outputs name each native build <output>/<os>/<arch>.
 				if _, familyOnly := nvkeFamilyOnlyOutputs[strings.SplitN(build.Name, "/", 2)[0]]; familyOnly {
 					continue
@@ -386,7 +390,7 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 					t.Fatalf("output %q changed its named artifact, evidence or native-child binding", output.Name)
 				}
 			}
-			buildCount += len(plan.Builds)
+			buildCount += len(plan.Builds) - len(plan.InternalTools)
 			outputCount += len(plan.LifecycleOutputs)
 			bundle, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
@@ -435,7 +439,7 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 		})
 	}
 	if wantOutputs, wantNative := nvkeSplitExpectedTotals(combined.Definition); buildCount != wantNative || outputCount != wantOutputs {
-		t.Fatalf("compiled families retain %d native builds and %d outputs, want %d and %d", buildCount, outputCount, wantNative, wantOutputs)
+		t.Fatalf("compiled families retain %d native output builds and %d outputs, want %d and %d", buildCount, outputCount, wantNative, wantOutputs)
 	}
 }
 
