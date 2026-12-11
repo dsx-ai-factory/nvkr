@@ -1138,7 +1138,7 @@
             "tag": "v0.24.1",
             "commit": "9261977adfa370f69f818b064e8071af3af3016e",
             "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
             "outputType": "tarball",
             "buildCommand": [
               "bash",
@@ -1166,7 +1166,7 @@
             "tag": "v0.24.1",
             "commit": "9261977adfa370f69f818b064e8071af3af3016e",
             "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
             "outputType": "host-package",
             "buildCommand": [
               "bash",
@@ -1192,7 +1192,7 @@
         {
           "arch": "amd64",
           "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-          "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
           "components": [
             "nico-sim",
             "nico-sim-runtime-assets",
@@ -1223,7 +1223,7 @@
             "buildCommand": [
               "sh",
               "-ec",
-              "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
+              "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
             ],
             "artifactPath": "bin/nvke-controller-image-{{.Arch}}.oci.tar",
             "writeDir": "bin",
@@ -1246,7 +1246,7 @@
             "tag": "v0.24.1",
             "commit": "9261977adfa370f69f818b064e8071af3af3016e",
             "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
-            "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+            "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
             "outputType": "host-package",
             "buildCommand": [
               "bash",
@@ -1273,7 +1273,7 @@
         {
           "arch": "amd64",
           "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-          "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+          "to": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
           "components": [
             "nvke-controller-chart-native-site"
           ]
