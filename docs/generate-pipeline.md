@@ -660,12 +660,13 @@ KVM runner evidence is required before any claim that this route works on GitLab
 end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
 producer-result carrier. The evidence case uses a `required` KVM build, so it selects a KVM-enabled execution binding
 and exercises the route's device check; a `preferred` build can select a class without KVM, build under emulation and
-still finalize successfully. Record the original disk job, the successful finalizer, and the completed Run's named disk
-output and payload digest. The named output must be the output the original job was planned to build, and the payload
-digest must equal the digest in the original job's producer-result record, which covers the raw QCOW2 payload and not
-its carrier archive. The finalizer and its artifact upload also run on failure, so an uploaded Run record alone does not
-establish a successful handoff. A successful build alone does not exercise the finalizer's provider authentication and
-restoration.
+still finalize successfully. Record the pipeline and exact original disk-job and successful finalizer job IDs or links,
+and the completed Run's named disk output and payload digest. The named output must be the output the original job was
+planned to build, and the payload digest must equal the digest in the original job's producer-result record, which
+covers the raw QCOW2 payload and not its carrier archive. The finalizer and its artifact upload also run on failure, so
+an uploaded Run record alone does not establish a successful handoff. A successful build alone does not exercise the
+finalizer's provider authentication and restoration. Preserve evidence connecting the finalizer's actual carrier
+download to the recorded original disk-job ID, and describe how that evidence was captured.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
