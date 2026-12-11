@@ -92,7 +92,7 @@ func TestInRunAPTStallPolicy(t *testing.T) {
 [ "$DEBIAN_FRONTEND" = noninteractive ] || exit 90
 [ "$1 $2 $3 $4 $5 $6" = '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60' ] || exit 91
 shift 6
-[ "$#" -eq 4 ] && [ "$1" = "$TEST_STEP" ] && [ "$2" = --representative-option ] && [ "$3" = package-one ] && [ "$4" = package-two ] || exit 92
+[ "$#" -eq 5 ] && [ "$1" = "$TEST_STEP" ] && [ "$2" = --representative-option ] && [ "$3" = package-one ] && [ "$4" = package-two ] && [ "$5" = "two words" ] || exit 92
 printf '%s\n' "$1" >> "$TEST_ROOT/calls"
 printf 'APT stdout %s\n' "$TEST_DIAGNOSTIC"
 printf 'APT stderr %s\n' "$TEST_DIAGNOSTIC" >&2
@@ -110,7 +110,7 @@ esac
 					}
 					body := `. "$1"
 sleep() { printf '%s\n' "$1" >> "$TEST_ROOT/backoffs"; }
-nvkr_ubuntu_apt "$TEST_STEP" --representative-option package-one package-two
+nvkr_ubuntu_apt "$TEST_STEP" --representative-option package-one package-two "two words"
 `
 					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 					defer cancel()
