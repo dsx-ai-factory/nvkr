@@ -45,11 +45,13 @@ source declarations; equal commits alone do not make source roles interchangeabl
 The whole NVKE family selects NVKE release candidate `v0.25.0-rc.4`, which contains the merged
 optional IMDS agent packaging (NVKE PR 2419) that `v0.24.1` lacks. The node-images catalog's `nvke-os`
 and `nvke-spire-agent-source` therefore select the same release as every other NVKE source, and the
-authored constraints of all of them carry the same exact tag. `catalog bump` resolves only stable
-tags, so it cannot move the family to a release candidate. Move it with an explicit
-`catalog pin --tag` for each family source, then `catalog pin-artifacts --all` for the catalogs that
-hold prebuilt images, then regenerate the overlays and bundles. Once NVKE tags a stable `v0.25.0`,
-change the constraints to that tag and resume `catalog bump --all nvke`.
+authored constraints of all of them carry the same exact tag. A range constraint resolves only stable
+tags, but a constraint that names exactly one pre-release version selects that tag, so `catalog bump
+--all nvke` and the daily refresh keep resolving to it and report no change. To move the family to
+another candidate, change all the constraints together and pin each family source with
+`catalog pin --tag` (this is how `v0.25.0-rc.4` was applied), then run `catalog pin-artifacts --all`
+for the catalogs that hold prebuilt images and regenerate the overlays and bundles. Once NVKE tags a
+stable `v0.25.0`, change the constraints to that tag.
 
 In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
 independent `nvke-provisioned-provider` source. The maintained v0.25.0-rc.4 release predates
