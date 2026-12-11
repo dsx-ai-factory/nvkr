@@ -26,7 +26,9 @@ const (
 	IsolatedSourcePath = "/src"
 	IsolatedCachePath  = "/cache"
 	IsolatedInputsPath = "/inputs"
-	isolatedTempPath   = "/tmp"
+	// IsolatedReportsPath holds a writable report directory, when the caller gives one.
+	IsolatedReportsPath = "/reports"
+	isolatedTempPath    = "/tmp"
 )
 
 // IsolatedMount mounts one host file or directory read-only at a container
@@ -39,9 +41,10 @@ type IsolatedMount struct {
 // isolation: the invoking non-root user's UID and GID, a read-only root filesystem, all
 // capabilities dropped, no new privileges and a private /tmp. Source is mounted
 // read-only at /src and Cache writable at /cache; Inputs are read-only beneath
-// /inputs. Offline removes all network access. Callers choose the command,
-// environment, inputs and network for each phase; they cannot add other mounts,
-// devices or privileges. The caller establishes the image pin: Image is passed
+// /inputs, and Reports, when set, is writable at /reports. Offline removes all
+// network access. Callers choose the command, environment, inputs, report
+// directory and network for each phase; they cannot add other mounts, devices
+// or privileges. The caller establishes the image pin: Image is passed
 // to the runtime unchanged and must already be a digest-qualified reference.
 type IsolatedCommand struct {
 	Image, Platform string
@@ -49,7 +52,9 @@ type IsolatedCommand struct {
 	// WorkingDirectory is relative to /src; empty runs from /src.
 	WorkingDirectory string
 	Inputs           []IsolatedMount
-	Command          []string
+	// Reports is an optional host directory the command may write reports to.
+	Reports string
+	Command []string
 	// Environment holds NAME=value bindings.
 	Environment []string
 	Offline     bool
@@ -99,7 +104,7 @@ func runIsolatedCommand(ctx context.Context, name string, command IsolatedComman
 
 func (c IsolatedCommand) valid() bool {
 	if (c.Platform != "linux/amd64" && c.Platform != "linux/arm64") || c.Image == "" || strings.HasPrefix(c.Image, "-") ||
-		!filepath.IsAbs(c.Source) || !filepath.IsAbs(c.Cache) || len(c.Command) == 0 || c.Command[0] == "" || c.Timeout <= 0 {
+		!filepath.IsAbs(c.Source) || !filepath.IsAbs(c.Cache) || (c.Reports != "" && !filepath.IsAbs(c.Reports)) || len(c.Command) == 0 || c.Command[0] == "" || c.Timeout <= 0 {
 		return false
 	}
 	if c.WorkingDirectory != "" && (path.IsAbs(c.WorkingDirectory) || path.Clean(c.WorkingDirectory) != c.WorkingDirectory ||
@@ -135,6 +140,9 @@ func (c IsolatedCommand) arguments(name string) []string {
 		"--mount", isolatedMount(c.Cache, IsolatedCachePath, false)}
 	if c.Offline {
 		args = append(args, "--network", "none")
+	}
+	if c.Reports != "" {
+		args = append(args, "--mount", isolatedMount(c.Reports, IsolatedReportsPath, false))
 	}
 	for _, input := range c.Inputs {
 		args = append(args, "--mount", isolatedMount(input.Source, input.Target, true))

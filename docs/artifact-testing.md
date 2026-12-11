@@ -66,10 +66,9 @@ not reference `path`, because acquisition runs without inputs; an `environment` 
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
 
-`results` is optional. `interpreter` names one of the result interpreters compiled into NVKR;
-`go-test-json/v1` is the only one. Each interpreter owns one settings block, and a registration may
-carry only its interpreter's block, so another interpreter would bring its own block rather than reuse
-these fields. For `go-test-json/v1` that block is `goTestJSON`, whose
+`results` is optional. `interpreter` names one of the result interpreters compiled into NVKR,
+`go-test-json/v1` or `junit-xml/v1`. Each interpreter owns one settings block, and a registration may
+carry only its interpreter's block. For `go-test-json/v1` that block is `goTestJSON`, whose
 `requiredPackages` lists 1 to 64 unique Go package paths, none with a `.` or `..` element, each of which
 must have a passing top-level test. Both shipped registrations declare it: `nvke/nvkectl/cli` requires
 `github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl` and `nvke/nvkectl/contract` requires
@@ -78,6 +77,19 @@ the suite, `nvke/nvkectl/cli` excludes, by their exact names, the two upstream O
 that skip when the container has only loopback, as the offline test phase always does. The upstream
 recipe expands `GO_TEST_FLAGS` unquoted into its shell command, so that `-skip` pattern is quoted for
 the shell, with its `$` doubled for Make.
+
+For `junit-xml/v1` the block is `junitXML`, whose `report` names the file the command writes its JUnit
+XML report to in `/reports`: one file name of at most 255 letters, digits, `.`, `_` or `-`, starting
+with a letter or digit. The command names the full path itself, for example a Ginkgo suite run with
+`-ginkgo.junit-report=/reports/site.junit.xml`, or NVKE's site controller suite with its own
+`-e2e.junit-report`, which leaves out the specs its label filter excluded:
+
+```yaml
+results:
+  interpreter: junit-xml/v1
+  junitXML:
+    report: site.junit.xml   # the command writes /reports/site.junit.xml
+```
 
 ### Run registrations
 
@@ -132,8 +144,11 @@ tested build subject. Fields that were not observed are null; a suite that never
 null `results.status` and a reason. `results.interpreter` names the interpreter that interpreted the
 output, even when a later execution error, such as changed input bytes, replaced its verdict, and is
 null when none did: the registration declares none, the command did not exit 0, or the suite
-became an execution error before its output was interpreted (the output exceeded the kept limit or could
-not be read, or the suite was canceled). The overall `status` is `canceled` when the command was
+became an execution error before its output was interpreted (the output or report exceeded the kept
+limit or could not be read, or the suite was canceled). When the interpreter recorded skipped tests,
+`results.skipped` lists the first 64 as `{"name", "reason"}`, both scrubbed of credential-shaped text
+and cut to 140 bytes, and `results.skippedCount` gives how many there were; both are omitted
+otherwise. The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
@@ -168,7 +183,8 @@ The package then executes one bound suite at a time, holding the Run open for th
 3. Run `acquisition.command`, if declared, with network access and without any input
    mounted, bounded by a fixed 30 minutes.
 4. Run `command` with no network, bounded by the registration's `timeout`, with each input
-   mounted read-only at `/inputs/<role>/<output>`.
+   mounted read-only at `/inputs/<role>/<output>` and, when the interpreter reads a report, an
+   empty writable `/reports`.
 5. Rehash every staged input, then remove the workspace.
 
 Both commands run in the bound image as the invoking user's UID and GID, not the image's default
@@ -182,8 +198,9 @@ these runtimes are not yet detected before work starts. Such a run is never a pa
 recorded as `failed` rather than a setup error when the suite has no acquisition command. Both commands run with
 a read-only root filesystem, all capabilities dropped, no new privileges and the same
 `environment`. The executor mounts the test origin read-only at `/src`, a
-private writable `/cache` shared by both commands, and a private `/tmp`; it adds no environment
-variables of its own. A registration therefore points tool state, such as Go's caches and `HOME`,
+private writable `/cache` shared by both commands, and a private `/tmp`; for an interpreter that reads
+a report, `command` alone also gets a private writable `/reports`, created empty, so a report that
+acquisition left in `/cache` is never read. It adds no environment variables of its own. A registration therefore points tool state, such as Go's caches and `HOME`,
 at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`,
 `NO_PROXY`, `FTP_PROXY`, `ALL_PROXY` and their lowercase forms) that a registration does not set
 are bound empty, so proxies configured for the Docker client, which may carry credentials, never
@@ -224,6 +241,24 @@ that is accepted, even when the same package passed tests in another invocation 
 report; a package invocation that reported tests and then skipped fails. Event fields are read by
 their exact names, an event may not repeat a key, and a present `Test` must be a non-empty string. These
 are the checks of the earlier Go diagnostic adapter, with the required packages moved into the registration.
+
+With `junit-xml/v1`, the standard output is passed through and not interpreted. After exit 0, NVKR
+reads the named report from `/reports` without following a link, up to 256 MiB. A missing report
+fails the suite; one that is not a regular file, is larger or cannot be read is an execution error.
+The report must be one `<testsuites>` or `<testsuite>` document whose test cases sit directly in
+suites, which may nest; a document type declaration, an unknown entity, a second root, text outside
+the root or a non-numeric count makes it malformed, which fails the suite. The suite fails when a
+test case has a `<failure>` or an `<error>`, when a suite counts failures or errors, when there is
+no test case, or when no test case passed. A test case passes when it has none of those and no
+`<skipped>`, and counts as a passing test only when it is named and is not one of Ginkgo's suite
+nodes (`[BeforeSuite]`, `[SynchronizedBeforeSuite]`, `[AfterSuite]`, `[SynchronizedAfterSuite]`,
+`[ReportBeforeSuite]`, `[ReportAfterSuite]`, `[DeferCleanup (Suite)]` or `[DeferOnFailure (Suite)]`),
+which pass even when every spec skipped. A skipped test case, including a Ginkgo pending spec, is
+recorded with its `message`, or its text when it has none, and does not fail the suite. Ginkgo's
+own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite that filters
+specs should write a report of only the specs it selected, as NVKE's site controller suite does with
+`-e2e.junit-report`. Like the Go checks, a pass cannot show that the report covers every test the
+suite owns.
 Package membership is a guard, not an upstream inventory of required tests, so a pass still does
 not establish that testing was complete. A pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
@@ -233,7 +268,10 @@ read-only in its workspace, such as Go's module cache without `-modcacherw`, are
 before removal unless a container may still be running.
 
 Execution and the command are contract-tested with mocked Run access, source import and container
-runs. Manual runs of `validators run` at an NVKE #1578 candidate revision passed both
+runs. `junit-xml/v1` is contract-tested against a report NVKE's site controller suite wrote under
+Ginkgo's dry run, run offline as the test phase runs (`pkg/nvkr/validation/testdata/junit`), and
+against excerpts of Ginkgo reports for passing, skipped, pending, failed and panicked specs and a
+failed `BeforeSuite`. Manual runs of `validators run` at an NVKE #1578 candidate revision passed both
 `nvke/nvkectl` suites against an existing local Run and building first, on macOS ARM64 Docker and
 as a non-root user in a Linux ARM64 virtual machine. On macOS, a broken executable, wrong version,
 missing entrypoint, launch error, a suite that ran no tests, timeout, SIGINT, SIGTERM, changed

@@ -62,7 +62,10 @@ func TestIsolatedCommandArguments(t *testing.T) {
 		t.Run(map[bool]string{true: "offline", false: "networked"}[offline], func(t *testing.T) {
 			command := isolatedFixture(t)
 			command.Offline = offline
-			if !offline {
+			if offline {
+				// Only the test phase gets a report directory.
+				command.Reports = t.TempDir()
+			} else {
 				command.Inputs = nil
 			}
 			var args []string
@@ -115,6 +118,9 @@ func TestIsolatedCommandArguments(t *testing.T) {
 			for _, input := range command.Inputs {
 				want["dst="+input.Target] = []string{"type=bind", "src=" + input.Source, "dst=" + input.Target, "readonly"}
 			}
+			if command.Reports != "" {
+				want["dst=/reports"] = []string{"type=bind", "src=" + command.Reports, "dst=/reports"}
+			}
 			if !reflect.DeepEqual(mounts, want) {
 				t.Fatalf("mounts = %v, want %v", mounts, want)
 			}
@@ -154,6 +160,8 @@ func TestIsolatedCommandRefusesBeforeRuntime(t *testing.T) {
 		{"option-image", t.Context(), func(c *IsolatedCommand) { c.Image = "--privileged" }, e.CodeUsage},
 		{"relative-source", t.Context(), func(c *IsolatedCommand) { c.Source = "source" }, e.CodeUsage},
 		{"relative-cache", t.Context(), func(c *IsolatedCommand) { c.Cache = "cache" }, e.CodeUsage},
+		{"relative-reports", t.Context(), func(c *IsolatedCommand) { c.Reports = "reports" }, e.CodeUsage},
+		{"reports-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/reports/nvkectl" }, e.CodeUsage},
 		{"escaping-directory", t.Context(), func(c *IsolatedCommand) { c.WorkingDirectory = "../cli" }, e.CodeUsage},
 		{"absolute-directory", t.Context(), func(c *IsolatedCommand) { c.WorkingDirectory = "/cli" }, e.CodeUsage},
 		{"unclean-directory", t.Context(), func(c *IsolatedCommand) { c.WorkingDirectory = "cli/" }, e.CodeUsage},
