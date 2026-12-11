@@ -624,18 +624,21 @@ Provider availability failures, including connection refusal and response-body r
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
 The 403 diagnostic body is capped at 1 MiB. For a 403 response, primary-quota and retry-delay headers are considered only
 after a complete body within that cap identifies a secondary rate limit. HTTP 429 and 5xx responses also use these headers.
-Whenever they are evaluated, an exhausted primary quota or an invalid or excessive retry delay returns
+Whenever they are evaluated, an exhausted or ambiguous primary quota or an invalid or excessive retry delay returns
 `NVKR-E-UNAVAILABLE` before any wait. Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
 403 bodies return permanent `NVKR-E-FETCH-FAILED` errors from the shared metadata reader regardless of those headers.
 Diagnostic read errors instead retain their classified timeout, availability or permanent cause
 and the known HTTP status in a sanitized message.
 Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
 refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
-`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. Among HTTP/2 stream errors, only typed resets received from the
+`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. A TLS alert joined with
+`context.DeadlineExceeded` instead retains `NVKR-E-TIMEOUT`: the context deadline takes precedence
+in either sibling order. Among HTTP/2 stream errors, only typed resets received from the
 peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
 classification above; local stream errors and other stream reset categories remain permanent.
-Dedicated-credential storage and publication return these metadata errors unchanged. Platform-token
-carrier admission wraps the permanent `NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING`.
+Dedicated-credential storage and GHCR publication metadata checks return these errors unchanged.
+Platform-token carrier admission and platform-token publication seed confirmation wrap permanent
+`NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING`.
 Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
 visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
 fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
