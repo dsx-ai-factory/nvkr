@@ -36,10 +36,10 @@ repository `cmd/` and `internal/` packages, `CGO_ENABLED=0` and the target
 not inputs to this agent, and the pinned `third-party/` gitlink submodules stay
 uninitialized. Vendor preparation downloads, verifies and vendors the root module
 without changing the upstream `go.mod`/`go.sum` bytes; the offline build uses
-`-mod=vendor`, `-trimpath` and `-buildvcs=false` on the Go 1.27.4 index pinned for
+`-mod=vendor`, `-trimpath` and `-buildvcs=false` on the Go 1.27.5 index pinned for
 both architectures. NVKR selects this compiler for its standard-library security
 refresh. This advances beyond upstream v1.15.0's Go 1.26.10 builder; it does not
-claim upstream compiler parity or upstream testing of Go 1.27.4. NVKR owns these
+claim upstream compiler parity or upstream testing of Go 1.27.5. NVKR owns these
 vendor/build commands and their exact compiler guards, while retaining the pinned
 upstream module bytes. Real agent builds on both architectures remain unrecorded;
 generation and stub-based contract tests do not establish compiler compatibility.

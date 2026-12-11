@@ -172,7 +172,7 @@ components:
       mkdir -p out/runtime
       cat > out/runtime/Dockerfile <<'EOF'
       FROM docker.io/alpine/helm:4.2.4@sha256:76c375eed56144c68d6197c55bc5a4552fb42002190b796729901cbab3ae6e51 AS helm
-      FROM docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS tools
+      FROM docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS tools
       # Keep the Run-built runtime inside NVKR's OCI archive size limit.
       FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
       COPY --from=helm /usr/bin/helm /usr/local/bin/helm
@@ -397,7 +397,7 @@ components:
     - sh
     - -ec
     - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
-      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
       --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --opt "build-arg:GIT_VERSION=$GIT_VERSION"
       --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
     builderType: buildkit-rootless
@@ -753,7 +753,7 @@ imports:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 4d73bff1ff53766e163dd724455205106ff973bf0b54b84ec06dc1f5fe72df6a
+  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
@@ -763,7 +763,7 @@ imports:
   sources:
     syft: syft-native
 - path: ../shared/controller-profiles.yaml
-  sha256: d6bad0e7e17201332be50284a1a4e1756ebc6fefd2f0682527d8a73790f3a76f
+  sha256: 5f61508ab75352cf6d21860d13e42812521e11decaae95ed7505a4cf0b5c34ed
   sources:
     nvke-profiles: nvke-profiles
 - path: ../shared/capnico.yaml
@@ -773,13 +773,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: 4d73bff1ff53766e163dd724455205106ff973bf0b54b84ec06dc1f5fe72df6a
+  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 4d73bff1ff53766e163dd724455205106ff973bf0b54b84ec06dc1f5fe72df6a
+  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry
@@ -863,8 +863,8 @@ sources:
     constraint: v0.24.1
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      amd64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
-      arm64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      arm64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - sh
     - -euc
@@ -906,7 +906,7 @@ sources:
   nvke-controller-module-tags:
     constraint: v0.24.1
     repo: https://github.com/dsx-ai-factory/nvke
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   nvke-deploy:
     constraint: v0.24.1
     pinSet:
@@ -953,7 +953,7 @@ sources:
     constraint: 0.3.0
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline
     tagPrefix: nktp/v
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
       - sh
       - -euc

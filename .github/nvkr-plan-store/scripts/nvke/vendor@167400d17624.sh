@@ -4,17 +4,17 @@ test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.36' || {
 # Retain the source-required compiler; the Packer image owns VM tools.
 export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
 case "$(uname -m)" in
-  x86_64) go_arch=amd64; go_sha=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
-  aarch64) go_arch=arm64; go_sha=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
+  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
   *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;
 esac
 mkdir -p .nvkr-tools
 curl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \
-  "https://go.dev/dl/go1.27.4.linux-${go_arch}.tar.gz"
+  "https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz"
 printf '%s  .nvkr-tools/go.tar.gz\n' "$go_sha" | sha256sum --quiet -c -
 tar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools
 export PATH="${PWD}/.nvkr-tools/go/bin:$PATH"
-test "$(GOTOOLCHAIN=local go version)" = "go version go1.27.4 linux/${go_arch}"
+test "$(GOTOOLCHAIN=local go version)" = "go version go1.27.5 linux/${go_arch}"
 cd agent
 export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
 pins="$(sha256sum go.mod go.sum)"
@@ -41,7 +41,7 @@ printf '%s\n' "$pins" | sha256sum --quiet -c - || {
 }
 # Capture the exact packaging executable alongside the vendored source.
 # The build phase remains offline and cannot bootstrap another nfpm.
-readonly package_arch='{{.Arch}}'
+readonly package_arch='arm64'
 case "$package_arch" in
   amd64) release_arch=x86_64; archive_sha=0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783; binary_sha=17133a2467ffb7cec851c2d7bae0c6098d09d7ed7d3d101a9605f6a473323936 ;;
   arm64) release_arch=arm64; archive_sha=1c0f5f2999b9a974bfb04fdb0cc3306096de530ac5dbb25d739cc5f5219c919c; binary_sha=4d7ddf169945f7f557ac5373035d373429050d00476925953560e1ac65e16c74 ;;
