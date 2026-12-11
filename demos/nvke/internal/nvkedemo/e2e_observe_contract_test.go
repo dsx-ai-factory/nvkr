@@ -4,6 +4,7 @@
 package nvkedemo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -23,8 +24,10 @@ func e2eObservationFixture(t *testing.T) (NativeAssets, e2eObservePods, observat
 	var pods e2eObservePods
 	snapshot := observation.Snapshot{Coverage: observation.CoverageComplete, Live: &observation.LiveMetadata{
 		Target: "ctx", ClusterUID: "cluster-uid", Scope: observation.LiveScope{Namespaces: []string{"apps", "nvke-controller"}},
-		Lists: []observation.LiveList{{Resource: "nodes", Pages: 1, Complete: true},
-			{Resource: "pods", Namespace: "apps", Pages: 1, Complete: true}, {Resource: "pods", Namespace: "nvke-controller", Pages: 1, Complete: true}},
+		Lists: []observation.LiveList{{Resource: "nodes", Pages: 1, Complete: true, ResourceVersions: []string{"n1"}},
+			{Resource: "pods", Namespace: "apps", Pages: 1, Complete: true, ResourceVersions: []string{"p1"}},
+			{Resource: "pods", Namespace: "nvke-controller", Pages: 1, Complete: true, ResourceVersions: []string{"p2"}},
+			{Resource: "nodes", Pages: 1, Complete: true, ResourceVersions: []string{"n2"}}},
 	}}
 	for index, role := range []string{"controller", "provisioned-provider", "capnico", "ovn", "workload", "runtime-postgresql"} {
 		digest := "sha256:" + strings.Repeat(strconv.Itoa(index+1), 64)
@@ -66,6 +69,11 @@ func TestNativeE2EObserveExpected(t *testing.T) {
 		{"missing controller", func(_ *NativeAssets, p *e2eObservePods) { p.Items = p.Items[1:] }, false},
 		{"bootstrap-only provider absent", func(_ *NativeAssets, p *e2eObservePods) { p.Items = append(p.Items[:1], p.Items[2:]...) }, true},
 		{"missing CAPNICo", func(_ *NativeAssets, p *e2eObservePods) { p.Items = append(p.Items[:2], p.Items[3:]...) }, false},
+		{"site without OVN", func(_ *NativeAssets, p *e2eObservePods) { p.Items = append(p.Items[:3], p.Items[4:]...) }, false},
+		{"controller as init container", func(_ *NativeAssets, p *e2eObservePods) {
+			p.Items[0].Spec.InitContainers = p.Items[0].Spec.Containers
+			p.Items[0].Spec.Containers = nil
+		}, false},
 		{"missing UID", func(_ *NativeAssets, p *e2eObservePods) { p.Items[0].Metadata.UID = "" }, false},
 		{"duplicate placement", func(_ *NativeAssets, p *e2eObservePods) { p.Items = append(p.Items, p.Items[0]) }, false},
 		{"wrong controller namespace", func(_ *NativeAssets, p *e2eObservePods) { p.Items[0].Metadata.Namespace = "apps" }, false},
@@ -73,10 +81,27 @@ func TestNativeE2EObserveExpected(t *testing.T) {
 		{"missing Run digest", func(a *NativeAssets, _ *e2eObservePods) {
 			a.Images["controller"] = NativeImageAsset{Reference: "registry.example.test/controller:tag"}
 		}, false},
+		{"Run shorthand remains invalid", func(a *NativeAssets, _ *e2eObservePods) {
+			image := a.Images["controller"]
+			image.Reference = "controller:tag"
+			a.Images["controller"] = image
+		}, false},
 		{"ambiguous repositories", func(a *NativeAssets, _ *e2eObservePods) { a.Images["sibling"] = a.Images["controller"] }, false},
 		{"malformed requested image", func(_ *NativeAssets, p *e2eObservePods) { p.Items[0].Spec.Containers[0].Image = "bad image" }, false},
 		{"unrelated image is excluded", func(_ *NativeAssets, p *e2eObservePods) {
 			p.Items[4].Spec.Containers[0].Image = "registry.example.test/unrelated:tag"
+		}, true},
+		{"unrelated Kubernetes shorthand", func(_ *NativeAssets, p *e2eObservePods) {
+			p.Items[4].Spec.Containers[0].Image = "busybox:1.32.0"
+		}, true},
+		{"unrelated image with default tag", func(_ *NativeAssets, p *e2eObservePods) {
+			p.Items[4].Spec.Containers[0].Image = "busybox"
+		}, true},
+		{"selected Kubernetes shorthand", func(a *NativeAssets, p *e2eObservePods) {
+			image := a.Images["ovn"]
+			image.Reference = "index.docker.io/library/ovn:this-run"
+			a.Images["ovn"] = image
+			p.Items[3].Spec.Containers[0].Image = "ovn:this-run"
 		}, true},
 		{"foreign database repository", func(_ *NativeAssets, p *e2eObservePods) {
 			p.Items[5].Spec.Containers[0].Image = "registry.example.test/foreign-database:tag"
@@ -138,11 +163,42 @@ func TestNativeE2ECheckObservation(t *testing.T) {
 		{"narrowed selector", func(s *observation.Snapshot) { s.Live.Scope.PodLabelSelector = "app=controller" }, false},
 		{"narrowed namespace", func(s *observation.Snapshot) { s.Live.Scope.Namespaces = s.Live.Scope.Namespaces[1:] }, false},
 		{"unfinished list", func(s *observation.Snapshot) { s.Live.Lists[1].Complete = false }, false},
-		{"missing node list", func(s *observation.Snapshot) { s.Live.Lists = s.Live.Lists[1:] }, false},
+		{"missing initial node list", func(s *observation.Snapshot) { s.Live.Lists = s.Live.Lists[1:] }, false},
+		{"missing node recheck", func(s *observation.Snapshot) { s.Live.Lists = s.Live.Lists[:3] }, false},
+		{"incomplete node recheck", func(s *observation.Snapshot) { s.Live.Lists[3].Complete = false }, false},
+		{"unread node recheck", func(s *observation.Snapshot) { s.Live.Lists[3].Pages = 0 }, false},
+		{"extra incomplete node list", func(s *observation.Snapshot) {
+			s.Live.Lists = append(s.Live.Lists, observation.LiveList{Resource: "nodes"})
+		}, false},
+		{"duplicate pod list", func(s *observation.Snapshot) { s.Live.Lists = append(s.Live.Lists, s.Live.Lists[1]) }, false},
+		{"missing list version", func(s *observation.Snapshot) { s.Live.Lists[3].ResourceVersions = nil }, false},
+		{"empty list version", func(s *observation.Snapshot) { s.Live.Lists[3].ResourceVersions[0] = "" }, false},
+		{"changed list version", func(s *observation.Snapshot) {
+			s.Live.Lists[3].Pages = 2
+			s.Live.Lists[3].ResourceVersions = []string{"n1", "n2"}
+		}, false},
+		{"paginated node recheck", func(s *observation.Snapshot) {
+			s.Live.Lists[3].Pages = 2
+			s.Live.Lists[3].ResourceVersions = []string{"n2", "n2"}
+		}, true},
 		{"missing controller", func(s *observation.Snapshot) { s.Containers = s.Containers[1:] }, false},
 		{"missing additional Run workload", func(s *observation.Snapshot) { s.Containers = s.Containers[:5] }, false},
 		{"duplicate placement", func(s *observation.Snapshot) { s.Containers = append(s.Containers, s.Containers[0]) }, false},
 		{"replaced pod", func(s *observation.Snapshot) { s.Containers[0].PodUID = "replacement" }, false},
+		// Only the frozen inventory is asserted. A later Pod does not satisfy
+		// an absent original, and its digest is not covered by these assertions.
+		{"additional correct Pod outside inventory", func(s *observation.Snapshot) {
+			later := s.Containers[0]
+			later.PodUID = "later-uid"
+			s.Containers = append(s.Containers, later)
+		}, true},
+		{"additional wrong-digest Pod outside inventory", func(s *observation.Snapshot) {
+			later := s.Containers[0]
+			later.PodUID = "later-uid"
+			later.Digest = "sha256:" + strings.Repeat("f", 64)
+			later.RuntimeImageID = "registry.example.test/controller@" + later.Digest
+			s.Containers = append(s.Containers, later)
+		}, true},
 		{"wrong digest despite correct request", func(s *observation.Snapshot) {
 			s.Containers[0].Digest = "sha256:" + strings.Repeat("f", 64)
 			s.Containers[0].RuntimeImageID = "registry.example.test/controller@" + s.Containers[0].Digest
@@ -150,6 +206,7 @@ func TestNativeE2ECheckObservation(t *testing.T) {
 		{"config ID cannot satisfy digest", func(s *observation.Snapshot) { s.Containers[0].RuntimeImageID = s.Containers[0].Digest }, false},
 		{"missing runtime identity", func(s *observation.Snapshot) { s.Containers[0].Status = observation.RowImageIDMissing }, false},
 		{"wrong architecture", func(s *observation.Snapshot) { s.Containers[0].Node.Architecture = "arm64" }, false},
+		{"Windows node", func(s *observation.Snapshot) { s.Containers[0].Node.OS = "windows" }, false},
 		{"missing node identity", func(s *observation.Snapshot) { s.Containers[0].Node.UID = "" }, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -172,6 +229,9 @@ func TestNativeE2ECheckObservation(t *testing.T) {
 }
 
 func TestNativeE2EObserveClusterInvokesCLI(t *testing.T) {
+	// External-tool fixture for callback lifetime, argument wiring and privacy.
+	// TestObserveNativeE2EInvocation in the root module also exercises these
+	// flags through the real CLI and live collector against a synthetic TLS API.
 	for _, scenario := range []string{"site", "tenant", "CLI refusal", "invalid JSON", "wrong runtime digest", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
 			assets, pods, snapshot := e2eObservationFixture(t)
@@ -192,8 +252,6 @@ func TestNativeE2EObserveClusterInvokesCLI(t *testing.T) {
 				raw, _ := json.Marshal(snapshot)
 				writeTenantFixture(t, filepath.Join(root, "snapshot.json"), raw, 0600)
 			}
-			config := filepath.Join(root, "source.kubeconfig")
-			writeTenantFixture(t, config, []byte("synthetic-static-kubeconfig"), 0600)
 			writeTenantFixture(t, filepath.Join(root, "kubectl"), []byte(`#!/bin/sh
 set -eu
 base=${0%/*}
@@ -237,12 +295,17 @@ chmod 600 "$destination/observation.json"
 			assets.Installer = root
 			assets.installerSelection = &nativeInstallerSelection{controller: nativeControllerFixture(t, root, "nvke-controller")}
 			attempt := &nativeSiteAttempt{assets: assets}
-			writeTenantFixture(t, filepath.Join(root, "site.kubeconfig"), []byte("synthetic-static-kubeconfig"), 0600)
-			writeTenantFixture(t, filepath.Join(root, "tenant.kubeconfig"), []byte("synthetic-static-kubeconfig"), 0600)
+			tenantOut := filepath.Join(root, "tenant")
+			if err := os.Mkdir(tenantOut, 0700); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(root, "site.kubeconfig")
+			writeTenantFixture(t, config, []byte("synthetic-site-kubeconfig"), 0600)
+			writeTenantFixture(t, filepath.Join(tenantOut, "tenant.kubeconfig"), []byte("synthetic-tenant-kubeconfig"), 0600)
 			err := withNativeSiteScope(ctx, attempt, runner, root, root, func(ctx context.Context, site *NativeSite) error {
 				var tenant *NativeTenant
 				if scenario == "tenant" {
-					tenant = &NativeTenant{state: &nativeTenantState{scope: site.scope, out: root, ready: true}}
+					tenant = &NativeTenant{state: &nativeTenantState{scope: site.scope, out: tenantOut, ready: true}}
 					site.scope.active = tenant.state
 				}
 				return nativeE2EObserve(ctx, site, tenant, binary)
@@ -262,7 +325,7 @@ chmod 600 "$destination/observation.json"
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, flags := range []string{"observe\n", "--context\nctx\n", "--expected-cluster-uid\ncluster-uid\n", "--kubeconfig-digest\nsha256:", "--namespace\napps\n--namespace\nnvke-controller\n", "--collection-timeout\n1m\n--timeout\n90s\n--format\njson\n--out-dir\n"} {
+			for _, flags := range []string{"observe\n", "--context\nctx\n", "--expected-cluster-uid\ncluster-uid\n", "--kubeconfig-digest\nsha256:", "--namespace\napps\n--namespace\nnvke-controller\n", "--max-requests\n256\n--collection-timeout\n1m\n--timeout\n90s\n--format\njson\n--out-dir\n"} {
 				if !strings.Contains(string(raw), flags) {
 					t.Fatalf("CLI flags lost %q: %s", flags, raw)
 				}
@@ -278,7 +341,21 @@ chmod 600 "$destination/observation.json"
 					t.Fatal("raw API inventory must not be retained", err)
 				}
 			}
-			pin, err := DigestFile(t.Context(), captured)
+			if scenario == "tenant" {
+				config = filepath.Join(tenantOut, "tenant.kubeconfig")
+				if filepath.Dir(filepath.Dir(captured)) != tenantOut {
+					t.Fatal("tenant observation used site output directory")
+				}
+			}
+			wantConfig, err := os.ReadFile(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotConfig, err := os.ReadFile(captured)
+			if err != nil || !bytes.Equal(gotConfig, wantConfig) {
+				t.Fatal("observation used the wrong cluster kubeconfig", err)
+			}
+			pin, err := DigestFile(t.Context(), config)
 			if err != nil || pin != arguments[slices.Index(arguments, "--kubeconfig-digest")+1] {
 				t.Fatal("CLI kubeconfig pin differs from captured bytes", err)
 			}

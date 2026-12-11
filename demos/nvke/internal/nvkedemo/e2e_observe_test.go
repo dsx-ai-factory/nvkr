@@ -123,7 +123,9 @@ func nativeE2EObserveCluster(ctx context.Context, runner Runner, tools, out, con
 	destination := filepath.Join(work, "capture")
 	command := []string{binary, "observe", "--kubeconfig", config, "--kubeconfig-digest", pin,
 		"--context", selectedContext, "--expected-cluster-uid", cluster.Metadata.UID,
-		"--collection-timeout", "1m", "--timeout", "90s", "--format", "json", "--out-dir", destination}
+		// Up to 64 namespaces plus both Node lists, with room for pagination.
+		// The collector still enforces its time, byte and per-list page limits.
+		"--max-requests", "256", "--collection-timeout", "1m", "--timeout", "90s", "--format", "json", "--out-dir", destination}
 	for _, ns := range scope {
 		command = append(command, "--namespace", ns)
 	}
@@ -198,7 +200,9 @@ func nativeE2EObserveExpected(assets NativeAssets, pods e2eObservePods, controll
 		}{{observation.ContainerRegular, pod.Spec.Containers}, {observation.ContainerInit, pod.Spec.InitContainers}, {observation.ContainerEphemeral, pod.Spec.EphemeralContainers}}
 		for _, group := range groups {
 			for _, container := range group.containers {
-				ref, err := name.ParseReference(container.Image, name.StrictValidation)
+				// Kubernetes permits default registry, library namespace and tag.
+				// Run-derived references above remain strictly validated.
+				ref, err := name.ParseReference(container.Image, name.WeakValidation)
 				if err != nil {
 					return nil, e.New(e.CodeVerifyFailed, "invalid deployed image reference")
 				}
@@ -233,16 +237,29 @@ func nativeE2ECheckObservation(snapshot observation.Snapshot, expected map[e2eOb
 	}
 	for _, ns := range append(slices.Clone(namespaces), "") {
 		resource := "pods"
+		want := 1
 		if ns == "" {
 			resource = "nodes"
+			// This E2E invokes the live collector, which records an initial
+			// list and a recheck. Require both, and every page complete.
+			want = 2
 		}
 		count := 0
 		for _, list := range snapshot.Live.Lists {
-			if list.Resource == resource && list.Namespace == ns && list.Complete && list.Pages > 0 {
-				count++
+			if list.Resource != resource || list.Namespace != ns {
+				continue
 			}
+			if !list.Complete || list.Pages <= 0 || len(list.ResourceVersions) != list.Pages {
+				return e.New(e.CodeVerifyFailed, "observation has incomplete %s list for namespace %s", resource, ns)
+			}
+			for _, version := range list.ResourceVersions {
+				if version == "" || version != list.ResourceVersions[0] {
+					return e.New(e.CodeVerifyFailed, "observation has inconsistent %s list versions for namespace %s", resource, ns)
+				}
+			}
+			count++
 		}
-		if count != 1 {
+		if count != want {
 			return e.New(e.CodeVerifyFailed, "observation lacks complete %s list for namespace %s", resource, ns)
 		}
 	}
@@ -251,6 +268,9 @@ func nativeE2ECheckObservation(snapshot observation.Snapshot, expected map[e2eOb
 		key := e2eObserveKey{row.Namespace, row.Pod, row.PodUID, row.Container, row.ContainerType}
 		digest, selected := expected[key]
 		if !selected {
+			// Assertions cover the frozen Pod inventory only. Later Pods,
+			// even from Run repositories, are outside this check's scope.
+			// A replacement cannot satisfy a missing inventoried Pod UID.
 			continue
 		}
 		// Reuse OCI fact parsing. Never accept a requested tag, bare config ID,

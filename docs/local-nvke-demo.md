@@ -700,7 +700,7 @@ retains its dependent controls.
 The environment-only example below is for Ubuntu ARM64 or AMD64 with KVM. It
 selects the host's default local build inputs. The test needs
 `bin/nvke-demo` from the same reviewed NVKR revision for its private host helpers
-and the checkout's `bin/nvkr` for live observation assertions;
+and the same NVKR executable used to build the Runs for live observation assertions;
 it does not launch the `nvke-demo e2e` CLI. From the NVKR checkout, use fresh
 attempt and output paths:
 

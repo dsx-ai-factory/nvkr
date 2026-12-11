@@ -69,10 +69,6 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Runs, cfg.NVKR = built.Runs, built.NVKR
-	observeBinary, err := filepath.Abs(filepath.Join(build.Repository, "bin", "nvkr"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	err = WithNativeSite(ctx, cfg, func(ctx context.Context, site *NativeSite) error {
 		// A child failure must return through the lifecycle owner, preserving its
 		// original error and joined cleanup result before failing the parent.
@@ -94,7 +90,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 		if !tenantChecks {
 			return run("observe-site", func(ctx context.Context) error {
-				return nativeE2EObserve(ctx, site, nil, observeBinary)
+				return nativeE2EObserve(ctx, site, nil, built.NVKR)
 			})
 		}
 		var tenant *NativeTenant
@@ -122,7 +118,7 @@ func TestEndToEnd(t *testing.T) {
 			}
 		}
 		if err := run("observe-site", func(ctx context.Context) error {
-			return nativeE2EObserve(ctx, site, nil, observeBinary)
+			return nativeE2EObserve(ctx, site, nil, built.NVKR)
 		}); err != nil {
 			return err
 		}
@@ -136,7 +132,7 @@ func TestEndToEnd(t *testing.T) {
 					return err
 				}
 			}
-			return nativeE2EObserve(ctx, site, tenant, observeBinary)
+			return nativeE2EObserve(ctx, site, tenant, built.NVKR)
 		})
 	})
 	if err != nil {

@@ -15,12 +15,23 @@ architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
 After those site/tenant checks, before cleanup, `observe-site` and `observe-tenant`
-invoke the checkout's `bin/nvkr observe`. Each uses a fresh owner-only kubeconfig
-copy pinned by its exact SHA-256, an explicit context, the live kube-system UID,
-and all existing namespaces, including NVKE's namespaces. The assertions require
-complete capture and completed Node/Pod lists. They freeze deployed container
-placements before collection and require each container using a selected Run image
-to appear with the manifest digest verified during that Run's native image handoff.
+invoke `observe` with the same NVKR executable used to build the Runs. Each uses
+a fresh owner-only kubeconfig copy pinned by its exact SHA-256, an explicit context,
+the live kube-system UID, and all existing namespaces, including NVKE's namespaces.
+The CLI accepts at most
+64 namespaces; a larger inventory fails admission without narrowing the scope.
+The request budget is 256, allowing pagination beyond one request per list,
+with collection still bounded to one minute and by the collector's byte/page limits.
+The assertions require complete capture, both completed Node lists (initial and
+identity recheck), and one completed Pod list per namespace. They freeze deployed
+container placements before collection and require each inventoried container
+using a selected Run image to appear with the manifest digest verified during
+that Run's native image handoff.
+Digest assertions cover only Pods present in that inventory. Pods first appearing
+during collection are outside those assertions, even if they use a Run image at
+a different digest. A correctly imaged additional Pod is allowed; a replacement
+cannot satisfy a missing inventoried Pod UID, so either correctly or incorrectly
+imaged replacements fail when the original is absent.
 The site must include the NVKE controller, CAPNICo and OVN;
 the tenant must include OVN and the workload/DNS Job. Missing identities, changed
 placements or digest differences fail the E2E with a coded verification error.
