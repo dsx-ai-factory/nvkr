@@ -11,14 +11,22 @@ import (
 
 const RootlessNestedBuildProfile = "rootless-nested-build-v1"
 
-// ValidateBuildKitCommand rejects literal daemon/entitlement overrides in producer
-// argv. This lint does not interpret shell code or inspect referenced files;
+// ValidateBuildKitCommand checks producer argv case-insensitively, including
+// catalog buildCommand and buildCommandByPlatform commands. Catalog {file: ...}
+// operands are inlined before this lint; build-time source files, patches,
+// Dockerfiles and image contents are not inspected. The caller permits
+// security.insecure only for a profile request (catalog) or matched grant (IR).
+// This lint grants no execution authority and does not interpret shell code;
 // command review and the outer rootless container remain necessary.
-func ValidateBuildKitCommand(command []string) error {
+func ValidateBuildKitCommand(label string, command []string, allowSecurityInsecure bool) error {
 	for _, argument := range command {
+		argument = strings.ToLower(argument)
 		for _, token := range []string{"security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
-			if strings.Contains(argument, token) {
-				return e.New(e.CodeInvalidCatalog, "rootless BuildKit command contains forbidden token %q", token)
+			if token == "security.insecure" && allowSecurityInsecure {
+				continue
+			}
+			if strings.Contains(argument, strings.ToLower(token)) {
+				return e.New(e.CodeInvalidCatalog, "rootless BuildKit command for %q contains forbidden token %q", label, token)
 			}
 		}
 	}

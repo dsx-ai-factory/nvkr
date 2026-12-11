@@ -6,6 +6,7 @@ package catalog
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -356,8 +357,13 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeEngineCapability, "component %q: native Go requires an unpatched host package, installed SDK identity, Go argv and declared host network", name)
 		}
 	case BuilderBuildKit:
-		if err := execution.ValidateBuildKitCommand(c.BuildCommand); err != nil {
+		if err := execution.ValidateBuildKitCommand(name, c.BuildCommand, c.BuildKitProfile == execution.RootlessNestedBuildProfile); err != nil {
 			return err
+		}
+		for _, platform := range slices.Sorted(maps.Keys(c.BuildCommandByPlatform)) {
+			if err := execution.ValidateBuildKitCommand(name, c.BuildCommandByPlatform[platform], c.BuildKitProfile == execution.RootlessNestedBuildProfile); err != nil {
+				return err
+			}
 		}
 		if c.Flake != nil || c.OutputType != "oci-image" && c.BuildKitProfile == "" {
 			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output or an explicit imager profile, and no flake", name)

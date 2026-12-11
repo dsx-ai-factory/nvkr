@@ -4,7 +4,7 @@
 package ir
 
 import (
-	"strings"
+	"fmt"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -13,24 +13,35 @@ import (
 )
 
 func TestBuildKitCommandAdmission(t *testing.T) {
-	for _, profile := range []string{"", execution.RootlessNestedBuildProfile} {
+	for _, state := range []struct{ name, request, grant string }{
+		{"ordinary", "", ""},
+		{"granted", execution.RootlessNestedBuildProfile, execution.RootlessNestedBuildProfile},
+		{"request-only", execution.RootlessNestedBuildProfile, ""},
+	} {
 		for _, token := range []string{"security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
-			t.Run(profile+"/"+token, func(t *testing.T) {
+			t.Run(state.name+"/"+token, func(t *testing.T) {
 				node := sample().Nodes[0]
 				node.Component, node.ID = "qcow-imager-amd64", "build-qcow-imager-amd64"
 				node.BuilderType, node.Network, node.OutputType = BuilderBuildKit, NetworkDefault, "oci-image"
-				node.BuildKitProfile, node.BuildKitProfileGrant = profile, profile
-				if profile != "" {
+				node.BuildKitProfile, node.BuildKitProfileGrant = state.request, state.grant
+				if state.request != "" {
 					node.OutputType = "host-package"
 				}
 				if err := node.Validate(); err != nil {
 					t.Fatal(err)
 				}
-				node.Command = []string{"sh", "-c", "echo " + token}
+				node.Command = []string{"buildctl", "build", "--allow", token}
 				err := node.Validate()
+				if token == "security.insecure" && state.name == "granted" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				want := fmt.Sprintf("[NVKR-E-INVALID-CATALOG] rootless BuildKit command for %q contains forbidden token %q", node.ID, token)
 				assertIRCode(t, err, e.CodeInvalidCatalog)
-				if !strings.Contains(err.Error(), "rootless BuildKit command contains forbidden token") {
-					t.Fatalf("wrong command refusal: %v", err)
+				if err.Error() != want {
+					t.Fatalf("command refusal = %v, want %s", err, want)
 				}
 			})
 		}

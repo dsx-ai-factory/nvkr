@@ -4,26 +4,47 @@
 package execution
 
 import (
+	"fmt"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestValidateBuildKitCommand(t *testing.T) {
-	for _, token := range []string{"", "security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
-		t.Run(token, func(t *testing.T) {
-			err := ValidateBuildKitCommand([]string{"sh", "-c", "echo prefix-" + token + "-suffix"})
-			if token == "" {
-				if err != nil {
-					t.Fatal(err)
+	for _, test := range []struct {
+		name    string
+		command []string
+		token   string
+	}{
+		{"benign", []string{"buildctl-daemonless.sh", "build", "--frontend", "dockerfile.v0", "--local", "context=.", "--local", "dockerfile=.", "--output", "type=oci,dest=/out/image.tar"}, ""},
+		{"security", []string{"buildctl", "build", "--allow", "security.insecure"}, "security.insecure"},
+		{"security-case", []string{"SECURITY.INSECURE"}, "security.insecure"},
+		{"security-quoted", []string{"sh", "-c", "buildctl build --allow 'security.insecure'"}, "security.insecure"},
+		{"security-equals", []string{"--allow=security.insecure"}, "security.insecure"},
+		{"entitlement", []string{"--allow-insecure-entitlement"}, "--allow-insecure-entitlement"},
+		{"entitlement-case", []string{"--Allow-Insecure-Entitlement"}, "--allow-insecure-entitlement"},
+		{"entitlement-quoted", []string{"sh", "-c", "daemon '--allow-insecure-entitlement' network.host"}, "--allow-insecure-entitlement"},
+		{"entitlement-equals", []string{"--allow-insecure-entitlement=network.host"}, "--allow-insecure-entitlement"},
+		{"daemon", []string{"BUILDKITD"}, "BUILDKITD"},
+		{"daemon-case", []string{"buildkitd"}, "BUILDKITD"},
+		{"daemon-quoted", []string{"sh", "-c", "'buildkitd'"}, "BUILDKITD"},
+		{"daemon-equals", []string{"BUILDKITD_FLAGS=1"}, "BUILDKITD"},
+	} {
+		for _, allow := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/allow=%t", test.name, allow), func(t *testing.T) {
+				err := ValidateBuildKitCommand("producer", test.command, allow)
+				if test.token == "" || test.token == "security.insecure" && allow {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
 				}
-				return
-			}
-			want := "[NVKR-E-INVALID-CATALOG] rootless BuildKit command contains forbidden token \"" + token + "\""
-			if errorCode(err) != e.CodeInvalidCatalog || err.Error() != want {
-				t.Fatalf("command refusal = %v, want %s", err, want)
-			}
-		})
+				want := fmt.Sprintf("[NVKR-E-INVALID-CATALOG] rootless BuildKit command for %q contains forbidden token %q", "producer", test.token)
+				if errorCode(err) != e.CodeInvalidCatalog || err.Error() != want {
+					t.Fatalf("command refusal = %v, want %s", err, want)
+				}
+			})
+		}
 	}
 }
 

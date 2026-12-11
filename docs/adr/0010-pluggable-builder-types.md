@@ -449,13 +449,20 @@ allow it through `runtime.buildKitProfiles`. The scope is component-name based, 
 a restriction to a particular catalog or source repository. Both request and matched
 grant enter logical Build identity; the Environment enters Plan identity. Unknown,
 omitted or unmatched grants cannot enable NVKR's grant. Producer command text is
-reviewed and bound into Build identity. Catalog and IR validation reject any BuildKit
-producer argv element containing the literal tokens `security.insecure`,
-`--allow-insecure-entitlement` or `BUILDKITD`, including when the nested profile is
-granted. The refusal uses `NVKR-E-INVALID-CATALOG` with the message
-`rootless BuildKit command contains forbidden token "<token>"`.
-This is a command-text lint, not shell interpretation or inspection of referenced
-files. A command can still construct equivalent strings, configure its own daemon
+reviewed and bound into Build identity. Catalog and IR validation check BuildKit
+producer argv case-insensitively for `security.insecure`,
+`--allow-insecure-entitlement` and `BUILDKITD`. Only `security.insecure` is exempt:
+the catalog component must request `rootless-nested-build-v1`, and the IR node must
+request it with a matching grant. This permits the client's `--allow security.insecure`
+opt-in. The other two tokens remain forbidden for every producer, including granted
+ones: only NVKR sets daemon flags. The refusal uses `NVKR-E-INVALID-CATALOG` with
+the message `rootless BuildKit command for "<component-or-node>" contains forbidden token "<token>"`,
+using the canonical token spelling above.
+The lint covers both `buildCommand` and every `buildCommandByPlatform` command.
+Catalog `{file: ...}` operands are inlined before validation and therefore linted.
+This is a command-text lint, not shell interpretation. It does not inspect anything
+read at build time: source-tree files, patches, Dockerfiles or image contents.
+A command can still construct equivalent strings, configure its own daemon
 or invoke rootlesskit without this profile. This declarative gate and lint do not
 contain those capabilities; the outer rootless container remains the security boundary.
 

@@ -468,7 +468,7 @@ func validateBuildNode(n Node) error {
 	}
 	switch n.BuilderType {
 	case BuilderBuildKit:
-		if err := execution.ValidateBuildKitCommand(n.Command); err != nil {
+		if err := execution.ValidateBuildKitCommand(n.ID, n.Command, n.BuildKitProfile == execution.RootlessNestedBuildProfile && n.BuildKitProfileGrant == n.BuildKitProfile); err != nil {
 			return err
 		}
 		if len(n.Materials) != 0 {
