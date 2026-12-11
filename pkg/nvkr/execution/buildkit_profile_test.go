@@ -9,6 +9,24 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
+func TestValidateBuildKitCommand(t *testing.T) {
+	for _, token := range []string{"", "security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
+		t.Run(token, func(t *testing.T) {
+			err := ValidateBuildKitCommand([]string{"sh", "-c", "echo prefix-" + token + "-suffix"})
+			if token == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := "[NVKR-E-INVALID-CATALOG] rootless BuildKit command contains forbidden token \"" + token + "\""
+			if errorCode(err) != e.CodeInvalidCatalog || err.Error() != want {
+				t.Fatalf("command refusal = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
 func TestValidateBuildKitProfiles(t *testing.T) {
 	for _, test := range []struct {
 		name     string

@@ -356,6 +356,9 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeEngineCapability, "component %q: native Go requires an unpatched host package, installed SDK identity, Go argv and declared host network", name)
 		}
 	case BuilderBuildKit:
+		if err := execution.ValidateBuildKitCommand(c.BuildCommand); err != nil {
+			return err
+		}
 		if c.Flake != nil || c.OutputType != "oci-image" && c.BuildKitProfile == "" {
 			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output or an explicit imager profile, and no flake", name)
 		}

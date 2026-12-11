@@ -3,9 +3,27 @@
 
 package execution
 
-import e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+import (
+	"strings"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
 
 const RootlessNestedBuildProfile = "rootless-nested-build-v1"
+
+// ValidateBuildKitCommand rejects literal daemon/entitlement overrides in producer
+// argv. This lint does not interpret shell code or inspect referenced files;
+// command review and the outer rootless container remain necessary.
+func ValidateBuildKitCommand(command []string) error {
+	for _, argument := range command {
+		for _, token := range []string{"security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
+			if strings.Contains(argument, token) {
+				return e.New(e.CodeInvalidCatalog, "rootless BuildKit command contains forbidden token %q", token)
+			}
+		}
+	}
+	return nil
+}
 
 // ValidateBuildKitProfiles admits the independent Environment allowlist. Empty
 // grants no nested privilege; unknown profiles never fall back to a known one.

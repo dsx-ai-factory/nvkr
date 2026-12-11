@@ -4,12 +4,38 @@
 package ir
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
+
+func TestBuildKitCommandAdmission(t *testing.T) {
+	for _, profile := range []string{"", execution.RootlessNestedBuildProfile} {
+		for _, token := range []string{"security.insecure", "--allow-insecure-entitlement", "BUILDKITD"} {
+			t.Run(profile+"/"+token, func(t *testing.T) {
+				node := sample().Nodes[0]
+				node.Component, node.ID = "qcow-imager-amd64", "build-qcow-imager-amd64"
+				node.BuilderType, node.Network, node.OutputType = BuilderBuildKit, NetworkDefault, "oci-image"
+				node.BuildKitProfile, node.BuildKitProfileGrant = profile, profile
+				if profile != "" {
+					node.OutputType = "host-package"
+				}
+				if err := node.Validate(); err != nil {
+					t.Fatal(err)
+				}
+				node.Command = []string{"sh", "-c", "echo " + token}
+				err := node.Validate()
+				assertIRCode(t, err, e.CodeInvalidCatalog)
+				if !strings.Contains(err.Error(), "rootless BuildKit command contains forbidden token") {
+					t.Fatalf("wrong command refusal: %v", err)
+				}
+			})
+		}
+	}
+}
 
 func TestNestedBuildIdentityBindsRequestAndGrant(t *testing.T) {
 	graph := sample()

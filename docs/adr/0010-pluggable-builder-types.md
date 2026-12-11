@@ -449,9 +449,15 @@ allow it through `runtime.buildKitProfiles`. The scope is component-name based, 
 a restriction to a particular catalog or source repository. Both request and matched
 grant enter logical Build identity; the Environment enters Plan identity. Unknown,
 omitted or unmatched grants cannot enable NVKR's grant. Producer command text is
-reviewed and bound into Build identity, not policed: a command can configure its own
-BuildKit daemon or invoke rootlesskit without this profile. This declarative gate
-does not contain those capabilities.
+reviewed and bound into Build identity. Catalog and IR validation reject any BuildKit
+producer argv element containing the literal tokens `security.insecure`,
+`--allow-insecure-entitlement` or `BUILDKITD`, including when the nested profile is
+granted. The refusal uses `NVKR-E-INVALID-CATALOG` with the message
+`rootless BuildKit command contains forbidden token "<token>"`.
+This is a command-text lint, not shell interpretation or inspection of referenced
+files. A command can still construct equivalent strings, configure its own daemon
+or invoke rootlesskit without this profile. This declarative gate and lint do not
+contain those capabilities; the outer rootless container remains the security boundary.
 
 The profile is admitted for native Linux Docker execution, locally or on an admitted hosted
 runner. Podman is refused at compilation. Before source fetching, the executor
@@ -479,6 +485,8 @@ retries and an offline final build are recipe obligations that this admission pa
 does not enforce. The declared regular EFI file is inspected by the imager package
 owner before consumption. No producer recipe is enabled yet; namespace probes and
 contract tests do not demonstrate a cold EFI build or boot on either architecture.
+The first producer recipe using this profile requires its own security review before
+that recipe is pushed.
 
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,

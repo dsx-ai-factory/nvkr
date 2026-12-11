@@ -468,6 +468,9 @@ func validateBuildNode(n Node) error {
 	}
 	switch n.BuilderType {
 	case BuilderBuildKit:
+		if err := execution.ValidateBuildKitCommand(n.Command); err != nil {
+			return err
+		}
 		if len(n.Materials) != 0 {
 			return e.New(e.CodeEngineCapability,
 				"rootless BuildKit node %q does not support material inputs", n.ID)
