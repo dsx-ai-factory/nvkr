@@ -23,10 +23,11 @@ import (
 // lifecycle package. It is descriptive only; callers still bind it to a Run
 // or signed publication through the owning lifecycle module.
 type LifecyclePayloadObservation struct {
-	ImageIndex     *delivery.ImageIndexBinding
-	Digest         string
-	SemanticDigest string
-	Components     []string
+	ExecutableIndex *delivery.ExecutableIndexBinding
+	ImageIndex      *delivery.ImageIndexBinding
+	Digest          string
+	SemanticDigest  string
+	Components      []string
 }
 
 // ObserveWorkspaceLifecyclePayload observes an ordinary package in a local or
@@ -44,7 +45,7 @@ func ObserveWorkspaceLifecyclePayload(ctx context.Context, plan *Plan, expected 
 	if err := plan.Validate(); err != nil {
 		return LifecyclePayloadObservation{}, err
 	}
-	if lifecyclePackageKind(expected.Kind) != PackageImage {
+	if lifecyclePackageKind(expected.Kind) != PackageImage && expected.ExecutableIndex == nil {
 		return ObserveLifecyclePayload(ctx, plan, expected, artifacts)
 	}
 	relocated, err := relocateFactoryPlan(plan, workspace)
@@ -153,6 +154,9 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 	if expected.Derived != nil {
 		return observeDerivedInventory(ctx, plan, expected, artifact, artifacts)
 	}
+	if expected.ExecutableIndex != nil {
+		return observeExecutableIndex(ctx, plan, expected, artifact, artifacts)
+	}
 	if expected.ImageIndex != nil {
 		if artifact.Kind != PackageImage {
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "image index on non-image output")
@@ -197,7 +201,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 		}
 		return LifecyclePayloadObservation{Digest: result.SHA256, SemanticDigest: result.SHA256, Components: append([]string(nil), expected.Components...)}, nil
 	}
-	if node.ImageIndex != nil {
+	if node.ImageIndex != nil || node.ExecutableIndex != nil {
 		return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "native output cannot omit image index requirements")
 	}
 	components := append([]string(nil), expected.Components...)
@@ -408,8 +412,9 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 			return nil, e.New(e.CodeVerifyFailed, "lifecycle output %q payload differs from its exact plan binding", expected.Name)
 		}
 		bound := delivery.Output{Name: expected.Name, Kind: expected.Kind,
-			Derived: expected.Derived.Clone(),
-			Digest:  payloadDigest, BuildDigest: expected.BuildDigest, ImageIndex: observation.ImageIndex.Clone(), Components: append([]string(nil), components...)}
+			ExecutableIndex: observation.ExecutableIndex.Clone(),
+			Derived:         expected.Derived.Clone(),
+			Digest:          payloadDigest, BuildDigest: expected.BuildDigest, ImageIndex: observation.ImageIndex.Clone(), Components: append([]string(nil), components...)}
 		outputs = append(outputs, bound)
 	}
 	sort.Slice(outputs, func(i, j int) bool { return outputs[i].Name < outputs[j].Name })
@@ -488,6 +493,26 @@ func ValidateLifecycleOutputs(expected []LifecycleOutputPlan, observed []Lifecyc
 	}
 	for _, want := range expected {
 		got, ok := outputs[want.Name]
+		if (want.ExecutableIndex == nil) != (got.ExecutableIndex == nil) {
+			return e.New(e.CodeVerifyFailed, "output %q changes executable aggregate membership", want.Name)
+		}
+		if want.ExecutableIndex != nil {
+			if err := want.ExecutableIndex.ValidateFor(want.Name, want.BuildDigest, want.Components); err != nil {
+				return err
+			}
+			if err := got.ExecutableIndex.Validate(); err != nil {
+				return err
+			}
+			if !equalFactoryStrings(want.ExecutableIndex.RequiredPlatforms, got.ExecutableIndex.Description.RequiredPlatforms) {
+				return e.New(e.CodeVerifyFailed, "output %q changes executable platforms", want.Name)
+			}
+			for i, child := range want.ExecutableIndex.Children {
+				observed := got.ExecutableIndex.Builds[i]
+				if child.Platform != observed.Platform || child.BuildDigest != observed.BuildDigest {
+					return e.New(e.CodeVerifyFailed, "output %q changes native executable build", want.Name)
+				}
+			}
+		}
 		if (want.ImageIndex == nil) != (got.ImageIndex == nil) {
 			return e.New(e.CodeVerifyFailed, "output %q changes aggregate membership", want.Name)
 		}

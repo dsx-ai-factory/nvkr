@@ -98,6 +98,9 @@ func releasePullMessage(output, out string, result delivery.PulledOutput) string
 	if result.Output.ImageIndex != nil {
 		fmt.Fprintf(&message, "  Platforms: %q\n", strings.Join(result.Output.ImageIndex.RequiredPlatforms, ", "))
 	}
+	if result.Output.ExecutableIndex != nil {
+		fmt.Fprintf(&message, "  Platforms: %q\n", strings.Join(result.Output.ExecutableIndex.Description.RequiredPlatforms, ", "))
+	}
 	for _, file := range result.Files {
 		fmt.Fprintf(&message, "  %q (%s)\n", filepath.Join(out, file.Path), file.SHA256)
 	}
@@ -113,6 +116,9 @@ func releasePullDisplay(output string, result delivery.PulledOutput) commandDisp
 	}
 	if result.Output.ImageIndex != nil {
 		display.Fields = append(display.Fields, commandFields("Platforms", strings.Join(result.Output.ImageIndex.RequiredPlatforms, ", "))...)
+	}
+	if result.Output.ExecutableIndex != nil {
+		display.Fields = append(display.Fields, commandFields("Platforms", strings.Join(result.Output.ExecutableIndex.Description.RequiredPlatforms, ", "))...)
 	}
 	for _, file := range result.Files {
 		display.Items = append(display.Items, progress.Item{ID: "file/" + file.Path, Name: file.Path, Kind: result.Output.Kind, State: "written", Primary: true,

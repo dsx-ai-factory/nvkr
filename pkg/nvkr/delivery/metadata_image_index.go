@@ -13,6 +13,9 @@ import (
 // imageIndexMetadata checks the exact index, native manifests and configs. Layer
 // descriptors are inventoried without reading payloads or issuing authority.
 func imageIndexMetadata(ctx context.Context, root string, object PublishedObject) ([]Descriptor, []Descriptor, error) {
+	if object.Output != nil && object.Output.ExecutableIndex != nil {
+		return executableIndexMetadata(ctx, root, object)
+	}
 	if err := validateImageIndexObject(object); err != nil {
 		return nil, nil, err
 	}

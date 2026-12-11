@@ -226,7 +226,7 @@ func pushRegistryImageIndex(ctx context.Context, root string, object PublishedOb
 	}
 	// HEAD or an index-only GET cannot establish that every required child and
 	// blob is actually readable in this repository. Capture and verify all of it.
-	readback, err := fetchRegistryImageIndex(ctx, ref, object.Size, object.Output.ImageIndex.RequiredPlatforms, options)
+	readback, err := fetchRegistryIndexForObject(ctx, ref, object, options)
 	if err != nil {
 		return registryReadbackError(ctx, err, "reading back image index %q", object.Name)
 	}

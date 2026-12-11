@@ -31,6 +31,9 @@ func projectTektonExecution(ctx context.Context, plan *Plan, platform string) (*
 		return nil, e.New(e.CodeEngineCapability, "Tekton requires one explicit native Linux platform matching the utility platform")
 	}
 	for _, output := range plan.LifecycleOutputs {
+		if output.ExecutableIndex != nil {
+			return nil, e.New(e.CodeEngineCapability, "Tekton does not admit executable indexes before native qualification support")
+		}
 		if output.Kind == PackageDiskImage {
 			return nil, e.New(e.CodeEngineCapability, "Tekton does not admit OS image outputs")
 		}

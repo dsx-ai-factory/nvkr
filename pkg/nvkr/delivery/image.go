@@ -294,7 +294,7 @@ func verifyImageLayerFrom(ctx context.Context, layer Descriptor, diffID string, 
 // publishedManifestMediaType keeps the exact native image encoding. Other
 // deliverables and evidence are NVKR-owned OCI artifact manifests.
 func publishedManifestMediaType(object PublishedObject) string {
-	if object.Output != nil && object.Output.ImageIndex != nil {
+	if hasIndexOutput(object.Output) {
 		return MediaOCIIndex
 	}
 	if types.MediaType(object.ArtifactType).IsImage() {

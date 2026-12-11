@@ -20,12 +20,12 @@ import (
 func derivePublication(definition authored.Definition, environment authored.Environment, builds []BuildPlan) ([]packageSpec, map[string]Target, []Route, error) {
 	packages := make([]packageSpec, 0, len(definition.Outputs))
 	closureInputs := make([]string, 0, len(definition.Outputs))
+	byName := make(map[string]BuildPlan, len(builds))
+	for _, build := range builds {
+		byName[build.Name] = build
+	}
 	for _, output := range definition.Outputs {
 		if output.Derived != nil {
-			byName := make(map[string]BuildPlan, len(builds))
-			for _, build := range builds {
-				byName[build.Name] = build
-			}
 			required, err := allOutputRequirements(output, definition, environment, byName)
 			if err != nil {
 				return nil, nil, nil, err
@@ -88,13 +88,17 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 		}
 		spec := packageSpec{Name: output.Name, Kind: PackageBinaryBundle, Inputs: selectors}
 		switch output.Format {
+		case authored.OutputExecutable:
+			if len(output.Platforms) > 0 {
+				required, err := outputRequirements(output, byName)
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				spec.ExecutableIndex = required.ExecutableIndex
+			}
 		case authored.OutputOCI:
 			spec.Kind = PackageImage
 			if len(output.Platforms) > 0 {
-				byName := make(map[string]BuildPlan, len(builds))
-				for _, build := range builds {
-					byName[build.Name] = build
-				}
 				required, err := outputRequirements(output, byName)
 				if err != nil {
 					return nil, nil, nil, err
@@ -332,6 +336,39 @@ func observationInputs(inputs []string, artifacts map[string]Artifact) []string 
 }
 
 func validatePackageInputs(spec packageSpec, inputs []string, artifacts map[string]Artifact) error {
+	if spec.ExecutableIndex != nil {
+		if spec.Kind != PackageBinaryBundle || spec.ImageIndex != nil || spec.Derived != nil || spec.HelmImage != nil {
+			return e.New(e.CodeInvalidCatalog, "executable index requirements on another package format")
+		}
+		if err := spec.ExecutableIndex.ValidateFor(spec.Name, "", nil); err != nil {
+			return err
+		}
+		var expected []string
+		for _, child := range spec.ExecutableIndex.Children {
+			executables := 0
+			for _, component := range child.Components {
+				id := "artifact/" + child.BuildTarget + "/" + component
+				artifact, found := artifacts[id]
+				if !found || artifact.BuildTarget != child.BuildTarget || artifact.Component != component {
+					return e.New(e.CodeInvalidCatalog, "executable child lacks its exact native producer")
+				}
+				switch artifact.Kind {
+				case "host-package", "raw":
+					executables++
+				case "tarball", "file":
+				default:
+					return e.New(e.CodeInvalidCatalog, "executable child has unsupported producer kind %q", artifact.Kind)
+				}
+				expected = append(expected, id)
+			}
+			if executables == 0 {
+				return e.New(e.CodeInvalidCatalog, "executable child requires at least one selected executable")
+			}
+		}
+		if !equalFactoryStrings(inputs, expected) {
+			return e.New(e.CodeInvalidCatalog, "executable index inputs differ from exact native producers")
+		}
+	}
 	if spec.Derived != nil {
 		return validateDerivedPackageInputs(spec, inputs, artifacts)
 	}
@@ -549,7 +586,7 @@ func (h HelmImageBinding) ValidateBindings() error {
 }
 
 func packageSpecMediaType(spec packageSpec) string {
-	if spec.ImageIndex != nil {
+	if spec.ImageIndex != nil || spec.ExecutableIndex != nil {
 		return delivery.MediaOCIIndex
 	}
 	return packageMediaType(spec.Kind)

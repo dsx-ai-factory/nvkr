@@ -13,6 +13,9 @@ import (
 )
 
 func (writer layoutWriter) importImageIndexLayout(ctx context.Context, input ObjectInput) (result Descriptor, digest string, err error) {
+	if input.Output != nil && input.Output.ExecutableIndex != nil {
+		return writer.importExecutableIndexLayout(ctx, input)
+	}
 	if err := admitImageIndexInput(input); err != nil {
 		return Descriptor{}, "", err
 	}
@@ -128,6 +131,9 @@ func populatePublishedImageIndex(ctx context.Context, object PublishedObject, cl
 	}
 	if err := validateImageIndexObject(object); err != nil {
 		return nil, err
+	}
+	if object.Output.ExecutableIndex != nil {
+		return populatePublishedExecutableIndex(ctx, object, closure, open)
 	}
 	var err error
 	closure.index, err = open(Descriptor{MediaType: MediaOCIIndex, Digest: object.DescriptorDigest, Size: object.Size}, 8<<20)

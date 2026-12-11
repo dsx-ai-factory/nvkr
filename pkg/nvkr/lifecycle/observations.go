@@ -101,8 +101,9 @@ func observeOutput(ctx context.Context, slot requiredOutput, artifacts map[strin
 	}
 
 	expected := factory.LifecycleOutputPlan{Name: slot.Name, Kind: slot.Kind, ArtifactID: slot.MemberArtifactID,
-		Derived:     slot.Derived.Clone(),
-		BuildDigest: slot.BuildDigest, Components: append([]string(nil), slot.Components...), ImageIndex: slot.ImageIndex.Clone()}
+		ExecutableIndex: slot.ExecutableIndex.Clone(),
+		Derived:         slot.Derived.Clone(),
+		BuildDigest:     slot.BuildDigest, Components: append([]string(nil), slot.Components...), ImageIndex: slot.ImageIndex.Clone()}
 	observation, err := factory.ObserveWorkspaceLifecyclePayload(ctx, plan, expected, workspace, artifacts)
 	if err != nil {
 		return Artifact{}, err
@@ -115,8 +116,9 @@ func observeOutput(ctx context.Context, slot requiredOutput, artifacts map[strin
 		return Artifact{}, err
 	}
 	return Artifact{Name: slot.Name, Kind: slot.Kind, Digest: digest, BuildDigest: slot.BuildDigest,
-		Derived:    slot.Derived.Clone(),
-		Components: components, ImageIndex: observation.ImageIndex.Clone()}, nil
+		ExecutableIndex: observation.ExecutableIndex.Clone(),
+		Derived:         slot.Derived.Clone(),
+		Components:      components, ImageIndex: observation.ImageIndex.Clone()}, nil
 }
 
 // ordinaryOutputMember checks lifecycle's frozen member and producer-result
@@ -164,8 +166,12 @@ func checkOutputPublicationMember(ctx context.Context, slot requiredOutput, memb
 			return inspectErr
 		}
 		matches := 0
+		kind := member.Kind
+		if slot.ExecutableIndex != nil {
+			kind = "executable-index"
+		}
 		for _, object := range inspection.Root.Objects {
-			if object.Name == member.Name && object.Kind == member.Kind {
+			if object.Name == member.Name && object.Kind == kind {
 				matches++
 				exact := object.DescriptorDigest == digest
 				if member.Kind == factory.PackageAPT {

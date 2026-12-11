@@ -72,20 +72,21 @@ type Metadata struct {
 // ImageIndex retains the complete platform membership of an aggregate image.
 // Missing platform labels assert neither portability nor incompatibility.
 type Output struct {
-	Name          string         `json:"name"`
-	Kind          string         `json:"kind"`
-	Digest        string         `json:"digest"`
-	Reference     string         `json:"reference,omitempty"`
-	OS            string         `json:"os,omitempty"`
-	Arch          string         `json:"arch,omitempty"`
-	ChartVersion  string         `json:"chartVersion,omitempty"`
-	Helm          *Helm          `json:"helm,omitempty"`
-	BuildDigest   string         `json:"buildDigest"`
-	Components    []string       `json:"components,omitempty"`
-	Disk          *Disk          `json:"disk,omitempty"`
-	ImageIndex    *ImageIndex    `json:"imageIndex,omitempty"`
-	ArtifactType  string         `json:"artifactType"`
-	BuildSubjects []BuildSubject `json:"buildSubjects"`
+	Name            string           `json:"name"`
+	Kind            string           `json:"kind"`
+	Digest          string           `json:"digest"`
+	Reference       string           `json:"reference,omitempty"`
+	OS              string           `json:"os,omitempty"`
+	Arch            string           `json:"arch,omitempty"`
+	ChartVersion    string           `json:"chartVersion,omitempty"`
+	Helm            *Helm            `json:"helm,omitempty"`
+	BuildDigest     string           `json:"buildDigest"`
+	Components      []string         `json:"components,omitempty"`
+	Disk            *Disk            `json:"disk,omitempty"`
+	ImageIndex      *ImageIndex      `json:"imageIndex,omitempty"`
+	ExecutableIndex *ExecutableIndex `json:"executableIndex,omitempty"`
+	ArtifactType    string           `json:"artifactType"`
+	BuildSubjects   []BuildSubject   `json:"buildSubjects"`
 }
 
 // Helm describes the exact compressed chart archive. DefaultDigest uses the
@@ -127,6 +128,22 @@ type ImageIndexChild struct {
 type BuildSubject struct {
 	Component string `json:"component"`
 	Digest    string `json:"digest"`
+}
+
+// ExecutableIndex describes every native file bundle without selecting a host
+// platform or granting permission to execute any member.
+type ExecutableIndex struct {
+	RequiredPlatforms []string               `json:"requiredPlatforms"`
+	Children          []ExecutableIndexChild `json:"children"`
+}
+
+type ExecutableIndexChild struct {
+	Platform       string         `json:"platform"`
+	ManifestDigest string         `json:"manifestDigest"`
+	Size           int64          `json:"size"`
+	BuildDigest    string         `json:"buildDigest"`
+	BuildSubjects  []BuildSubject `json:"buildSubjects"`
+	Executables    []string       `json:"executables"`
 }
 
 // Evidence preserves the exact subject, component, stage and output membership
@@ -242,6 +259,17 @@ func describe(selected view) Description {
 			slices.SortFunc(projected.ImageIndex.Children, func(a, b ImageIndexChild) int {
 				return cmp.Compare(a.Platform, b.Platform)
 			})
+		}
+		if index := output.ExecutableIndex; index != nil {
+			projected.ExecutableIndex = &ExecutableIndex{RequiredPlatforms: slices.Clone(index.Description.RequiredPlatforms)}
+			for i, child := range index.Description.Children {
+				native := ExecutableIndexChild{Platform: child.Platform, ManifestDigest: child.ManifestDigest, Size: child.Size, Executables: slices.Clone(child.Executables)}
+				native.BuildDigest = index.Builds[i].BuildDigest
+				for _, subject := range index.Builds[i].BuildSubjects {
+					native.BuildSubjects = append(native.BuildSubjects, BuildSubject{Component: subject.Component, Digest: subject.Digest})
+				}
+				projected.ExecutableIndex.Children = append(projected.ExecutableIndex.Children, native)
+			}
 		}
 		result.Outputs = append(result.Outputs, projected)
 	}

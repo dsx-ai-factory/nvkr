@@ -88,6 +88,9 @@ func toolSmokePlanScope(plan *factory.Plan, smoke QualificationSmokePolicy) ([]p
 			}
 			delete(exemptions, output.Name)
 		case OutputExecutable:
+			if output.ExecutableIndex != nil {
+				return nil, e.New(e.CodeEngineCapability, "executable index qualification requires native artifact checks")
+			}
 			build, err := smokeOutputBuild(plan, output.Name)
 			if err != nil {
 				return nil, err

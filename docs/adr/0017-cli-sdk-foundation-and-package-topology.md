@@ -34,7 +34,7 @@ independent output observation and evidence obligations. [ADR-25](0025-generic-o
 owns their archive/OCI contract and the AICR integration; a deployment bundle is distinct from a native Helm chart.
 
 Definition declares named outputs directly. Each native output selects exact catalog components and a concrete target
-platform, together with its artifact format. An OCI aggregate instead declares a sorted, unique `platforms`
+platform, together with its artifact format. An OCI aggregate or executable index instead declares a sorted, unique `platforms`
 set; the compiler derives one native producer target per member and one required image-index output
 binding every member's exact manifest, Build identity and evidence. An output may explicitly
 select another catalog. The compiler derives its complete pinned build graph, routine package envelopes,

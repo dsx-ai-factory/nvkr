@@ -275,7 +275,7 @@ func TestExecutableMemberStreamUsesCompleteArchiveGrammar(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			layer := executableLayerFixture(t, test.headers, payload)
 			bundle := BinaryBundle{Entries: []BinaryEntry{{Name: "cli", Mode: 0o755, Size: int64(len(payload)), SHA256: digestBytes([]byte(payload))}}}
-			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer}}}}
+			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer, prefix: "files/"}}}}
 			_, err := publication.WriteExecutableMember(t.Context(), "tools", "cli", io.Discard)
 			assertRegistryCode(t, err, test.code)
 			assertRegistryCode(t, extractBundleLayer(t.Context(), layer, t.TempDir(), bundle), test.code)
@@ -297,7 +297,7 @@ func TestExecutableMemberStreamAdmitsModeAndBounds(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			layer := executableLayerFixture(t, nil, "")
 			bundle := BinaryBundle{Entries: []BinaryEntry{{Name: "cli", Mode: test.mode, Size: test.size, SHA256: digestBytes(nil)}}}
-			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer}}}}
+			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer, prefix: "files/"}}}}
 			var destination bytes.Buffer
 			written, err := publication.WriteExecutableMember(t.Context(), "tools", "cli", &destination)
 			assertRegistryCode(t, err, test.code)
@@ -333,11 +333,14 @@ func TestExecutableMemberStreamChecksUnselectedMembers(t *testing.T) {
 				}
 				bundle.Entries = append(bundle.Entries, entry)
 			}
-			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer}}}}
+			publication := &Publication{publicationState: &publicationState{executables: map[string]publicationExecutable{"tools": {bundle: bundle, layer: layer, prefix: "files/"}}}}
 			var destination bytes.Buffer
 			written, err := publication.WriteExecutableMember(t.Context(), "tools", test.member, &destination)
 			if test.wrongDigest != "" {
 				assertRegistryCode(t, err, e.CodeVerifyFailed)
+				if !strings.Contains(err.Error(), "member \""+test.wrongDigest+"\" does not match its config") {
+					t.Fatalf("expected sibling digest rejection, got %v", err)
+				}
 				return
 			}
 			if err != nil || destination.String() != payload || written != int64(len(payload)) {

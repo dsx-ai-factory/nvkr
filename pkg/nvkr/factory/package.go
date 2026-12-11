@@ -35,6 +35,9 @@ func executePackage(ctx context.Context, plan *Plan, node Node, artifacts map[st
 		}
 		return executeImagePackage(ctx, plan, node, output, inputs, artifacts, stdout)
 	case PackageBinaryBundle:
+		if node.ExecutableIndex != nil {
+			return executeExecutableIndexPackage(ctx, plan, node, output, artifacts)
+		}
 		return executeBinaryPackage(ctx, plan, output, inputs)
 	case PackageAPT:
 		return executeAPTPackage(ctx, plan, node, output, inputs)

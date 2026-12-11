@@ -95,14 +95,15 @@ const (
 // packageSpec describes dataflow, not ordering. Inputs are artifact selectors:
 // target/component, target/*, or package/name.
 type packageSpec struct {
-	Derived      *derivedoutput.Binding `json:"derived,omitempty"`
-	ImageIndex   *ImageIndexPlan        `json:"imageIndex,omitempty"`
-	HelmImage    *HelmImageBinding      `json:"helmImage,omitempty"`
-	Name         string                 `json:"name"`
-	Kind         string                 `json:"kind"`
-	Inputs       []string               `json:"inputs"`
-	Distribution string                 `json:"distribution,omitempty"`
-	Component    string                 `json:"component,omitempty"`
+	ExecutableIndex *ExecutableIndexPlan   `json:"executableIndex,omitempty"`
+	Derived         *derivedoutput.Binding `json:"derived,omitempty"`
+	ImageIndex      *ImageIndexPlan        `json:"imageIndex,omitempty"`
+	HelmImage       *HelmImageBinding      `json:"helmImage,omitempty"`
+	Name            string                 `json:"name"`
+	Kind            string                 `json:"kind"`
+	Inputs          []string               `json:"inputs"`
+	Distribution    string                 `json:"distribution,omitempty"`
+	Component       string                 `json:"component,omitempty"`
 }
 
 // HelmImage joins one output dependency with its catalog-owned chart mapping.
@@ -191,13 +192,14 @@ type Plan struct {
 }
 
 type LifecycleOutputPlan struct {
-	Derived     *derivedoutput.Binding `json:"derived,omitempty"`
-	ImageIndex  *ImageIndexPlan        `json:"imageIndex,omitempty"`
-	Name        string                 `json:"name"`
-	Kind        string                 `json:"kind"`
-	ArtifactID  string                 `json:"artifactId"`
-	BuildDigest string                 `json:"buildDigest"`
-	Components  []string               `json:"components"`
+	ExecutableIndex *ExecutableIndexPlan   `json:"executableIndex,omitempty"`
+	Derived         *derivedoutput.Binding `json:"derived,omitempty"`
+	ImageIndex      *ImageIndexPlan        `json:"imageIndex,omitempty"`
+	Name            string                 `json:"name"`
+	Kind            string                 `json:"kind"`
+	ArtifactID      string                 `json:"artifactId"`
+	BuildDigest     string                 `json:"buildDigest"`
+	Components      []string               `json:"components"`
 }
 
 type LifecycleBoundOutput = delivery.Output
@@ -226,6 +228,7 @@ type ArtifactGraph struct {
 }
 
 type Node struct {
+	ExecutableIndex *ExecutableIndexPlan `json:"executableIndex,omitempty"`
 	// InventoryInputs is the compiler-derived subset of Inputs carried solely
 	// to authenticate an inventory producer against its packaged siblings.
 	InventoryInputs  []string               `json:"inventoryInputs,omitempty"`
