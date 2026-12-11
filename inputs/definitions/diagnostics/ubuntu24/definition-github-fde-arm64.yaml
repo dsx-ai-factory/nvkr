@@ -4,6 +4,16 @@
 apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../../catalogs/nvke
+internalTools:
+- catalog:
+    base: ../../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-ubuntu24-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
 kind: Definition
 metadata:
   description: Build one Ubuntu 24.04.5 native public-bootstrap FDE disk; build-only
@@ -13,10 +23,10 @@ outputs:
 - catalog:
     base: ../../../catalogs/node-images
     overlays:
-    - ../../../catalogs/node-images/variants/native-toolchains.yaml
     - ../../../catalogs/node-images/variants/ubuntu24.json
   components:
   - dsx-imds-node-attestor-agent
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -32,3 +42,11 @@ outputs:
   format: disk-image
   name: nvke-node-fde-ubuntu24-arm64
   platform: linux/arm64
+  runtimeTools:
+    nvke-cni-calico: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-doca-ovs: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-image-inputs: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-node-fde-arm64: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-spire-agent: nvke-node-fde-ubuntu24-arm64-runtime

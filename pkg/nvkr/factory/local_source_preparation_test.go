@@ -208,6 +208,21 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		Pin                 string
 	}
 	for _, scope := range compiledScopes {
+		if len(scope.Overlay.Components) > 0 {
+			for name, replacement := range scope.Overlay.Components {
+				component := replacement.Component
+				if component == nil || component.ToolchainFromRun || component.ToolchainImage != "sha256:"+strings.Repeat("a", 64) {
+					t.Fatalf("replacement %s did not select the requested local toolchain", name)
+				}
+				if component.BuilderType == catalog.BuilderVMImage && component.ToolchainImages["amd64"] != component.ToolchainImage {
+					t.Fatalf("replacement %s lost its native VM toolchain mapping", name)
+				}
+			}
+			scopes = append(scopes, struct {
+				Outputs, Components []string
+				Pin                 string
+			}{Outputs: scope.Outputs, Components: sortedKeys(scope.Overlay.Components)})
+		}
 		for _, substitution := range scope.Overlay.ToolchainSubstitutions {
 			scopes = append(scopes, struct {
 				Outputs, Components []string
@@ -299,7 +314,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			if name == "nvke-image-inputs" {
 				covered := false
 				for _, scope := range scopes {
-					if slices.Contains(scope.Outputs, build.Name) && slices.Contains(scope.Components, name) && scope.Pin == component.ToolchainImages["amd64"] {
+					if slices.Contains(scope.Outputs, build.Name) && slices.Contains(scope.Components, name) && (component.ToolchainFromRun || scope.Pin != "" && scope.Pin == component.ToolchainImages["amd64"]) {
 						covered = true
 					}
 				}

@@ -220,6 +220,23 @@ func TestRunPlanTUICompositeRefusesEnvironmentBeforeMissingMembers(t *testing.T)
 	}
 }
 
+func TestFactoryPlanDigestUsesRetainedIdentity(t *testing.T) {
+	lifecycleCommandRepo(t)
+	path := ".github/nvkr-run-nvke/plan.json"
+	plan, err := factory.LoadPlanContext(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := plan.IdentityDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := invokeLifecycleCLI(t, "factory", "plan-digest", "--plan", path)
+	if err != nil || strings.TrimSpace(output) != want {
+		t.Fatalf("typed Plan identity: %q, %v; want %s", output, err, want)
+	}
+}
+
 func TestRunPlanFileViewsRetainCanonicalBytes(t *testing.T) {
 	lifecycleCommandRepo(t)
 	path := ".github/nvkr-run-nvke/plan.json"

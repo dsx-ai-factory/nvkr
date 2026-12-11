@@ -48,6 +48,7 @@ func prepareLocalInputsWithScope(ctx context.Context, definitionPath, environmen
 	if err != nil {
 		return preparedLocalInputs{}, err
 	}
+	originalDefinition := definition.Clone()
 	environment, err := authored.LoadEnvironment(ctx, environmentPath)
 	if err != nil {
 		return preparedLocalInputs{}, err
@@ -144,6 +145,9 @@ func prepareLocalInputsWithScope(ctx context.Context, definitionPath, environmen
 			}
 			if replace {
 				overlay.Components[name] = catalog.ComponentReplacement{Component: &component}
+				if !component.ToolchainFromRun {
+					delete(output.RuntimeTools, name)
+				}
 			}
 		}
 		if len(overlay.Components) > 0 {
@@ -161,6 +165,17 @@ func prepareLocalInputsWithScope(ctx context.Context, definitionPath, environmen
 	}
 	if changed == 0 {
 		return preparedLocalInputs{}, e.New(e.CodeUsage, "Definition selects no applicable local native producers")
+	}
+	removeReplacedLocalRuntimeTools(&definition, originalDefinition)
+	for i := range definition.InternalTools {
+		if definition.InternalTools[i].Catalog == nil {
+			continue
+		}
+		selection, err := rebase(*definition.InternalTools[i].Catalog)
+		if err != nil {
+			return preparedLocalInputs{}, err
+		}
+		definition.InternalTools[i].Catalog = &selection
 	}
 	files["definition.json"], files["environment.json"] = definition, environment
 	// Validate the whole derived graph before creating any output.
@@ -208,4 +223,21 @@ func prepareLocalInputsWithScope(ctx context.Context, definitionPath, environmen
 		}
 	}
 	return prepared, nil
+}
+
+// Remove only runtime producers whose exact selected consumers were replaced.
+// Unrelated internal tools retain their original selection and admission rules.
+func removeReplacedLocalRuntimeTools(definition *authored.Definition, original authored.Definition) {
+	previous, current := map[string]bool{}, map[string]bool{}
+	for _, output := range original.Outputs {
+		for _, name := range output.RuntimeTools {
+			previous[name] = true
+		}
+	}
+	for _, output := range definition.Outputs {
+		for _, name := range output.RuntimeTools {
+			current[name] = true
+		}
+	}
+	definition.InternalTools = slices.DeleteFunc(definition.InternalTools, func(tool authored.InternalTool) bool { return previous[tool.Name] && !current[tool.Name] })
 }

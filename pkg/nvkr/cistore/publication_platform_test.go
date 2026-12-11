@@ -39,11 +39,11 @@ func TestPlatformPublicationPackagePolicy(t *testing.T) {
 		{name: "substituted package", edit: func(p map[string]any) { p["name"] = "source/other" }, code: e.CodeTrustPolicyMissing},
 		{name: "substituted owner", edit: func(p map[string]any) { p["owner"] = map[string]any{"login": "Other"} }, code: e.CodeTrustPolicyMissing},
 		{name: "substituted type", edit: func(p map[string]any) { p["package_type"] = "npm" }, code: e.CodeTrustPolicyMissing},
-		{name: "missing package no seed", status: http.StatusNotFound, code: e.CodeTrustPolicyMissing},
+		{name: "missing package unknown source cannot seed", status: http.StatusNotFound, code: e.CodeTrustPolicyMissing},
 		{name: "unreadable", status: http.StatusUnauthorized, code: e.CodeFetchFailed},
 		// Provider metadata does not expose these settings. No assertion or
-		// unknown field is used as proof; their setup is the operator's duty.
-		{name: "role and inheritance are operator owned", edit: func(p map[string]any) { p["role"], p["inherit"] = "admin", true }},
+		// unknown field is used as proof or required to narrow job-token access.
+		{name: "role and inheritance are not admission evidence", edit: func(p map[string]any) { p["role"], p["inherit"] = "admin", true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _ := publicationBackend(t, func(packageName string, _ int) (int, any) {
