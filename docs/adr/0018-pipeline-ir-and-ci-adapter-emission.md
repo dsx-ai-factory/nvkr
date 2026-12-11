@@ -1486,8 +1486,10 @@ and generated bundles do not change.
 Whole-Plan preparation remains separate: built-in local Environment compilation and catalog-maintenance
 `local-run` planning check every internal runtime's OCI format, supported consumer shape and declared Docker
 requirement. These static checks do not compare runtime architectures to the invoking host and cannot be
-bypassed by later native selection. A foreign non-OCI runtime is therefore refused during built-in preparation.
-With an explicit Environment, local execution applies runtime capability and host checks to the native selection.
+bypassed by later native selection. For example, whole-Plan local planning refuses a package-inspection runtime
+shared by independent outputs. With an explicit Environment, native-only execution skips that consumer-shape
+check when the runtime is foreign. Full Definition and Plan validation still applies with either Environment;
+selection does not admit runtime declarations the compiler refuses.
 
 Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
 hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads

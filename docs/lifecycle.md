@@ -248,8 +248,8 @@ runtime and its consumers are skipped. With an explicit Environment, skipped run
 Docker requirements on the selected work.
 
 Without `--environment`, the built-in Environment uses Docker and checks every runtime's format and consumers
-before selecting native work. Unsupported runtime formats or consumers are refused even if their operations
-would be skipped. Host compatibility is checked after selection.
+before selecting native work. Host compatibility is checked after selection. Full Definition validation applies
+with either Environment; native selection cannot bypass it.
 
 `--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
 producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected

@@ -6,6 +6,7 @@ package factory
 import (
 	"bytes"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,6 +227,130 @@ func TestNativeLocalPackageRuntimeDockerAdmission(t *testing.T) {
 			}
 			if nodes["agent/sbom"].Status != "skipped" {
 				t.Fatal("package inspection ran without its runtime")
+			}
+		})
+	}
+}
+
+func TestLocalVMRuntimeAdmissionBeforeWorkspace(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("local VM runtime admission requires Linux")
+	}
+	host, foreign := "linux/"+runtime.GOARCH, "linux/amd64"
+	if host == foreign {
+		foreign = "linux/arm64"
+	}
+	for _, tc := range []struct {
+		name, platform, containerRuntime, reason string
+	}{
+		{"foreign runtime", foreign, "docker", "requires native host " + foreign},
+		{"native runtime on Podman", host, "podman", "Docker daemon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, base := internalRuntimePlanFixture(t, tc.platform)
+			definition, environment := base.Definition.Clone(), base.Environment.Clone()
+			definition.CosignTool = ""
+			environment.Publication, environment.Signing = nil, nil
+			environment.Runtime.Runtime = tc.containerRuntime
+			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), definition, environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hasLocalVMBuild(plan) {
+				t.Fatal("fixture must bypass AdmitLocal through the non-dry-run VM path")
+			}
+			// An invalid workspace prevents resource work if runtime admission
+			// regresses; its usage error must not replace the capability refusal.
+			result, err := RunLocal(t.Context(), plan, LocalRunOptions{Workspace: t.TempDir()})
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if result != nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("VM runtime reached workspace admission: result=%v, error=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestNativeLocalRuntimeConsumerAdmission(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("native-only local admission requires Linux")
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			base := localPackageRuntimePlan(t, platform, "docker")
+			definition := base.Definition.Clone()
+			second := definition.Outputs[0]
+			second.Name = "agent-two"
+			definition.Outputs = slices.Insert(definition.Outputs, 1, second)
+			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), definition, base.Environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := plan.Validate(); err != nil {
+				t.Fatalf("shared runtime consumers must form a valid full Plan: %v", err)
+			}
+			reason := "internal tool cannot cross independent output jobs"
+			err = AdmitLocalPlan(t.Context(), plan)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), reason) {
+				t.Fatalf("whole-Plan admission missed the consumer shape: %v", err)
+			}
+			options := LocalRunOptions{NativeOnly: true, DryRun: true}
+			err = AdmitLocal(t.Context(), plan, options)
+			if platform == "linux/"+runtime.GOARCH {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if !strings.Contains(err.Error(), reason) {
+					t.Fatalf("native runtime bypassed consumer admission: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("skipped runtime imposed its consumer restriction: %v", err)
+				}
+				result, err := RunLocal(t.Context(), plan, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = result.Close() }()
+			}
+		})
+	}
+}
+
+func TestNativeRuntimeFormatCapabilitySelection(t *testing.T) {
+	// Isolate the defensive format guard. Current compiler bindings do not
+	// produce a consumed non-OCI runtime, so this is not an entry-point fixture.
+	plan := &Plan{
+		InternalTools: []InternalToolPlan{{Name: "runtime", Format: authored.OutputExecutable, ArtifactID: "tool"}},
+		Graph:         ArtifactGraph{Artifacts: []Artifact{{ID: "tool", Producer: "build-runtime"}}},
+	}
+	for _, tc := range []struct {
+		name  string
+		class NativeOperationClass
+		want  e.Code
+	}{
+		{"full Plan", "", e.CodeEngineCapability},
+		{"native runtime", OperationNative, e.CodeEngineCapability},
+		{"foreign runtime", OperationForeign, ""},
+		{"blocked runtime", OperationBlocked, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var selection *localNativeSelection
+			if tc.class != "" {
+				selection = &localNativeSelection{operations: map[string]NativeOperation{"build-runtime": {Class: tc.class}}}
+			}
+			err := admitLocalInternalToolCapabilities(plan, selection)
+			if factoryErrorCode(err) != tc.want {
+				t.Fatalf("format admission = %v; want %s", err, tc.want)
+			}
+			if err != nil && !strings.Contains(err.Error(), "native Linux OCI production") {
+				t.Fatalf("wrong capability refusal: %v", err)
 			}
 		})
 	}
