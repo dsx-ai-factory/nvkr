@@ -173,7 +173,7 @@ func validateGitHubImagePreflights(plan *Plan, document *githubWorkflowDocument,
 		if err != nil {
 			return nil, err
 		}
-		bootstrap[execution.RunsOn] = "build-runner-" + shortStableName(execution.RunsOn)
+		bootstrap[execution.RunsOn] = githubBootstrapJobPrefix + shortStableName(execution.RunsOn)
 	}
 	var out bytes.Buffer
 	fmt.Fprintln(&out, "jobs:")

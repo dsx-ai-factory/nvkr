@@ -225,7 +225,7 @@ func githubBuildActionInterface(plan *Plan, original, call *yamlv3.Node, actions
 		shell = current
 	}
 	if shell == "sh -e {0}" {
-		invocation.Family += "-container"
+		invocation.Family += githubContainerSuffix
 	}
 	var projected []*yamlv3.Node
 	for _, role := range roles {

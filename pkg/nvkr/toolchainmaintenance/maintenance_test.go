@@ -507,6 +507,7 @@ func testRepinFixture(t *testing.T, beforeRepin func(), shared ...bool) {
 		wantChanges++
 	}
 	writeJSON(t, filepath.Join(baseDir, "registry.yaml"), registry)
+	writeJSON(t, filepath.Join(baseDir, "testdata/cases.json"), []any{map[string]any{"label": "array data beside a catalog"}})
 	writeJSON(t, filepath.Join(baseDir, "pins.lock.yaml"), map[string]any{"apiVersion": "nvkr.dev/lock/v1", "kind": "PinLock", "pins": map[string]any{"tool": map[string]any{"commit": strings.Repeat("a", 40), "tag": "v1.0.0", "treeHash": strings.Repeat("b", 40), "sourceDateEpoch": 1}}})
 	base, err := catalog.LoadContext(t.Context(), catalog.Dir(baseDir))
 	if err != nil {

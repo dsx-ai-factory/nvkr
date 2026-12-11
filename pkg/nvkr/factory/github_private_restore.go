@@ -73,8 +73,8 @@ func githubCIStageRestoreStep(plan *Plan, name string) *yamlv3.Node {
 	}
 	family := strings.TrimSuffix(strings.TrimPrefix(name, prefix), "/action.yml")
 	shell := "bash -e {0}"
-	if strings.HasSuffix(family, "-container") {
-		family = strings.TrimSuffix(family, "-container")
+	if strings.HasSuffix(family, githubContainerSuffix) {
+		family = strings.TrimSuffix(family, githubContainerSuffix)
 		shell = "sh -e {0}"
 	}
 	if !githubExecutionFamily(family) && family != "prepare-inputs" {

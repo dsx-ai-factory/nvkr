@@ -85,6 +85,7 @@ func TestCompilerSelectorsExpandWildcardsAndDeduplicate(t *testing.T) {
 		{"explicit component and package", []string{"worker/a", "package/image"}, []string{"artifact/worker/a", "package/image"}},
 		{"missing exact", []string{"worker/missing"}, nil},
 		{"empty wildcard", []string{"missing/*"}, nil},
+		{"empty wildcard among matches", []string{"worker/a", "missing/*"}, nil},
 		{"partial failure returns no selection", []string{"worker/a", "missing"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

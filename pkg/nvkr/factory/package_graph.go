@@ -281,11 +281,14 @@ func expandSelectors(selectors []string, artifacts map[string]Artifact) ([]strin
 	for _, selector := range selectors {
 		selector = strings.TrimSpace(selector)
 		if strings.HasSuffix(selector, "/*") && strings.Count(selector, "*") == 1 {
-			prefix := "artifact/" + strings.TrimSuffix(selector, "*")
+			prefix, before := "artifact/"+strings.TrimSuffix(selector, "*"), len(expanded)
 			for id := range artifacts {
 				if strings.HasPrefix(id, prefix) {
 					expanded = append(expanded, id)
 				}
+			}
+			if len(expanded) == before {
+				return nil, fmt.Errorf("selector %q matches no artifact", selector)
 			}
 			continue
 		}

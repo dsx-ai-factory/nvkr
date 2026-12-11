@@ -35,6 +35,9 @@ const (
 	githubSupportJobTimeoutMinutes      = 15
 	githubDefaultStageTimeoutMinutes    = 60
 	githubMaximumJobTimeoutMinutes      = 360
+	// Generation both emits and later recognizes these spellings; define them once.
+	githubBootstrapJobPrefix = "build-runner-"
+	githubContainerSuffix    = "-container"
 )
 
 var githubDevelopmentLayout = generationLayout{workflowPath: GitHubDevelopmentWorkflowPath,
@@ -226,7 +229,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if err != nil {
 			return nil, err
 		}
-		bootstrapJobs[node.RunsOn] = "build-runner-" + shortStableName(node.RunsOn)
+		bootstrapJobs[node.RunsOn] = githubBootstrapJobPrefix + shortStableName(node.RunsOn)
 	}
 
 	var body bytes.Buffer

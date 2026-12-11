@@ -74,7 +74,7 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 			if _, ok := value.([]any); !ok {
 				return nil, e.New(e.CodeInvalidCatalog, "local toolchain bindings must be an array")
 			}
-		} else if document == nil {
+		} else if _, array := value.([]any); document == nil && !array {
 			return nil, e.New(e.CodeInvalidCatalog, "authored input %s must be an object", name)
 		}
 		if name == producerOverlayPolicy && document["apiVersion"] != "nvkr.dev/producer-overlay-maintenance/v1" {
