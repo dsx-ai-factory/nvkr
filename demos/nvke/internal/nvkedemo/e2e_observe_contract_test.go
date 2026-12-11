@@ -232,9 +232,15 @@ func TestNativeE2EObserveClusterInvokesCLI(t *testing.T) {
 	// External-tool fixture for callback lifetime, argument wiring and privacy.
 	// TestObserveNativeE2EInvocation in the root module also exercises these
 	// flags through the real CLI and live collector against a synthetic TLS API.
-	for _, scenario := range []string{"site", "tenant", "CLI refusal", "invalid JSON", "wrong runtime digest", "canceled"} {
+	for _, scenario := range []string{"site", "tenant", "outside frozen namespace", "CLI refusal", "invalid JSON", "wrong runtime digest", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
 			assets, pods, snapshot := e2eObservationFixture(t)
+			if scenario == "outside frozen namespace" {
+				later := pods.Items[3]
+				later.Metadata.Namespace = "new-namespace"
+				later.Metadata.UID = "later-uid"
+				pods.Items = append(pods.Items, later)
+			}
 			root := privateTestDir(t)
 			for name, value := range map[string]any{
 				"pods.json": pods, "snapshot.json": snapshot,
@@ -310,7 +316,7 @@ chmod 600 "$destination/observation.json"
 				}
 				return nativeE2EObserve(ctx, site, tenant, binary)
 			})
-			if scenario != "site" && scenario != "tenant" {
+			if scenario != "site" && scenario != "tenant" && scenario != "outside frozen namespace" {
 				code := e.CodeVerifyFailed
 				if scenario == "canceled" {
 					code = e.CodeTimeout

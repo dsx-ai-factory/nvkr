@@ -116,6 +116,12 @@ func nativeE2EObserveCluster(ctx context.Context, runner Runner, tools, out, con
 	if err != nil {
 		return err
 	}
+	pods.Items = slices.DeleteFunc(pods.Items, func(pod struct {
+		Metadata podMetadata
+		Spec     struct{ Containers, InitContainers, EphemeralContainers []podContainer }
+	}) bool {
+		return !slices.Contains(scope, pod.Metadata.Namespace)
+	})
 	expected, err := nativeE2EObserveExpected(assets, pods, controller, tenant)
 	if err != nil {
 		return err
