@@ -145,21 +145,30 @@ func TestPlatformTokenSeedsEveryPackageKind(t *testing.T) {
 func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 	for _, packageName := range []string{"source/releases", "source/ci-artifacts"} {
 		for _, tc := range []struct {
-			name   string
-			status int
-			edit   func(map[string]any)
+			name    string
+			status  int
+			wantMsg string
+			edit    func(map[string]any)
 		}{
-			{name: "public", edit: func(p map[string]any) { p["visibility"] = "public" }},
-			{name: "unknown visibility", edit: func(p map[string]any) { delete(p, "visibility") }},
-			{name: "unlinked", edit: func(p map[string]any) { delete(p, "repository") }},
-			{name: "null linkage", edit: func(p map[string]any) { p["repository"] = nil }},
-			{name: "wrong repository ID", edit: func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
-			{name: "wrong repository name", edit: func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/Other" }},
-			{name: "public linked repository", edit: func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
-			{name: "wrong package", edit: func(p map[string]any) { p["name"] = "source/other" }},
-			{name: "wrong owner", edit: func(p map[string]any) { p["owner"] = map[string]any{"login": "Other"} }},
-			{name: "wrong type", edit: func(p map[string]any) { p["package_type"] = "npm" }},
-			{name: "inaccessible", status: http.StatusForbidden},
+			{name: "public", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { p["visibility"] = "public" }},
+			{name: "unknown visibility", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { delete(p, "visibility") }},
+			{name: "unlinked", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { delete(p, "repository") }},
+			{name: "null linkage", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { p["repository"] = nil }},
+			{name: "non-object linkage", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { p["repository"] = []any{} }},
+			{name: "wrong repository ID", wantMsg: platformTokenLinkMismatchMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
+			{name: "wrong repository name", wantMsg: platformTokenLinkMismatchMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/Other" }},
+			{name: "public linked repository", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
+			{name: "public linked private and visibility", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) {
+				r := p["repository"].(map[string]any)
+				r["private"], r["visibility"] = false, "public"
+			}},
+			{name: "missing linked private", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) { delete(p["repository"].(map[string]any), "private") }},
+			{name: "public linked visibility", wantMsg: platformTokenLinkVisibilityMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "public" }},
+			{name: "null linked visibility", wantMsg: platformTokenLinkVisibilityMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = nil }},
+			{name: "wrong package", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["name"] = "source/other" }},
+			{name: "wrong owner", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["owner"] = map[string]any{"login": "Other"} }},
+			{name: "wrong type", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["package_type"] = "npm" }},
+			{name: "inaccessible", status: http.StatusForbidden, wantMsg: "platform-token package metadata is unavailable"},
 		} {
 			t.Run(packageName+"/"+tc.name, func(t *testing.T) {
 				var f *storageFixture
@@ -188,7 +197,17 @@ func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 					t.Fatal("unsafe confirmation must not retry")
 					return nil
 				}
-				assertCode(t, admitSeedFixture(t.Context(), t, f, packageName), e.CodeTrustPolicyMissing)
+				err := admitSeedFixture(t.Context(), t, f, packageName)
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeTrustPolicyMissing {
+					t.Fatalf("got %v, want coded %s", err, e.CodeTrustPolicyMissing)
+				}
+				if coded.Msg != tc.wantMsg {
+					t.Fatalf("confirmation message = %q, want %q (err=%v)", coded.Msg, tc.wantMsg, err)
+				}
+				if e.ExitCode(err) != 25 || e.Retryable(err) {
+					t.Fatalf("confirmation exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
+				}
 				if observations != 1 || seedCalls == 0 || f.transport.calls.Load() != seedCalls {
 					t.Fatal("unsafe confirmation allowed payload writes")
 				}
