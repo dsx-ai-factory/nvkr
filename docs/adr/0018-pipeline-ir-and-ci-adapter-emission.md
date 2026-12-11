@@ -178,7 +178,9 @@ successful finalizer job IDs or links, and the completed Run's named disk output
 must be the output the original job was planned to build, and the payload digest must equal the digest in the original
 job's producer-result record, which covers the raw QCOW2 payload and not its carrier archive. The finalizer and its
 artifact upload also run on failure, so an uploaded Run record alone does not establish a successful handoff. A
-successful build alone does not exercise the finalizer's provider authentication and restoration.
+successful build alone does not exercise the finalizer's provider authentication and restoration. Preserve evidence
+connecting the finalizer's actual carrier download to the recorded original disk-job ID, and describe how that evidence
+was captured.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,

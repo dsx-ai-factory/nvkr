@@ -665,7 +665,8 @@ and the completed Run's named disk output and payload digest. The named output m
 planned to build, and the payload digest must equal the digest in the original job's producer-result record, which
 covers the raw QCOW2 payload and not its carrier archive. The finalizer and its artifact upload also run on failure, so
 an uploaded Run record alone does not establish a successful handoff. A successful build alone does not exercise the
-finalizer's provider authentication and restoration.
+finalizer's provider authentication and restoration. Preserve evidence connecting the finalizer's actual carrier
+download to the recorded original disk-job ID, and describe how that evidence was captured.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
