@@ -630,21 +630,34 @@ Provider availability failures, including connection refusal and response-body r
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
 The 403 diagnostic body is capped at 1 MiB. For a 403 response, primary-quota and retry-delay headers are considered only
 after a complete body within that cap identifies a secondary rate limit. HTTP 429 and 5xx responses also use these headers.
-Whenever they are evaluated, an exhausted or ambiguous primary quota or an invalid or excessive retry delay returns
-`NVKR-E-UNAVAILABLE` before any wait. Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
+Whenever they are evaluated, more than one `X-RateLimit-Remaining` header value (even identical
+values), a single value exactly equal to `0`, a repeated or invalid `Retry-After` value, or a resulting
+delay over 120 seconds returns `NVKR-E-UNAVAILABLE` before any wait.
+The primary-quota guard does not parse a singleton as a
+number: a single `0, 1`, another malformed value, or a missing value does not itself trigger it.
+Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
 403 bodies return permanent `NVKR-E-FETCH-FAILED` errors from the shared metadata reader regardless of those headers.
 Diagnostic read errors instead retain their classified timeout, availability or permanent cause
 and the known HTTP status in a sanitized message.
 Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
 refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
-`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. A TLS alert joined with
-`context.DeadlineExceeded` instead retains `NVKR-E-TIMEOUT`: the context deadline takes precedence
-in either sibling order. Among HTTP/2 stream errors, only typed resets received from the
+`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. Within the classifier's traversal
+bounds, an exposed `context.DeadlineExceeded` or `context.Canceled` sentinel takes precedence over
+a joined TLS alert in either sibling order and retains `NVKR-E-TIMEOUT`. This requires the sentinel
+itself, directly or through unwrapping. Coded errors and terminal typed errors (certificate-verification,
+TLS-record-header, filesystem, and registry transport errors) are classified without unwrapping.
+An `errors.Is` match alone does not grant that precedence: a `net/http` `Client.Timeout` error
+retains `NVKR-E-TIMEOUT` alone, but returns `NVKR-E-FETCH-FAILED` when joined with a TLS alert in
+either order. Among HTTP/2 stream errors, only typed resets received from the
 peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
 classification above; local stream errors and other stream reset categories remain permanent.
-Dedicated-credential storage and GHCR publication metadata checks return these errors unchanged.
-Platform-token carrier admission and platform-token publication seed confirmation wrap permanent
-`NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING`.
+Dedicated-credential storage and direct GHCR publication metadata lookups return these errors unchanged.
+Under the platform token, direct lookups are the initial source and package lookups and the final
+recheck of a destination that existed at entry.
+Platform-token carrier admission and every platform-token publication seed-policy check wrap permanent
+`NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING` while the context is live. For each
+package missing at entry, these checks are the pre-seed check, post-write seed confirmation, and
+that package's final recheck.
 Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
 visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
 fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
