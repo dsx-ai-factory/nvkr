@@ -253,7 +253,7 @@ func validateInspectedRun(run *Run) error {
 			return e.New(e.CodeVerifyFailed, "Run record has an unknown failure code")
 		}
 	}
-	if run.Status != RunComplete {
+	if run.Status != RunComplete && run.Status != RunPartial {
 		if len(run.Observed) != 0 || run.ContentSubject != "" {
 			return e.New(e.CodeVerifyFailed, "unfinished Run record carries completed output metadata")
 		}
@@ -265,8 +265,9 @@ func validateInspectedRun(run *Run) error {
 	pending := *run
 	pending.Status, pending.Observed, pending.Failure, pending.ContentSubject = RunPending, nil, nil, ""
 	pending.BootInventories = nil
+	pending.NativeSelection = nil
 	bound, err := bindObserved(&pending, run.Observed)
-	if err != nil || bound.Status != RunComplete {
+	if err != nil || (run.Status == RunComplete && bound.Status != RunComplete) {
 		return e.New(e.CodeVerifyFailed, "Run record observations do not match its required outputs")
 	}
 	if run.ContentSubject != "" {

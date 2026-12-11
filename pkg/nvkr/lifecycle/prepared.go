@@ -129,6 +129,7 @@ func (prepared *PreparedRun) Description() Run {
 	copyRun.Expected = cloneRequired(prepared.run.Expected)
 	copyRun.Composition = prepared.run.Composition.Clone()
 	copyRun.Observed = cloneArtifacts(prepared.run.Observed)
+	copyRun.NativeSelection = prepared.run.NativeSelection.Clone()
 	if prepared.run.Failure != nil {
 		failure := *prepared.run.Failure
 		copyRun.Failure = &failure

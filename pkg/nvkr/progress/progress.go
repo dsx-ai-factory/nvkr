@@ -301,7 +301,7 @@ func (m *Monitor) Finish(status, lane string, observed []string, code string, re
 		return
 	}
 	switch status {
-	case "pending", "complete", "failed", "unavailable":
+	case "pending", "complete", "partial", "failed", "unavailable":
 	default:
 		status = "failed"
 	}
