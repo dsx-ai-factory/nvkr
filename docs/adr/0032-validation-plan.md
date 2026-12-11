@@ -110,13 +110,14 @@ involved.
 
 A target's inputs are the suite, the test environment and its capabilities, the test parameters, a test origin
 and the components. Every component is fully resolved, so an executor never reads the release again. An
-executor is a workflow job and not NVKR code. NVKR records only which executor names exist, which inputs each
-requires and, under ADR-35 (proposed), which result fields each requires and forbids, and refuses a target that
-lacks an input.
+executor is a workflow job and not NVKR code. NVKR records only which executor names exist and which inputs each
+requires, and refuses a target that lacks one.
 
 A plan is used only inside the workflow run that generated it. It is never stored or committed, so the release
 check and the pulls happen in one trust domain. A stored plan is only as trustworthy as where it is stored.
 Passing the plan between the jobs of that same workflow run, for example as a run artifact, stays inside the run.
+ADR-35 (proposed) permits one stored copy: a published validation result carries a projection of its target, as a
+description. No NVKR code reads it back as input, and it grants no authority.
 
 An executor name is admitted only when a planner produces it. Today that is `nvke-e2e-gotest`. The validator
 catalog (ADR-24) is the intended second executor, under the name `validators`. It is added with the planner that
