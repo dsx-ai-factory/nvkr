@@ -30,6 +30,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and run the native Ubuntu ARM64 or Mac demo | [Shared build-and-demo guide and validation limits](local-nvke-demo.md) |
 | Understand native Linux/Mac execution with one QEMU site and two tenant guests | [Shared native topology and validation scope](local-nvke-demo.md#native-linux-and-mac-path) |
 | Inspect my first Plan | [Plan and graph inspection](plan-and-graph-inspection.md) |
+| Inspect cluster facts and optionally compare them with a Release | [Run the observation command](cluster-observation-and-artifact-attribution.md#run-the-operator-command) |
 | Trace workflow jobs to frozen scripts or understand the adapter boundary | [Generated Plan tree](generated-plan-tree.md) |
 | Browse public command results | [Command result browser](lifecycle.md#browse-public-command-results) |
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
@@ -129,8 +130,8 @@ lifecycle integration, publication and the output retrofits remain deferred.
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
 and optionally comparing them with selected NVKR artifacts. The design names AICR Go APIs, reuse of NVKR's
-existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
-test, signing or qualification capability.
+existing OCI identity rules, access boundaries and missing measurements. The `nvkr observe` command is
+implemented and contract-tested with no real-cluster acceptance. It adds no test, signing or qualification capability.
 
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
