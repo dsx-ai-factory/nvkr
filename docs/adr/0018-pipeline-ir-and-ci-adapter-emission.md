@@ -1475,13 +1475,19 @@ this order:
 | Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the first blocking operation by ID |
 | Native | Execution platform matches the host or is empty, and no input comes from a skipped operation | Runs through the ordinary operation owner |
 
-The result is sorted by operation ID. Host admission, runtime capability checks and helper preparation cover
-only native operations, including selected Run-built runtimes. The scheduler marks every other operation
-skipped before its first batch. Container producers still require
-their native runtime even if all utility helpers are skipped. `--native-only` keeps each producer's declared
+The result is sorted by operation ID. During execution admission, host checks, runtime capability checks and
+helper preparation cover only native operations, including selected Run-built runtimes. The scheduler marks
+every other operation skipped before its first batch. Container producers still require their native runtime
+even if all utility helpers are skipped. `--native-only` keeps each producer's declared
 toolchain or Run-built runtime on its declared platform and introduces neither runtime substitution nor
 emulation. A Run-built runtime and its consumers remain in the same process. The full Plan, Build Digests
 and generated bundles do not change.
+
+Whole-Plan preparation remains separate: built-in local Environment compilation and catalog-maintenance
+`local-run` planning check every internal runtime's OCI format, supported consumer shape and declared Docker
+requirement. These static checks do not compare runtime architectures to the invoking host and cannot be
+bypassed by later native selection. A foreign non-OCI runtime is therefore refused during built-in preparation.
+With an explicit Environment, local execution applies runtime capability and host checks to the native selection.
 
 Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
 hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads

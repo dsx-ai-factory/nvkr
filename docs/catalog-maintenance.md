@@ -372,8 +372,10 @@ A `local-run` candidate runs `run local` with the candidate Definition and Envir
 every required output.
 
 For `local-run`, the shared factory owner first checks the complete Plan's static local capabilities,
-without probing the rendering host. A hosted-only Environment is rejected before workflow output or pin
-mutation. Workflow generation also admits the complete product Run through its actual GitHub renderer.
+including internal runtimes' OCI format, supported consumers and declared Docker requirements, without
+probing the rendering host. Runtime architecture matching is deferred to execution. A hosted-only Environment
+is rejected before workflow output or pin mutation. Workflow generation also admits the complete product Run
+through its actual GitHub renderer.
 
 `local-run` uses the existing local executor on the generic hosted Linux runner, with no dry-run and no
 publication flag. All named outputs remain required. Unsupported VM capabilities, unavailable architecture
