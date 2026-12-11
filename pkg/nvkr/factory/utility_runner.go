@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -30,6 +31,8 @@ type utilityRunnerLocation struct {
 	publicationRunContext    bool
 	developmentRunContext    bool
 	internalToolSBOM         bool
+	runtimeImage             *pipeline.ProducedImage
+	packageProfile           *definition.PackageInspectionProfile
 	// localRun crosses to the helper so a contained package names the Run-wide
 	// local profile invocation.
 	localRun time.Time
@@ -53,6 +56,15 @@ func executeUtilityNode(ctx context.Context, node Node, location utilityRunnerLo
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "utility execution canceled")
 	}
+	if location.runtimeImage != nil {
+		image := location.runtimeImage
+		location.runtimeImage = nil
+		location.imageAccess = pipeline.ImagePreparedOnly
+		return image.Use(ctx, location.runtime, node.Platform, func(reference string) error {
+			node.Container = reference
+			return executeUtilityNode(ctx, node, location, stdout, stderr)
+		})
+	}
 	prepared, err := pipeline.PrepareContainerImage(ctx, location.runtime, node.Container, node.Platform, location.imageAccess)
 	if err != nil {
 		return err
@@ -63,6 +75,20 @@ func executeUtilityNode(ctx context.Context, node Node, location utilityRunnerLo
 	}
 	name := "nvkr-factory-" + sanitizeLocalNodeID(node.ID) + "-" + strconv.Itoa(os.Getpid())
 	args := []string{"run", "--rm", "--name", name, "--network", network, "--platform", node.Platform}
+	if profile := location.packageProfile; profile != nil {
+		if node.Network != ir.NetworkNone {
+			return e.New(e.CodeEngineCapability, "package scanner requires offline execution")
+		}
+		if err := profile.Validate(node.Platform); err != nil {
+			return err
+		}
+		bounded, cancel := context.WithTimeout(ctx, time.Duration(profile.TimeoutSeconds)*time.Second)
+		defer cancel()
+		ctx = bounded
+		args = append(args, "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory", strconv.FormatUint(profile.Resources.MemoryMiB, 10)+"m",
+			"--cpu-period=100000", "--cpu-quota", strconv.FormatUint(profile.Resources.CPUMillis*100, 10),
+			"--tmpfs", "/tmp:rw,nosuid,nodev,size="+strconv.FormatUint(profile.Resources.EphemeralStorageMiB, 10)+"m")
+	}
 	if location.publicationRunContext {
 		// Only public runner identity crosses this offline packaging boundary.
 		for _, key := range []string{"GITHUB_ACTIONS", "GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_WORKFLOW_REF", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"} {

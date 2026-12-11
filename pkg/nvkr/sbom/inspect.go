@@ -4,11 +4,9 @@
 package sbom
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,15 +17,14 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/bundlearchive"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/diskinspect"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
 const (
 	maxInspectionBytes     int64  = 2 << 30
 	maxOCIInspectionBytes  int64  = 8 << 30
-	maxScannerOutput              = 32 << 20
 	leaseScratchMultiplier uint64 = 6
 )
 
@@ -75,9 +72,9 @@ const debianArchiveMetadataMethod = "syft-debian-archive-metadata/v1"
 // package inventory means the scanner found no packages, not that it was omitted.
 const FilePayloadMethod = "syft-file-payload/v1"
 
-type Scanner = diskinspect.Scanner
+type Scanner = cyclonedx.Scanner
 
-type DependencyInventory = diskinspect.DependencyInventory
+type DependencyInventory = cyclonedx.DependencyInventory
 
 // DependencyScanReceipt is issued only after the owning scanner has read the
 // exact held input. It authenticates that scan, not complete disk coverage or a
@@ -260,7 +257,7 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	if kind == "oci-image" {
 		source = "oci-archive:" + childPath
 	}
-	var output, diagnostic boundedScanBuffer
+	var output, diagnostic cyclonedx.ScanBuffer
 	// Syft's file resolver canonicalizes symlinks and cannot resolve a deleted
 	// memfd name. Give only file scans a private read-only copy of the held bytes,
 	// then recheck it before accepting the inventory. OCI scans use the held FD.
@@ -344,16 +341,3 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	}
 	return result, nil
 }
-
-type boundedScanBuffer struct{ data bytes.Buffer }
-
-func (buffer *boundedScanBuffer) Write(raw []byte) (int, error) {
-	if buffer.Len()+len(raw) > maxScannerOutput {
-		return 0, fmt.Errorf("scanner output exceeds %d bytes", maxScannerOutput)
-	}
-	return buffer.data.Write(raw)
-}
-
-func (buffer *boundedScanBuffer) Len() int       { return buffer.data.Len() }
-func (buffer *boundedScanBuffer) Bytes() []byte  { return buffer.data.Bytes() }
-func (buffer *boundedScanBuffer) String() string { return buffer.data.String() }

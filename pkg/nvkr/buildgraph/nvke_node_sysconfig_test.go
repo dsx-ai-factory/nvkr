@@ -40,6 +40,9 @@ func TestNVKENodeSysconfigDiskClosure(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, build := range plan.Builds {
+				if strings.HasPrefix(build.Name, "internal/") {
+					continue
+				}
 				var producer string
 				for _, node := range build.Graph.Nodes {
 					if node.Kind == ir.KindBuild && node.Component == "nvke-node-sysconfig" {
@@ -84,7 +87,7 @@ func sysconfigCommand(t *testing.T, arch string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := buildgraph.Compile(resolved)
+	graph, err := buildgraph.CompileWithRuntimeTools(resolved, nil, fixtureRuntimeProducers(resolved))
 	if err != nil {
 		t.Fatal(err)
 	}

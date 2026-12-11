@@ -781,21 +781,55 @@ jobs:
             echo "::notice::No executable Plan was recorded before lifecycle failure; no toolchain observation is available"
             exit 0
           fi
-          if ! image="$(jq -er '
-            [.builds[].executionGraph.nodes[] |
-              select(.kind == "build" and .builderType == "vm-image") | .toolchain] |
-            if length == 1 then .[0] else error("expected exactly one disk toolchain") end
+          if ! selection="$(jq -ce --arg platform "linux/${ARCH}" '
+            [.builds[] | .name as $build | .executionGraph.nodes[] |
+              select(.kind == "build" and .builderType == "vm-image") |
+              {build:$build, node:.}] |
+            if length == 1 then .[0] else error("expected exactly one disk producer") end |
+            if .node.producedToolchain == null or .node.toolchainPlatform != $platform
+              then error("disk must select its native in-Run runtime") else . end |
+            {output:.build, runtime:.node.producedToolchain, platform:$platform}
           ' "${plan}")"; then
-            echo "::error::Executable Plan must identify exactly one vm-image toolchain"
+            echo "::error::Executable Plan must identify exactly one native disk runtime result"
             exit 1
           fi
-          # Select the smoke image from the Plan, not a mutable development tag.
+          workspace=".nvkr/runs/${attempt}"
+          result="${workspace}/run.json"
+          if [[ ! -f "${result}" || -L "${result}" ]]; then
+            if [[ "${LIFECYCLE_OUTCOME}" == success ]]; then
+              echo "::error::Successful lifecycle did not retain its disk runtime observation"
+              exit 1
+            fi
+            echo "::notice::No disk runtime observation was recorded before lifecycle failure"
+            exit 0
+          fi
+          plan_digest="$(".nvkr/bootstrap/${attempt}/nvkr" factory plan-digest --plan "${plan}")"
+          if ! image="$(jq -er --argjson selection "${selection}" --arg workspace "${workspace}" --arg plan_digest "${plan_digest}" '
+            def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+            .diskRuntimeImages[$selection.output] as $runtime |
+            if .schemaVersion == "nvkr.dev/factory-local-run/v1" and .workspace == $workspace and
+              .planDigest == $plan_digest and ($plan_digest | digest) and
+              $runtime.buildDigest == $selection.runtime.buildDigest and
+              $runtime.component == $selection.runtime.component and
+              $runtime.platform == $selection.platform and
+              ([$runtime.buildDigest, $runtime.archiveDigest, $runtime.manifestDigest,
+                $runtime.configDigest, $runtime.localImageDigest] | all(digest)) and
+              ($runtime.localImageDigest == $runtime.configDigest or
+               $runtime.localImageDigest == $runtime.manifestDigest)
+            then $runtime.localImageDigest
+            else error("disk runtime observation differs from its Plan") end
+          ' "${result}")"; then
+            echo "::error::Disk runtime observation must match the exact Plan selection"
+            exit 1
+          fi
+          # This is diagnostic readback of the original producer observation;
+          # it does not restore a runtime capability or authorize publication.
           if ! observed="$(docker image inspect --format '{{.Id}}' "${image}")"; then
-            echo "::error::Executable Plan toolchain image is not available locally"
+            echo "::error::Observed disk runtime image is not available locally"
             exit 1
           fi
           test "${observed}" = "${image}" || {
-            echo "::error::Observed toolchain image does not match the executable Plan"
+            echo "::error::Docker image does not match the disk runtime observation"
             exit 1
           }
           printf '%s\n' "${image}" | tee ".nvkr/evidence/toolchain-${ARCH}.image-id"
@@ -852,6 +886,7 @@ jobs:
           path: |
             .candidate/.nvkr/evidence
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/.runner/plan.json
+            .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/run.json
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/diagnostics/packer
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/lifecycle.json
 

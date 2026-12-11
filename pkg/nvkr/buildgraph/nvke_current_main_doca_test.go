@@ -159,7 +159,7 @@ func TestNightlyDOCAAcquisitionFeedsOfflineImageComposition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			graph, err := buildgraph.Compile(selected)
+			graph, err := buildgraph.CompileWithRuntimeTools(selected, nil, fixtureRuntimeProducers(selected))
 			if err != nil {
 				t.Fatal(err)
 			}

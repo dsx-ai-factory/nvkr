@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -47,11 +46,12 @@ func TestNVKEOSExecutionModesSelectArchitectureSpecificDiskMaterials(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.Builds) != 1 || plan.Builds[0].Graph == nil {
+			if len(plan.Builds) != 2 || len(plan.InternalTools) != 1 {
 				t.Fatalf("NVKE OS plan has %d builds, want one complete build", len(plan.Builds))
 			}
+			build := nvkeUbuntu24Build(t, plan, plan.LifecycleOutputs[0].Name)
 			var producer ir.Node
-			for _, node := range plan.Builds[0].Graph.Nodes {
+			for _, node := range build.Graph.Nodes {
 				if node.Kind == ir.KindFetch && strings.Contains(strings.Join(node.VendorCmd, "\n"), "{{.Arch}}") {
 					t.Fatalf("fetch node %q retained an architecture placeholder", node.ID)
 				}
@@ -86,38 +86,16 @@ func TestNVKEOSExecutionModesSelectArchitectureSpecificDiskMaterials(t *testing.
 			if got := variables["cpu_model"]; got != test.wantCPU {
 				t.Fatalf("cpu_model = %q, want %q", got, test.wantCPU)
 			}
-			if !slices.Equal(plan.Builds[0].Components, []string{
+			if !slices.Equal(build.Components, []string{
 				"dsx-imds-node-attestor-agent",
 				"nvke-agent-diagnostic", "nvke-cni-calico-diagnostic", "nvke-cni-ovn-diagnostic", "nvke-doca-ovs", "nvke-image-inputs-diagnostic", "nvke-kubeadm-distro-diagnostic",
 				test.root, "nvke-node-sysconfig", test.patched, "nvke-spire-agent", "ovn-kube-ubuntu-diagnostic",
 				"ovn-kubernetes-chart-diagnostic", test.installer,
 			}) {
-				t.Fatalf("selected component graph = %v", plan.Builds[0].Components)
+				t.Fatalf("selected component graph = %v", build.Components)
 			}
-			if test.wantKVM {
-				baseline := plan.Builds[0].CatalogSnapshot.Components[test.root].ToolchainImages[test.arch]
-				attemptID := "sha256:" + strings.Repeat("e", 64)
-				var components []string
-				for _, name := range plan.Builds[0].Components {
-					component := plan.Builds[0].CatalogSnapshot.Components[name]
-					if component.FromSource && component.ToolchainImages[test.arch] == baseline {
-						components = append(components, name)
-					}
-				}
-				overlay := catalog.Overlay{
-					APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind,
-					Name: "local-toolchain-" + test.arch, RequiresCatalogDigest: plan.Builds[0].CatalogDigest,
-					ToolchainSubstitutions: []catalog.ToolchainSubstitution{{
-						Arch: test.arch, From: baseline, To: attemptID, Components: components,
-					}},
-				}
-				stack, err := catalog.ApplyStack(plan.Builds[0].CatalogSnapshot, overlay)
-				if err != nil {
-					t.Fatalf("attempt-frozen toolchain overlay: %v", err)
-				}
-				if got := stack.Catalog.Components[test.root].ToolchainImages[test.arch]; got != attemptID {
-					t.Fatalf("disk toolchain after attempt binding = %q, want %q", got, attemptID)
-				}
+			if producer.ProducedToolchain == nil || producer.ProducedToolchain.BuildDigest != plan.InternalTools[0].BuildDigest {
+				t.Fatal("disk lost its exact in-Run runtime Build")
 			}
 		})
 	}

@@ -12,19 +12,18 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func TestInternalToolRunGraphExcludesDeliveryMembership(t *testing.T) {
 	base, plan := internalToolPlanFixture(t)
-	if len(plan.InternalTools) != 1 || !reflect.DeepEqual(plan.LifecycleOutputs, base.LifecycleOutputs) {
+	if len(plan.InternalTools) != 1 || len(plan.LifecycleOutputs) != len(base.LifecycleOutputs) {
 		t.Fatal("internal tool changed delivery membership or lacks required Run selection")
 	}
 	if !reflect.DeepEqual(plan.Routes, base.Routes) || !reflect.DeepEqual(plan.Targets, base.Targets) {
 		t.Fatal("internal helper created a publication route or target")
 	}
 	nodes, _ := planIndex(plan)
-	consumer := nodes["node-image/sbom"]
+	consumer := nodes["node-image/build-image"]
 	for _, input := range plan.InternalTools[0].inputs() {
 		if !slices.Contains(consumer.Inputs, input) {
 			t.Fatalf("inspection lacks required tool evidence %q", input)
@@ -79,7 +78,7 @@ func TestInternalToolScannerIsNativePlanEvidence(t *testing.T) {
 	}
 }
 
-func TestInternalInspectionHelperDoesNotChangeDiskBuild(t *testing.T) {
+func TestInternalRuntimeChangesDiskBuild(t *testing.T) {
 	_, original := internalToolPlanFixture(t)
 	before, err := original.Digest()
 	if err != nil {
@@ -103,8 +102,15 @@ func TestInternalInspectionHelperDoesNotChangeDiskBuild(t *testing.T) {
 	if before == after || original.InternalTools[0].BuildDigest == updated.InternalTools[0].BuildDigest {
 		t.Fatal("helper producer change did not change helper Build and Plan identities")
 	}
-	if !reflect.DeepEqual(original.LifecycleOutputs, updated.LifecycleOutputs) {
-		t.Fatal("observation helper changed disk logical Build identity")
+	if len(original.LifecycleOutputs) != 1 || len(updated.LifecycleOutputs) != 1 {
+		t.Fatal("fixture must select one disk output")
+	}
+	beforeOutput, afterOutput := original.LifecycleOutputs[0], updated.LifecycleOutputs[0]
+	if beforeOutput.Name != afterOutput.Name || !reflect.DeepEqual(beforeOutput.Components, afterOutput.Components) {
+		t.Fatal("runtime change altered disk output membership")
+	}
+	if beforeOutput.BuildDigest == afterOutput.BuildDigest {
+		t.Fatal("runtime change did not change the same disk output's Build digest")
 	}
 }
 
@@ -176,19 +182,27 @@ func TestInternalToolScannerCatalogScope(t *testing.T) {
 }
 
 func internalToolPlanFixture(t *testing.T) (*Plan, *Plan) {
+	return internalRuntimePlanFixture(t, "linux/amd64")
+}
+func internalRuntimePlanFixture(t *testing.T, platform string) (*Plan, *Plan) {
 	t.Helper()
-	base := diskPublicationPlanFixture(t, "linux/amd64")
+	base := diskPublicationPlanFixture(t, platform)
+	base.CatalogSnapshot.Metadata.Name = "runtime-fixture"
 	d := base.Definition.Clone()
-	d.InternalTools = []authored.InternalTool{{Name: "inspector", Platform: "linux/amd64", Format: authored.OutputExecutable,
+	d.InternalTools = []authored.InternalTool{{Name: "inspector", Platform: platform, Format: authored.OutputOCI,
 		Components: []string{"helper"}, Result: "helper"}}
+	d.Outputs[0].RuntimeTools = map[string]string{"image": "inspector"}
 	env := base.Environment.Clone()
-	profile := env.DiskInspectionProfiles["linux/amd64"]
-	profile.HelperTool = "inspector"
-	profile.BootstrapInterpreterDigest, profile.BootstrapProgramDigest = testInspectionBootstrapPins()
-	env.DiskInspectionProfiles["linux/amd64"] = profile
+	env.Runtime.Runtime = "docker"
 	c := base.CatalogSnapshot.Components["image"]
-	c.BuilderType, c.OutputType, c.Disk, c.Packer = catalog.BuilderOCIHermetic, "host-package", nil, nil
-	c.BuildCommand, c.ArtifactPath, c.WriteDir = []string{"make", "helper"}, "bin/helper", "bin"
+	consumer := c
+	consumer.ToolchainImage, consumer.ToolchainImages, consumer.ToolchainFromRun = "", nil, true
+	base.CatalogSnapshot.Components["image"] = consumer
+	c.BuilderType, c.OutputType, c.Disk, c.Packer = catalog.BuilderBuildKit, "oci-image", nil, nil
+	c.BuildCommand, c.ArtifactPath, c.WriteDir = []string{"buildctl-daemonless.sh", "build"}, "bin/helper.tar", "bin"
+	c.ToolchainImage = "docker.io/moby/buildkit@sha256:" + strings.Repeat("b", 64)
+	c.ToolchainImages = nil
+	env.ToolchainAccess.PublicRoots = slices.Compact(slices.Sorted(slices.Values(append(env.ToolchainAccess.PublicRoots, "docker.io/moby/buildkit"))))
 	c.Materials = nil
 	c.BuildRequirements = nil
 	base.CatalogSnapshot.Components["helper"] = c
@@ -210,22 +224,23 @@ func TestInternalToolRequiredUseTampering(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*Plan)
+		code   e.Code
 	}{
-		{"payload", func(p *Plan) { p.InternalTools[0].ArtifactID = "artifact/node-image/image" }},
-		{"missing requirement", func(p *Plan) { p.InternalTools = nil }},
-		{"wrong architecture", func(p *Plan) { p.InternalTools[0].Platform = "linux/arm64" }},
+		{"payload", func(p *Plan) { p.InternalTools[0].ArtifactID = "artifact/node-image/image" }, e.CodePipelineDrift},
+		{"missing requirement", func(p *Plan) { p.InternalTools = nil }, e.CodeEngineCapability},
+		{"wrong architecture", func(p *Plan) { p.InternalTools[0].Platform = "linux/arm64" }, e.CodeEngineCapability},
 		{"consumer use", func(p *Plan) {
 			for i := range p.Graph.Nodes {
-				if p.Graph.Nodes[i].ID == "node-image/sbom" {
+				if p.Graph.Nodes[i].ID == "node-image/build-image" {
 					p.Graph.Nodes[i].InternalTools = nil
 				}
 			}
-		}},
+		}, e.CodePipelineDrift},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, plan := internalToolPlanFixture(t)
 			tc.mutate(plan)
-			assertFactoryErrorCode(t, plan.Validate(), e.CodePipelineDrift)
+			assertFactoryErrorCode(t, plan.Validate(), tc.code)
 		})
 	}
 }
@@ -237,12 +252,9 @@ func TestInternalToolMissingAndUnusedSelection(t *testing.T) {
 		code   e.Code
 	}{
 		{"missing", func(d *authored.Definition, _ *authored.Environment) { d.InternalTools = nil }, e.CodeEngineCapability},
-		{"unused", func(_ *authored.Definition, env *authored.Environment) {
-			p := env.DiskInspectionProfiles["linux/amd64"]
-			p.HelperTool = ""
-			p.BootstrapInterpreterDigest, p.BootstrapProgramDigest = "", ""
-			env.DiskInspectionProfiles["linux/amd64"] = p
-		}, e.CodeInvalidCatalog},
+		{"unbound", func(d *authored.Definition, _ *authored.Environment) {
+			d.Outputs[0].RuntimeTools = nil
+		}, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, plan := internalToolPlanFixture(t)
@@ -258,19 +270,22 @@ func TestInternalToolMissingAndUnusedSelection(t *testing.T) {
 	}
 }
 
-func TestInternalToolRejectsNonExecutableProducerBeforeWork(t *testing.T) {
+func TestInternalToolRejectsNonOCIProducerBeforeWork(t *testing.T) {
 	for _, output := range []string{"host-package", "tarball", "oci-image"} {
 		t.Run(output, func(t *testing.T) {
 			_, base := internalToolPlanFixture(t)
 			component := base.CatalogSnapshot.Components["helper"]
 			component.OutputType = output
+			if output != "oci-image" {
+				component.BuilderType = catalog.BuilderOCIHermetic
+			}
 			base.CatalogSnapshot.Components["helper"] = component
 			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 			if err != nil {
 				t.Fatal(err)
 			}
 			plan, err := Compile(t.Context(), base.Definition, base.Environment, stack, "test")
-			if output == "host-package" {
+			if output == "oci-image" {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -316,8 +331,4 @@ func TestInternalToolPublicationTransportsProducerEvidence(t *testing.T) {
 		node.Inputs = slices.DeleteFunc(node.Inputs, func(id string) bool { return id == tool.ObservationArtifactID })
 	}
 	assertFactoryErrorCode(t, plan.validatePublicationEvidence(), e.CodeProvenanceMissing)
-}
-
-func testInspectionBootstrapPins() (string, string) {
-	return "sha256:" + strings.Repeat("a", 64), pipeline.InspectionBootstrapProgramDigest()
 }

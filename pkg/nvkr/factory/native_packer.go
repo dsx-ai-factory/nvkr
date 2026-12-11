@@ -100,6 +100,7 @@ func PrepareNativePackerBuildWithAccelerator(ctx context.Context, definitionPath
 				return component, false, e.New(e.CodeEngineCapability, "native Packer producer %q requires an explicit ARM64 guest and resource budget", name)
 			}
 			component.ToolchainImage = digest
+			component.ToolchainImages, component.ToolchainFromRun = map[string]string{"arm64": digest}, false
 			component.BuildRequirements = execution.Clone(component.BuildRequirements)
 			component.BuildRequirements.AllowedHostPlatforms = []execution.HostPlatform{execution.HostPlatformDarwinARM64}
 			component.BuildRequirements.Capabilities = []execution.CapabilityRequirement{{Name: execution.CapabilityHVF, Policy: execution.CapabilityRequired}}
@@ -109,6 +110,8 @@ func PrepareNativePackerBuildWithAccelerator(ctx context.Context, definitionPath
 				}
 			}
 			packer := *component.Packer
+			// This unsigned native diagnostic route does not issue guest evidence.
+			packer.GuestSBOMFile, packer.GuestScannerBinding = "", ""
 			packer.Variables = maps.Clone(packer.Variables)
 			for _, key := range slices.Sorted(maps.Keys(variables)) {
 				if _, ok := packer.Variables[key]; !ok {

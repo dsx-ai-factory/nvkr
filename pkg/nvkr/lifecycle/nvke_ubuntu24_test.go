@@ -55,7 +55,7 @@ func TestNVKEUbuntu24NativeDiskSelections(t *testing.T) {
 				if variant.output == "fde" {
 					root = "nvke-node-fde-" + tc.arch
 				}
-				wantComponents := []string{"dsx-imds-node-attestor-agent", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
+				wantComponents := []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
 					root, "nvke-node-sysconfig", tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", tc.installer}
 				if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != len(wantComponents) {
 					t.Fatalf("unexpected native material closure: %s / %v", build.Platform, build.Components)
@@ -138,7 +138,13 @@ func TestNVKEUbuntu24NativeDiskSelections(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						graph, err := buildgraph.CompileForHostPlatforms(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(build.Platform)})
+						runtimes := map[string]ir.ProducedToolchain{}
+						for _, candidate := range selected.Components {
+							if candidate.ToolchainFromRun {
+								runtimes[candidate.Name] = ir.ProducedToolchain{BuildDigest: plan.InternalTools[0].BuildDigest, Component: plan.InternalTools[0].Component}
+							}
+						}
+						graph, err := buildgraph.CompileWithRuntimeTools(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(build.Platform)}, runtimes)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -208,7 +214,7 @@ func nvkeUbuntu24Plans(t *testing.T, definitionPath, arch string) (*factory.Plan
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.LifecycleOutputs) != 1 || len(plan.Builds) != 1 || plan.Qualification != factory.TierStaticUnqualified ||
+	if len(plan.LifecycleOutputs) != 1 || len(plan.Builds) != 2 || len(plan.InternalTools) != 1 || plan.Qualification != factory.TierStaticUnqualified ||
 		plan.Environment.Publication != nil || plan.Environment.Signing != nil {
 		t.Fatal("Ubuntu 24 must select one build-only native disk per workflow without publication or qualification")
 	}
@@ -217,10 +223,11 @@ func nvkeUbuntu24Plans(t *testing.T, definitionPath, arch string) (*factory.Plan
 	prior := authored.Clone()
 	stack := prior.Outputs[0].Catalog
 	if stack == nil || stack.Base != "../../../catalogs/node-images" ||
-		!slices.Equal(stack.Overlays, []string{"../../../catalogs/node-images/variants/native-toolchains.yaml", "../../../catalogs/node-images/variants/ubuntu24.json"}) {
+		!slices.Equal(stack.Overlays, []string{"../../../catalogs/node-images/variants/ubuntu24.json"}) {
 		t.Fatalf("output %s lost its exact ordered catalog stack: %+v", prior.Outputs[0].Name, stack)
 	}
-	stack.Overlays = stack.Overlays[:1]
+	stack.Overlays = nil
+	prior.Outputs[0].RuntimeTools["nvke-agent"] = prior.InternalTools[0].Name
 	baseline, err := Compile(t.Context(), definitionPath, prior, environmentPath, environment, "test (deadbeef)")
 	if err != nil {
 		t.Fatal(err)
@@ -234,6 +241,14 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
+	overlay, err := catalog.LoadOverlayContext(t.Context(), "inputs/catalogs/node-images/variants/ubuntu24.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedAgent := overlay.Components["nvke-agent"].Component
+	if pinnedAgent == nil {
+		t.Fatal("Ubuntu 24 overlay must select the Bookworm agent")
+	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			hosted, err := CompileFiles(t.Context(), "inputs/definitions/diagnostics/ubuntu24/definition-github-image-"+arch+".yaml",
@@ -247,14 +262,21 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.Builds) != 1 || len(plan.LifecycleOutputs) != 1 || plan.Qualification != factory.TierStaticUnqualified {
+			if len(plan.Builds) != 2 || len(plan.InternalTools) != 1 || len(plan.LifecycleOutputs) != 1 || plan.Qualification != factory.TierStaticUnqualified {
 				t.Fatal("local Ubuntu 24 selection must contain one unqualified disk")
 			}
 			build := nvkeUbuntu24Build(t, plan, "nvke-node-image-ubuntu24-"+arch)
+			want := pinnedAgent.ToolchainImages[arch]
+			if !strings.HasPrefix(want, "docker.io/library/golang:") || !strings.Contains(want, "-bookworm@sha256:") {
+				t.Fatalf("Ubuntu 24 pinned agent toolchain for %s must be Bookworm: %q", arch, want)
+			}
+			if got := build.CatalogSnapshot.Components["nvke-agent"].ToolchainImages[arch]; got != want {
+				t.Fatalf("Ubuntu 24 agent toolchain for %s = %q, want %q", arch, got, want)
+			}
 			if build.BuildDigest != nvkeUbuntu24Build(t, hosted, build.Name).BuildDigest {
 				t.Fatal("local and hosted Ubuntu 24 selections must retain identical logical Build inputs")
 			}
-			if build.Platform != "linux/"+arch || len(build.Components) != 14 || !slices.Contains(build.Components, "dsx-imds-node-attestor-agent") {
+			if build.Platform != "linux/"+arch || len(build.Components) != 15 || !slices.Contains(build.Components, "dsx-imds-node-attestor-agent") || !slices.Contains(build.Components, "guest-syft") {
 				t.Fatalf("local native closure = %s / %v", build.Platform, build.Components)
 			}
 			for _, node := range build.Graph.Nodes {

@@ -1,15 +1,28 @@
 {
   "apiVersion": "nvkr.dev/definition/v5",
+  "kind": "Definition",
+  "metadata": {
+    "name": "nvke-local-dev-arm64-os-kvm",
+    "description": "Local ARM64 non-FDE disk and its exact material closure using required KVM; no publication or signing."
+  },
   "catalog": {
     "base": "../../../catalogs/nvke"
   },
-  "kind": "Definition",
-  "metadata": {
-    "description": "Local ARM64 non-FDE disk and its exact material closure using required KVM; no publication or signing.",
-    "name": "nvke-local-dev-arm64-os-kvm"
-  },
   "outputs": [
     {
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-image-arm64-runtime",
+        "nvke-cni-calico": "nvke-node-image-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-image-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-arm64-runtime",
+        "nvke-node-image": "nvke-node-image-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-image-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-image-arm64-runtime"
+      },
+      "name": "nvke-node-image-arm64",
+      "platform": "linux/arm64",
       "catalog": {
         "base": "../../../catalogs/node-images",
         "overlays": [
@@ -33,9 +46,22 @@
         "ovn-kubernetes-chart",
         "ubuntu-installer-iso"
       ],
-      "format": "disk-image",
-      "name": "nvke-node-image-arm64",
-      "platform": "linux/arm64"
+      "format": "disk-image"
+    }
+  ],
+  "internalTools": [
+    {
+      "name": "nvke-node-image-arm64-runtime",
+      "platform": "linux/arm64",
+      "catalog": {
+        "base": "../../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "result": "nvkr-packer-runtime",
+      "format": "oci",
+      "sbomTool": "syft-arm64"
     }
   ]
 }
