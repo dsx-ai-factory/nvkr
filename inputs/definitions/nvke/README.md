@@ -40,9 +40,12 @@ No member carries NKTP. NVKE `v0.24.1` installs the NKTP `0.2.0` chart from NGC'
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
 the chart's version and archive digest.
 
-Core selects the `provisioned-provider-chart` Helm OCI artifact and the `cluster-api-provider-provisioned`
-image index. The [planned provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624)
-can use their digests from the same Release.
+The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
+The pinned chart is version `0.1.0` with the NVKE source commit as its appVersion (`b3a5d172`).
+NVKR writes the same Run's AMD64/ARM64 provider image index digest to `manager.image.digest`.
+In pinned releases the image is built from NVKE `v0.24.1` while the chart uses the newer packaging commit.
+Set `manager.image.repository` to the provider image repository from the Release description when installing.
+The [provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624) tracks this consumption path.
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
 owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
@@ -63,7 +66,7 @@ namespace. Replacing a path segment in an old digest-pinned reference does not m
 
 All three producers are manually dispatched. The separate [AMD64 nightly E2E](../../../docs/nvke-nightly.md)
 is scheduled and builds/tests locally. Floating-source NVKE nightly freezes its declared upstream main refs
-once per Run; it does not replace pinned production. Development retains isolated credentials and admitted
+once per Run. Builds fetch these sources independently so that pins converging at dispatch time do not change the reviewed workflow dependencies. Development retains isolated credentials and admitted
 branches. Production and nightly signing identities name their exact new workflows on main; consumers must
 explicitly select the corresponding trusted identity. Existing historical roots retain their original signer.
 
@@ -142,7 +145,7 @@ selects their outputs.
 | NICo charts (core family) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
 | NICo images (core family) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
 | Controller profiles (core family only) | `../../catalogs/nvke` | `controller-profiles`, the same `nvke-nico-reference-profiles` build as `nico-reference-profiles-fixture`, which the core family therefore omits: the two NICO test config profiles and their runbooks, not fleet configuration. NVKE's `--release` deploy path requires this artifact name for the controller item, so the Release must carry it even when a site sets `images.profiles` to override the image. The composite selects this name through the core member |
-| Provisioned infrastructure provider | `../../catalogs/nvke` | `provisioned-provider-chart` and the source-built AMD64/ARM64 `cluster-api-provider-provisioned` index. The packaging runtime stays internal to the Run |
+| Provisioned infrastructure provider | `../../catalogs/nvke` | Image-bound `provisioned-provider-chart` and the source-built AMD64/ARM64 `cluster-api-provider-provisioned` index. The packaging runtime stays internal to the Run |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
 | Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
 
@@ -173,7 +176,6 @@ This includes init containers, install/upgrade Jobs and cert-manager's dynamical
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
 `spire-test-toolkit-image`, bringing the selected set to 20 images.
 
-The provisioned seed bundle still needs to select the catalog's provider chart.
 The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
 NVKE chart choice. No replacement chart source or configuration profile is authored here.
 

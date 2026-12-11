@@ -1,6 +1,6 @@
 # Provisioned-provider chart diagnostic
 
-From the repository root, build the CLI and compile the chart selection for either supported architecture:
+From the repository root, build the CLI and compile the chart and its image binding for either supported architecture:
 
 ```sh
 make build
@@ -8,7 +8,7 @@ python3 testdata/provisioned-provider-chart/check.py amd64 --dry-run
 python3 testdata/provisioned-provider-chart/check.py arm64 --dry-run
 ```
 
-The diagnostic requires Python 3 and PyYAML. To build the chart, run the command for
+The diagnostic requires Python 3 and PyYAML. To build the image and its bound chart, run the command for
 your native Linux architecture without `--dry-run`, using Docker with the containerd
 image store. The script selects the corresponding local Environment and uses the
 [Definition](definition.yaml) to run the packaging target at the commit locked by
