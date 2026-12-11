@@ -896,3 +896,134 @@ func TestReleaseOutput(t *testing.T) {
 		})
 	}
 }
+
+// A test origin repository is where a plan keeps the source of its tests, so a
+// value that can carry a credential into the plan is refused whether or not it
+// parses, while a local path and the conventional scp-style address stay valid.
+func TestRepoCredentialProblem(t *testing.T) {
+	tests := []struct {
+		repo string
+		want string
+	}{
+		{"https://example.test/org/nvke.git", ""},
+		{"HTTPS://Example.test/org/nvke/", ""},
+		{"file:///tmp/local/repo", ""},
+		{"/tmp/local/repo", ""},
+		{"/tmp/dir@version/repo", ""},
+		{"./relative/repo", ""},
+		{"git@example.test:org/nvke.git", ""},
+		{"example.test:org/nvke.git", ""},
+		{"example.test:repo@v1", ""},
+		{"git@example.test:repo@v1.git", ""},
+		{"tmp@v1/repo", ""},
+		{"dir@v1/sub:dir", ""},
+		{"///tmp/local/repo", ""},
+		{"///tmp/repo?version", ""},
+		{"/tmp/repo?version", ""},
+		{"///tmp/dir@version/repo", ""},
+		{"https://:443/org/nvke.git", "host"},
+		{"http://:8080/org/nvke.git", "host"},
+		{"//", "host"},
+		{"//:443/org/nvke.git", "host"},
+		{"file:///tmp/repo?token=synthetic", "query"},
+		{"http:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"https:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"HTTPS:///user:synthetic@example.test/org/nvke.git", "host"},
+		{"ssh:///git@example.test/org/nvke.git", "host"},
+		{"https://user@example.test/org/nvke.git", "userinfo"},
+		{"https://user:synthetic@example.test/org/nvke.git", "userinfo"},
+		{"https://example.test/org/nvke.git?token=synthetic", "query"},
+		{"https://example.test/org/nvke.git?", "query"},
+		{"https://example.test/org/nvke.git#synthetic", "fragment"},
+		{"https://example.test/org/nvke.git#", "fragment"},
+		{"https://user:pa/ss@example.test/org/nvke.git", "parses"},
+		{"https://example.test:bad/org/nvke.git", "parses"},
+		{"//user:synthetic@example.test/org/nvke.git", "userinfo"},
+		{"//example.test/org/nvke.git?token=synthetic", "query"},
+		{"https::https://user:synthetic@example.test/org/nvke.git", "remote-helper"},
+		{"git::https://example.test/org/nvke.git", "remote-helper"},
+		{"helper::repo?token=synthetic", "remote-helper"},
+		{"helper::repo", "remote-helper"},
+		{"1helper::opaque-secret", "remote-helper"},
+		{"0::opaque-secret", "remote-helper"},
+		{"x:y://user:synthetic@example.test/org/nvke.git", "hierarchical"},
+		{"example.test:a@b:c", "scp-style"},
+		{"example.test:org/nvke.git?token=synthetic", "scp-style"},
+		{"git@example.test:org/nvke.git#synthetic", "scp-style"},
+		{"synthetic@example.test:org/nvke.git", "scp-style"},
+		{"user:synthetic@example.test:org/nvke.git", "scp-style"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.repo, func(t *testing.T) {
+			got := repoCredentialProblem(tc.repo)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("repoCredentialProblem(%q) = %q, want it accepted", tc.repo, got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("repoCredentialProblem(%q) = %q, want it to say %q", tc.repo, got, tc.want)
+			}
+			if strings.Contains(got, "synthetic") {
+				t.Fatalf("reason %q repeats the value", got)
+			}
+		})
+	}
+}
+
+// Encode is where a plan is serialized, so a test origin repository that can
+// carry a credential stops there with a coded error that does not repeat it, and
+// the values that stay valid still encode.
+func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
+	embedded, err := NewPlannerPlan("p", map[string]string{"k": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func(repo string) Plan {
+		target := runnable("p", "e2e/a")
+		target.Inputs.TestOrigin = &TestOrigin{Repo: repo, Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
+		return Plan{
+			SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
+			Release:      ReleaseRef{Reference: reference},
+			Targets:      []Target{target},
+			PlannerPlans: []PlannerPlan{embedded},
+		}
+	}
+	for _, repo := range []string{
+		"https://user:synthetic@example.test/nvke.git",
+		"https://example.test/nvke.git?token=synthetic",
+		"https://example.test/nvke.git#synthetic",
+		"https://user:pa/ss@example.test/nvke.git",
+		"http:///user:synthetic@example.test/nvke.git",
+		"https:///user:synthetic@example.test/nvke.git",
+		"https://:443/nvke.git",
+		"//:443/nvke.git",
+		"//user:synthetic@example.test/nvke.git",
+		"https::https://user:synthetic@example.test/nvke.git",
+		"helper::repo?token=synthetic",
+		"1helper::opaque-synthetic",
+		"example.test:org/nvke.git?token=synthetic",
+		"synthetic@example.test:org/nvke.git",
+	} {
+		t.Run(repo, func(t *testing.T) {
+			raw, err := plan(repo).Encode()
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("Encode = %v, want code %s", err, e.CodeUsage)
+			}
+			if raw != nil {
+				t.Fatalf("Encode returned %d bytes with its error", len(raw))
+			}
+			if strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "pa/ss") {
+				t.Fatalf("err = %v, which repeats a credential-shaped value", err)
+			}
+		})
+	}
+	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "git@example.test:repo@v1.git", "example.test:org/nvke.git", "example.test:repo@v1", "///tmp/local/repo", "///tmp/repo?version", "/tmp/repo?version", "/tmp/local/repo", "tmp@v1/repo"} {
+		t.Run("valid "+repo, func(t *testing.T) {
+			if _, err := plan(repo).Encode(); err != nil {
+				t.Fatalf("Encode(%q) = %v, want a plan", repo, err)
+			}
+		})
+	}
+}

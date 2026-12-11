@@ -2,10 +2,11 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-local-amd64-kvm",
-  "requiresCatalogDigest": "sha256:96fdd6108601c7ed96fe660537b9ca8b164a8504190e47fa4461914ece5be18e",
+  "requiresCatalogDigest": "sha256:5da84ca7c0e22147cfef5909457340881e4b381bf0b4f70672a768fb1145bbff",
   "components": {
     "nvke-node-image-amd64": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64"
         ],
@@ -33,10 +34,6 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",
@@ -82,22 +79,5 @@
         "sourceDateEpoch": 1793236039
       }
     }
-  },
-  "toolchainSubstitutions": [
-    {
-      "arch": "amd64",
-      "from": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-      "to": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-      "components": [
-        "nvke-agent",
-        "nvke-cni-calico",
-        "nvke-doca-ovs",
-        "nvke-image-inputs",
-        "nvke-kubeadm-distro",
-        "nvke-node-image-amd64",
-        "nvke-patched-installer-iso-amd64",
-        "nvke-spire-agent"
-      ]
-    }
-  ]
+  }
 }

@@ -409,10 +409,9 @@ func requireDiskEvidence(policy VerificationPolicy, artifacts []delivery.Output)
 			return e.New(e.CodeVerifyFailed, "disk artifact %q has no evidence binding", artifact.Name)
 		}
 		switch artifact.Disk.EvidenceMode {
-		case "": // Strict inspected evidence is stronger than either policy floor.
-		case sbom.DiskInstalledPackages:
-			if minimum == DiskEvidenceStrict {
-				return e.New(e.CodeGateUnmet, "disk artifact %q has package-only evidence, below consumer minimum %q", artifact.Name, minimum)
+		case sbom.DiskGuestInventory:
+			if minimum != DiskEvidenceBuildProvenance && minimum != DiskEvidenceGuestInventory {
+				return e.New(e.CodeGateUnmet, "disk artifact %q has guest-reported evidence, below consumer minimum %q", artifact.Name, minimum)
 			}
 		case string(DiskEvidenceBuildProvenance):
 			if minimum != DiskEvidenceBuildProvenance {

@@ -30,6 +30,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and run the native Ubuntu ARM64 or Mac demo | [Shared build-and-demo guide and validation limits](local-nvke-demo.md) |
 | Understand native Linux/Mac execution with one QEMU site and two tenant guests | [Shared native topology and validation scope](local-nvke-demo.md#native-linux-and-mac-path) |
 | Inspect my first Plan | [Plan and graph inspection](plan-and-graph-inspection.md) |
+| Inspect cluster facts and optionally compare them with a Release | [Run the observation command](cluster-observation-and-artifact-attribution.md#run-the-operator-command) |
 | Trace workflow jobs to frozen scripts or understand the adapter boundary | [Generated Plan tree](generated-plan-tree.md) |
 | Browse public command results | [Command result browser](lifecycle.md#browse-public-command-results) |
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
@@ -72,13 +73,12 @@ records source availability and remaining gaps.
 | Review object-store dependency admission | [Dated dependency evidence](evidence/2026-11-04-object-store-dependency-admission.md) |
 | Coordinated upstream versions and exact locks | [Generic pin-set example](generic-pin-set-example.md), [NVKE acquired charts](nvke-pin-set-usage.md) |
 | Reviewable updates and matching regeneration (the installed `catalog-refresh.yaml` is generated, never hand-edited) | [Catalog maintenance](catalog-maintenance.md) |
-| Refresh native pipeline Packer and inspector images, review exceptions, or roll back pins | [Toolchain maintenance](toolchain-maintenance.md) |
 | Chart slots, image outputs, and registry-independent bytes | [Declarative Helm bindings](declarative-helm-bindings.md) |
 | Software inventories and their exact subjects/stages | [Dependency SBOMs](dependency-sboms.md) |
 | Discover, select and run CLI validators against a Run | [CLI artifact testing](artifact-testing.md#run-locally) |
 | External test output descriptions and configured diagnostic checks | [External test output contract](external-test-output-contract.md) |
 | Bounded guest capture format and acquisition ownership | [OS acquisition contract](nvke-os-acquisition-contract.md) |
-| Optional live-owner disk inspection and material observations | [OS live inspection](nvke-os-live-inspection.md) |
+| Live producer ownership, guest inventory and material observations | [OS evidence handoff](nvke-os-live-inspection.md) |
 
 ### Local ARM64 diagnostics
 
@@ -131,8 +131,8 @@ rehearsal and Tekton index execution remain deferred; hosted acceptance is unexe
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
 and optionally comparing them with selected NVKR artifacts. The design names AICR Go APIs, reuse of NVKR's
-existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
-test, signing or qualification capability.
+existing OCI identity rules, access boundaries and missing measurements. The `nvkr observe` command is
+implemented and contract-tested with no real-cluster acceptance. It adds no test, signing or qualification capability.
 
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.

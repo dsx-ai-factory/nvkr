@@ -159,11 +159,6 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		copyRun.Observed = append(copyRun.Observed, cloneArtifact(artifact))
 	}
 	sort.Slice(copyRun.Observed, func(i, j int) bool { return copyRun.Observed[i].Name < copyRun.Observed[j].Name })
-	if len(run.diskInventories) != 0 {
-		if err := validateInstalledInventorySubjects(&copyRun); err != nil {
-			return nil, err
-		}
-	}
 	if len(seen) == len(required) {
 		copyRun.Status = RunComplete
 	} else {
@@ -258,7 +253,6 @@ func failedRun(run *Run, cause error) *Run {
 	copyRun.Composition = run.Composition.Clone()
 	copyRun.Observed = nil
 	copyRun.BootInventories = nil
-	copyRun.diskInventories = nil
 	copyRun.Status = RunFailed
 	code := e.CodeInternal
 	var coded *e.Error

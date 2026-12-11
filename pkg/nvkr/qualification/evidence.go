@@ -168,7 +168,7 @@ func (evidence Evidence) validate() error {
 		}
 		if output.Kind == lifecycle.OutputDiskImage {
 			switch output.DiskEvidence {
-			case lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionPackages, lifecycle.DiskEvidenceDescriptionStrict:
+			case lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionGuestInventory:
 			default:
 				return e.New(e.CodeVerifyFailed, "qualification has an unknown disk evidence description")
 			}

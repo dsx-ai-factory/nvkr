@@ -10,7 +10,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 // CompleteHostedDiskPublication constructs the planned disk wrapper and every
@@ -18,13 +17,13 @@ import (
 // owner. It performs no signing or network publication, and its node outcomes
 // remain descriptions until authenticated by the existing hosted finalizer.
 func CompleteHostedDiskPublication(ctx context.Context, plan *Plan, expected LifecycleOutputPlan,
-	owner *LocalRunResult, runtime *sbom.DiskInspectionRuntime,
+	owner *LocalRunResult,
 ) error {
 	if ctx == nil {
 		return e.New(e.CodeUsage, "hosted disk completion requires a context")
 	}
-	if plan == nil || owner == nil || (runtime == nil && !diskBuildProvenance(plan, expected.Name)) {
-		return e.New(e.CodeProvenanceMissing, "hosted disk completion requires its original Plan, live owner and admitted inspector")
+	if plan == nil || owner == nil || !diskProducerEvidence(plan, expected.Name) {
+		return e.New(e.CodeProvenanceMissing, "hosted disk completion requires its original Plan, live owner and producer evidence mode")
 	}
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "hosted disk completion canceled")
@@ -37,7 +36,7 @@ func CompleteHostedDiskPublication(ctx context.Context, plan *Plan, expected Lif
 	}
 	nodes, artifacts := planIndex(plan)
 	output := artifacts["package/"+expected.Name]
-	if _, _, err := reconciledDiskPackageBinding(plan, expected, output); err != nil {
+	if _, err := reconciledDiskPackageBinding(plan, expected, output); err != nil {
 		return err
 	}
 	evidence := artifacts["sbom/"+expected.Name]
@@ -69,22 +68,8 @@ func CompleteHostedDiskPublication(ctx context.Context, plan *Plan, expected Lif
 	if err := writeFactoryFile(ctx, record.Path, raw, 0o644); err != nil {
 		return err
 	}
-	if diskBuildProvenance(plan, expected.Name) {
-		if err := owner.packageDiskBuildProvenance(ctx, plan, expected, output); err != nil {
-			return err
-		}
-	} else {
-		inspect := owner.ReconcileDiskEvidence
-		if plan.Environment.DiskEvidenceFor(expected.Name) == sbom.DiskInstalledPackages {
-			inspect = owner.InspectDiskPackageEvidence
-		}
-		receipt, err := inspect(ctx, plan, expected, runtime)
-		if err != nil {
-			return err
-		}
-		if _, _, err := owner.PackageReconciledDisk(ctx, plan, expected, runtime, receipt, output); err != nil {
-			return err
-		}
+	if err := owner.packageDiskBuildProvenance(ctx, plan, expected, output); err != nil {
+		return err
 	}
 	// The package/evidence no-replace commit succeeded. Commit wins over
 	// subsequent cancellation; Close waits for this reservation to finish.
