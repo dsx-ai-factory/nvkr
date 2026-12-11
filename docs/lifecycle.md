@@ -328,9 +328,9 @@ membership, status, lane, code, exit status and record/cleanup availability.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
-A failed Run retains the selection only when the failure is recorded after NVKR reads it from the completed
-native execution. A failed selected operation, a Packer diagnostic close failure and a failed Run that cannot
-be recorded omit it.
+A failed Run retains the selection only when NVKR reads the selection from the completed native execution
+and successfully records the failed Run. The JSON result omits the selection when a selected operation fails
+or the failed Run cannot be recorded.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
 receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.
