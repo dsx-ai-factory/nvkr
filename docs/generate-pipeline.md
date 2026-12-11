@@ -545,7 +545,7 @@ external directory to retain public reports; keys and kubeconfig stay in disposa
 
 ## Native GitLab execution
 
-The GitLab extension is proposed for maintainer review; it does not inherit acceptance from the existing ADR headers.
+njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09. ADR-20's unsigned GitLab publication extension remains proposed.
 Select `--engine gitlab` with the intended Definition and an Environment that explicitly declares `gitlab`.
 Repeat generation with the same inputs, generator identity and `--check` to check the complete bundle.
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
@@ -588,7 +588,7 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
-The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+The `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
 sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
 of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
 QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
@@ -605,7 +605,7 @@ kernel through the host daemon socket. Whenever the selected execution binding e
 job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
-non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+non-character, unreadable or unwritable device; the route reuses the existing same-kernel guard, which fails
 closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
 path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
 mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
@@ -617,7 +617,7 @@ that the job cannot observe, so it is an operator prerequisite, like the tags. T
 isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
 `engine-capability` and no partial output.
 
-The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+The following refusals describe the accepted contract and are not external evidence. They produce no partial
 output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
@@ -640,7 +640,7 @@ Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that 
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 
-In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+The disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
 same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
 `access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
 the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
@@ -655,8 +655,14 @@ integrity only.
 
 This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
 byte-for-byte.
-The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
-evidence is required before any claim that this route works on GitLab.
+The disk route is implemented, with synthetic tests for generation, admission and the workspace probe. Real GitLab
+KVM runner evidence is required before any claim that this route works on GitLab. That evidence must include an
+end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
+producer-result carrier. The evidence case selects a KVM-enabled execution binding, because a `preferred` build can
+select a class without KVM, build under emulation and still finalize successfully. Record the original disk job, the
+successful finalizer and the matching disk output. The finalizer and its artifact upload also run on failure, so an
+uploaded Run record alone does not establish a successful handoff. A successful build alone does not exercise the
+finalizer's provider authentication and restoration.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
@@ -664,7 +670,7 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+`.gitlab/nvkr-run/manifest.json`. Keep the root CI file operator-owned. Select
 its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
 and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
@@ -755,7 +761,7 @@ record proves neither success nor absence of remote effects. The recorded comple
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
 
-The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+The source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
 and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, while producer identities and Build Digests remain unchanged.
@@ -772,7 +778,7 @@ variables/services, storage extensions, object-store copying and user-selected i
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
 
-Disk outputs are limited to the proposed route described above.
+Disk outputs are limited to the route described above.
 
 ## Diagnostic projection pilot
 
