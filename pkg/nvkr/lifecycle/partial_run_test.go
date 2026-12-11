@@ -109,11 +109,11 @@ func TestExecuteNativePartialRecord(t *testing.T) {
 		damagePayload bool
 		rejectOutputs bool
 	}{
-		{"all expected outputs observed", []string{fixture.slot.Name}, true, false, false},
-		{"no completed output closure", nil, true, false, false},
-		{"non-factory result refused", nil, false, false, false},
-		{"observation failure preserves selection", []string{fixture.slot.Name}, true, true, false},
-		{"completed output failure preserves selection", nil, true, false, true},
+		{name: "all expected outputs observed", completed: []string{fixture.slot.Name}, original: true},
+		{name: "no completed output closure", original: true},
+		{name: "non-factory result refused"},
+		{name: "observation failure preserves selection", completed: []string{fixture.slot.Name}, original: true, damagePayload: true},
+		{name: "completed output failure preserves selection", original: true, rejectOutputs: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
