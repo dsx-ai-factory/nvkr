@@ -40,8 +40,11 @@ Selecting an unavailable transport fails before work; a supported sibling cannot
 substitute for it. An explicit OCI representation selects construction before packaging and signing;
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
-public-visibility opt-in changes Environment and Plan identity. Package Actions roles and inheritance
-remain operator responsibilities, separate from authenticated package identity, linkage and visibility.
+public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
+may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
+and exact repository linkage before payload access, retaining the publishing repository's initial ID
+through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
+workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
 an independent reader; publication namespaces grant no pull access. Unclassified GitHub execution images
 fail admission. Exact source/location bindings preserve logical Build identity; measured local images and
@@ -121,7 +124,6 @@ Use qualified names when a word has several meanings. The table lists common use
 |---|---|---|
 | Profile | Builder profile | A deferred signed description of the builder and its execution constraints. |
 | Profile | Validation profile | Legacy `test --validation-config` diagnostic configuration; it does not select release acceptance policy. |
-| Profile | Local-plan profile | Provisional `validators run --profile` configuration for diagnostics against a local Plan. |
 | Profile | Local publication profile | Environment settings for the bounded local publication contract. |
 | Catalog | Component catalog | Pinned producer declarations selected by a Definition. |
 | Catalog | Validator catalog | Suite registrations selected for diagnostic execution. |
@@ -206,6 +208,8 @@ packages in the same Run. Its logical identity binds the schema, publication pre
 exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
 Ordinary composite-owned outputs select the root and its complete material closure. The standalone
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Its JSON manifest binds the preserved file digest for metadata inspection; payload inspection recomputes
+that digest from the exact archive. The archive does not enter public metadata carriers.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
 [ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also defines implemented catalog-file capture and nested
 material staging for consuming tools.
@@ -230,7 +234,7 @@ A named output containing exactly one disk-producing catalog root plus every exp
 that root's material closure. The disk format and encryption metadata describe the delivered bytes independently
 of the builder that produces them.
 An explicitly public bootstrap FDE disk can be retained diagnostically or published with build-provenance
-evidence. Neither grants inspected-content, reproduction or deployed confidentiality claims.
+or guest-inventory evidence. Neither grants independent final-filesystem inspection, reproduction or deployed confidentiality claims.
 TPM keyslot enrollment does not rotate the volume key shared by clones of that disk.
 _Avoid_: Container image, builder type, running node
 
@@ -365,12 +369,19 @@ and an identical YAML anchor may gain an earlier owner without changing expanded
 generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
-Payload carriers use an unlinked private/internal GHCR package with separate storage credentials.
+Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
+The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
+carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
+It grants job-level package permissions
+to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
+and integrity checks, and has no hosted support claim pending proof.
 Actions stores their JSON locators and separately validated metadata records with exact schemas and file
 inventories. Metadata delivery uses workflow identity, preserves exact bytes and grants no release authority.
 Unknown/mixed contents remain private; control layouts cannot carry output payload blobs.
 Carrier and GHCR publication admission use the automatic repository token for source metadata separately
-from package credentials; that token is not added to producer execution.
+from package operations. The dedicated profile uses independent package credentials; the opted-in
+carrier uses the same job token for both. Neither admission path adds a token to producer execution.
 Native build-only disk bundles can retain raw outputs and a static-unqualified Run without producing a Release.
 Development and production use separate fixed bundle layouts selected by their Environment, with the same
 compiler and independent ownership manifests. A development bundle is not a release authorization.
@@ -383,8 +394,6 @@ acceptance. Scheduling and source-role alignment are operational policy, not add
 An explicit catalog family coordinates named source roles, producer copies and generated consumers within
 that policy. Equal repository URLs or commits do not enroll other cohorts; preparation and rollback do not
 confer execution or release authority.
-Native toolchain maintenance additionally binds candidate-only exceptions to exact image subjects;
-independent-reader/native verification precedes the review-only pin and generated-bundle change.
 _Avoid_: Release, qualified reproduction, automatic promotion
 
 **Runnable OCI image index**:
@@ -405,7 +414,13 @@ An Artifact format for an executable output that declares a `platforms` set: a s
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-not implemented.
+its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
+integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
+one executable also names its layer path; a multi-executable child names none. The signed file record lists
+every file. The deferred publication contract binds each child's sorted selected executable names separately
+in signed output metadata. Consumers must use that authenticated selection as their expected description;
+they cannot infer it from file modes or the OCI bytes.
+Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
 **Debian package**:
@@ -472,8 +487,7 @@ A directory of validator registrations, organized as `{repository}/{suite-group}
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
 origin, execution image and requirements. [ADR-24](docs/adr/0024-imported-validator-catalog.md) selects
 suites by ID or parent path and binds them to outputs of a completed Run; `validators run` executes them.
-`validators run --profile` still uses the provisional indexed catalog and local-plan profiles until it is retired. Existing legacy validation routes retain
-their separate admission and capture contracts.
+Existing legacy validation routes retain their separate admission and capture contracts.
 _Avoid_: Producer catalog, upstream test implementation, executable plugin, qualification policy
 
 **TestEnvironment**:
@@ -482,18 +496,38 @@ network available to one validation invocation; the built-in `local` environment
 from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-imported-validator-catalog.md#5-admit-one-testenvironment-per-invocation)).
 _Avoid_: Environment, runner, provider credentials
 
+**Suite parameter**:
+Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
+default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
+the value; the suite owns its meaning. Never a credential
+([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
+_Avoid_: Capability, property, environment variable
+
 **Cluster observation**:
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
 baseline or test run. Lane none: unsigned and descriptive. Defined in
-[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md); the standalone route is not implemented.
+[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The snapshot reader, bounded live
+read client and `nvkr observe` operator command are implemented and contract-tested. The comparison and
+command extension was accepted by njhensley (2026-12-09); no real-cluster acceptance is recorded.
+Local inputs and the destination are admitted before Release authentication. The live target is retained
+through collection. Client-go is allowed in the release CLI, with oauth2 only through client-go;
+the cloud SDK stays excluded.
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
-A descriptive comparison of a cluster observation with selected NVKR outputs and their evidence, under
-an explicit scope and comparison profile, distinct from the public Verification Policy. Reports produced/acquired
-identity, installation attribution and measured contents separately. Missing baselines or unsupported joins remain unverified; observations can
-still be useful without a comparison. Defined in ADR-29; no qualification, signing or release authority.
+An implemented library comparison of a cluster observation with selected NVKR outputs
+from a lifecycle-authenticated Release baseline. Requirements and scope are frozen before collection under
+a comparison profile distinct from the public Verification Policy. It reports produced/acquired identity,
+installation attribution and measured contents separately, with coverage for each requirement. Unsupported
+joins remain unverified; observations can still be useful without a comparison. Defined in ADR-29; no
+qualification, signing or release authority.
+Imported snapshots without recorded capture scope cannot establish required coverage or absence.
+Only collector-issued in-process provenance can establish target or overall matches; exported metadata
+and serialized projections cannot restore it. Imports retain per-requirement diagnostics and confirmed
+artifact mismatches. Placement counts use distinct Pod UIDs, not container rows. A complete live capture
+with only non-applicable outputs and no expected UID reports explicitly non-applicable overall.
+The comparison library is implemented; the extension was accepted by njhensley (2026-12-09).
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:
@@ -538,17 +572,14 @@ pipeline-attested lane. Exact delivery identity, material equality, SBOM agreeme
 not substitute for an independent exact-byte reproduction of the aggregate claim subject.
 _Avoid_: Transitive reproduction, majority evidence, semantic reproduction
 
-**Disk inspection scope**:
-The signed statement of whether the exact disk's installed contents were inspected. Producer-provenance
-documents report `nvkr:diskInspection: not-performed`; this supplies no installed inventory.
-The implemented `installed-packages-v1` mode binds observed Debian names, versions,
-architectures, vendor and purls to the exact final disk. Maintained NVKE Environments
-retain producer-only evidence until refreshed AMD64/ARM64 appliances preserve vendor
-and their measured pins are recorded. Activation selects package mode for plain disks
-with explicit producer-only FDE overrides. The consumer `packages` floor admits
-package or strict evidence and rejects producer-only members; a mixed FDE Release
-does not meet it. Strict inspection and material reconciliation remain separate
-hardening; package evidence asserts neither file integrity nor material correspondence.
+**Disk evidence scope**:
+The signed statement of how evidence was collected for the exact disk. The fallback
+`build-provenance-v1` reports `nvkr:diskInspection: not-performed` and supplies no installed inventory.
+Maintained NVKE Environments select `guest-inventory-v1`: pinned offline Syft scans the running
+plain or FDE guest before shutdown, and the original producer binds that report to the final QCOW2.
+The consumer `guest-inventory-v1` minimum requires this evidence for every selected disk and rejects
+producer-only members. The strict and installed-package out-of-band modes are retired.
+Guest inventory asserts neither final-filesystem equality nor material/file correspondence.
 Embedded-component declarations are optional: omission is not applicable, while any authored declaration must
 match its referenced pinned upstream metadata. That comparison does not establish effective customized or
 installed composition; exact source, patch, configuration and material bindings remain required.
@@ -651,15 +682,30 @@ nor refuses a public lane. It will adopt the lane vocabulary when the root next 
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
-**ReleaseExport** (custom-formatted release metadata output, proposed):
+**ReleaseExport** (custom-formatted release metadata output; decision proposed, implementation contract-tested):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
-consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
+consumer defines and filled with facts from one verified Release. Offline previews instead read an unverified
+Release description and produce unverified output. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
-are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
+default to registry push by digest only on the supported GitHub keyless production route, to GHCR or
+registry.gitlab.com. Other routes default off and refuse an explicit enabled push before fetching export
+files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. The spec and schema are declared in the catalog registry and pinned with their source. Proposed in
-[ADR-33](docs/adr/0033-release-export.md).
+object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
+Plan. Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
+canonical statements, hosted signing and push jobs, and local/OCI signature verification with bounded
+referrer discovery are implemented and contract-tested. Only the platform-token profile has a separate push
+job. Its push-only retry uses the successful signer's exact artifact ID and retains its signing attempt.
+Scoped production and anonymous profiles push in the signing job, so retrying that job after a push failure signs again.
+Development and build-only GitHub Plans capture exports without signing or
+push jobs; generation reports that limit. Hosted signing requires the admitted production keyless route
+and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
+profiles. Hosted keyless signing and push have no recorded external acceptance Run.
+NVKE's InstallManifest contract is proposed in [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4),
+not yet in NVKE. Its `install-seed` and `install-site` bundles are not NVKR Release outputs today, so a real
+maintained NVKE Release cannot fill the file. Schema conformance tests use synthetic Release facts.
+[ADR-33](docs/adr/0033-release-export.md) owns the decision, syntax, limits and evidence.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
@@ -706,8 +752,10 @@ A pinned catalog producer's result required for execution within one Run but exc
 Release membership. ADR-19 requires its complete Plan dependency graph, authenticated producer bytes,
 consumer-bound evidence and successful completion. Build-time tools are logical consumer inputs;
 observation-only tools retain separate observation identity. This is an internal role, not a seventh
-public object or a separate preparation/publication lifecycle. The native hosted disk inspector uses
-this mechanism within one original execution owner; other consumers and cross-job use remain deferred.
+public object or a separate preparation/publication lifecycle. Native disk jobs build their Packer runtime
+through rootless BuildKit, load the exact result into the job daemon and consume it within the original
+owner. Standalone Debian scanning can select an in-Run runtime through its bounded package profile.
+Cross-job restoration of a live runtime capability remains unavailable.
 _Avoid_: Optional helper, delivered output, path as proof, publication exception
 
 **Component catalog overlay**:

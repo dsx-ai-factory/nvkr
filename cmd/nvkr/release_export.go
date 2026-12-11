@@ -32,7 +32,9 @@ func releaseExportCmdWithOperation(export releaseExportOperation) *cli.Command {
 
 func releaseExportCmdWithPreviews(export releaseExportOperation, live func(context.Context, lifecycle.ExportPreviewOptions) ([]byte, error), offline func(context.Context, string, string, string) ([]byte, error)) *cli.Command {
 	return &cli.Command{
-		Name: "export", Usage: "export a versioned release description (metadata only; all outputs by default)",
+		HideHelpCommand: true,
+		Name:            "export", Usage: "export a versioned release description (metadata only; all outputs by default)",
+		Subcommands: []*cli.Command{releaseExportVerifyCmd()},
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "format", Value: "json", Usage: "description encoding: json or aicr-inventory"},
 			&cli.StringSliceFlag{Name: "output", Usage: "include only this exact output in aicr-inventory (repeatable or comma-separated; default: all charts/images)"},
@@ -43,7 +45,7 @@ func releaseExportCmdWithPreviews(export releaseExportOperation, live func(conte
 			&cli.StringFlag{Name: "out", Usage: "write preview to a file (with --spec)"},
 			&cli.StringFlag{Name: "lane", Usage: "evidence lane: only pipeline-attested is supported (with --spec)"}, &cli.StringFlag{Name: "scope", Usage: "authenticity (payload integrity not checked), artifact-publication (includes payload integrity), or release (capability-gated) (with --spec)"},
 			&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity (with --spec)"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer (with --spec)"},
-			&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: strict, packages or build-provenance-v1 (default: build-provenance-v1) (with --spec)"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification (with --spec)"},
+			&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: guest-inventory-v1 or build-provenance-v1 (default: build-provenance-v1) (with --spec)"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification (with --spec)"},
 			&cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable (with --spec)"}, &cli.StringFlag{Name: "workspace", Usage: "parent directory for private verification storage (with --spec)"},
 			&cli.StringFlag{Name: "layout", Usage: "inspect a cached publication layout with --reference"},
 			&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "bound the entire export"},

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,6 +49,10 @@ type GitLabNodeOptions struct {
 // shares revocation; neither its zero value nor serialized descriptions grant it.
 type GitLabFinalizer struct{ state *gitlabAdmission }
 
+// Match the disk-bootstrap validation budget without widening the bounds on
+// small authority records; complete-graph workflows can exceed their 1 MiB cap.
+const maxGitLabWorkflowBytes = 4 << 20
+
 // After admission, mu serializes access to mutable fields shared with Close.
 // The operation and finalizer paths hold it across their state helper calls;
 // Close cancels the lifetime before waiting for that lock.
@@ -58,6 +63,7 @@ type gitlabAdmission struct {
 	cancel          context.CancelFunc
 	client          *provider.Client
 	identity        provider.Identity
+	projection      *gitlabGraph
 	names           []string
 	digest          string
 	config          provider.Config
@@ -136,23 +142,29 @@ type gitlabInput struct {
 }
 
 type gitlabOutcome struct {
-	Ref        string          `json:"ref"`
-	Source     string          `json:"source"`
-	Schema     string          `json:"schema"`
-	APIURL     string          `json:"apiURL"`
-	ProjectID  uint64          `json:"projectID"`
-	PipelineID uint64          `json:"pipelineID"`
-	JobID      uint64          `json:"jobID"`
-	Commit     string          `json:"commit"`
-	Plan       string          `json:"plan"`
-	Node       string          `json:"node"`
-	Status     string          `json:"status"`
-	ExitCode   int             `json:"exitCode"`
-	Carriers   []gitlabCarrier `json:"carriers"`
-	Inputs     []gitlabInput   `json:"inputs"`
+	Ref                string          `json:"ref"`
+	Source             string          `json:"source"`
+	Schema             string          `json:"schema"`
+	APIURL             string          `json:"apiURL"`
+	ProjectID          uint64          `json:"projectID"`
+	PipelineID         uint64          `json:"pipelineID"`
+	JobID              uint64          `json:"jobID"`
+	DiskBootstrapJobID uint64          `json:"diskBootstrapJobID,omitempty"`
+	Commit             string          `json:"commit"`
+	Plan               string          `json:"plan"`
+	Node               string          `json:"node"`
+	Status             string          `json:"status"`
+	ExitCode           int             `json:"exitCode"`
+	Carriers           []gitlabCarrier `json:"carriers"`
+	Inputs             []gitlabInput   `json:"inputs"`
 }
 
 func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role string) (*GitLabFinalizer, error) {
+	return admitGitLabJobWithCheckout(ctx, plan, job, role, checkGitLabJobCheckout)
+}
+
+// The private seam substitutes checkout verification in provider contract tests only.
+func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobContext, role string, checkout func(context.Context, GitLabJobContext, provider.Config) error) (*GitLabFinalizer, error) {
 	if err := ValidateGitLabPlan(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -165,14 +177,27 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if os.Getenv("FF_GIT_URLS_WITHOUT_TOKENS") != "true" {
 		return nil, e.New(e.CodeEngineCapability, "GitLab execution requires native token-free checkout URLs")
 	}
+	if gitlabHasDiskOutputs(plan) {
+		bundle, err := renderGitLab(ctx, plan, false)
+		if err != nil {
+			return nil, err
+		}
+		projection, err := projectGitLabGraph(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := readBoundedFactoryFile(ctx, GitLabWorkflowPath, "GitLab disk bootstrap route", maxGitLabWorkflowBytes)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateGitLabDiskBootstrap(projection, raw, bundle.Files[GitLabWorkflowPath]); err != nil {
+			return nil, err
+		}
+	}
 	if err := CheckGenerated(ctx, plan, EngineGitLab, "."); err != nil {
 		return nil, err
 	}
-	raw, err := readSmallFactoryFile(ctx, ".gitlab-ci.yml", "operator GitLab root")
-	if err != nil {
-		return nil, err
-	}
-	if err := gitlabRootProfile(raw); err != nil {
+	if err := AdmitGitLabRoot(ctx, plan, "."); err != nil {
 		return nil, err
 	}
 	policy := plan.Environment.GitLab
@@ -183,15 +208,8 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if err != nil {
 		return nil, err
 	}
-	if err := gitlabCheckout(ctx, job.Commit, []string{".gitlab-ci.yml", GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
-		return nil, err
-	}
-	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil}
-	root, err := filepath.Abs(".")
-	if err != nil {
-		return nil, e.Wrap(e.CodeProvenanceMissing, err, "resolving GitLab credential guard checkout")
-	}
-	if err := sourcegit.CheckCheckoutCredentials(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, config.JobToken, config.ReadCredential); err != nil {
+	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, CIConfigPath: policy.EffectiveCIConfigPath(), JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil || gitlabHasDiskOutputs(plan), DiskOutputs: gitlabHasDiskOutputs(plan)}
+	if err := checkout(ctx, job, config); err != nil {
 		return nil, err
 	}
 	client, err := provider.New(ctx, config)
@@ -227,10 +245,25 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if err != nil {
 		return nil, err
 	}
+	projection, err := projectGitLabGraph(ctx, plan)
+	if err != nil {
+		return nil, err
+	}
 	lifetime, cancel := context.WithCancel(ctx)
 	accepted = true
-	return &GitLabFinalizer{state: &gitlabAdmission{lifetime: lifetime, cancel: cancel, client: client, identity: receipt.CurrentIdentity(), names: names, digest: digest, config: config, receipt: receipt, registry: registry, defaultBranch: receipt.DefaultBranch(), additionalRefs: slices.Clone(policy.AdditionalRefs), pipelineSources: policy.AdmittedPipelineSources(), acquired: map[string]provider.Job{role: actual}}}, nil
+	return &GitLabFinalizer{state: &gitlabAdmission{projection: projection, lifetime: lifetime, cancel: cancel, client: client, identity: receipt.CurrentIdentity(), names: names, digest: digest, config: config, receipt: receipt, registry: registry, defaultBranch: receipt.DefaultBranch(), additionalRefs: slices.Clone(policy.AdditionalRefs), pipelineSources: policy.AdmittedPipelineSources(), acquired: map[string]provider.Job{role: actual}}}, nil
 }
+func checkGitLabJobCheckout(ctx context.Context, job GitLabJobContext, config provider.Config) error {
+	if err := gitlabCheckout(ctx, job.Commit, []string{config.CIConfigPath, GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
+		return err
+	}
+	root, err := filepath.Abs(".")
+	if err != nil {
+		return e.Wrap(e.CodeProvenanceMissing, err, "resolving GitLab credential guard checkout")
+	}
+	return sourcegit.CheckCheckoutCredentials(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, config.JobToken, config.ReadCredential)
+}
+
 func AdmitGitLabFinalizer(ctx context.Context, plan *Plan, job GitLabJobContext) (*GitLabFinalizer, error) {
 	return admitGitLabJob(ctx, plan, job, gitlabFinalizerJob)
 }
@@ -311,6 +344,9 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	if !ok {
 		return e.New(e.CodeInvalidCatalog, "GitLab Plan has no selected node")
 	}
+	if gitlabDiskOutput(plan, node) != "" {
+		return e.New(e.CodeEngineCapability, "GitLab disk nodes require their grouped executor")
+	}
 	if options.Root != "" && options.Root != "." {
 		return e.New(e.CodeEngineCapability, "GitLab native operation requires its checked-out working directory")
 	}
@@ -366,10 +402,15 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	if err := VerifyGitLabCompileSnapshot(ctx, options.Job.Commit, snapshot); err != nil {
 		return err
 	}
+	seeds, err := gitlabSourceSeeds(plan)
+	if err != nil {
+		return err
+	}
+	inputs := gitlabEffectiveInputs(node, seeds)
 	owner.state.mu.Lock()
 	defer owner.state.mu.Unlock()
 	_, artifacts := planIndex(plan)
-	if err := owner.state.restore(ctx, plan, node.Inputs, artifacts); err != nil {
+	if err := owner.state.restoreInputs(ctx, plan, inputs, artifacts, seeds, gitlabSeedInputSet(node, seeds)); err != nil {
 		return err
 	}
 	if time.Until(jobDeadline) < budget+gitlabCompletionAllowance {
@@ -381,7 +422,12 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	var runErr error
 	switch node.Kind {
 	case NodeFetch:
-		runErr = executeSourceFetchInContext(bounded, plan, node.ID, []string{"PATH=" + os.Getenv("PATH")}, options.Stdout, options.Stderr, (pipeline.Local{}).ExecNode, nil)
+		seed, err := gitlabSourceSeed(plan, node.ID)
+		if err != nil {
+			runErr = err
+			break
+		}
+		runErr = executeSourceFetchInContext(bounded, plan, node.ID, []string{"PATH=" + os.Getenv("PATH")}, options.Stdout, options.Stderr, (pipeline.Local{}).ExecNode, seed)
 	case NodePublish:
 		runErr = executeGitLabPublication(bounded, plan, node, artifacts, owner.state)
 	default:
@@ -418,23 +464,13 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	// producer time reserved above or run beyond the generated allowance.
 	ctx = jobCtx
 	outcome := gitlabOutcome{Ref: owner.state.identity.Ref, Source: owner.state.identity.Source, Schema: "nvkr.dev/gitlab-operation/v1", APIURL: owner.state.identity.APIURL, ProjectID: options.Job.ProjectID, PipelineID: options.Job.PipelineID, JobID: options.Job.JobID, Commit: options.Job.Commit, Plan: owner.state.digest, Node: nodeID, Status: "failed", ExitCode: e.ExitCode(runErr), Carriers: []gitlabCarrier{}}
-	outcome.Inputs = make([]gitlabInput, 0, len(node.Inputs))
-	for _, id := range node.Inputs {
-		source := owner.state.acquired[gitlabNodeJob(artifacts[id].Producer)]
-		outcome.Inputs = append(outcome.Inputs, gitlabInput{Artifact: id, ProducerJobID: source.ID})
-	}
+	outcome.Inputs = gitlabOutcomeInputs(inputs, artifacts, owner.state.acquired, owner.state.projection.Jobs)
 	if runErr == nil {
 		outcome.Status = "success"
 		for _, id := range node.Outputs {
 			artifact := artifacts[id]
 			path := gitlabCarrierPath(nodeID, id)
-			var packErr error
-			if artifact.Kind == "source-closure" {
-				packErr = packSourceOutput(ctx, plan, artifact, path, ".")
-			} else {
-				packErr = transportarchive.Pack(ctx, path, ".", []string{artifact.Path})
-			}
-			if err := packErr; err != nil {
+			if err := gitlabPackOutput(ctx, plan, artifact, path, gitlabSeedOwner(seeds, nodeID)); err != nil {
 				runErr = err
 				break
 			}
@@ -594,6 +630,23 @@ func executeGitLabPublication(ctx context.Context, plan *Plan, node Node, artifa
 }
 
 func (state *gitlabAdmission) restore(ctx context.Context, plan *Plan, ids []string, artifacts map[string]Artifact) error {
+	seeds, err := gitlabSourceSeeds(plan)
+	if err != nil {
+		return err
+	}
+	return state.restoreInputs(ctx, plan, ids, artifacts, seeds, nil)
+}
+
+// seedInputs scopes owner-outcome and carrier failure remapping to a consumer's seed inputs.
+// The finalizer restores all artifacts with nil seedInputs and retains its codes.
+func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids []string, artifacts map[string]Artifact, seeds map[string]Node, seedInputs map[string]bool) error {
+	if state.projection == nil {
+		projection, err := projectGitLabGraph(ctx, plan)
+		if err != nil {
+			return err
+		}
+		state.projection = projection
+	}
 	byProducer := map[string][]string{}
 	for _, id := range ids {
 		artifact, ok := artifacts[id]
@@ -617,21 +670,39 @@ func (state *gitlabAdmission) restore(ctx context.Context, plan *Plan, ids []str
 	validated := map[string]map[string]gitlabCarrier{}
 	visiting := map[string]bool{}
 	for _, producer := range sortedKeys(byProducer) {
-		carriers, err := state.validateProducerClosure(ctx, nodes, artifacts, producer, jobs, validated, visiting)
+		carriers, err := state.validateProducerClosure(ctx, nodes, artifacts, producer, jobs, validated, visiting, seeds, seedInputs)
 		if err != nil {
+			var carrierErr *gitlabCarrierError
+			if errors.As(err, &carrierErr) {
+				for _, id := range carrierErr.artifacts {
+					if seedInputs[id] {
+						return gitlabSeedRestoreError(ctx, err)
+					}
+				}
+			}
 			return err
 		}
-		job := jobs[gitlabNodeJob(producer)]
+		job := jobs[state.projection.Jobs[producer]]
 		for _, id := range uniqueSorted(byProducer[producer]) {
 			item, ok := carriers[id]
 			if !ok {
-				return e.New(e.CodeProvenanceMissing, "GitLab selected carrier is missing")
-			}
-			path := gitlabCarrierPath(producer, id)
-			if err := state.download(ctx, job.ID, path, item); err != nil {
+				err := e.New(e.CodeProvenanceMissing, "GitLab selected carrier is missing")
+				if seedInputs[id] {
+					return gitlabSeedRestoreError(ctx, err)
+				}
 				return err
 			}
-			if err := transportarchive.Unpack(ctx, path, ".", []string{artifacts[id].Path}); err != nil {
+			path := gitlabCarrierPath(producer, id)
+			if err := state.download(ctx, job.ID, path, item, seedInputs[id]); err != nil {
+				if seedInputs[id] {
+					return gitlabSeedRestoreError(ctx, err)
+				}
+				return err
+			}
+			if err := gitlabUnpackInput(ctx, path, artifacts[id], seedInputs[id], gitlabSeedOwner(seeds, producer)); err != nil {
+				if seedInputs[id] {
+					return gitlabSeedRestoreError(ctx, err)
+				}
 				return err
 			}
 			if err := removeFactoryCarrier(path); err != nil {
@@ -639,13 +710,22 @@ func (state *gitlabAdmission) restore(ctx context.Context, plan *Plan, ids []str
 			}
 		}
 	}
-	return state.revalidateAcquired(ctx)
+	err = state.revalidateAcquired(ctx)
+	var changed *gitlabAcquiredChangedError
+	if errors.As(err, &changed) {
+		for _, id := range ids {
+			if seedInputs[id] && slices.Contains(changed.jobs, state.projection.Jobs[artifacts[id].Producer]) {
+				return gitlabSeedRestoreError(ctx, err)
+			}
+		}
+	}
+	return err
 }
 
 // validateProducerClosure authenticates every ancestor outcome against the same
 // provider snapshot, once per acquisition. Ancestor carriers are descriptions
 // only: restore downloads just the consumer's selected artifact payloads.
-func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes map[string]Node, artifacts map[string]Artifact, producer string, jobs map[string]provider.Job, validated map[string]map[string]gitlabCarrier, visiting map[string]bool) (map[string]gitlabCarrier, error) {
+func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes map[string]Node, artifacts map[string]Artifact, producer string, jobs map[string]provider.Job, validated map[string]map[string]gitlabCarrier, visiting map[string]bool, seeds map[string]Node, seedInputs map[string]bool) (result map[string]gitlabCarrier, returnErr error) {
 	if carriers, ok := validated[producer]; ok {
 		return carriers, nil
 	}
@@ -653,34 +733,71 @@ func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes
 	if !ok || visiting[producer] {
 		return nil, e.New(e.CodePipelineDrift, "GitLab producer closure is unknown or cyclic")
 	}
-	job, ok := jobs[gitlabNodeJob(producer)]
+	seedInput := false
+	for _, id := range node.Outputs {
+		seedInput = seedInput || seedInputs[id]
+	}
+	defer func() {
+		if returnErr != nil && seedInput {
+			returnErr = gitlabSeedRestoreError(ctx, returnErr)
+		}
+	}()
+	job, ok := jobs[state.projection.Jobs[producer]]
 	if !ok || job.Status != "success" {
 		return nil, e.New(e.CodeReleaseIncomplete, "GitLab producer is not current and successful")
 	}
-	if err := state.retain(gitlabNodeJob(producer), job); err != nil {
+	if err := state.retain(state.projection.Jobs[producer], job); err != nil {
 		return nil, err
 	}
-	raw, err := state.member(ctx, job.ID, gitlabOutcomePath(producer), 4<<20)
+	raw, err := state.member(ctx, job.ID, gitlabOutcomePath(producer), 4<<20, seedInput)
 	if err != nil {
+		if gitlabSeedOwner(seeds, producer) {
+			// A missing owner archive leaves a seed consumer without its closure.
+			return nil, &gitlabCarrierError{error: err, artifacts: slices.Clone(node.Outputs)}
+		}
 		return nil, err
 	}
-	carriers, err := validateGitLabProducerOutcome(raw, state.identity, state.digest, job.ID, producer, nodes, artifacts, jobs)
+	carriers, err := validateGitLabProducerOutcome(raw, state.identity, state.digest, job.ID, producer, nodes, artifacts, jobs, state.projection, seeds)
 	if err != nil {
 		return nil, err
 	}
 	visiting[producer] = true
 	defer delete(visiting, producer)
-	for _, input := range node.Inputs {
+	for _, input := range gitlabEffectiveInputs(node, seeds) {
 		artifact, ok := artifacts[input]
 		if !ok {
 			return nil, e.New(e.CodePipelineDrift, "GitLab producer closure has an unknown input")
 		}
-		if _, err := state.validateProducerClosure(ctx, nodes, artifacts, artifact.Producer, jobs, validated, visiting); err != nil {
+		if _, err := state.validateProducerClosure(ctx, nodes, artifacts, artifact.Producer, jobs, validated, visiting, seeds, seedInputs); err != nil {
 			return nil, err
 		}
 	}
 	validated[producer] = carriers
 	return carriers, nil
+}
+
+// Carrier descriptions retain their provenance code until a consumer identifies
+// an affected artifact as one of its seed inputs.
+type gitlabCarrierError struct {
+	error
+	artifacts []string
+}
+
+func (err *gitlabCarrierError) Unwrap() error { return err.error }
+
+func gitlabSeedRestoreError(ctx context.Context, err error) error {
+	err = classifyContext(ctx, err)
+	// Disk staging can wrap a transport timeout in a verification error.
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		var coded *e.Error
+		if errors.As(cause, &coded) && coded.Code == e.CodeTimeout {
+			return e.Wrap(e.CodeTimeout, err, "restoring GitLab source seed timed out")
+		}
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+		return e.Wrap(e.CodeTimeout, err, "restoring GitLab source seed timed out")
+	}
+	return e.Wrap(e.CodeVerifyFailed, err, "restoring GitLab source seed")
 }
 
 // retain preserves the first authenticated observation. Refreshing a provider
@@ -717,16 +834,28 @@ func (owner *GitLabFinalizer) Revalidate(ctx context.Context) error {
 	return state.revalidateAcquired(bounded)
 }
 
+type gitlabAcquiredChangedError struct {
+	error
+	jobs []string
+}
+
+func (err *gitlabAcquiredChangedError) Unwrap() error { return err.error }
+
 func (state *gitlabAdmission) revalidateAcquired(ctx context.Context) error {
 	receipt, err := state.current(ctx)
 	if err != nil {
 		return err
 	}
+	var changed []string
 	for name, expected := range state.acquired {
 		actual, ok := receipt.Job(name)
 		if !ok || actual != expected {
-			return e.New(e.CodeProvenanceMissing, "GitLab acquired job closure changed before consumption")
+			changed = append(changed, name)
 		}
+	}
+	if len(changed) > 0 {
+		slices.Sort(changed)
+		return &gitlabAcquiredChangedError{error: e.New(e.CodeProvenanceMissing, "GitLab acquired job closure changed before consumption"), jobs: changed}
 	}
 	return nil
 }
@@ -763,6 +892,8 @@ func ValidateGitLabOutcomes(ctx context.Context, workspace string, plan *Plan, o
 	if !ok || self.ID != state.identity.JobID || self.Status != "running" {
 		return e.New(e.CodeProvenanceMissing, "GitLab finalizer is no longer current")
 	}
+	// The exact inventory includes both ordinary and disk bootstraps. Retain
+	// every successful original job ID, including each protected disk helper.
 	state.acquired = make(map[string]provider.Job, len(state.names))
 	for _, name := range state.names {
 		if name == gitlabFinalizerJob {
@@ -775,8 +906,28 @@ func ValidateGitLabOutcomes(ctx context.Context, workspace string, plan *Plan, o
 		}
 		state.acquired[name] = job
 	}
-	_, artifacts := planIndex(plan)
-	ids := sortedKeys(artifacts)
+	nodes, artifacts := planIndex(plan)
+	seeds, err := gitlabSourceSeeds(plan)
+	if err != nil {
+		return err
+	}
+	if state.projection == nil {
+		state.projection, err = projectGitLabGraph(ctx, plan)
+		if err != nil {
+			return err
+		}
+	}
+	var ids []string
+	jobs := gitlabJobDescriptions(receipt, state.names)
+	validated := map[string]map[string]gitlabCarrier{}
+	for _, id := range sortedKeys(nodes) {
+		// Even nodes with no exported carriers must bind a successful outcome
+		// to the original grouped provider job and complete input closure.
+		if _, err := state.validateProducerClosure(ctx, nodes, artifacts, id, jobs, validated, map[string]bool{}, seeds, nil); err != nil {
+			return err
+		}
+		ids = append(ids, state.projection.Outputs[id]...)
+	}
 	if err := state.restore(ctx, plan, ids, artifacts); err != nil {
 		return err
 	}
@@ -786,7 +937,7 @@ func ValidateGitLabOutcomes(ctx context.Context, workspace string, plan *Plan, o
 	return state.revalidateAcquired(ctx)
 }
 
-func (state *gitlabAdmission) request(ctx context.Context, job uint64, path string) (*http.Response, error) {
+func (state *gitlabAdmission) request(ctx context.Context, job uint64, path string, seedInput bool) (*http.Response, error) {
 	endpoint := strings.TrimRight(state.config.APIURL, "/") + "/projects/" + strconv.FormatUint(state.config.ProjectID, 10) + "/jobs/" + strconv.FormatUint(job, 10) + "/artifacts/" + url.PathEscape(path)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -807,7 +958,7 @@ func (state *gitlabAdmission) request(ctx context.Context, job uint64, path stri
 	client := state.httpClient
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, classifyContext(ctx, e.New(e.CodeFetchFailed, "GitLab artifact transport failed"))
+		return nil, gitlabTransportError(ctx, err, "GitLab artifact transport failed", seedInput)
 	}
 	// Reuse the CI locator owner's two-request separation: the native API
 	// authenticates the storage location, then a NEW request carries no API
@@ -830,7 +981,7 @@ func (state *gitlabAdmission) request(ctx context.Context, job uint64, path stri
 		}
 		response, err = client.Do(anonymous)
 		if err != nil {
-			return nil, classifyContext(ctx, e.New(e.CodeFetchFailed, "GitLab artifact storage transport failed"))
+			return nil, gitlabTransportError(ctx, err, "GitLab artifact storage transport failed", seedInput)
 		}
 	}
 	if response.StatusCode != http.StatusOK {
@@ -839,20 +990,23 @@ func (state *gitlabAdmission) request(ctx context.Context, job uint64, path stri
 	}
 	return response, nil
 }
-func (state *gitlabAdmission) member(ctx context.Context, job uint64, path string, limit int64) ([]byte, error) {
-	response, err := state.request(ctx, job, path)
+func (state *gitlabAdmission) member(ctx context.Context, job uint64, path string, limit int64, seedInput bool) ([]byte, error) {
+	response, err := state.request(ctx, job, path, seedInput)
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || int64(len(raw)) > limit {
+	if err != nil {
+		return nil, gitlabTransportError(ctx, err, "GitLab metadata member read failed", seedInput)
+	}
+	if int64(len(raw)) > limit {
 		return nil, classifyContext(ctx, e.New(e.CodeFetchFailed, "GitLab metadata member exceeded its bounded read"))
 	}
 	return raw, nil
 }
-func (state *gitlabAdmission) download(ctx context.Context, job uint64, path string, item gitlabCarrier) error {
-	response, err := state.request(ctx, job, path)
+func (state *gitlabAdmission) download(ctx context.Context, job uint64, path string, item gitlabCarrier, seedInput bool) error {
+	response, err := state.request(ctx, job, path, seedInput)
 	if err != nil {
 		return err
 	}
@@ -861,6 +1015,9 @@ func (state *gitlabAdmission) download(ctx context.Context, job uint64, path str
 		hash := sha256.New()
 		size, err := copyContext(ctx, io.MultiWriter(file, hash), io.LimitReader(response.Body, item.Bytes+1))
 		if err != nil {
+			if seedInput {
+				return gitlabTransportError(ctx, err, "GitLab carrier transport failed", true)
+			}
 			return e.New(e.CodeFetchFailed, "GitLab carrier transport failed")
 		}
 		if size != item.Bytes || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != item.Digest {
@@ -868,6 +1025,16 @@ func (state *gitlabAdmission) download(ctx context.Context, job uint64, path str
 		}
 		return nil
 	})
+}
+
+// Classify seed transport timeouts before dropping unsafe network error text.
+// Ordinary artifact reads preserve their existing error codes and messages.
+func gitlabTransportError(ctx context.Context, cause error, message string, seedInput bool) error {
+	code := e.CodeFetchFailed
+	if seedInput && (errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || os.IsTimeout(cause)) {
+		code = e.CodeTimeout
+	}
+	return classifyContext(ctx, e.New(code, "%s", message))
 }
 
 // Git owns revision/index/path syntax. The existing isolated source command
@@ -896,7 +1063,56 @@ func gitlabCheckout(ctx context.Context, commit string, paths []string) error {
 	return sourcegit.VerifyCheckout(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, commit, paths, 100000)
 }
 
-func validateGitLabProducerOutcome(raw []byte, identity provider.Identity, digest string, jobID uint64, producer string, nodes map[string]Node, artifacts map[string]Artifact, jobs map[string]provider.Job) (map[string]gitlabCarrier, error) {
+func gitlabPackOutput(ctx context.Context, plan *Plan, artifact Artifact, path string, seedOwner bool) error {
+	if artifact.Kind == "source-closure" && seedOwner {
+		return transportarchive.PackSourceSeed(ctx, path, ".", artifact.Path)
+	}
+	if artifact.Kind == "source-closure" {
+		return packSourceOutput(ctx, plan, artifact, path, ".")
+	}
+	return transportarchive.Pack(ctx, path, ".", []string{artifact.Path})
+}
+
+// An owner's object-bearing carrier also serves ordinary build consumers.
+// Strip its immediate Git directory in private staging before exposing the
+// closure, using the existing authenticated archive and no-replace publishers.
+func gitlabUnpackInput(ctx context.Context, archive string, artifact Artifact, seedInput, seedOwner bool) (returnErr error) {
+	if artifact.Kind != "source-closure" || seedInput || !seedOwner {
+		return transportarchive.Unpack(ctx, archive, ".", []string{artifact.Path})
+	}
+	stage, err := os.MkdirTemp(".", ".nvkr-gitlab-source-")
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "staging GitLab source input")
+	}
+	defer func() {
+		returnErr = joinFactoryCleanupError(returnErr, os.RemoveAll(stage), "remove private GitLab source staging")
+	}()
+	if err := transportarchive.Unpack(ctx, archive, stage, []string{artifact.Path}); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "opening staged GitLab source")
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.RemoveAll(filepath.Join(artifact.Path, ".git")); err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "omitting seed Git metadata from ordinary GitLab source input")
+	}
+	return transportarchive.PublishRestoredRoots(ctx, stage, ".", []string{artifact.Path})
+}
+
+// Preserve each exact artifact's original producer, including a consumer's own
+// fetch job when that fetch was restored from another job's shared source.
+func gitlabOutcomeInputs(inputs []string, artifacts map[string]Artifact, acquired map[string]provider.Job, producerJobs map[string]string) []gitlabInput {
+	bindings := make([]gitlabInput, 0, len(inputs))
+	for _, id := range inputs {
+		source := acquired[producerJobs[artifacts[id].Producer]]
+		bindings = append(bindings, gitlabInput{Artifact: id, ProducerJobID: source.ID})
+	}
+	return bindings
+}
+
+func validateGitLabProducerOutcome(raw []byte, identity provider.Identity, digest string, jobID uint64, producer string, nodes map[string]Node, artifacts map[string]Artifact, jobs map[string]provider.Job, projection *gitlabGraph, seeds map[string]Node) (map[string]gitlabCarrier, error) {
 	var outcome gitlabOutcome
 	if err := canonical.UnmarshalExact(raw, &outcome); err != nil {
 		return nil, e.New(e.CodeProvenanceMissing, "GitLab operation outcome is malformed")
@@ -905,25 +1121,49 @@ func validateGitLabProducerOutcome(raw []byte, identity provider.Identity, diges
 		return nil, e.New(e.CodeProvenanceMissing, "GitLab outcome does not bind its exact current producer")
 	}
 	node, ok := nodes[producer]
-	if !ok || len(outcome.Carriers) != len(node.Outputs) {
+	if projection == nil || projection.Jobs[producer] == "" {
+		return nil, e.New(e.CodePipelineDrift, "GitLab outcome requires the exact projected owner")
+	}
+	for _, op := range projection.Operations {
+		if op.Job != projection.Jobs[producer] || op.DiskOutput == "" {
+			continue
+		}
+		bootstrap, ok := jobs[gitlabDiskBootstrapJob(op.Platform)]
+		if !ok || bootstrap.Status != "success" || outcome.DiskBootstrapJobID == 0 || outcome.DiskBootstrapJobID != bootstrap.ID {
+			return nil, e.New(e.CodeProvenanceMissing, "GitLab disk outcome came from a superseded or unsuccessful disk bootstrap")
+		}
+		break
+	}
+	outputs := projection.Outputs[producer]
+	producerJobs := projection.Jobs
+
+	if !ok {
 		return nil, e.New(e.CodeProvenanceMissing, "GitLab outcome has incomplete carrier membership")
 	}
-	if len(outcome.Inputs) != len(node.Inputs) {
+	if len(outcome.Carriers) != len(outputs) {
+		// Missing, duplicated and extra carriers all invalidate every planned output.
+		return nil, &gitlabCarrierError{error: e.New(e.CodeProvenanceMissing, "GitLab outcome has incomplete carrier membership"), artifacts: slices.Clone(outputs)}
+	}
+	inputs := gitlabEffectiveInputs(node, seeds)
+	if len(outcome.Inputs) != len(inputs) {
 		return nil, e.New(e.CodeProvenanceMissing, "GitLab outcome omits exact original input producer bindings")
 	}
 	for index, input := range outcome.Inputs {
-		if input.Artifact != node.Inputs[index] {
+		if input.Artifact != inputs[index] {
 			return nil, e.New(e.CodeProvenanceMissing, "GitLab outcome input membership changed")
 		}
-		original, ok := jobs[gitlabNodeJob(artifacts[input.Artifact].Producer)]
+		original, ok := jobs[producerJobs[artifacts[input.Artifact].Producer]]
 		if !ok || original.Status != "success" || input.ProducerJobID == 0 || input.ProducerJobID != original.ID {
 			return nil, e.New(e.CodeProvenanceMissing, "GitLab outcome input came from a superseded or unsuccessful producer")
 		}
 	}
 	carriers := map[string]gitlabCarrier{}
 	for index, item := range outcome.Carriers {
-		if item.Artifact != node.Outputs[index] || !canonical.IsDigest(item.Digest) || item.Bytes <= 0 || item.Bytes > transportarchive.MaxArchiveBytes {
-			return nil, e.New(e.CodeProvenanceMissing, "GitLab carrier does not bind exact planned output")
+		if item.Artifact != outputs[index] || !canonical.IsDigest(item.Digest) {
+			return nil, &gitlabCarrierError{error: e.New(e.CodeProvenanceMissing, "GitLab carrier does not bind exact planned output"), artifacts: []string{outputs[index]}}
+		}
+		if item.Bytes <= 0 || item.Bytes > transportarchive.MaxArchiveBytes {
+			return nil, &gitlabCarrierError{error: e.New(e.CodeProvenanceMissing, "GitLab carrier does not bind exact planned output"), artifacts: []string{item.Artifact}}
 		}
 		carriers[item.Artifact] = item
 	}

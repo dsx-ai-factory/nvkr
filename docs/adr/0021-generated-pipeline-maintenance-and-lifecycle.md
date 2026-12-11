@@ -170,7 +170,8 @@ and workflow path. It stores no per-file hashes, Plan Digest or workflow digest.
 never lists itself. No self-referential identity is permitted.
 
 Phase 2 means the merge-friendly storage change defined in this section. This revision implements
-the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
+the v2 manifest and v5 Plan tree readers and writers, legacy v1 manifest and v1–v4 tree readers,
+on-demand `run index` command, merge-gate Plan identity report and
 index artifact, merge-equivalence contracts, and removal of the committed navigation index and
 per-job index comments.
 The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) and
@@ -186,7 +187,7 @@ The migration separates the following concerns:
 | Record | Phase 2 representation | Preserved guarantee |
 | --- | --- | --- |
 | Producer manifest | Indented v2 path/mode inventory; no per-file or Plan/workflow hashes | Ownership, safe namespaces and byte-exact regeneration |
-| Plan root | Tree v4; ordered snapshot references, no graph digest | Reconstructed canonical Plan and unchanged typed identities |
+| Plan root | Tree v5; ordered snapshot references and per-build catalog digests, no graph digest | Reconstructed canonical Plan and unchanged typed identities |
 | Qualification manifest | V2 without Plan summary; policy digest and both workflow hashes retained | Qualification policy and workflow binding |
 | Navigation | On-demand JSON and merge-gate artifact; no committed index | Descriptive inspection, without executable authority |
 
@@ -199,10 +200,10 @@ removing that conflict is outside this storage change. Legacy manifests and tree
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
-The loader also admits v1 through v3 trees under their original contracts. New generation retires old
-manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
-stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
+The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v5`, outside the executable Plan schema.
+The loader also admits v1 through v4 trees under their original contracts. New generation retires old
+manifest-owned objects. Like v3 and v4, v5 does not store the artifact graph. After admitting and joining the
+stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 and v5 store
 no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
 manifest. The merge-gate report shows maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
@@ -255,13 +256,22 @@ Runs remains deferred. A leftover store `index.json` fails drift checking as unr
 by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
 on-demand view reflects the published records. Navigation does not change executable identity.
-Each bundle's `plan.json` retains scalar metadata, ordered build names and references, and a
+Each bundle's `plan.json` retains scalar metadata, ordered build names, catalog digests and references, and a
 `catalogSnapshots` list sorted by filename. Each snapshot's typed digest is recomputed at load.
 Every distinct snapshot is stored once; identical snapshots across bundles share the same object under `plan/`.
 Snapshots keep component and source configuration inline. Each step record keeps its resolved component
 configuration inline beside the unchanged target name, platform, Build Digest, component selection,
 overlays and execution graph, whose source operations carry their exact source commits. There are no
 separate component, source or resolved-component pointer records. Loading never resolves them again.
+V5 stores each build's `catalogDigest` in its root entry beside `file` and `name`, and omits it from
+the step record. The loader joins these fields before restoring the catalog snapshot and validating
+the canonical build. A missing root digest, a digest without a snapshot, or a step that also supplies
+the digest fails admission. V4 retains step ownership of that field. A catalog edit that leaves a
+build's resolved inputs and overlay pins unchanged can change its root binding without rewriting
+its step. Overlay builds retain `appliedOverlays` input and output catalog digests in their steps.
+For a build with applied overlays, a change to its base catalog digest changes its overlay pins and
+rewrites its step, even when its selected producers are unchanged. Canonical Plan bytes, Plan
+Digest and every Build Digest retain their existing contracts; overlay predecessor pins are unchanged.
 Structured top-level fields are shared records too. Environment-specific graph fields, including runners,
 execution bindings, utility containers/platforms and derived publication prefixes, are reconstructed by
 the compiler and have no stored node-binding copy. The per-environment targets record retains the derived
@@ -788,24 +798,15 @@ maintenance regenerates a candidate by invoking the existing owners (`run genera
 generator); it renders none of their files itself. Conflating two "CI" artifacts under one verb is
 disallowed; that ambiguity is what makes forgotten-regen drift possible.
 
-Native Packer/inspector maintenance is a separate authored hosted workflow. It reuses native preparation,
-retains exact source/archive/image/executable measurements, and requires a reviewed main-branch per-image
-candidate exception with approver, scope, expiry and license/security review references before publication.
-Publication rejects changed build inputs between the preparation commit and the current main revision.
-The guarded set is the union of the static inspector's module-local Go dependency package directories
-at both revisions, resolved with `go list -deps` for Linux AMD64 and ARM64 with CGO disabled, plus
-`.go-version`, `go.mod`, `go.sum`, workspace/vendor selectors, both image-source directories and the preparation script. Whole package
-directories include embedded assets and non-Go inputs; ancestor Git attribute files are also guarded
-because checkout transformations can change embedded or copied bytes. Unrelated packages do not stale a candidate.
-Workspace-based or vendored builds, missing revisions, unresolved closures, local replacement modules outside the main module and source
-archive transformations refuse admission. The check neither rebuilds nor executes the candidate;
-retained exact subject digests and all other publication gates remain mandatory.
-Both architectures and all subjects are admitted before the first write. Publication is limited to the
-existing internal candidate packages inside the protected publication environment. Independent-reader
-registry read-back and native pulls precede a review-only catalog/overlay/Environment pin change; the existing
-owners regenerate all dependent bundles. Exceptions grant no general approval or qualification, and ordinary
-producer Runs never rebuild toolchains implicitly. The operational owner, cadence, retention and rollback
-procedure live in the maintenance guide.
+Native disk jobs build their selected Packer runtime from the repository Dockerfile with the existing
+rootless BuildKit handler. The produced archive and computed image digest are admitted by the original
+Run owner and loaded into the job daemon before consumers execute. Both architectures use this graph;
+there is no native-image publication workflow, exception record, published native pin or private reader
+credential dependency. The runtime producer is an explicit internal dependency with its own Build identity.
+Local unsigned diagnostics may prepare that same Dockerfile and lock before the Run through the existing
+local preparation owner. This exception does not admit in-Run image execution on Darwin.
+Generated bundles and composite pins remain owned by their existing generators. Runtime selection,
+guest scanner and template changes must regenerate their complete affected dependency closure.
 
 ## Consequences
 

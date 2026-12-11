@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/exec"
 	"runtime"
 	"sync"
 	"time"
@@ -103,16 +104,31 @@ func (l Local) ExecuteProducedRuntime(graph *ir.Graph, buildDigest, component st
 }
 
 func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir.Node, result ArtifactResult, opts RunOptions) (*ProducedRuntime, error) {
+	if err := requireRunContext(ctx, "runtime capture"); err != nil {
+		return nil, err
+	}
 	if _, err := authenticateConsumedResultMetadata(producer, result); err != nil {
 		return nil, err
 	}
-	receipt, err := captureProducedExecutableReceipt(ctx, buildDigest, producer, result, opts)
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "holding produced runtime")
+	}
+	root, relative, err := producedExecutableLocation(producer, result, opts)
 	if err != nil {
 		return nil, err
 	}
-	archive, err := heldfile.OpenContext(ctx, result.AbsPath, heldfile.Options{Label: "produced runtime", MaxBytes: 512 << 20, ExpectedDigest: result.SHA256})
+	source, info, err := openRegularBeneath(root, relative)
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime")
+		return nil, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "opening produced runtime"), "opening produced runtime")
+	}
+	defer source.Close()
+	// Enforce the archive bound before receipt capture hashes the producer file.
+	if info.Size() < 0 || info.Size() > ociclosure.MaxRuntimeArchiveBytes {
+		return nil, e.Wrap(e.CodeVerifyFailed, heldfile.ErrTooLarge, "produced runtime size %d bytes exceeds its %d-byte bound", info.Size(), ociclosure.MaxRuntimeArchiveBytes)
+	}
+	archive, err := heldfile.FromReaderContext(ctx, source, heldfile.Options{Label: "produced runtime", MaxBytes: ociclosure.MaxRuntimeArchiveBytes, ExpectedDigest: result.SHA256})
+	if err != nil {
+		return nil, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime"), "holding produced runtime")
 	}
 	accepted := false
 	defer func() {
@@ -120,6 +136,10 @@ func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir
 			_ = archive.Close()
 		}
 	}()
+	receipt, err := captureBoundedProducedExecutableReceipt(ctx, buildDigest, producer, result, opts, ociclosure.MaxRuntimeArchiveBytes)
+	if err != nil {
+		return nil, err
+	}
 	image, err := ociclosure.InspectRuntimeArchive(ctx, io.NewSectionReader(archive, 0, archive.Size()), producer.Platform)
 	if err != nil {
 		return nil, err
@@ -140,7 +160,7 @@ func (produced *ProducedRuntime) BindingContext(ctx context.Context) (ProducedRu
 		return ProducedRuntimeBinding{}, e.New(e.CodeVerifyFailed, "produced runtime receipt is absent")
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedRuntimeBinding{}, err
 	}
 	defer s.mu.Unlock()
@@ -180,7 +200,7 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
@@ -200,21 +220,41 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return s.prepared, nil
 	}
 	opts := withDefaults(RunOptions{Ctx: ctx, Runtime: runtimeBinary})
-	cmd := execCmd(opts, opts.Runtime, "load")
-	cmd.Stdin = io.NewSectionReader(s.archive, 0, s.archive.Size())
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	if err := runOwnedCommand(ctx, cmd); err != nil {
-		return nil, mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err, "loading produced runtime"), "loading produced runtime")
+	ociLoaded := true
+	if ociErr := loadProducedRuntimeArchive(ctx, opts, io.NewSectionReader(s.archive, 0, s.archive.Size()), "OCI"); ociErr != nil {
+		var refused *exec.ExitError
+		if ctx.Err() != nil || !errors.As(ociErr, &refused) {
+			return nil, ociErr
+		}
+		// Classic stores reject OCI archives. Derive a Docker transport only
+		// after that refusal, retaining the original production receipt.
+		if err := s.require(ctx); err != nil {
+			return nil, err
+		}
+		transport, image, err := ociclosure.DockerRuntimeArchive(ctx, io.NewSectionReader(s.archive, 0, s.archive.Size()), s.platform)
+		if err != nil {
+			return nil, err
+		}
+		if image.Manifest != s.manifest || image.Config != s.config {
+			return nil, e.New(e.CodeVerifyFailed, "runtime load transport differs from the held production")
+		}
+		if err := s.require(ctx); err != nil {
+			return nil, err
+		}
+		if err := loadProducedRuntimeArchive(ctx, opts, bytes.NewReader(transport), "Docker fallback"); err != nil {
+			return nil, mapCancellation(ctx, errors.Join(ociErr, err), "loading produced runtime")
+		}
+		ociLoaded = false
 	}
 	if err := s.require(ctx); err != nil {
 		return nil, err
 	}
 	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
-	// Accept config- or manifest-addressed imports only when the daemon supports
-	// this OCI archive. Both identities come from the held, authenticated archive.
-	// An observed mismatch never retries. This does not imply classic-store import
-	// support; the external Run evidence covers the containerd image store.
-	if errors.Is(err, errPreparedImageUnavailable) {
+	// OCI-capable stores may address the unchanged image by its original
+	// manifest, which binds the verified config descriptor and layer closure.
+	// Derived Docker imports must resolve the original config, never a
+	// daemon-synthesized manifest. An observed mismatch never retries.
+	if ociLoaded && errors.Is(err, errPreparedImageUnavailable) {
 		prepared, err = PrepareContainerImage(ctx, opts.Runtime, s.manifest, s.platform, ImagePreparedOnly)
 	}
 	if err != nil {
@@ -222,6 +262,22 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	}
 	s.prepared = prepared
 	return prepared, nil
+}
+
+func loadProducedRuntimeArchive(ctx context.Context, opts RunOptions, archive io.Reader, transport string) error {
+	cmd := execCmd(opts, opts.Runtime, "load")
+	cmd.Stdin = archive
+	var diagnostic containerPlatformBuffer
+	cmd.Stdout, cmd.Stderr = io.Discard, &diagnostic
+	if err := runOwnedCommand(ctx, cmd); err != nil {
+		// Bound raw stderr bytes; quoted diagnostics can expand escape sequences.
+		prefix := diagnostic.buffer.Bytes()
+		truncated := diagnostic.overflow || len(prefix) > 8<<10
+		prefix = prefix[:min(len(prefix), 8<<10)]
+		return mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err,
+			"loading produced runtime %s (stderr prefix, truncated=%t): %q", transport, truncated, prefix), "loading produced runtime")
+	}
+	return nil
 }
 
 func (produced *ProducedRuntime) Close() error {
@@ -256,7 +312,7 @@ func (produced *ProducedRuntime) AuthenticateResultContext(ctx context.Context, 
 		return err
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()

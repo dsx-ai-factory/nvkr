@@ -91,12 +91,11 @@ func githubStageTimeoutMinutes(stage githubStage) (int, error) {
 // Disk stages execute producers, then terminal observation and publication
 // preparation under one shared reserve. Synthetic SBOM/package nodes are
 // recorded by completion, not separate hour-long jobs.
-// Bound each real producer and reuse the strict inspector's member accounting.
+// Bound each real producer and count the selected producers.
 func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, error) {
 	maximum := uint64(githubMaximumDiskJobTimeoutMinutes * 60)
 	total := uint64(githubDefaultStageTimeoutMinutes * 60) // shared terminal observation and publication preparation
 	members, roots := 0, 0
-	platform := ""
 	for _, node := range stage.Nodes {
 		internalSBOM := false
 		if plan != nil {
@@ -121,32 +120,20 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 		members++
 		if node.ExecutionBinding != nil {
 			roots++
-			platform = string(node.ExecutionBinding.Class.HostPlatform)
 		}
 	}
-	if roots != 1 || members == 0 || plan == nil {
+	packageScan := plan != nil && plan.debianPublicationTarget(stage.DiskOutput)
+	if (!packageScan && roots != 1) || (packageScan && roots != 0) || members == 0 || plan == nil {
 		return 0, 0, e.New(e.CodeEngineCapability, "GitHub disk stage %q requires one bound VM producer", stage.ID)
-	}
-	if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-		started := time.Unix(0, 0)
-		deadline, err := diskSelectedEvidenceDeadline(plan, stage.DiskOutput, started, plan.Environment.DiskInspectionProfiles[platform].TimeoutSeconds, members)
-		if err != nil {
-			return 0, 0, err
-		}
-		inspectionSeconds := uint64(deadline.Sub(started) / time.Second)
-		if inspectionSeconds > maximum || total > maximum-inspectionSeconds {
-			return 0, 0, e.New(e.CodeEngineCapability, "GitHub disk stage %q inspection exceeds its job duration bound", stage.ID)
-		}
-		total += inspectionSeconds
 	}
 	// The helper returns before the provider boundary, leaving time for owner
 	// cleanup and failure diagnostics. Earlier caller deadlines still win.
 	uploadMinutes := githubDiskDiagnosticUploadMinutes // failed Packer diagnostics
-	if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
-		uploadMinutes += 35 // fixed destination stage-writer step
+	if packageScan {
+		uploadMinutes = 0
 	}
-	if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-		uploadMinutes += githubDiskDiagnosticUploadMinutes // always-run inspection diagnostics
+	if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+		uploadMinutes += 35 + githubDiskStagePreflightMinutes // fixed availability check and destination writer
 	}
 	overhead := uint64((githubDiskProviderOverheadMinutes + githubDiskCleanupHeadroomMinutes + uploadMinutes) * 60)
 	if total > maximum-overhead {
@@ -201,7 +188,7 @@ func githubStages(plan *Plan) ([]githubStage, map[string]string, error) {
 // selects GitHub's authority-and-runner contraction; Tekton passes false and
 // keeps the v1 producer and observation-pair contraction.
 func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAuthority bool) ([]githubStage, map[string]string, error) {
-	ordered, schedulingKeys, err := githubSchedulingProjection(plan)
+	ordered, schedulingKeys, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -228,7 +215,7 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 	grouping := &authorityStages{plan: plan, artifacts: artifacts, needs: map[int]map[int]bool{}}
 	if byAuthority {
 		// Derive seeds from the original stable ordering, before transport edges.
-		original, _, err := githubSchedulingProjection(plan)
+		original, _, err := sourceSchedulingProjection(plan)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -338,7 +325,10 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 		if stage.DiskOutput != "" {
 			stage.ID = githubJobID("disk/" + stage.DiskOutput)
 			stage.Name = "Build, inspect and package " + stage.DiskOutput
-			if diskBuildProvenance(plan, stage.DiskOutput) {
+			if plan.debianPublicationTarget(stage.DiskOutput) {
+				stage.Name = "Build and scan package " + stage.DiskOutput
+			}
+			if !plan.debianPublicationTarget(stage.DiskOutput) && diskProducerEvidence(plan, stage.DiskOutput) {
 				stage.Name = "Build and package producer evidence for " + stage.DiskOutput
 			}
 			if GitHubDiskBuildOnly(plan) {

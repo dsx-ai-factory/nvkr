@@ -106,12 +106,14 @@ matrix entry without rebuilding the product suite.
 
 ```sh
 GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
-bin/nvkr validators run --profile /path/to/validation.yaml --keep
+bin/nvkr validators run --run .nvkr/runs/<attempt> nvke/nvkectl/contract
 ```
 
-Imports the matching pinned NVKE tests and invokes their `test-artifact` target
-against a supplied NVKR-built binary, without rebuilding it. See
-[artifact testing](../docs/artifact-testing.md) for prerequisites and a profile example.
+Imports the NVKE tests from the `nvkectl` output's own source commit and invokes their
+`test-artifact` target against that output's executable from the completed Run, without
+rebuilding it. Selecting `nvke/nvkectl` also runs `nvke/nvkectl/cli`, the upstream `make test`
+source tests. See
+[artifact testing](../docs/artifact-testing.md) for prerequisites and the registration route.
 This trusted-input diagnostic is implemented in Go. The guide separates prior
 Python-adapter runtime results from validation of the Go replacement.
 The current production pin lacks the upstream entrypoint; upstream adoption and
@@ -278,18 +280,9 @@ Signer-policy rejection is covered by the owning consumer contract tests.
 
 ## Focused supporting contracts
 
-`prepare-native-toolchains.sh` retains native Packer/inspector archives and measurements;
-`verify-native-toolchains.sh` shares the committed-pin and candidate native checks.
-The [toolchain maintenance workflow](../docs/toolchain-maintenance.md) delegates subject admission,
-publication, read-back and authored pin changes to `pkg/nvkr/toolchainmaintenance`, then regenerates
-through the existing owners. Its internal Go adapter publishes only the checked review diff with
-the repository App, compares measured manifests with committed pins, and routes actionable reports
-to one labeled tracking issue. The ordinary Go suite covers these comparison, routing, and proposal
-contracts without live GitHub writes.
-
-The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` and
-`TestNightlyPublishedCandidate` remain as uninvoked legacy code pending removal;
-no maintained nightly supplies their dispatch or consumer inputs. The current
+The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` remains as
+uninvoked legacy code pending removal; no maintained nightly supplies its dispatch inputs.
+The current
 [nightly](../docs/nvke-nightly.md) builds and tests locally on public hosted AMD64.
 
 - `demo-catalog-change.sh` exercises previewed and machine-managed source pin
@@ -297,7 +290,6 @@ no maintained nightly supplies their dispatch or consumer inputs. The current
 - `demo-tamper-detection.sh` demonstrates rejection of changed OCI payload bytes before
   extraction, corrupt transport rejection, and path-containment failures.
 
-Package representation details remain covered
-by contract tests rather than parallel public workflows. Workspaces live below
-`.nvkr/`; scripts either create immutable attempts or require their own workspace
+Package representation details remain covered by contract tests rather than parallel public workflows.
+Workspaces live below `.nvkr/`; scripts either create immutable attempts or require their own workspace
 marker before resetting derived output.

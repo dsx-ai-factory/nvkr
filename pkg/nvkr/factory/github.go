@@ -155,11 +155,14 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if plan.Environment.Tekton != nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton execution policy cannot be lowered to GitHub")
 	}
-	if err := rejectLocalPublicationGeneration(plan, EngineGitHub); err != nil {
+	if err := admitGenerationEnvironment(plan, EngineGitHub); err != nil {
 		return nil, err
 	}
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
+	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return nil, err
 	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
@@ -327,7 +330,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 		fmt.Fprintf(&body, "    needs: [%s]\n", strings.Join(needs, ", "))
 		fmt.Fprintf(&body, "    if: %s\n", stage.condition(plan, preflightJobs...))
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			fmt.Fprintf(&body, "    environment: %s\n", yamlSingle(githubARCEnvironmentFor(plan)))
 		}
 		if githubProtectedPublication(plan, node) {
@@ -375,7 +378,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if err := writeGitHubPlatformCheck(&body, plan, node.RunsOn); err != nil {
 			return nil, err
 		}
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			check := githubKVMAccessCheck()
 			fmt.Fprintf(&body, "      - name: %s\n        timeout-minutes: %d\n        run: |-\n", check.Name, check.TimeoutMinutes)
 			for _, line := range strings.Split(check.Run, "\n") {
@@ -409,19 +412,16 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "prepare-images", "stage", stage.ID))
 		}
 		if stage.DiskOutput != "" {
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				writeStagedDiskPreflight(&body)
+			}
 			fmt.Fprintf(&body, "      - name: %s\n        id: run-disk\n", yamlSingle(stage.Name))
 			if minutes := githubDiskStepTimeoutMinutes(stage); minutes != 0 {
 				fmt.Fprintf(&body, "        timeout-minutes: %d\n", minutes)
 			}
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput))
-			writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
-			if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-				// Diagnostics are short-lived descriptions, never planned evidence
-				// carriers. Preserve them even when the live inspection fails.
-				diagnostic := githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)
-				fmt.Fprintf(&body, "      - name: %s\n        uses: %s\n        if: %s\n        continue-on-error: %t\n        timeout-minutes: %d\n        with:\n          name: %s\n          path: %s\n          include-hidden-files: %s\n          if-no-files-found: %s\n          retention-days: %s\n",
-					diagnostic.Name, diagnostic.Uses, diagnostic.If, diagnostic.ContinueOnError, diagnostic.TimeoutMinutes,
-					yamlSingle(diagnostic.With["name"]), yamlSingle(diagnostic.With["path"]), diagnostic.With["include-hidden-files"], diagnostic.With["if-no-files-found"], diagnostic.With["retention-days"])
+			if !plan.debianPublicationTarget(stage.DiskOutput) {
+				writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
 			}
 			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
 				fmt.Fprintln(&body, "      - name: Stage disk at destination by digest\n        id: stage-disk\n        timeout-minutes: 35\n        env:")
@@ -510,6 +510,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
+		}
 		fmt.Fprintln(&body, "    steps:")
 		if err := writeGitHubPlatformCheck(&body, plan, runner); err != nil {
 			return nil, err
@@ -531,6 +534,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if githubQualificationHandoffEnabled(plan) {
 			writeGitHubQualificationHandoffStep(&body, plan, actions)
 		}
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
+		}
 		summary := githubRunEndSummary(len(allNeeds))
 		if len(needsProjection.Collectors) != 0 {
 			summary = githubCollectedRunEndSummary(len(allNeeds))
@@ -542,6 +549,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		return nil, err
 	}
 	workflow, err = shareGitHubActions(plan, workflow, actionFiles, actions)
+	if err != nil {
+		return nil, err
+	}
+	workflow, err = appendGitHubExports(plan, workflow, actions)
 	if err != nil {
 		return nil, err
 	}

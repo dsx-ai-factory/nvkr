@@ -94,3 +94,51 @@ func TestExportCompositeRootAndMember(t *testing.T) {
 	_, _, err = mergeComposite("defs/composite.yaml", Metadata{Name: "product"}, members)
 	assertDefinitionCode(t, err, e.CodeInvalidCatalog)
 }
+
+func TestExportPushCloneAndComposite(t *testing.T) {
+	for _, value := range []bool{true, false} {
+		name := "false"
+		if value {
+			name = "true"
+		}
+		t.Run(name, func(t *testing.T) {
+			root, composite := compositeFixture(t)
+			push := value
+			composite.Exports = []Export{{Name: "install", Spec: ExportFileRef{Pin: "install-spec"}, Push: &push}}
+			raw, err := canonical.Marshal(composite)
+			if err != nil {
+				t.Fatal(err)
+			}
+			composition, err := AdmitComposite(t.Context(), "defs/composite.yaml", raw, RootReader(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			effective := composition.Effective()
+			digest, err := composite.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			record, err := NewCompositionRecord(composition)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := record.Validate(effective, digest); err != nil {
+				t.Fatal(err)
+			}
+			effectiveClone := effective.Clone()
+			compositeClone := composite.Clone()
+			recordClone := record.Clone()
+			*effectiveClone.Exports[0].Push = !value
+			*compositeClone.Exports[0].Push = !value
+			*recordClone.Exports[0].Push = !value
+			if *effective.Exports[0].Push != value || *composite.Exports[0].Push != value || *record.Exports[0].Push != value {
+				t.Fatal("export Push pointer aliases an independent clone")
+			}
+			assertDefinitionCode(t, recordClone.Validate(effective, digest), e.CodeUnverifiedRef)
+			*record.Exports[0].Push = !value
+			if *composition.Effective().Exports[0].Push != value {
+				t.Fatal("new record aliases its issuing composition")
+			}
+		})
+	}
+}

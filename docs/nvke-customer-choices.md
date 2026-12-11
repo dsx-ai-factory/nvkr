@@ -1,8 +1,8 @@
 # NVKE inputs and customer choices
 
 The [maintained NVKE composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/nvke-release.composite.yaml) selects 84 named outputs, including independent
-`linux/amd64` and `linux/arm64` plain and public-bootstrap FDE disks. FDE publication carries build provenance
-without inspected-content or deployed-confidentiality claims; see the [candidate's FDE scope](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#native-execution-and-publication).
+`linux/amd64` and `linux/arm64` plain and public-bootstrap FDE disks. FDE publication is configured for guest-reported inventory
+without independent inspection or deployed-confidentiality claims; see the [candidate's FDE scope](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#native-execution-and-publication).
 The catalog owns producer commands, material edges and
 component-exposed Packer variables. The Environment owns runner, runtime, registry and signing choices.
 There is no generic Definition `overrides` field or arbitrary Packer/HCL rewriting.
@@ -15,10 +15,10 @@ the complete maintained composite. Its current membership is owned by the pinned
 | Field or choice | Owning source | Required check |
 |---|---|---|
 | Each disk's exact root and complete material set | NVKE Definition and `inputs/catalogs/node-images/registry.yaml` | Resolve the explicitly selected closure for its native platform. |
-| OS, Calico and kubeadm source | `inputs/catalogs/node-images/pins.lock.yaml`: OS selects `643e5eb773a5d9834564089461403e1c16f37b64`; Calico and kubeadm select NVKE `v0.24.0` at `bf25577b9f24e0f964f7fd8e449304270708e11e` | Exact commit/tree/epoch; each producer retains its own source binding. Explicit frozen local/TCG agent, image-input and disk overrides retain NVKE `v0.23.0`. |
+| OS, Calico and kubeadm source | `inputs/catalogs/node-images/pins.lock.yaml`: OS selects `643e5eb773a5d9834564089461403e1c16f37b64`; Calico and kubeadm select NVKE `v0.24.1` at `9261977adfa370f69f818b064e8071af3af3016e` | Exact commit/tree/epoch; each producer retains its own source binding. Explicit frozen local/TCG agent, image-input and disk overrides retain NVKE `v0.23.0`. |
 | SPIRE packaging selection | `nvke-spire-agent-source` selects `643e5eb773a5d9834564089461403e1c16f37b64`; WLI v1.15.0 supplies the native IMDS material | SPIRE 1.14.1 and TPM plugin 1.9.0, Debian revision 5, with checked control fields and IMDS bytes. The pin contains the optional-input implementation; TPM remains the default attestor. |
-| DOCA OVS packages | The same v0.24.0 lock selects `nvke-doca-ovs-source` | NVIDIA's DOCA OVS 3.5.0 debs for the image's Ubuntu series, each checked against NVKE's committed lock; binary-only, with no published source. |
-| Runtime image selection | `inputs/catalogs/runtime-dependencies` plus NVKE deploy values at `bf25577b9f24e0f964f7fd8e449304270708e11e` and their pinned charts | Exact native manifest pins for the twelve selected non-test images on both architectures. |
+| DOCA OVS packages | The same v0.24.1 lock selects `nvke-doca-ovs-source` | NVIDIA's DOCA OVS 3.5.0 debs for the image's Ubuntu series, each checked against NVKE's committed lock; binary-only, with no published source. |
+| Runtime image selection | `inputs/catalogs/runtime-dependencies` plus NVKE deploy values at `9261977adfa370f69f818b064e8071af3af3016e` and their pinned charts | Exact native manifest pins for the twelve selected non-test images on both architectures. |
 | Release-component pins | CLI/controller/operator catalogs and their own locks | Validate each source independently; one shared repository URL does not imply one release. |
 | Reference-profile fixture | `inputs/catalogs/nvke`, output `nico-reference-profiles-fixture` | Test configuration and runbooks only, also delivered by the core family as `controller-profiles`; not approved fleet configuration. |
 | Customer replacement | Ordered catalog overlay, bound to its exact predecessor snapshot | Preserve the logical component's output type and supported platforms; validate its new material closure. |
@@ -40,10 +40,13 @@ compatibility or publication acceptance.
 3. To keep a logical component name but change how it is supplied, use a whole-producer catalog overlay.
    A source-built `nvke-cni-calico` can become a digest-pinned acquired tarball with the same output type and
    supported platforms. Its contents must still satisfy NVKE's image-input composition interface.
-4. Apply the supplier overlay **after** `native-toolchains.yaml`. Its predecessor is the resulting native
-   catalog snapshot, not the earlier base snapshot. Changing any OS-catalog pin changes its snapshot:
-   reissue `native-toolchains.yaml` and each later overlay against its new exact predecessor through a
-   reviewed decision. The current predecessor digests do not survive a repin; admission rejects them.
+   On each affected output, remove the `runtimeTools` entry for that acquired
+   component: an acquired tarball has no build runtime. Retain runtime entries for
+   other source-built components and unchanged sibling outputs.
+4. Apply the supplier overlay after any selected producer overlays. Its predecessor is that exact
+   catalog snapshot. Changing any OS-catalog pin changes its snapshot: regenerate each later overlay
+   against its new exact predecessor through its maintenance owner.
+   The current predecessor digests do not survive a repin; admission rejects them.
    Omitting or reordering an overlay fails admission.
 5. Put that catalog stack on only the outputs that should use it. ARM64 and AMD64 are independent output
    selections, so a customer can retain the original supplier for one and substitute the other.

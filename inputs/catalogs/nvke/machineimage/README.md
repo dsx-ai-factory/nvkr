@@ -6,7 +6,7 @@ This is an offline catalog experiment in a separate Go module, not an NVKR lifec
 producer. No Definition or generated workflow invokes it. Production rendering,
 signing, import and registration remain disabled/unimplemented.
 
-Use Go 1.27.4 (the repository's `.go-version`) and Git 2.45 or newer with
+Use Go 1.27.5 (the repository's `.go-version`) and Git 2.45 or newer with
 `--no-lazy-fetch` support. The separate `go.mod` and
 `go.sum` pin the schema validator and all transitive dependencies; the root module
 does not import this renderer. Acquire the Go modules once before working offline.
@@ -16,13 +16,13 @@ For example, from this directory:
 GOTOOLCHAIN=local go mod download
 GOTOOLCHAIN=local GOPROXY=off go run . \
   --nvke-source /path/to/nvke-git-repository \
-  --nvke-commit bf25577b9f24e0f964f7fd8e449304270708e11e \
+  --nvke-commit 9261977adfa370f69f818b064e8071af3af3016e \
   --publication /path/to/primary-boot-description.json \
   --metadata /path/to/proposed-disk-metadata.json > candidate.yaml
 ```
 
 The source can be a normal or bare Git repository containing the `nvke-controller`
-commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.24.0 at `bf25577b`).
+commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.24.1 at `9261977a`).
 The program always reads that catalog pin; optional `--nvke-commit` must match it.
 When invoking a compiled binary from another directory, set `--catalog-dir` to this
 directory, which owns the template and adjacent catalog pin file.

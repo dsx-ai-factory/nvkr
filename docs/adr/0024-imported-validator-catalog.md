@@ -1,9 +1,11 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
-- **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
+- **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
+  acceptance stage 2) are proposed and outside that acceptance.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
-  `container-command/v1` executor and `validators run` over registrations, alongside the earlier provisional
-  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it.
+  `container-command/v1` executor, `validators run` over registrations and the `go-test-json/v1` result
+  interpreter, which both shipped `nvke/nvkectl` registrations declare; the earlier provisional slice is
+  removed (§9).
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
 - **Deciders:** njhensley
@@ -43,20 +45,23 @@ executor, `container-command/v1`, admits each registration's:
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
-| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input) or `${inputs.<role>.version}` (the producer's expected version) |
+| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the producer's expected version) or `${parameters.<name>}` (a run-scoped value) |
+| Parameters | The names of the run-scoped values the commands read, each with an optional default (§3) |
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
 | Credential and network requirements | Logical credentials and their delivery; destinations and ports, declared separately for acquisition and test |
-| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7) |
+| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7), and what it requires |
 
 Isolation is executor-owned: the schema has no fields for mounts, devices, privileges, credential values or
-host paths, so a registration cannot weaken it. The baseline is the existing CLI diagnostic container
-(non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
+host paths, so a registration cannot weaken it. The baseline is the `container-command/v1` executor's isolated
+command (non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
 inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
-`acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}`; each
-reference is replaced with the bound input's text before the container starts, without shell evaluation, and any
-other `${` text fails loading. Credential, network and result-interpreter fields are added to `v1` as optional
-fields once the executor can enforce or apply them; until then such suites cannot be registered. An older reader refuses such a field as
+`acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}` and
+`${parameters.<declared name>}`. Each reference is replaced in one pass with the bound text before the container
+starts, without shell evaluation, so substituted text is never expanded again; any other `${` text fails loading.
+Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
+interpreter, exists now, then `parameters`; credential and network fields come later, and until then suites
+needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
 ### 2. Discover registrations by repository, suite group and suite
@@ -67,8 +72,8 @@ shipped catalog by default; `--validator-catalog <dir>` selects a complete repla
 and `--data` keeps its producer-catalog meaning. Loading is strict and bounded: any unexpected entry, symlink,
 duplicate ID, unknown field or invalid document fails the whole catalog, even when unselected. Readers dispatch
 on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys and
-multi-document streams. A registration has at most 64 input roles, platforms and capabilities, and at most 256
-command arguments and environment bindings.
+multi-document streams. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
+most 256 command arguments and environment bindings.
 
 ```yaml
 apiVersion: nvkr.dev/validator-registration/v1
@@ -84,8 +89,9 @@ acquisition:
   command: [go, mod, download]
 command: [make, --no-print-directory, test-artifact, GO=go, "GO_TEST_FLAGS=-count=1 -timeout=15m -json"]
 environment:
-  NVKECTL: "${inputs.executable.path}"
-  NVKECTL_EXPECTED_VERSION: "${inputs.executable.version}"
+  NVKECTL_ARTIFACT: "${inputs.executable.path}"
+  NVKECTL_ARTIFACT_VERSION: "${inputs.executable.version}"
+results: {interpreter: go-test-json/v1, goTestJSON: {requiredPackages: [command-line-arguments]}}
 requires: {platforms: [linux/amd64, linux/arm64], capabilities: [docker]}
 timeout: 30m
 ```
@@ -112,6 +118,50 @@ composite Runs stay deferred under ADR-26.
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
   --test-env local nvke/nvkectl/contract
 ```
+
+A suite may also read run-scoped parameters: values only the suite interprets, such as how far an end-to-end run
+goes, the Kubernetes version it installs or the OS image it boots. Its registration declares each name its
+commands read, with an optional default, and `--parameters <name>=<value>`, repeatable, supplies the values for
+one invocation. NVKE's site controller suite, for example, reads these as environment variables of its
+qualification script and assembles its own `-e2e.versions` from them and the bound versions:
+
+```yaml
+parameters:
+  stage: {default: full}
+  dryRun: {default: "false"}
+  kube: {}
+  osImageAmd64Url: {}
+  osImageBootloaderAmd64Url: {}
+environment:
+  SITE_STAGE: ${parameters.stage}
+  DRY_RUN: ${parameters.dryRun}
+  KUBERNETES_VERSION: ${parameters.kube}
+  OS_IMAGE_AMD64: ${parameters.osImageAmd64Url}
+  OS_IMAGE_BOOTLOADER_AMD64: ${parameters.osImageBootloaderAmd64Url}
+  SITE_NVKE_CONTROLLER_VERSION: ${inputs.controller.version}
+  CLI_VERSION: ${inputs.cli.version}
+```
+
+```sh
+nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parameters kube=1.36 \
+  --parameters osImageAmd64Url="$URL" --parameters osImageBootloaderAmd64Url="$LOADER_URL" nvke/e2e/site
+```
+
+A flag splits at its first `=`, so a value may contain `=` and commas, and `--parameters gpu=` supplies the empty
+string. Values and defaults are strings, and the empty string is a value: a name given an empty value, or declared
+with `default: ""`, is set and empty, because suites such as NVKE's tell an empty name from an unset one. A name is
+a lowercase letter followed by at most 62 letters and digits, and a value or default holds no NUL byte and at most
+4 KiB. A default that breaks those rules or is not a string, such as YAML `false`, fails loading as
+`invalid-catalog`. A name no selected suite declares, a name given twice, a value that breaks those rules, and a
+declared name with no value and no default are refused as `usage` before any build, because a misspelled name
+would otherwise run the suite on its default without notice. Each selected suite receives only the names it
+declares, with its own defaults applied, and that resolved set is frozen before execution (§7).
+
+NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
+URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials
+reach a suite only through its TestEnvironment's credential bindings (§5). NVKR cannot tell a secret from other
+text, so a token in a URL's userinfo or query string is the caller's error and is not detected. A refusal names
+the parameter and never repeats its value.
 
 ### 4. Derive the test origin from the artifact's build source
 
@@ -170,26 +220,31 @@ Four records carry an invocation from input to result:
 
 | Record | Contents |
 |---|---|
-| ValidationRequest | Selections, catalog, input mode, TestEnvironment |
-| PreparedValidation | Ordered suites, admitted registrations and their file digests, the admitted TestEnvironment, build inputs or Run locator (frozen) |
+| ValidationRequest | Selections, catalog, input mode, TestEnvironment, parameter values as supplied |
+| PreparedValidation | Ordered suites, admitted registrations and their file digests, each suite's parameter values after defaults, the admitted TestEnvironment, build inputs or Run locator (frozen) |
 | BoundValidation | Completed Run identity, exact artifact bindings, resolved test origins |
-| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, test origin, image, reports, timing and cleanup |
+| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, the parameter values each suite received (printed in full, at most 64 of 4 KiB per suite), test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
 bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
 outcome. Recording a failed build, progress updates and retention come later within `v1`: a failed build's
 record has a null `build.run`, which the first stage already allows, and other additions are optional fields
-omitted when unset. Each suite reports passed, failed or execution error. A registration may declare a versioned result
-interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
-missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
-interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,
-any other exit status failed, except 125–127. The container runtime exits with those when it cannot launch the
-command, and a suite's own use of them cannot be told apart, so they are execution errors, as are a timeout,
-cancellation or failed setup. Exit zero is passed only if the inputs still match their bound bytes afterwards
-and the Run was held throughout; otherwise it is an execution error.
-That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
-interpreter decided. Neither proves exhaustive coverage, so a verdict never establishes that testing was
+omitted when unset. Each suite reports passed, failed or execution error. The verdict starts from the process
+outcome: any exit status other than zero is failed, except 125–127. The container runtime exits with those when
+it cannot launch the command, and a suite's own use of them cannot be told apart, so they are execution errors,
+as are a timeout, cancellation or failed setup. At exit zero, a registration may declare a versioned result
+interpreter that decides between passed and failed from the suite's output, and the result records which
+interpreter interpreted it, even if a later execution error replaces that verdict. The first, `go-test-json/v1`, carries over the earlier CLI result checks: it reads
+`go test -json` events from standard output and fails results that are failed, skipped, empty or incomplete, or
+that have no passing top-level test in each package the registration requires. Interpreters are compiled into NVKR,
+because each decides what passed means, and are named with a version; a catalog names one but cannot supply
+one. Each owns one settings block under `results`, so a later interpreter brings its own settings rather than
+reusing another's, and a registration may carry only its interpreter's block. Without an interpreter, exit zero
+is passed; that rule cannot detect a suite that skips its tests and exits zero, and the result records that no
+interpreter ran. A pass stands only if the inputs still match their bound bytes afterwards and the Run was
+held throughout; otherwise it is an execution error. Neither rule proves exhaustive coverage, so a verdict never
+establishes that testing was
 complete.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
@@ -197,24 +252,25 @@ no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
 
 ### 8. Keep Build identity unchanged
 
-Registration and TestEnvironment edits never change Build Digests or a Plan. Results are not reused because
-Build Digests match. Raw SHA-256 records exact file integrity only; no new digest family or receipt is added.
+Registration and TestEnvironment edits and parameter values never change Build Digests or a Plan. Results are
+not reused because Build Digests match. Raw SHA-256 records exact file integrity only; no new digest family or receipt is added.
 
 ### 9. Migrate in stages
 
-The model replaces the provisional slice in order: discovery, selection and binding, execution and results,
-then the `validators run` route. `validators list|describe` move from `--catalog <index>` to
-`--validator-catalog <dir>`. The index, `nvkr.dev/validator/v1` entries, the `nvke-cli/v1` adapter and
-`--profile` are removed once `validators run` has migrated and the shipped `nvke/nvkectl` registrations declare
-the CLI result interpreter, so retiring `--profile` never drops its skipped-test checks; profiles are never
+The model replaced the provisional slice in order: discovery, selection and binding, execution and results,
+then the `validators run` route. `validators list|describe` moved from `--catalog <index>` to
+`--validator-catalog <dir>`. Once `validators run` had migrated and the shipped `nvke/nvkectl` registrations
+declared the CLI result interpreter, the index, `nvkr.dev/validator/v1` entries, the `nvke-cli/v1` adapter and
+`--profile` were removed, so retiring `--profile` did not drop its skipped-test checks; profiles were never
 reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
-Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`; unknown
-selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output
-whose format differs from the registration, `engine-capability`; missing or ambiguous outputs and subjects and
-producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source acquisition `fetch-failed`; a
-failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation `timeout`.
+Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, including
+the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
+formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
+ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
+acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
+`timeout`.
 
 ## Boundaries
 
@@ -247,6 +303,9 @@ pass, which is why completeness stays unknown.
 | Group by deployment, conformance or performance | Reject: repository and suite group are the navigation keys |
 | Copy AICR's schema and Job runtime | Reject: no artifact roles; imposes cluster execution on CLI checks |
 | Copy upstream tests into NVKR | Reject: duplicates assertion ownership |
+| Parameters without a declaration | Reject: a misspelled name would run the suite on its default without notice |
+| Pass the caller's environment variables through, or an `--env NAME=VALUE` flag | Reject: a run would depend on the caller's shell, hide which names a suite reads, and record nothing |
+| A type or pattern for each parameter | Reject: the suite owns its values' meaning; NVKR bounds, records and substitutes them without a shell |
 
 ## Acceptance and follow-ups
 
@@ -257,7 +316,10 @@ Each stage has its own acceptance.
    broken or wrong-version executable, changed bytes, unknown or ambiguous output, incomplete Run, missing
    entrypoint, unsupported capability, timeout and signals.
 2. **Multiple inputs and a cluster:** enforced test-phase access confined to the suite's own kind cluster, then
-   one suite consuming two named inputs with teardown after failure, timeout and cancellation.
+   one suite consuming two named inputs and run-scoped parameters with teardown after failure, timeout and
+   cancellation. Parameter cases include an empty value and an empty default accepted; an undeclared, repeated,
+   oversized or missing name and a non-string default refused, with a refused value in neither the error nor the
+   result; and a value containing `${` reaching the suite unexpanded.
 3. **CI:** hosted Run capture first, then the same registrations on generator-owned workflows.
 4. **Hardware:** a supported provider integration with resource ownership and cleanup.
 

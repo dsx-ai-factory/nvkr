@@ -42,6 +42,8 @@ import (
 var (
 	ErrUnsupported  = errors.New("anonymous held files are unsupported on this platform")
 	ErrVerifyFailed = errors.New("held file verification failed")
+	// ErrTooLarge identifies an input that exceeds its snapshot byte bound.
+	ErrTooLarge = errors.New("held input exceeds byte bound")
 )
 
 type verifyError struct{ msg string }
@@ -334,7 +336,7 @@ func OpenContext(ctx context.Context, path string, options Options) (*File, erro
 		return nil, fmt.Errorf("held executable %q has no execute bit", path)
 	}
 	if info.Size() < 0 || info.Size() > options.MaxBytes {
-		return nil, fmt.Errorf("held input %q exceeds its %d-byte bound", path, options.MaxBytes)
+		return nil, fmt.Errorf("held input %q size %d bytes exceeds its %d-byte bound: %w", path, info.Size(), options.MaxBytes, ErrTooLarge)
 	}
 	return fromReader(ctx, source, options)
 }
@@ -1049,7 +1051,7 @@ func copySparseHash(ctx context.Context, destination *os.File, source io.Reader,
 		if n > 0 {
 			total += int64(n)
 			if total > maxBytes {
-				return 0, "", fmt.Errorf("input exceeds %d-byte bound", maxBytes)
+				return 0, "", fmt.Errorf("input size is at least %d bytes, exceeds %d-byte bound: %w", total, maxBytes, ErrTooLarge)
 			}
 			chunk := buffer[:n]
 			if _, err := hash.Write(chunk); err != nil {

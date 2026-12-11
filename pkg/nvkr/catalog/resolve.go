@@ -98,7 +98,9 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		c.ToolchainImage = src.ToolchainImage
 	}
 	c.ToolchainImages = src.ToolchainImagesByArch
+	c.ToolchainFromRun = src.ToolchainFromRun
 	if raw.ToolchainImage != "" {
+		c.ToolchainFromRun = false
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
 	}

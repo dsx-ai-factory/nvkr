@@ -148,10 +148,13 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	paths, err := buildSourceOmissions(opts.ctx(), n, src, receipt)
+	// Reauthenticate the carrier on every use, including cache hits. A receipt
+	// and a cached snapshot do not authorize a changed shared carrier.
+	admission, err := admitBuildSource(opts.ctx(), n, src, receipt)
 	if err != nil {
 		return nil, err
 	}
+	paths := admission.paths
 	key, err := preparedSourceKey(n, paths, receipt.ClosureDigest)
 	if err != nil {
 		return nil, err
@@ -185,7 +188,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, ignoredSubmodules: slices.Clone(paths), cleanup: func() {}}, nil
 	}
 
-	value, materializeErr := materializeSourceUncached(n, opts)
+	value, materializeErr := materializeSourceWithAdmission(n, opts, src, receipt, admission)
 	c.mu.Lock()
 	entry.value = value
 	entry.err = materializeErr
@@ -449,7 +452,14 @@ func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor strin
 // a private directory, applies the ordered verified patch series, and computes the
 // resolved-input identity. Exact read-only consumers in one execution session
 // share a single-flight result; standalone callers retain per-call ownership.
-func materializeSource(n ir.Node, opts RunOptions) (*materializedSource, error) {
+func materializeSource(n ir.Node, opts RunOptions) (source *materializedSource, err error) {
+	totalStarted := time.Now()
+	defer func() {
+		if err == nil {
+			opts.progress.printf("[source] build %s — source preparation complete in %s\n",
+				n.Component, time.Since(totalStarted).Round(time.Millisecond))
+		}
+	}()
 	if opts.sources != nil && n.SourceReadOnly && n.WriteDir != "" {
 		return opts.sources.materialize(n, opts)
 	}
@@ -457,7 +467,6 @@ func materializeSource(n ir.Node, opts RunOptions) (*materializedSource, error) 
 }
 
 func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource, error) {
-	totalStarted := time.Now()
 	src, err := pathWithin(opts.SourceRoot, n.SourceDest)
 	if err != nil {
 		return nil, e.Wrap(e.CodeBuildFailed, err, "resolving source for %s", n.Component)
@@ -476,16 +485,26 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	ignored, err := buildSourceOmissions(opts.ctx(), n, src, receipt)
+	admission, err := admitBuildSource(opts.ctx(), n, src, receipt)
 	if err != nil {
 		return nil, err
 	}
+	return materializeSourceWithAdmission(n, opts, src, receipt, admission)
+}
+
+func materializeSourceWithAdmission(n ir.Node, opts RunOptions, src string, receipt sourceReceipt, admission buildSourceAdmission) (*materializedSource, error) {
+	ignored := admission.paths
 	phaseStarted := time.Now()
-	var current string
-	if n.SourcePreparationDigest != "" {
-		current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, nil)
-	} else {
-		current, err = sourceTreeDigestContext(opts.ctx(), src, ignored)
+	// Seed admission already compared the complete closure to this receipt.
+	// The private snapshot is independently rehashed after copying below.
+	current := receipt.ClosureDigest
+	var err error
+	if !admission.metadataReconstructed {
+		if n.SourcePreparationDigest != "" {
+			current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, ignored)
+		} else {
+			current, err = sourceTreeDigestContext(opts.ctx(), src, ignored)
+		}
 	}
 	if err != nil {
 		if sourceGitBoundaryError(err) {
@@ -513,8 +532,8 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	epoch := envEpoch(n.Env)
 	phaseStarted = time.Now()
-	if n.SourcePreparationDigest != "" {
-		err = copySourceTreeAdmittedContext(opts.ctx(), src, dir, epoch, nil)
+	if n.SourcePreparationDigest != "" || admission.metadataReconstructed {
+		err = copySourceTreeAdmittedContext(opts.ctx(), src, dir, epoch, ignored)
 	} else {
 		err = copySourceTreeContext(opts.ctx(), src, dir, epoch, ignored)
 	}
@@ -602,8 +621,6 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 			return nil, e.Wrap(e.CodeBuildFailed, err, "closing output mountpoint for %s", n.Component)
 		}
 	}
-	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
-		n.Component, time.Since(totalStarted).Round(time.Millisecond))
 	warnIgnoredSubmodules(opts.Stderr, n, ignored)
 	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
 }
@@ -1054,7 +1071,7 @@ func copyCollectedArtifactContext(ctx context.Context, sourceRoot, sourceRelativ
 }
 
 func fetchVendorSpecDigest(n ir.Node) (string, error) {
-	digest, err := ir.VendorSpecIdentity(n.VendorCmd, n.VendorImage)
+	digest, err := ir.FetchVendorSpecIdentity(n)
 	if err != nil {
 		return "", err
 	}

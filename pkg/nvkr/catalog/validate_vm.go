@@ -59,6 +59,9 @@ const (
 )
 
 func validatePackerConfig(name string, config *PackerConfig) error {
+	if (config.GuestSBOMFile == "") != (config.GuestScannerBinding == "") || config.GuestSBOMFile != "" && (!validSourceRelativePath(config.GuestSBOMFile) || config.GuestSBOMFile == "." || strings.ContainsAny(config.GuestSBOMFile, "{}") || !validPackerTransportValue(config.GuestSBOMFile, maxPackerArtifactPathBytes)) {
+		return e.New(e.CodeInvalidCatalog, "component %q: guest inventory requires a clean report path and scanner material binding", name)
+	}
 	if config.AcquisitionArchive != "" && (!validPackerTransportValue(config.AcquisitionArchive, maxPackerArtifactPathBytes) ||
 		!validSourceRelativePath(config.AcquisitionArchive) || config.AcquisitionArchive == "." || strings.ContainsAny(config.AcquisitionArchive, "{}")) {
 		return e.New(e.CodeInvalidCatalog, "component %q: packer.acquisitionArchive must be an exact clean output-relative path", name)

@@ -207,6 +207,39 @@ Successful pulling establishes byte integrity against the supplied release metad
 signature, consumer-policy, qualification, installation, or runtime acceptance. Apply `release verify` to the
 same exact root under an independently accepted policy before treating the downloaded output as trusted.
 
+## Verify a signed export file
+
+`release export verify` grants no Release authority. Local file and bundle inputs read no registry. First run
+`nvkr release verify` for the same reference under your own trust and policy options.
+Stock verification requires Linux and an exact cosign executable digest (`--cosign-digest`).
+For offline verification, add `--trusted-root trusted_root.json --trusted-root-digest "$TRUSTED_ROOT_DIGEST"`.
+Obtain the root and its exact SHA-256 pin independently of the export bundle. Both flags are required
+together; the root is snapshotted with an 8 MiB limit and a wrong pin fails before cosign runs.
+Without these flags, cosign may need network access to bootstrap public-good Sigstore trust roots.
+Then verify the local export file and its local Sigstore bundle:
+
+```sh
+bin/nvkr release export verify --reference "$RELEASE_REF" \
+  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --file export.yaml --bundle export.sigstore.json \
+  --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" --out verified-export.yaml
+```
+
+`--reference`, `--identity`, `--issuer` and `--file` are required
+after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
+to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
+success writes the verified file bytes
+to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
+`Attempt: <n>` on stderr, plus `Bundle: <ref>` whenever the bundle came from OCI, whether explicit or
+discovered. Failed verification writes no file bytes and preserves an existing output file.
+
+`--file` and `--bundle` also accept digest-pinned `oci://repository@sha256:...` references.
+`--bundle` is required for a local file. With an OCI file, omit it to discover subject-linked
+Sigstore bundles within ADR-04's bounds.
+Registry inputs use the ambient keychain, or `--anonymous` to opt out; `--plain-http` selects
+an explicit development registry. These inputs and discovery read the registry even with offline
+Sigstore trust configured.
+
 ## Export a complete release description
 
 Supply the immutable publication reference as the only metadata input:

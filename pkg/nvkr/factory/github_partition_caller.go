@@ -202,6 +202,11 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 		}
 		githubYAMLSet(callerJobs, githubFinalizerJobID, finalizer)
 	}
+	for _, export := range githubHostedReleaseExports(plan) {
+		for _, id := range githubExportJobIDs(plan, export) {
+			githubYAMLSet(callerJobs, id, githubInterfaceClone(githubYAMLField(jobs, id)))
+		}
+	}
 	actions, err := resolveGitHubActions(plan.Actions)
 	if err != nil {
 		return nil, nil, err

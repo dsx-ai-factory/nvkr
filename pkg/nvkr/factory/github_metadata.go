@@ -50,6 +50,9 @@ func UploadGitHubCarrier(ctx context.Context, plan *Plan, input cistore.GitHubUp
 	if err != nil {
 		return "", err
 	}
+	if input.Options.PlatformTokenCarrier != (plan.Environment.GitHubCarrier != "") {
+		return "", e.New(e.CodeEngineCapability, "CI carrier credential profile does not match the Plan")
+	}
 	for _, id := range sortedKeys(artifacts) {
 		artifact := artifacts[id]
 		if githubArtifactName(id) != input.Request.Name {
@@ -310,7 +313,7 @@ func validateGitHubSBOMMetadata(content cistore.MetadataContent) error {
 	}
 	expectedFiles := len(index.Entries) + 1
 	if raw, ok := files[internalToolUseFile]; ok {
-		var record internalToolUseRecord
+		var record packageRuntimeUse
 		if err := metadataJSON(raw, &record); err != nil {
 			return err
 		}

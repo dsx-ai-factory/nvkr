@@ -223,7 +223,7 @@ func compositeDigestWithExports(metadata Metadata, members []MemberIdentity, var
 
 // Clone returns an independent composite value.
 func (composite CompositeDefinition) Clone() CompositeDefinition {
-	composite.Exports = append([]Export(nil), composite.Exports...)
+	composite.Exports = cloneExports(composite.Exports)
 	composite.Members = append([]CompositeMember(nil), composite.Members...)
 	composite.Variants = cloneVariants(composite.Variants)
 	composite.DerivedOutputs = cloneCompositeDerived(composite.DerivedOutputs)
@@ -451,7 +451,7 @@ func AdmitComposite(ctx context.Context, compositePath string, raw []byte, read 
 	if composition.effective, composition.attribution, err = mergeComposite(compositePath, composite.Metadata, composition.members); err != nil {
 		return Composition{}, err
 	}
-	composition.effective.Exports = append([]Export(nil), composite.Exports...)
+	composition.effective.Exports = cloneExports(composite.Exports)
 	if err := appendCompositeDerived(&composition.effective, &composition.attribution, composite.DerivedOutputs); err != nil {
 		return Composition{}, err
 	}

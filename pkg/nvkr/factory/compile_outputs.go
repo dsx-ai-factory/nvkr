@@ -18,6 +18,9 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 	if err := definition.Validate(); err != nil {
 		return err
 	}
+	if _, err := effectiveExportPush(definition.Exports, environment); err != nil {
+		return err
+	}
 	if err := environment.Validate(); err != nil {
 		return err
 	}
@@ -53,7 +56,7 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 			if !debianPublication {
 				return e.New(e.CodeEngineCapability, "Debian dependency inspection is not supported for local raw package outputs")
 			}
-			if _, exists := environment.DiskInspectionProfiles[environment.UtilityPlatform]; !exists {
+			if _, exists := environment.PackageInspectionProfiles[environment.UtilityPlatform]; !exists {
 				return e.New(e.CodeEngineCapability, "Debian payload inspection requires an explicit pinned reader/scanner tooling profile")
 			}
 		}
@@ -157,11 +160,18 @@ func selectedTools(definition authored.Definition, environment authored.Environm
 	}
 	if definition.SBOMTool != "" {
 		platforms := map[string]bool{}
-		if environment.UtilityContainers == nil {
+		hasNonDiskOutput := false
+		for _, output := range definition.Outputs {
+			if output.Format != authored.OutputDiskImage {
+				hasNonDiskOutput = true
+				break
+			}
+		}
+		if environment.UtilityContainers == nil && (environment.GitLab == nil || hasNonDiskOutput) {
 			platforms[environment.UtilityPlatform] = true
 		}
 		for _, output := range definition.Outputs {
-			if environment.UtilityContainers != nil && output.Format == authored.OutputDiskImage {
+			if (environment.UtilityContainers != nil || environment.GitLab != nil) && output.Format == authored.OutputDiskImage {
 				continue
 			}
 			for _, target := range nativeOutputSelections(output) {

@@ -177,9 +177,8 @@ validator catalog), and its inputs and test environment. The executor job hands 
 validator catalog's loader (ADR-24) resolves the registration and admits it. The plan creates no registration and
 interprets none, and it carries no result. The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
 
-The model ADR-24 (validator catalog) decides for `validators run` takes suite selections and one local Run, existing
-or built first. It is proposed in ADR-24 and not yet on `main`, where the command still runs only a `--profile`. Neither
-route accepts a release reference, so a plan made from a published release has nothing to hand it today. No planner
+`validators run`, as ADR-24 (validator catalog) decides, takes suite selections and one local Run, existing or built
+first. It accepts no release reference, so a plan made from a published release has nothing to hand it today. No planner
 emits `validators` targets until the validator catalog binds a published release (ADR-24 §9 and its follow-ups).
 
 A target's `suite` identifies the suite and nothing more. Until a `validators` executor exists, the `nvke/e2e`
@@ -325,8 +324,8 @@ the `none` authority are repeated at every surface that prints one.
    The hardware job generates the plan inside its own run, as §4 requires, and does not read a committed one.
    Neither exists.
 3. **Share the test-origin derivation** between the validator catalog (ADR-24) and the planner, so one package owns the rule.
-   This waits for the catalog's `validators run` implementation to merge, since until then there is no stable
-   implementation to share.
+   The catalog's implementation is on `main`; what remains is moving the rule, that a test origin is the source of the
+   component bound to the `testOrigin` input, into one package that both the catalog and the planner call.
 4. **A `validators` executor.** Once the validator catalog (ADR-24) can bind a published release, a planner emits
    `validators` targets that carry its suite IDs, and the executor job runs them through the catalog. `nvke/e2e` is registered
    there or retired.
@@ -346,20 +345,39 @@ the `none` authority are repeated at every surface that prints one.
     component's payload digest must be that output's, and a component that leaves it out is refused when the output
     records one. The version must be one that the output's sources record. A component with no reference and no
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
-    because the output's payload digest is what authenticates it. A test origin repository carries no credentials, and
-    the origin must match a source the release records by repository, commit, tree hash and tag, with the
-    repository compared in its canonical spelling. When the origin names a release component, it must match a source
-    of the output that component's reference or payload digest names, or, for a component with only a version, a
-    source of the outputs or the release that record that version, and when those sources differ the version names no
-    single source and the origin is refused. A named component that names none of these has no source, so the origin is
-    refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
-    an omitted digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test
-    origin of another commit, repository or output, and a test origin that carries credentials.
+    because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
+    value is read as a URL when it contains `://` or starts with two slashes. It must parse, be hierarchical, name a
+    host, where a port alone is not one, unless it is a `file` URL, and have no userinfo, query or fragment. A value
+    that starts with three slashes is a local path and is not read as a URL, so a `?` or `#` in it is part of the
+    path, as in `/tmp/repo?version`. An scp-style address such as `host:path` has no `://`, so it is never read as a
+    URL. A URL carries no userinfo at all, including the user `git`, while the scp form below accepts
+    `git@host:path`, the form Git hosts publish. A Git remote-helper address,
+    `<transport>::<address>`, is refused whatever its address holds, because the helper and not NVKR reads the address.
+    A value with no scheme is a local path or, when a colon appears in its first slash-delimited segment, an scp-style
+    address, `[user@]host:path`, whose user, when it names one, is `git` and which has no query or fragment. An scp-style
+    address with no user whose pathname holds both an at sign and a colon, such as `host:a@b:c`, is refused, because
+    it is shaped like userinfo with a password. The
+    origin must match a source the release records by repository, commit
+    and tree hash, with the repository compared in its canonical spelling, and by tag only when the origin supplies
+    one, because the tag informs and does not pin. An origin that names no release component, or a component of
+    another origin, is still compared with every source the release records, though not bound to that component, and
+    one that names a component whose value was supplied for the run is refused. When the origin names a release
+    component, it must match a source of the output that component's reference or payload digest names, or, for a
+    component with only a version, a source of the outputs or the release that record that version. When those
+    sources differ the version names no single source, and the origin is refused with a message that says so. The
+    message asks for the output's reference when an output that records the version carries sources, and says the
+    release's own sources conflict when none does. A named component that names none of these has no source, so
+    the origin is refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest, an omitted
+    digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test origin of
+    another commit, repository or output, a test origin that carries credentials, a query, a fragment, an unparseable
+    URL or an scp-style user, and a version recorded for sources that differ in repository, tree or release-level
+    source. `TestRepoCredentialProblem` covers the accepted and refused repository forms.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
-    `testOrigin`. A supplied origin is checked for shape and component membership, and for a release component also
-    against the sources of that component's output (follow-up 10). A component of another origin is not compared with
-    a recorded source. Before the executor is enabled, require the input and check its repository, commit and tree
-    hash against the selected component's recorded source, and say which checks belong to planner resolution and
-    which to standalone shape validation.
+    `testOrigin`. A supplied origin is checked for shape and component membership, and against the release. For a
+    release component it is checked against the sources of that component's output (follow-up 10). For a component
+    of another origin, or none, it is compared with every source the release records and not bound to the component,
+    and an override component is refused. Before the executor is enabled, require the input and check its
+    repository, commit and tree hash against the selected component's recorded source, and say which checks belong
+    to planner resolution and which to standalone shape validation.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.

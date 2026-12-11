@@ -20,13 +20,16 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
+// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+const nvkeProvisionedChartSource = "nvke-provisioned-provider"
+
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change.
 const (
-	nvkeReleaseTag    = "v0.24.0"
-	nvkeReleaseCommit = "bf25577b9f24e0f964f7fd8e449304270708e11e"
-	nvkeReleaseTree   = "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca"
-	nvkeReleaseEpoch  = int64(1796088469)
+	nvkeReleaseTag    = "v0.24.1"
+	nvkeReleaseCommit = "9261977adfa370f69f818b064e8071af3af3016e"
+	nvkeReleaseTree   = "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18"
+	nvkeReleaseEpoch  = int64(1796408111)
 
 	nvkeFrozenTag    = "v0.23.0"
 	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
@@ -35,9 +38,10 @@ const (
 )
 
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
-	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
-	// source. NVKE v0.24.0 installs NKTP 0.2.0 from NGC via its pin set.
-	buildsNKTP := map[string]int{"nvke": 4}
+	// Only management builds NKTP, from its independent 0.3.0 source. NVKE
+	// installs NKTP 0.2.0 from NGC, which its pin set acquires for the release
+	// and the demos.
+	buildsNKTP := map[string]int{"nvke": 1}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
 	} {
@@ -55,11 +59,37 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if directory == "nvke" {
+				const chart = "cluster-api-provider-provisioned-chart"
+				const runtime = "provisioned-provider-chart-runtime"
+				source := registry.Sources[nvkeProvisionedChartSource]
+				pin := lock.Pins[nvkeProvisionedChartSource]
+				if strings.TrimSuffix(source.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" ||
+					source.Constraint != "" || source.TagPrefix != "" || !fullSHA.MatchString(pin.Commit) || pin.Tag != pin.Commit {
+					t.Fatalf("%s must use an NVKE commit pin: source=%+v pin=%+v", nvkeProvisionedChartSource, source, pin)
+				}
+				var consumers []string
+				for name, component := range registry.Components {
+					if component.Source == nvkeProvisionedChartSource {
+						consumers = append(consumers, name)
+					}
+				}
+				slices.Sort(consumers)
+				if !slices.Equal(consumers, []string{chart, runtime}) {
+					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				}
+				if got := registry.Components[chart].ToolchainTool; got != runtime {
+					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
+					if directory == "nvke" && name == nvkeProvisionedChartSource {
+						break // The chart-only commit pin is checked above.
+					}
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
@@ -68,16 +98,15 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
-						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
+						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
-					if name == "management-nktp" {
-						if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
-							t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
-						}
-					} else if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
-						t.Fatalf("%s must select the complete NKTP nktp/v0.1.0 identity: %+v", name, pin)
+					if name != "management-nktp" {
+						t.Fatalf("%s builds NKTP from source; only management may, and NVKE installs NKTP from NGC", name)
+					}
+					if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
+						t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
 					}
 				default:
 					continue
@@ -151,7 +180,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	}
 }
 
-// NVKE v0.24.0's image-input composer requires a doca-ovs archive whose debs
+// The maintained NVKE release's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 	for _, directory := range []string{"node-images"} {
@@ -258,8 +287,8 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 				}
 				if arch != "unsupported" {
 					wantChecksum := map[string]string{
-						"x86_64":  "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
-						"aarch64": "3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92",
+						"x86_64":  "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+						"aarch64": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
 					}[arch]
 					checksum, err := os.ReadFile(filepath.Join(root, "checksum-input"))
 					if err != nil || string(checksum) != wantChecksum+"  .nvkr-tools/go.tar.gz\n" {
@@ -267,7 +296,7 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 					}
 					goArch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[arch]
 					args, err := os.ReadFile(filepath.Join(root, "curl-args"))
-					if err != nil || !strings.Contains(string(args), "https://go.dev/dl/go1.27.4.linux-"+goArch+".tar.gz\n") {
+					if err != nil || !strings.Contains(string(args), "https://go.dev/dl/go1.27.5.linux-"+goArch+".tar.gz\n") {
 						t.Fatalf("compiler acquisition must match the pinned source's Go requirement and execution architecture: %s (%v)", args, err)
 					}
 				}

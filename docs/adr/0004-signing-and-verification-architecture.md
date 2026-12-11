@@ -149,7 +149,10 @@ transport leaves discovery anonymous. A registry 401 or 403 on the referrers ind
 failure, not a signature result. A denied candidate manifest or bundle is one unusable candidate: the
 search continues, a later valid candidate can still satisfy the type, and when none does the last
 candidate failure determines the code, so a sole denied candidate reports a fetch failure. Cosign itself verifies the fetched bundles offline with an empty private Docker configuration.
-The existing operation deadline covers transport and cryptographic verification.
+Tool, policy and deadline failures stop the search: `UNPINNED-INPUT`, `ENGINE-CAPABILITY`,
+`TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
+The existing operation deadline covers transport and cryptographic verification. Response bounds follow
+the original request across redirects, including manifest and fallback-index reads.
 Bundle verification without an authenticated trusted-root snapshot gives each cosign subprocess a
 fresh private home and TUF cache. Parallel verifiers cannot write the same metadata files, and cleanup
 follows child completion on success, failure or cancellation. The pinned executable's normal TUF
@@ -211,7 +214,8 @@ the carrier transport's extraction guard, not a separate machine.
 
 SBOM bundle creation permits at most three fresh keyless invocations within one three-minute deadline,
 with cancellation-aware one- and two-second delays, only when Rekor v1 reports its explicit HTTP 409
-`createLogEntryConflict` failure. Each attempt retains the same frozen predicate and exact subject and uses
+`createLogEntryConflict` failure, including the conflict-specific `failed to fetch conflicting entry`
+diagnostic when its follow-up lookup fails. Each attempt retains the same frozen predicate and exact subject and uses
 a separate private bundle output. A conflict is never accepted as evidence: only a successful invocation
 followed by the unchanged predicate, identity, issuer and transparency checks can return a bundle. Other
 failures, output overflow and verification failures are not retried. This compensates for the conflict-recovery
@@ -269,10 +273,12 @@ artifact availability, consumer-side disk inspection, qualification or revocatio
 the Linux and pinned-verifier admission requirements.
 
 For disk outputs, `VerificationPolicy.minimumDiskEvidence` is part of the policy digest. Its omitted default is
-`build-provenance-v1` for pipeline-attested scopes; explicit `strict` requires inspected evidence. Qualified
-policy defaults to `strict` and rejects the producer-only minimum. A strictly inspected disk also satisfies
-the weaker minimum. Authenticity applies the same minimum to signed disk evidence without reading or
-reinspecting the disk. Unknown values fail closed, and no producer-signed disk mode can weaken consumer policy.
+`build-provenance-v1` for pipeline-attested scopes; explicit `guest-inventory-v1` requires the producer's
+guest report and also satisfies the weaker minimum. Qualified disk verification is unavailable.
+Authenticity applies the same minimum to signed disk evidence without reading or reinspecting the disk.
+Retired `packages` and unknown values fail policy admission. `strict` is admitted only for the qualified
+lane, and no current disk evidence mode satisfies that minimum. No producer-signed disk mode can weaken
+consumer policy.
 
 Missing scope is an error. Unsupported scopes fail admission before dependent I/O, without falling back to a
 weaker scope. The returned opaque capability binds the exact reference and policy, including scope and the

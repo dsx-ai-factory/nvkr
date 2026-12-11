@@ -121,9 +121,9 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildgraph.CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{
+	if _, err := buildgraph.CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{
 		"nvke-node-image": execution.HostPlatformLinuxARM64,
-	}); err != nil {
+	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
@@ -478,7 +478,8 @@ gzip -t ovn-images_%[1]s_linux_$GOARCH.tgz
 test "$(gzip -dc ovn-images_%[1]s_linux_$GOARCH.tgz | sha256sum | cut -d' ' -f1)" = "$OVN_IMAGE_SHA256"
 /tools/helm template ovn /tmp/root/etc/dgx/ovn-kubernetes \
   -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml \
-  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16
+  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16 \
+  --set-string global.corednsClusterIP=10.96.0.10
 `, ovnForkStream(t), "1+git."+ovnForkPin(t).Commit[:12])
 		name := fmt.Sprintf("nvkr-ovn-check-%d-%s", os.Getpid(), filepath.Base(t.TempDir()))
 		t.Cleanup(func() {

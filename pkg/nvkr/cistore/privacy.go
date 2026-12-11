@@ -81,11 +81,65 @@ func (b *backend) source(ctx context.Context, repository string, opts Options) (
 	return record, nil
 }
 
-// Transfer packages must have no reported repository association even while the
-// source repository is private. Independent publication enforces the same boundary.
+// Default transfer packages must have no reported repository association even
+// while the source is private. The explicit job-token profile requires linkage.
 // Neither check proves independent grants; operators retain that ACL obligation.
 func (b *backend) checkPrivacy(ctx context.Context, request Request, source repositoryRecord, opts Options) (bool, error) {
+	if opts.PlatformTokenCarrier {
+		if source.ID != 0 {
+			// A carrier missing at entry remains bound to the initially
+			// authenticated repository throughout this upload.
+			packageName := strings.ToLower(strings.Split(request.Repository, "/")[1]) + "/ci-artifacts"
+			return b.checkSeedPrivacy(ctx, packageName, source, opts, platformTokenSeed)
+		}
+		return b.checkPlatformTokenCarrier(ctx, request, opts)
+	}
 	return b.checkPackagePrivacy(ctx, strings.ToLower(strings.Split(request.Repository, "/")[1])+"/ci-artifacts", source, opts, true)
+}
+
+// Reauthenticate source privacy at every carrier boundary, including the final
+// pre-write check. A prior source record is not authority for current visibility.
+func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request, opts Options) (bool, error) {
+	packageName := strings.ToLower(strings.Split(request.Repository, "/")[1]) + "/ci-artifacts"
+	_, exists, err := b.inspectPlatformTokenPackage(ctx, request.Repository, packageName, opts)
+	return exists, err
+}
+
+// Seeded job-token destinations and carriers share the same private, exact-link
+// admission. Absence permits only a metadata seed, never payload access.
+func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceRepository, packageName string, opts Options) (repositoryRecord, bool, error) {
+	source, err := b.source(ctx, sourceRepository, opts)
+	if err != nil {
+		if ctx.Err() != nil || e.Retryable(err) {
+			return source, false, err
+		}
+		return source, false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token source metadata is unavailable")
+	}
+	if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
+		return source, false, e.New(e.CodeTrustPolicyMissing, "platform-token package requires a private/internal source repository")
+	}
+	record, exists, err := b.lookupPackage(ctx, packageName, source, opts)
+	if err != nil {
+		if ctx.Err() != nil || e.Retryable(err) {
+			return source, false, err
+		}
+		return source, false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token package metadata is unavailable")
+	}
+	if !exists {
+		return source, false, nil
+	}
+	linked, matches := linkedPackageRepository(record, source)
+	if !privateVisibility(record.Visibility) || !matches ||
+		linked.Private == nil || !*linked.Private || !privateRepositoryVisibility(linked.Visibility) {
+		return source, false, e.New(e.CodeTrustPolicyMissing, "platform-token package requires the exact private/internal package linked to its private/internal source repository")
+	}
+	return source, true, nil
+}
+
+func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+	var linked repositoryRecord
+	err := json.Unmarshal(record.Repository, &linked)
+	return linked, err == nil && linked.ID == source.ID && linked.FullName == source.FullName
 }
 
 func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) (bool, error) {
@@ -137,11 +191,18 @@ func (b *backend) lookupPackage(ctx context.Context, packageName string, source 
 	return record, true, nil
 }
 
-func (b *backend) ensurePrivatePackage(ctx context.Context, repository name.Repository, source repositoryRecord, opts Options, requireUnlinked bool) error {
+type packageSeedPolicy uint8
+
+const (
+	unlinkedSeed packageSeedPolicy = iota + 1
+	platformTokenSeed
+)
+
+func (b *backend) ensurePrivatePackage(ctx context.Context, repository name.Repository, source repositoryRecord, opts Options, policy packageSeedPolicy) error {
 	// The repository was admitted before this operation; GitHub names packages
 	// relative to the already-authenticated owner namespace.
 	packageName := strings.TrimPrefix(repository.RepositoryStr(), strings.ToLower(source.Owner.Login)+"/")
-	exists, err := b.checkPackagePrivacy(ctx, packageName, source, opts, requireUnlinked)
+	exists, err := b.checkSeedPrivacy(ctx, packageName, source, opts, policy)
 	if err != nil || exists {
 		return err
 	}
@@ -152,22 +213,44 @@ func (b *backend) ensurePrivatePackage(ctx context.Context, repository name.Repo
 		return e.New(e.CodeInternal, "constructing metadata-only private package seed")
 	}
 	if err := remote.Write(repository.Tag("privacy-probe-v1"), seed, b.registryOptions(ctx, opts)...); err != nil {
-		return safeIOError(ctx, e.CodeFetchFailed, "seeding metadata-only private package")
+		code := e.CodeFetchFailed
+		if policy == platformTokenSeed {
+			code = admissionFailureCode(err)
+		}
+		return safeIOError(ctx, code, "seeding metadata-only private package")
 	}
-	return b.confirmSeedPrivacy(ctx, packageName, source, opts, requireUnlinked)
+	return b.confirmSeedPrivacy(ctx, packageName, source, opts, policy)
+}
+
+func (b *backend) checkSeedPrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, policy packageSeedPolicy) (bool, error) {
+	switch policy {
+	case platformTokenSeed:
+		current, exists, err := b.inspectPlatformTokenPackage(ctx, source.FullName, packageName, opts)
+		if err != nil {
+			return false, err
+		}
+		if source.ID == 0 || current.ID != source.ID {
+			return false, e.New(e.CodeTrustPolicyMissing, "platform-token publishing repository identity changed during package seeding")
+		}
+		return exists, nil
+	case unlinkedSeed:
+		return b.checkPackagePrivacy(ctx, packageName, source, opts, true)
+	default:
+		return false, e.New(e.CodeInternal, "unknown private package seed policy")
+	}
 }
 
 // A successful registry write can precede visibility in the Packages API.
 // Retry only absence after the metadata seed; an explicit policy rejection is
 // terminal. No payload is admitted until the exact package passes every check.
-func (b *backend) confirmSeedPrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) error {
+func (b *backend) confirmSeedPrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, policy packageSeedPolicy) error {
 	wait := b.wait
 	if wait == nil {
 		wait = waitChunkRetry
 	}
 	const attempts = 6
 	for attempt := range attempts {
-		exists, err := b.checkPackagePrivacy(ctx, packageName, source, opts, requireUnlinked)
+		exists, err := b.checkSeedPrivacy(ctx, packageName, source, opts, policy)
 		if err != nil || exists {
 			return err
 		}
@@ -244,7 +327,7 @@ func (b *backend) get(ctx context.Context, endpoint, token string, result any) (
 	const bodyLimit = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(response.Body, bodyLimit+1))
 	if err != nil {
-		return 0, safeIOError(ctx, e.CodeFetchFailed, "reading CI storage admission response")
+		return 0, safeIOError(ctx, admissionFailureCode(err), "reading CI storage admission response")
 	}
 	if len(raw) > bodyLimit || canonical.ValidateJSONDocument(raw) != nil || json.Unmarshal(raw, result) != nil {
 		return 0, e.New(e.CodeTrustPolicyMissing, "CI storage admission response is malformed or oversized")

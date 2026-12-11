@@ -30,6 +30,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and run the native Ubuntu ARM64 or Mac demo | [Shared build-and-demo guide and validation limits](local-nvke-demo.md) |
 | Understand native Linux/Mac execution with one QEMU site and two tenant guests | [Shared native topology and validation scope](local-nvke-demo.md#native-linux-and-mac-path) |
 | Inspect my first Plan | [Plan and graph inspection](plan-and-graph-inspection.md) |
+| Inspect cluster facts and optionally compare them with a Release | [Run the observation command](cluster-observation-and-artifact-attribution.md#run-the-operator-command) |
 | Trace workflow jobs to frozen scripts or understand the adapter boundary | [Generated Plan tree](generated-plan-tree.md) |
 | Browse public command results | [Command result browser](lifecycle.md#browse-public-command-results) |
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
@@ -66,19 +67,18 @@ records source availability and remaining gaps.
 |---|---|
 | Immutable attempts, completeness, consumer policy, and SDK | [Lifecycle](lifecycle.md) |
 | Canonical Plans, graph views, comparison, and drift | [Plan and graph inspection](plan-and-graph-inspection.md) |
-| Registry/layout browsing, comparing two Releases, generic JSON export, output downloads, credentials, and metadata limits | [Release navigation](release-navigation.md) |
+| Registry/layout browsing, comparing two Releases, generic JSON export, signed export verification from local files or OCI, output downloads, credentials, and metadata limits | [Release navigation](release-navigation.md) |
 | Publication graph, artifact subjects, and signing scope | [Publication architecture](publication-architecture.md) |
 | Configure or review required object-store publication | [Publication guide](publication-architecture.md#required-s3-copy), [ADR-20 contract](adr/0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract) |
 | Review object-store dependency admission | [Dated dependency evidence](evidence/2026-11-04-object-store-dependency-admission.md) |
 | Coordinated upstream versions and exact locks | [Generic pin-set example](generic-pin-set-example.md), [NVKE acquired charts](nvke-pin-set-usage.md) |
 | Reviewable updates and matching regeneration (the installed `catalog-refresh.yaml` is generated, never hand-edited) | [Catalog maintenance](catalog-maintenance.md) |
-| Refresh native pipeline Packer and inspector images, review exceptions, or roll back pins | [Toolchain maintenance](toolchain-maintenance.md) |
 | Chart slots, image outputs, and registry-independent bytes | [Declarative Helm bindings](declarative-helm-bindings.md) |
 | Software inventories and their exact subjects/stages | [Dependency SBOMs](dependency-sboms.md) |
-| Discover and explicitly select provisional CLI validators | [CLI artifact testing](artifact-testing.md#run-locally) |
+| Discover, select and run CLI validators against a Run | [CLI artifact testing](artifact-testing.md#run-locally) |
 | External test output descriptions and configured diagnostic checks | [External test output contract](external-test-output-contract.md) |
 | Bounded guest capture format and acquisition ownership | [OS acquisition contract](nvke-os-acquisition-contract.md) |
-| Optional live-owner disk inspection and material observations | [OS live inspection](nvke-os-live-inspection.md) |
+| Live producer ownership, guest inventory and material observations | [OS evidence handoff](nvke-os-live-inspection.md) |
 
 ### Local ARM64 diagnostics
 
@@ -108,8 +108,7 @@ remains only a comparison fixture.
 
 [ADR-24: imported validator catalog](adr/0024-imported-validator-catalog.md) defines registered container
 commands discovered by repository and suite group, their selection, binding to a completed Run, test
-environments and results, including their diagnostic and evidence limits. The provisional local-plan CLI
-slice implements catalog discovery and versioned-profile execution until it migrates to that model.
+environments and results, including their diagnostic and evidence limits.
 
 [ADR-26: Definition composition](adr/0026-definition-composition.md) designs composite Definitions
 that release several digest-pinned Definitions as one Release, with a worked NVKE four-family example and
@@ -124,13 +123,14 @@ Units T1–T7 are implemented and contract-tested.
 source for every platform of a release, where the platforms share a format, companions and admitted URL
 spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
 index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22; executable-index publication and the output retrofits remain design only.
+under ADR-22. Executable aggregate identity and held packaging are implemented; public platform-set admission,
+lifecycle integration, publication and the output retrofits remain deferred.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
 and optionally comparing them with selected NVKR artifacts. The design names AICR Go APIs, reuse of NVKR's
-existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
-test, signing or qualification capability.
+existing OCI identity rules, access boundaries and missing measurements. The `nvkr observe` command is
+implemented and contract-tested with no real-cluster acceptance. It adds no test, signing or qualification capability.
 
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
@@ -143,8 +143,15 @@ implemented, and nothing has been published.
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
 as a list of targets in lane none. It is proposed and not implemented.
 
-[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
-defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
+[ADR-33: Release export](adr/0033-release-export.md) defines filling a consumer-owned file from a verified
+Release, validating its schema, signing it in CI and optionally pushing it to OCI. Rendering, JSON/YAML schema
+validation, previews, catalog pinning, Plan capture and replay, signing, push and local/OCI verification with
+bounded discovery are implemented and contract-tested. Push defaults on for the supported GitHub keyless
+production route to GHCR or registry.gitlab.com. Development and build-only GitHub Plans capture exports
+without signing or push jobs. Hosted keyless signing and push have no recorded external acceptance Run;
+the ADR's decision status remains proposed. NVKE's InstallManifest is proposed in
+[lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4), not yet in NVKE. Its `install-seed` and
+`install-site` bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill it yet.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run

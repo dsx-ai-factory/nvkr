@@ -14,25 +14,39 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
+func diskProducerEvidence(plan *Plan, output string) bool {
+	return diskBuildProvenance(plan, output) || diskGuestInventory(plan, output)
+}
+
 func diskBuildProvenance(plan *Plan, output string) bool {
 	return plan != nil && plan.Environment.DiskEvidenceFor(output) == sbom.DiskBuildProvenance
 }
 
-func diskBuildDocuments(build BuildPlan, hashes map[string]string) (map[string]*sbom.BOM, error) {
-	documents, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes)
+func diskGuestInventory(plan *Plan, output string) bool {
+	return plan != nil && plan.Environment.DiskEvidenceFor(output) == sbom.DiskGuestInventory
+}
+
+func diskBuildDocuments(build BuildPlan, hashes map[string]string, runtimes ...sbom.RuntimeToolchain) (map[string]*sbom.BOM, error) {
+	documents, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes, runtimes...)
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range sortedKeys(documents) {
-		documents[name], err = sbom.ForDiskBuildProvenance(documents[name], hashes[name])
+	return diskProvenanceDocuments(documents, hashes)
+}
+
+func diskProvenanceDocuments(sources map[string]*sbom.BOM, hashes map[string]string) (map[string]*sbom.BOM, error) {
+	documents := make(map[string]*sbom.BOM, len(sources))
+	for _, name := range sortedKeys(sources) {
+		document, err := sbom.ForDiskBuildProvenance(sources[name], hashes[name])
 		if err != nil {
 			return nil, err
 		}
+		documents[name] = document
 	}
 	return documents, nil
 }
 
-func validateDiskBuildDocument(plan *Plan, output, component, subject string, document *sbom.BOM) error {
+func validateDiskBuildDocument(plan *Plan, output, component, subject string, document *sbom.BOM, runtimes ...sbom.RuntimeToolchain) error {
 	if err := sbom.ValidateDiskBuildProvenance(document); err != nil {
 		return err
 	}
@@ -46,7 +60,7 @@ func validateDiskBuildDocument(plan *Plan, output, component, subject string, do
 			}
 			selected := build
 			selected.ResolvedComponents = []catalog.NamedComponent{source}
-			expected, err := diskBuildDocuments(selected, map[string]string{component: subject})
+			expected, err := diskBuildDocuments(selected, map[string]string{component: subject}, runtimes...)
 			if err != nil {
 				return err
 			}
@@ -71,10 +85,11 @@ func validateDiskBuildDocument(plan *Plan, output, component, subject string, do
 // transitive material handoff. It does not manufacture an inspection receipt.
 func (owner *LocalRunResult) packageDiskBuildProvenance(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, output Artifact) (returnErr error) {
 	hosted := plan.Qualification == TierPipelineAttested && plan.Environment.GitHubARC == "native-kvm-v1"
-	if !diskBuildProvenance(plan, expected.Name) || !hosted && !localBootMock(plan) {
+	localMock := localBootMock(plan) && diskBuildProvenance(plan, expected.Name)
+	if !diskProducerEvidence(plan, expected.Name) || !hosted && !localMock {
 		return e.New(e.CodeEngineCapability, "disk build provenance requires its explicit hosted policy")
 	}
-	platform, _, err := reconciledDiskPackageBinding(plan, expected, output)
+	platform, err := reconciledDiskPackageBinding(plan, expected, output)
 	if err != nil {
 		return err
 	}
@@ -97,9 +112,27 @@ func (owner *LocalRunResult) packageDiskBuildProvenance(ctx context.Context, pla
 			build = candidate
 		}
 	}
-	documents, err := diskBuildDocuments(build, hashes)
+	runtimes, err := owner.diskRuntimeToolchains(ctx, plan, build)
 	if err != nil {
 		return err
+	}
+	sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes, runtimes...)
+	if err != nil {
+		return err
+	}
+	documents, err := diskProvenanceDocuments(sources, hashes)
+	if err != nil {
+		return err
+	}
+	if diskGuestInventory(plan, expected.Name) {
+		raw, scanner, err := owner.originalGuestInventory(ctx, plan, expected)
+		if err != nil {
+			return err
+		}
+		documents[view.Subject.Component], err = sbom.ForDiskGuestInventory(sources[view.Subject.Component], hashes[view.Subject.Component], raw, scanner)
+		if err != nil {
+			return err
+		}
 	}
 	evidence, err := prepareReconciledEvidence(ctx, plan, expected, documents[view.Subject.Component], documents)
 	if err != nil {

@@ -18,7 +18,7 @@ repository mounted at `/src`, its build command is:
 buildctl-daemonless.sh build --frontend dockerfile.v0 \
   --local context=/src --local dockerfile=/src/toolchains/management-runtime \
   --opt platform=linux/{{.Arch}} \
-  --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b \
+  --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 \
   --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
 ```
 

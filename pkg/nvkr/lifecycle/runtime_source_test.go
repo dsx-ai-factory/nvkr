@@ -18,12 +18,13 @@ import (
 )
 
 func TestExportRuntimeSourceGenerationReplaysFrozenSourceAfterRestore(t *testing.T) {
-	exportPlan := exportLifecycleInputsFixture(t)
-	definition, environment := exportPlan.Definition, testEnvironment()
+	exportPlan := publishingLifecycleExportFixture(t)
+	definition, environment := exportPlan.Definition, exportPlan.Environment.Clone()
 	environment.RunsOn = "ubuntu-24.04"
 	environment.Publication.RepositoryPrefix = "ghcr.io/example/runtime-source"
 	environment.Publication.Anonymous = false
-	environment.Publication.CredentialRef = "github:SYNTHETIC_REGISTRY_TOKEN"
+	// Replay still renders the hosted export job and must use its admitted reader profile.
+	environment.Publication.CredentialRef = "github:GITHUB_TOKEN"
 	environment.GitHubRuntimePlan, environment.GitHubBundle = true, "exact-source"
 	const selected = "https://github.com/kubernetes/kubernetes"
 	environment.GitHubRuntimeSource = &authored.GitHubRuntimeSource{Repository: selected, Ref: "refs/heads/main"}

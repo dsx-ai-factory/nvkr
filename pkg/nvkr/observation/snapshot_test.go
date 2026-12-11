@@ -119,7 +119,8 @@ func TestLoadSnapshotFileCurrentFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Assertion != Assertion || snap.Coverage != CoverageComplete || len(snap.Gaps) != 0 {
+	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	if snap.Assertion != Assertion || snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) {
 		t.Fatalf("header = %+v", snap)
 	}
 	if snap.Source.Length != int64(len(body)) || !strings.HasPrefix(snap.Source.SHA256, "sha256:") {
@@ -175,7 +176,8 @@ func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Coverage != CoverageComplete || len(snap.Gaps) != 0 || snap.APIVersion != "aicr.run/v1" || snap.Kind != "Snapshot" {
+	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	if snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) || snap.APIVersion != "aicr.run/v1" || snap.Kind != "Snapshot" {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 	if snap.CapturedAt == nil || !snap.CapturedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
@@ -231,8 +233,8 @@ func TestLoadSnapshotFileProjectionVersion(t *testing.T) {
 }
 
 func TestLoadSnapshotFileDeterministic(t *testing.T) {
-	forward := imagesSubtype("complete", rowObserved+rowMissing+rowAmbiguous)
-	reverse := imagesSubtype("complete", rowAmbiguous+rowMissing+rowObserved)
+	forward := strings.Replace(imagesSubtype("partial", rowObserved+rowMissing+rowAmbiguous), "2026-12-01T10:00:00Z", "bad", 1)
+	reverse := strings.Replace(imagesSubtype("partial", rowAmbiguous+rowMissing+rowObserved), "2026-12-01T10:00:00Z", "bad", 1)
 	a, err := LoadSnapshotFile(context.Background(), write(t, "a.yaml", forward))
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +247,14 @@ func TestLoadSnapshotFileDeterministic(t *testing.T) {
 		if a.Containers[i] != b.Containers[i] {
 			t.Fatalf("row %d differs by input order: %+v vs %+v", i, a.Containers[i], b.Containers[i])
 		}
+	}
+	wantGaps := []Gap{
+		{Code: GapCoveragePartial, Detail: "collector reported partial pod coverage"},
+		{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"},
+		{Code: GapTimestampUnparseable, Detail: "metadata timestamp is not RFC 3339"},
+	}
+	if !slices.Equal(a.Gaps, wantGaps) || !slices.Equal(b.Gaps, wantGaps) {
+		t.Fatalf("gaps = %+v / %+v, want %+v", a.Gaps, b.Gaps, wantGaps)
 	}
 }
 
@@ -384,6 +394,38 @@ func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 				t.Errorf("partial result returned: %+v", snap)
 			}
 			wantCode(t, err, tt.code)
+		})
+	}
+}
+
+func TestLoadSnapshotFileErrorsDoNotExposeContent(t *testing.T) {
+	const marker = "token123SECRET"
+	markedRow := strings.ReplaceAll(rowObserved, "kube-system", marker)
+	tests := []struct {
+		name, body, secret string
+	}{
+		{"kind", strings.Replace(fixtureHeader, "kind: Snapshot", "kind: "+marker, 1), marker},
+		{"apiVersion", strings.Replace(fixtureHeader, "aicr.run/v1", marker, 1), marker},
+		{"coverage", imagesSubtype(marker, rowObserved), marker},
+		{"container type", imagesSubtype("complete", strings.Replace(rowObserved, "container-type: regular", "container-type: "+marker, 1)), marker},
+		{"status", imagesSubtype("complete", strings.Replace(rowObserved, "status: observed", "status: "+marker, 1)), marker},
+		{"duplicate namespace", imagesSubtype("complete", markedRow+markedRow), marker},
+		{"duplicate pod", imagesSubtype("complete", strings.Repeat(strings.Replace(rowObserved, "pod: b-pod", "pod: "+marker, 1), 2)), marker},
+		{"duplicate container", imagesSubtype("complete", strings.Repeat(strings.Replace(rowObserved, "container: main", "container: "+marker, 1), 2)), marker},
+		{"malformed document", "kind: [" + marker, marker},
+		{"malformed subtype", strings.Replace(imagesSubtype("complete", rowObserved), "coverage: complete", "coverage: ["+marker+"]", 1), marker},
+		{"invalid digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+marker, 1)), marker},
+		{"image ID without digest", imagesSubtype("complete", strings.Replace(rowObserved, "docker-pullable://registry.example/team/app@"+digestA, marker, 1)), marker},
+		{"mismatched digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+digestB, 1)), digestB},
+		{"mismatched image digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+digestB, 1)), digestA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadSnapshotFile(context.Background(), write(t, "snapshot.yaml", tt.body))
+			wantCode(t, err, nvkrerrors.CodeUnsupported)
+			if strings.Contains(err.Error(), tt.secret) {
+				t.Errorf("error exposed snapshot content: %s", err)
+			}
 		})
 	}
 }

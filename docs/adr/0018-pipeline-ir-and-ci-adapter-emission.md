@@ -3,6 +3,8 @@
 - **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
+- **Revision proposed (2026-12-10):** Private/internal platform-token carrier seeding under ADR-20's
+  proposed package administration policy.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -120,16 +122,15 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
-  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
-  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+- `diskEvidence` or `diskEvidenceOverrides` set.
+- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
+  Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
 `gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
-`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused with `engine-capability`. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this. This is not external evidence.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
 through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
@@ -218,9 +219,10 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-The proposed GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+For source instructions without source preparation, the implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
 repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
-platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+platform, using the GitHub shared source seed keys. Instructions with source preparation, including pinned-submodule
+preparation, fetch independently and are outside this sharing scope. Each owner keeps its own admission. The fetch owner publishes
 the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
 bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
 against the Plan before use.
@@ -228,7 +230,8 @@ The [GitHub shared-source rules](#6-lane-lowering) also govern carrier contents,
 cross-platform reconstruction unchanged; only artifact transport differs, using GitLab job artifacts instead of
 Actions artifacts. The carrier holds only the Git object store and shallow boundary beside the closure, without
 config, hooks, refs, attributes or index. Restoration copies only those objects and the shallow boundary into a fresh repository, refuses
-alternate object sources and runs Git's full integrity check. An owner needed by another consumer finishes in a
+alternate object sources and runs Git's full integrity check. Ordinary consumers receive a closure with the
+immediate Git administrative directory removed in private staging before restoration. An owner needed by another consumer finishes in a
 source-only job before producer work; credentialed fetches keep separate jobs. A consumer on another native platform
 reconstructs the pristine tree and runs its own vendor operation. Adding a consumer can change the selected owner.
 Each consumer's owner edge is a native needs edge and counts toward the 50-needs cap of its job; selection never drops an
@@ -238,13 +241,15 @@ unverified fetch fallback.
 The closure uses the existing transport archive format and its 64 GiB ceiling. The owner cannot read the instance's artifact size limit. An upload that exceeds it is refused by the
 provider after the script finishes. This is a provider or Runner failure, not an NVKR coded error; it fails the Run without fallback. The generated artifact has `expire_in` set to `1 day`, but
 GitLab can retain the latest pipeline's artifacts longer. Neither closure availability nor storage cleanup
-should be assumed to follow one day. An ordinary needs edge makes GitLab download the artifact before the
-consumer script starts, so an expired or missing owner artifact fails closed through GitLab's own artifact
-download failure before NVKR runs and cannot report `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
+should be assumed to follow one day. Owner needs edges use `artifacts: false` for scheduling only. NVKR authenticates
+the current owner job and downloads its outcome and selected carriers through the job-artifacts API. A missing
+or expired owner artifact, or a mismatched owner outcome, fails with `verify-failed` for a seed consumer;
+transport timeouts retain `timeout`. No network-fetch fallback is admitted. In the ADR-21 and ADR-18 child-pipeline layout,
 the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
 remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
-unchanged, and equal digests never authorize sibling reuse. This behavior is proposed and can be described
-as contract-tested only after implementation. Provider acceptance remains subject to the real-server and
+unchanged, and equal digests never authorize sibling reuse. This source-sharing behavior is implemented and
+contract-tested with synthetic provider responses and local Git repositories; the GitLab extension remains
+outside the existing ADR acceptance. Provider acceptance remains subject to the real-server and
 Runner evidence requirement below.
 
 ADR-21 owns the fixed generated file and both operator-owned root layouts. Native GitLab invocation adds
@@ -589,19 +594,72 @@ joined independent failures cannot acquire it. Diagnostics distinguish the admit
 byte counts without retaining provider URLs, credentials or response bodies. Recovery restarts the entire
 archive rather than trusting a partially received prefix, and repeats neither publication nor signing.
 
-During migration, legacy CI transfer admission requires an API-confirmed private/internal package with no linked repository,
+During migration, default CI transfer admission requires an API-confirmed private/internal package with no linked repository,
 including while the source remains private. A missing package may receive an empty metadata-only seed;
 payload upload requires a subsequent successful privacy check. Post-seed API absence uses the same
 bounded confirmation backoff as publication (ADR-20); no payload is admitted on retry exhaustion.
-Transfers require separate dedicated read
+By default, transfers require separate dedicated read
 and write credentials with their configured account usernames, scoped only to their consuming steps, without repository-token fallback or extra
 repository package permissions. The repository token authenticates repository metadata separately from the
 package credential. These principals must have no production publication grants. No Actions-payload fallback
 exists. GHCR supports the automatic workflow token, but its Actions grants are repository-scoped;
 GitHub [warns that granting a public repository private-package access can also expose packages to forks](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
 Separate secrets avoid granting that public-repository token access to the CI package. Moving execution
-to a private build repository could use that repository's automatic token instead, but requires separate
-source, invocation and signing-policy admission and is not implemented by this transport change.
+to another build repository requires separate source, invocation and signing-policy admission.
+
+An Environment may explicitly select `githubCarrier: platform-token-v1` for GitHub transfers.
+The field is bound into Environment and Plan identity; omission preserves the dedicated-credential
+profile and generated bytes. Local, GitLab and Tekton execution refuse this selection with
+`NVKR-E-ENGINE-CAPABILITY` before work. It is admitted with no publication or with
+`publication.credentialRef: github:GITHUB_TOKEN`. Independent credentials, anonymous publication,
+plain-HTTP publication and non-GHCR OCI repository prefixes are refused with `NVKR-E-ENGINE-CAPABILITY`.
+Object-store destinations are validated separately by
+[ADR-20's S3 file delivery policy](0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract).
+The exact `ghcr.io/<owner>/<repository>/ci-artifacts` package must be private/internal and linked to
+the authenticated publishing repository by both ID and full name. The source repository and reported
+linked repository must also be private/internal. Public, unlinked, differently linked,
+unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before payload access.
+Provider availability failures, including connection refusal and response-body reset, retain
+`NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
+headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
+The 403 diagnostic body is capped at 1 MiB. For a 403 response, primary-quota and retry-delay headers are considered only
+after a complete body within that cap identifies a secondary rate limit. HTTP 429 and 5xx responses also use these headers.
+Whenever they are evaluated, an exhausted or ambiguous primary quota or an invalid or excessive retry delay returns
+`NVKR-E-UNAVAILABLE` before any wait. Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
+403 bodies return permanent `NVKR-E-FETCH-FAILED` errors from the shared metadata reader regardless of those headers.
+Diagnostic read errors instead retain their classified timeout, availability or permanent cause
+and the known HTTP status in a sanitized message.
+Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
+refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
+`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. A TLS alert joined with
+`context.DeadlineExceeded` instead retains `NVKR-E-TIMEOUT`: the context deadline takes precedence
+in either sibling order. Among HTTP/2 stream errors, only typed resets received from the
+peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
+classification above; local stream errors and other stream reset categories remain permanent.
+Dedicated-credential storage and GHCR publication metadata checks return these errors unchanged.
+Platform-token carrier admission and platform-token publication seed confirmation wrap permanent
+`NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING`.
+Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
+visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
+fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
+Admission repeats immediately before the first payload write and before each private download.
+
+Fixed transfer steps receive the job token and actor as explicit credential bindings. Jobs that upload,
+including runner bootstrap jobs, receive `packages: write`; download-only jobs receive `packages: read`
+unless their other admitted operations already require write. No `NVKR_CI_STORAGE_*` binding is emitted
+under this profile, and no transfer token enters a producer container. Package permissions last for the
+whole job: a producer job can write any package granting its repository write access, including release
+destinations. The carrier loses its independent package principal, and repository package readers can
+read source, helper, intermediate and diagnostic payloads. This exposure is accepted only for a
+private/internal source repository. Workflow-created packages may retain inherited repository access and
+package-admin workflow authority. Provider APIs do not expose these settings; NVKR neither requires
+changes nor claims to verify them. ADR-20 owns this trade-off and the corresponding destination policy.
+This opt-in complements destination staging and changes neither its migration order nor payload integrity.
+Qualification generation refuses this carrier profile with `NVKR-E-ENGINE-CAPABILITY` before output;
+its reader requires the dedicated unlinked carrier. Hosted support for this opt-in
+is unproven until a private/internal repository Run with no stored credentials is recorded as
+external evidence; local contract tests do not establish hosted support.
+
 Repeated metadata checks within one transfer or publication operation may use authenticated HTTP ETag
 revalidation. Every existing admission boundary still contacts GitHub. A `304 Not Modified` response may
 reuse only the exact successful response bytes retained in memory for the same endpoint and credential;
@@ -656,9 +714,9 @@ cgroups and the provider's nesting policy. A mounted privileged Docker socket re
 Missing prerequisites fail capability admission. Arbitrary self-hosted labels are not admitted by the native disk route.
 
 The pipeline-attested `githubARC: native-kvm-v1` Environment policy admits only native Linux AMD64 and ARM64
-direct-Packer QCOW2 outputs with required KVM. Plain outputs retain their strict or build-provenance evidence
-selection. ADR-10's explicit public-bootstrap LUKS2 outputs require `diskEvidence: build-provenance-v1` for
-publication; secret-valued FDE, encrypted inspection and qualified execution fail admission before work.
+direct-Packer QCOW2 outputs with required KVM. Plain and ADR-10's explicit public-bootstrap LUKS2 outputs
+admit `guest-inventory-v1` and the `build-provenance-v1` fallback for publication. Secret-valued FDE,
+out-of-band encrypted inspection and qualified execution fail admission before work.
 Their execution classes select exactly
 `arc-amd64-kvm` and `arc-arm64-kvm`. This is an explicit operator-trusted runner/daemon boundary: it does not
 claim an authenticated provider allocation, subordinate identity, independent sandbox attestation or qualification.
@@ -683,8 +741,10 @@ job bound covers transfer, recovery and exact-byte observation; it does not rebu
 If the catalog selects a private pin set, existing catalog-source credentials remain scoped to the
 final catalog-recompilation step; they are not passed to recovery or disk execution.
 The pool's configured scratch capacity is not a provider reservation or an observed finalizer capacity proof.
-Private native toolchain preparation reads only the Environment-declared private roots with its
-independently declared reader; its temporary read-only credential remains outside producer execution. This mode does not use publication configuration
+Maintained disk jobs build and load their selected Packer runtime in the same Run. Any separately selected
+private execution image is pulled by image preparation, which reads only the Environment-declared private
+roots with the independently declared reader. Its temporary read-only credential remains outside producer
+execution. This build-only diagnostic mode does not use publication configuration
 as a surrogate for build credentials. Real native FDE execution is acceptance evidence recorded separately.
 
 The operator must provision ephemeral single-job runners and restrict pool access to reviewed workflows and
@@ -698,9 +758,9 @@ Production `nvkr-arc`/`nvkr-release` and development `nvkr-dev-arc`/`nvkr-dev-re
 and the corresponding signing identity must admit each selected ref.
 It permits no arbitrary setup, injected environment, job container or services.
 Docker is the initial admitted runtime. For publication workflows, bootstrap, source fetch, release metadata publication,
-attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, inspection
+attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, guest inventory
 and packaging operations into one bounded helper invocation against the complete Plan. The original producer
-session and held disk survive through packaging; strict mode additionally requires reconciliation. The raw disk has no independent
+session and held disk survive through packaging; guest inventory retains the same attempt's pinned scanner report. The raw disk has no independent
 carrier; its standard OCI wrapper carries its exact bytes. All component evidence and producer-result slots
 remain required. Only fixed source-fetch steps receive private-source credentials. ARC producer commands
 receive no source token, registry credential or OIDC signing token. After packaging, one fixed stage step
@@ -719,7 +779,7 @@ Environment `toolchainAccess` declares transport access separately from publicat
 `privateRoots` and `publicRoots` contain explicit registry/repository paths, with no overlap or trailing
 slash; at most 128 roots are admitted. Each root matches its repository and path-component descendants.
 Every digest-pinned execution image selected by a GitHub Plan, including producer and vendor images,
-utility operations, strict disk inspection, startup containers and services, must match exactly one class.
+utility operations, startup containers and services, must match exactly one class.
 The owning inventory derives consumers from producer IR and utility instructions before renderer job
 grouping. Local image IDs and native bundle digests are separate sources, never registry references.
 Standalone CLI diagnostics classify their selected registry image through the same classifier and require
@@ -739,8 +799,8 @@ reference, comparing names case-insensitively; it does not establish the grants 
 development mode and build-only mode grant no image access. Private toolchains use a separate preparation
 step with `contents: read` and no workflow package scope. Only preparation and the manifest preflight below receive the declared secret and
 account variable; foreign owners and lookalike paths outside the declared roots receive no reader.
-Maintained Environments declare `ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains` and the independent
-`NVKR_REGISTRY_READ` / `NVKR_REGISTRY_READ_USER` references. Adding an output namespace requires no
+Maintained disk Environments build their native Packer runtime in the job and no longer declare the
+private native-toolchain root or its reader credentials. Adding an output namespace requires no
 code allowlist or security-test enrollment. The access declaration changes Environment/Plan identity,
 not logical Build identity; existing GitHub Environments, including ordinary hosted configurations, must
 declare their complete selected image roots before regeneration. Private startup containers/services and
@@ -759,11 +819,13 @@ defaults are admitted only with the absent image role. The helper admits the com
 native platform and disk host requirements before pulling; it uses a private temporary Docker
 configuration and deletes it on success or failure before source or producer execution.
 One pipeline-owned image admission path accepts an already-local exact repository subject and checks
-its platform and local config ID. The config ID and registry manifest digest remain distinct. Only an
+its platform and local image ID. Docker's classic store uses the config digest as
+that ID; its containerd store uses the manifest digest. Config and manifest remain
+distinct identities. Only an
 explicit anonymous route can pull after a failed local lookup, within a ten-minute admission bound.
 Private and measured-local consumers never pull: an unavailable private image requires a new invocation
 of the separately credential-bearing preparation step. Present mismatched or ambiguous metadata fails
-without retry. A process-local prepared-image receipt binds subject, platform, config ID and observed
+without retry. A process-local prepared-image receipt binds subject, platform, local image ID and observed
 runtime identity; it grants neither qualification nor provider authority. Factory utility and ordinary
 producer launches reauthenticate locally through this owner and use `--pull=never`. Held source and
 qualified observers retain their held executable/daemon authentication while using the same image
@@ -776,7 +838,7 @@ gets its own probe job, including native ARC placements under their protected En
 jobs require successful preflight; completion-scheduled verification also retains explicit preflight
 success predicates through dependency reduction and reusable worker projection. Probe jobs load the
 delivered final Plan, never a separately authored image list. The current selection covers projected
-execution images and strict disk inspectors; the complete cross-owner image-use inventory remains a
+registry-backed execution images; in-Run images are admitted from their live producer instead. The complete cross-owner image-use inventory remains a
 separate capability. Explicitly public job/service startup images may be probed; private startup
 images have no admitted provider startup credential route and fail before bundle output.
 
@@ -826,21 +888,23 @@ not a retained capability or execution authorization.
 Before toolchain preparation or producer work the helper binds the native host and observes cgroup-capped
 CPU/memory, held-workspace capacity and KVM through the existing single-use VM admission. It repeats admission
 inside the producer deadline, uses the same guarded Docker device projection, and closes/joins all held owners.
-Published native Packer pins remain required. The strict disk-evidence mode additionally requires the full
-inspector image and measured executable pins. Explicit candidate `diskEvidence: build-provenance-v1` omits inspector
-preparation and execution; it authenticates live producer/material evidence under ADR-13/20 instead.
-This is the NVKE and M3 MVP producer-provenance scope; full inspection and material reconciliation remain
-deferred hardening (ADR-13 §6).
+The group builds the native Packer runtime through rootless BuildKit and loads the computed image into
+the job daemon under its original producer owner. `guest-inventory-v1` collects pinned offline Syft
+inventory in the plain or FDE guest before shutdown and binds it to the final QCOW2. The fallback
+`build-provenance-v1` authenticates live producer/material evidence without inventory. The strict
+out-of-band inspector and its diagnostic transport are retired (ADR-13 §6).
+Local execution also retains each disk's validated runtime image binding in its completed factory
+Run record, keyed by the exact output name. Diagnostic boot smoke checks that binding against the
+Plan's runtime producer and native platform, then checks the recorded Docker local image digest,
+which must equal the authenticated config or manifest digest. This readback
+cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
 root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
-share the helper deadline; the hour is not a separate allowance for each operation. Strict inspection additionally
-reuses the selected profile's per-member plus acquisition join budget. Beyond the helper deadline, the job
+share the helper deadline; the hour is not a separate allowance for each operation. Beyond the helper deadline, the job
 reserves fifteen minutes shared across provider pre-steps and successful carrier packing/uploads, and five
-minutes each for cleanup and failed Packer diagnostic upload. Strict inspection reserves another five minutes
-for its independently bounded, always-run diagnostic upload; build-provenance mode does not charge that absent
-upload. Each producer is
+minutes each for cleanup and failed Packer diagnostic upload. Each producer is
 independently bounded; earlier caller deadlines still win. GitHub permits at most six hours for an explicit
 [step timeout](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepstimeout-minutes),
 including on self-hosted runners. The disk step emits that timeout only when its full helper deadline plus
@@ -857,15 +921,14 @@ sealing emits no route. Diagnostic transport grants no artifact, receipt or rele
 Current availability is not a capacity reservation. The local runtime observations
 remain unqualified descriptions; the complete hosted finalizer, signing and consumer checks own the production claim.
 
-Native preparation is a separate read-only-permission workflow that builds both images and records exact local
-image/tool measurements on matching native hosts. Measurements do not supply publication approval or registry
-pins. Toolchain publication gates and full generated NVKE operational acceptance remain unresolved until separately
-recorded; the generation contract must not fill those inputs with placeholders.
+The generated disk job owns native runtime production and consumption on matching native hosts.
+Runtime observation records exact archive, manifest and config identities; it makes no byte-reproducibility
+claim. Full generated NVKE operational acceptance must be recorded separately for both architectures.
 
 Held Linux Podman execution uses a package-owned, initially empty `XDG_CONFIG_HOME`, removed by the same
 runtime owner on close. It does not inherit caller Podman configuration or ambient storage-driver overrides;
 this is configuration isolation, not a new user-namespace or provider boundary. An explicit typed
-`podmanStorageDriver` is supported by the held inspector and Environment-bound direct-Packer admission,
+`podmanStorageDriver` is supported by Environment-bound direct-Packer admission,
 where command arguments and observed driver must agree. Complete-Plan local, GitHub and execute-node
 adapters reject nonempty overrides before work because other runner, utility and producer routes do not
 yet project that setting. Empty preserves the runtime's existing store selection.
@@ -1480,7 +1543,10 @@ Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed 
 preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
 submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
 verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
-retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata,
+including when the seed owner's own build consumes the carrier. Objects-only metadata is copied into a
+private Git database and authenticated against the build's commit and tree before checking descriptor
+correspondence and closure bytes. The build rehashes its private snapshot; the shared seed is not changed.
 Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
@@ -1591,7 +1657,8 @@ Its SBOM-attestation step receives no product-publication credentials. The produ
 the admitted destination writer, while release writes use their own job token or environment-scoped writer.
 Verification performs only registry reads. The independent profile supplies its read credential; the platform-token profile retains
 the release job token's write grant because provider permissions cannot narrow per step. Legacy private carriers keep their dedicated
-storage credentials until their edges migrate. Job timeouts are
+storage credentials until their edges migrate unless `githubCarrier: platform-token-v1` explicitly selects
+the private/internal repository carrier contract above. Job timeouts are
 bounded, and workflow concurrency does not cancel an in-progress publication. Terminal observation and Run
 finalization still run after failures within an admitted execution. The generated Run workflow does not
 start on pull requests.
@@ -1618,8 +1685,8 @@ admission rejects development before qualification evidence collection.
 
 Development publication and signing jobs use `nvkr-dev-release`; native disk jobs use `nvkr-dev-arc`.
 They never inherit the production deployment environments. Signed development requires the dedicated
-credential profile until ADR-20's per-attempt package setup for platform tokens is specified and implemented;
-that route remains deferred. Actions roles and inheritance are operator responsibilities. The dedicated development
+credential profile; platform-token development publication remains deferred under ADR-20.
+Fixed-package and carrier seeding do not admit that route. The dedicated development
 profile keeps separate read, stage-write and release-write bindings. Only the
 fixed stage step receives the stage writer. Only a release job that signs or attests receives OIDC minting
 permission, at job scope. Read-only toolchain preparation requires the Environment-declared independent reader for its private
@@ -1650,9 +1717,12 @@ utility-job budget does not apply. This bound is not evidence of successful host
 Expired carriers require a complete new Run. Object-store copies use immutable content keys and original
 proofs under ADR-20; a new Run does not overwrite an earlier copy or imply its removal. Signed development uses
 per-attempt registry namespaces and the same authenticated earlier-attempt reuse as production.
-Apart from the qualification outcome, which is the record itself, these retention periods govern provider
-locator records. Private carrier blobs have no automatic expiry
-in this implementation; registry retention must be managed separately, without removing active Run inputs.
+Apart from the qualification outcome and ADR-33 signed exports, which are the records themselves, these
+retention periods govern provider locator records. Signed exports retain the file and Sigstore bundle for
+seven days for every admitted credential profile. They may name private export and output packages; anyone
+who can read a public repository can download these files during retention. Templates must not contain
+secrets, and package-reference visibility must be reviewed before dispatch. Private carrier blobs have no
+automatic expiry in this implementation; registry retention must be managed separately, without removing active Run inputs.
 ADR-20 owns the separate default-branch registry cleanup protocol. Actual dispatch, credential/pool
 isolation, provider expiry and remote deletion require external evidence.
 
@@ -1756,10 +1826,10 @@ constraints above. Each release job consumes bounded controls and immutable dest
 authenticates served bytes; it does not restore and repush a payload carrier. OIDC remains job-scoped, so a
 fused producer/release job is rejected. Step-scoped credentials limit what each operation is given; they are
 not a machine boundary between operations in one job. A compromised producer may add unsigned destination
-objects or move non-authoritative tags. Under ADR-20, the operator must configure the publishing repository's
-Actions access role as Write, not Admin, and disable inherited access on every destination package.
-NVKR does not verify those settings or probe deletion/restoration. Admin misconfiguration is the operator's
-risk and does not refuse the platform-token profile; package identity, association and visibility are still
+objects or move non-authoritative tags. Under ADR-20, private/internal publishing repositories may retain
+workflow-created package-admin authority and inherited access, including deletion/restoration risk.
+Public publishing repositories retain their operator-managed Write-only setup. NVKR does not verify
+roles or inheritance or probe deletion/restoration; package identity, association and visibility are still
 authenticated before payload writes. Only the signed release root and subject-bound evidence can authorize
 consumer acceptance; stage presence and tags cannot.
 
@@ -1793,20 +1863,9 @@ authenticated Run or Release verdict. Missing or unwritable summary files cannot
 loss, force cancellation or a pending deployment environment may prevent the final summary from running;
 two summaries are a ceiling, not an availability guarantee.
 
-Strict native disk inspection retains the sanitized bounded progress log in one atomically published, no-replace regular file beneath
-the original held workspace. The helper drains progress into a package-owned memory collector and writes to
-caller log sinks only after the owned operation stops. The generated one-day, always-run diagnostic upload
-has a five-minute timeout and is optional and failure-tolerant; only its exact output-bound descriptor may tolerate a missing file. Required
-evidence and payload uploads remain mandatory. Retention failure is reported with a bounded, quoted cause and cannot replace the inspection verdict.
-Temporary siblings are not upload targets; publication happens only after complete writing and file sync.
-An existing destination is rejected, not overwritten or authenticated as this attempt's log; operators must
-retain the ephemeral, single-job workspace policy. Failure snapshots are folded in job logs with the same
-truncation marker as retained files, and logs show the last accepted inspection phase. Successful operations
-do not dump the snapshot. Graceful-timeout retention does not promise recovery after runner loss or `SIGKILL`. The explicit NVKE
-build-provenance mode emits neither inspection work nor its diagnostic upload. Changing the helper requires
-rebuilding and repinning its complete inspection image before claiming hosted operation.
-Retention uses a separate ten-second cleanup context with cancellation checks between filesystem operations;
-an already-entered regular-file syscall cannot be interrupted, so this is not a hard filesystem deadline.
+The retired out-of-band disk inspection mode and its diagnostic upload are absent. Guest inventory is
+collected during Packer provisioning and retained through the existing bounded producer output path.
+Neither diagnostic logs nor a successful provisioner independently authenticate the final filesystem.
 
 The compiler creates a private release preparation, a production SBOM-attestation operation, and a
 publish/sign/verify route. The attestation operation binds and verifies each CycloneDX document before final
@@ -1948,7 +2007,7 @@ reviewed regeneration. This does not resolve latest versions or silently alter p
 That bootstrap publishes the frozen data once as `nvkr-runtime-inputs`. Other native helper bootstraps
 depend on it and restore its two JSON files into a fresh staging directory. ADR-21's compact carrier
 interns repeated build catalogs and restores the unchanged canonical Plan before validation and
-identity calculation. ADR-21's GitHub tree is reconstructed locally from that Plan. The v4 tree uses
+identity calculation. ADR-21's GitHub tree is reconstructed locally from that Plan. The v5 tree uses
 stable Plan-record filenames, derives the artifact graph at load, and keeps inventory output bindings
 in its per-bundle targets record. The v2 manifest records path/mode ownership; exact regeneration
 checks generated bytes. Legacy manifests retain their hash checks. Runtime-plan Environments scope
@@ -2175,6 +2234,25 @@ artifact/evidence acceptance gates remain unchanged. Generated worker membership
 match deterministic regeneration exactly before the existing flat semantic validator admits the logical graph.
 Lowering refuses any worker or worker caller that declares `id-token`, and maintained-bundle contracts
 require every committed producer's OIDC jobs to remain in the entry workflow named by its signer policy.
+
+#### Proposed: release export jobs
+
+ADR-33's generated export signer runs after successful lifecycle finalization in `nvkr-release`,
+with job-scoped OIDC and registry reads on the signing step. Platform-token exports use `packages: read` there;
+a separate protected push job has `packages: write` and no OIDC. Only its push step receives the writer.
+The signer exports the exact uploaded artifact ID as a job output. A push-only retry consumes that retained
+output from the successful signer; a signing retry supplies its new artifact ID. This public two-file
+transfer exemption does not change runtime Plan input admission or finalizer completeness.
+Scoped production exports use `NVKR_REGISTRY_READ` only on verification/signing and
+`NVKR_REGISTRY_WRITE` only on an optional final push step in the same job, with no `packages` grant.
+Anonymous exports receive neither registry credentials nor a `packages` grant. Checkout does not persist
+credentials; bootstrap and cosign acquisition receive no registry writer. Each job retains runner admission,
+a bounded timeout and dispatch guard; export jobs require successful lifecycle finalization. Complete Run
+record uploads and any enabled qualification handoff upload precede export reference exposure in the finalizer.
+Development and build-only GitHub Plans retain export captures without these jobs. Keyed, unsigned and
+local-publication publishing routes and GitLab/Tekton exports remain unsupported. Generation admits the
+route before fetching exports and applies the same rule in check mode.
+These generated export jobs are contract-tested under the proposed ADR-33 scope, not externally exercised.
 
 #### Local publication profile
 

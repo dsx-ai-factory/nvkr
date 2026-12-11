@@ -22,7 +22,11 @@ command:
   - --no-print-directory
   - test
   - GO=go
-  - GO_TEST_FLAGS=-count=1 -timeout=15m -json
+  # These two upstream tests skip when the container has only loopback, as the
+  # offline test phase always does, and a skip fails the result interpreter.
+  # The recipe expands GO_TEST_FLAGS unquoted into its shell command, so the
+  # pattern is quoted for the shell and its $ doubled for Make.
+  - "GO_TEST_FLAGS=-count=1 -timeout=15m -json '-skip=^(TestBootstrapSiteOTLPFlagUnreachableNeverFailsTheCommand|TestBootstrapSiteOTLPFlagWinsOverEnvironment)$$'"
 environment:
   # The executor mounts source read-only at /src and a writable /cache shared by
   # acquisition and the offline test; Go state, coverage and HOME must point there or at /tmp.
@@ -34,8 +38,14 @@ environment:
   GOTOOLCHAIN: local
   GOWORK: "off"
   HOME: /tmp
-  NVKECTL: ${inputs.executable.path}
-  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+  NVKECTL_ARTIFACT: ${inputs.executable.path}
+  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}
+# At exit zero, pass only complete, unskipped go test -json results with a
+# passing top-level test in the contract package.
+results:
+  interpreter: go-test-json/v1
+  goTestJSON:
+    requiredPackages: [github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl]
 requires:
   platforms: [linux/amd64, linux/arm64]
   capabilities: [docker]

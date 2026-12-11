@@ -20,6 +20,7 @@
 //	20–29  Build / verify / trust-policy / disk        20–29
 //	30–31  Retryable / transient (32–39 reserved)      30–31
 //	40–56  Release / lifecycle                         40–56
+//	57–59  Observation read failures                   57–59
 package errors
 
 import (
@@ -79,6 +80,11 @@ const (
 	CodeRegistryAuthFailed Code = "NVKR-E-REGISTRY-AUTH-FAILED" // registry authentication or authorization was refused
 	CodeRegistryRejected   Code = "NVKR-E-REGISTRY-REJECTED"    // registry permanently rejected a publication request
 	CodeWriteConflict      Code = "NVKR-E-WRITE-CONFLICT"       // optimistic compare-and-swap lost to a concurrent writer
+
+	// Band 57–59 — observation read failures (ADR-29).
+	CodeObservationDenied         Code = "NVKR-E-OBSERVATION-DENIED"
+	CodeObservationNotFound       Code = "NVKR-E-OBSERVATION-NOT-FOUND"
+	CodeObservationBudgetExceeded Code = "NVKR-E-OBSERVATION-BUDGET-EXCEEDED"
 )
 
 // Exit statuses 12, 40, 44 and 50 are retired and remain unassigned.
@@ -120,20 +126,23 @@ var exitCodes = map[Code]int{
 	CodeTimeout:     31,
 
 	// Band 40–56 — release / lifecycle.
-	CodeReleaseIncomplete:  41,
-	CodeGateUnmet:          42,
-	CodeUnverifiedRef:      43,
-	CodeProvenanceMissing:  45,
-	CodeInventoryUnpinned:  46,
-	CodeImmutableViolation: 47,
-	CodeWithdrawn:          48,
-	CodeUnpinnedInput:      49,
-	CodePipelineDrift:      51,
-	CodeStatusCheckpoint:   52,
-	CodeWriteConflict:      53,
-	CodePinSetMismatch:     54,
-	CodeRegistryAuthFailed: 55,
-	CodeRegistryRejected:   56,
+	CodeReleaseIncomplete:         41,
+	CodeGateUnmet:                 42,
+	CodeUnverifiedRef:             43,
+	CodeProvenanceMissing:         45,
+	CodeInventoryUnpinned:         46,
+	CodeImmutableViolation:        47,
+	CodeWithdrawn:                 48,
+	CodeUnpinnedInput:             49,
+	CodePipelineDrift:             51,
+	CodeStatusCheckpoint:          52,
+	CodeWriteConflict:             53,
+	CodePinSetMismatch:            54,
+	CodeRegistryAuthFailed:        55,
+	CodeRegistryRejected:          56,
+	CodeObservationDenied:         57,
+	CodeObservationNotFound:       58,
+	CodeObservationBudgetExceeded: 59,
 }
 
 // AllCodes is the canonical list of every declared Code, kept in exit-code order.
@@ -150,6 +159,7 @@ var AllCodes = []Code{
 	CodeProvenanceMissing, CodeInventoryUnpinned, CodeImmutableViolation, CodeWithdrawn, CodeUnpinnedInput,
 	CodePipelineDrift, CodeStatusCheckpoint, CodeWriteConflict, CodePinSetMismatch,
 	CodeRegistryAuthFailed, CodeRegistryRejected,
+	CodeObservationDenied, CodeObservationNotFound, CodeObservationBudgetExceeded,
 }
 
 // Error is a coded, wrappable error.

@@ -46,6 +46,7 @@ type LogicalNode struct {
 	FlakeOutput             string             `json:"flakeOutput,omitempty"`
 	FlakeLockDigest         string             `json:"flakeLockDigest,omitempty"`
 	Toolchain               string             `json:"toolchain,omitempty"`
+	ProducedToolchain       *ProducedToolchain `json:"producedToolchain,omitempty"`
 	ToolchainPlatform       string             `json:"toolchainPlatform,omitempty"`
 	Platform                string             `json:"platform,omitempty"`
 	Network                 string             `json:"network,omitempty"`
@@ -117,6 +118,7 @@ var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"FlakeOutput":             includeLogicalValueInBuildIdentity,
 	"FlakeLockDigest":         includeLogicalValueInBuildIdentity,
 	"Toolchain":               includeContentReferenceInBuildIdentity,
+	"ProducedToolchain":       includeLogicalValueInBuildIdentity,
 	"ToolchainPlatform":       includeLogicalValueInBuildIdentity,
 	"Platform":                includeLogicalValueInBuildIdentity,
 	"Network":                 includeLogicalValueInBuildIdentity,
@@ -183,6 +185,7 @@ func (g Graph) normalizedCopy() Graph {
 			c.Nodes[i].Disk = &disk
 		}
 		c.Nodes[i].Packer = clonePackerConfig(g.Nodes[i].Packer)
+		c.Nodes[i].ProducedToolchain = g.Nodes[i].ProducedToolchain.Clone()
 		c.Nodes[i].Materials = append([]MaterialBinding(nil), g.Nodes[i].Materials...)
 		c.Nodes[i].ExecutableArchive = cloneExecutableArchive(g.Nodes[i].ExecutableArchive)
 		c.Nodes[i].ToolchainProducer = cloneRuntimeProducer(g.Nodes[i].ToolchainProducer)
@@ -236,8 +239,9 @@ func (g Graph) logicalGraph() LogicalGraph {
 			BuildKitProfile: node.BuildKitProfile, BuildKitProfileGrant: node.BuildKitProfileGrant,
 			FlakeOutput: node.FlakeOutput, FlakeLockDigest: node.FlakeLockDigest,
 			Toolchain: imageDigestID(node.Toolchain), ToolchainPlatform: node.ToolchainPlatform,
-			Platform: node.Platform,
-			Network:  node.Network, Env: append([]EnvVar(nil), node.Env...),
+			ProducedToolchain: node.ProducedToolchain.Clone(),
+			Platform:          node.Platform,
+			Network:           node.Network, Env: append([]EnvVar(nil), node.Env...),
 			Patches: append([]PatchRef(nil), node.Patches...),
 			Command: append([]string(nil), node.Command...), Workdir: node.Workdir,
 			SourceDest: node.SourceDest, SourceCommit: node.SourceCommit,
