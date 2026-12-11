@@ -168,9 +168,9 @@ not raw QCOW2 size. The carrier is unsigned, evidence remains
 The first slice covers build and observation only, with no boot-asset publication or signing. The GitLab profile
 remains unsigned. Regeneration is byte-for-byte. The disk route is implemented, with synthetic tests for generation,
 admission and the workspace probe. Real GitLab KVM runner evidence is required before any claim that this route works
-on GitLab. That evidence is an end-to-end case that reaches finalization using the original job's uploaded QCOW2
-payload and producer-result carrier. A successful build alone does not exercise the finalizer's provider
-authentication and restoration.
+on GitLab. That evidence must include an end-to-end case that successfully completes finalization using the original
+job's uploaded QCOW2 payload and producer-result carrier. A successful build alone does not exercise the finalizer's
+provider authentication and restoration.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
