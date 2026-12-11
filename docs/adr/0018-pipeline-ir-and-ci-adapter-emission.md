@@ -172,10 +172,10 @@ remains unsigned. Regeneration is byte-for-byte. The disk route is implemented, 
 admission and the workspace probe. Real GitLab KVM runner evidence is required before any claim that this route works
 on GitLab. That evidence must include an end-to-end case that successfully completes finalization using the original
 job's uploaded QCOW2 payload and producer-result carrier. The evidence case selects a KVM-enabled execution binding,
-because a `preferred` build can select a class without KVM and finalize under emulation. Record the original disk job,
-the successful finalizer and the matching disk output. The finalizer and its artifact upload also run on failure, so
-an uploaded Run record alone does not establish a successful handoff. A successful build alone does not exercise the
-finalizer's provider authentication and restoration.
+because a `preferred` build can select a class without KVM, build under emulation and still finalize successfully.
+Record the original disk job, the successful finalizer and the matching disk output. The finalizer and its artifact
+upload also run on failure, so an uploaded Run record alone does not establish a successful handoff. A successful
+build alone does not exercise the finalizer's provider authentication and restoration.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
