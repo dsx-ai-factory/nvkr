@@ -107,11 +107,13 @@ func TestExecuteNativePartialRecord(t *testing.T) {
 		completed     []string
 		original      bool
 		damagePayload bool
+		rejectOutputs bool
 	}{
-		{"all expected outputs observed", []string{fixture.slot.Name}, true, false},
-		{"no completed output closure", nil, true, false},
-		{"non-factory result refused", nil, false, false},
-		{"observation failure preserves selection", []string{fixture.slot.Name}, true, true},
+		{"all expected outputs observed", []string{fixture.slot.Name}, true, false, false},
+		{"no completed output closure", nil, true, false, false},
+		{"non-factory result refused", nil, false, false, false},
+		{"observation failure preserves selection", []string{fixture.slot.Name}, true, true, false},
+		{"completed output failure preserves selection", nil, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
@@ -157,22 +159,25 @@ func TestExecuteNativePartialRecord(t *testing.T) {
 					if got != result {
 						t.Fatal("factory result replaced")
 					}
+					if tc.rejectOutputs {
+						return nativeOwnerFixture{nil, tc.completed}, nil
+					}
 					return nativeOwnerFixture{fixture.plan, tc.completed}, nil
 				}
 			}
 			bound, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{NativeOnly: true, AttemptsRoot: ".nvkr/runs"}, deps)
 			if !tc.original {
 				assertCode(t, err, e.CodeInternal)
-				if bound == nil || bound.Status != RunFailed {
-					t.Fatal("invalid owner did not record failure")
+				if bound == nil || bound.Status != RunFailed || bound.NativeSelection != nil {
+					t.Fatal("invalid owner did not record failure without selection")
 				}
 				return
 			}
-			if tc.damagePayload {
+			if tc.damagePayload || tc.rejectOutputs {
 				assertCode(t, err, e.CodeVerifyFailed)
 				selection := partialSelectionFixture()
 				if bound == nil || bound.Status != RunFailed || !reflect.DeepEqual(bound.NativeSelection, selection) {
-					t.Fatalf("observation failure lost native selection: %+v", bound)
+					t.Fatalf("post-execution failure lost native selection: %+v", bound)
 				}
 				directory := LocalAttemptDirectory(".nvkr/runs", run.Attempt)
 				raw, err := os.ReadFile(filepath.Join(directory, "lifecycle.json"))
@@ -182,6 +187,12 @@ func TestExecuteNativePartialRecord(t *testing.T) {
 				var recorded Run
 				if err := canonical.UnmarshalExact(raw, &recorded); err != nil {
 					t.Fatal(err)
+				}
+				if err := validateInspectedRun(&recorded); err != nil {
+					t.Fatal(err)
+				}
+				if recorded.Failure == nil || recorded.Failure.Code != string(e.CodeVerifyFailed) {
+					t.Fatalf("recorded failure = %+v, want %s", recorded.Failure, e.CodeVerifyFailed)
 				}
 				if recorded.Status != RunFailed || !reflect.DeepEqual(recorded.NativeSelection, selection) ||
 					!reflect.DeepEqual(recorded.Expected, run.Expected) || recorded.ContentSubject != "" || len(recorded.Observed) != 0 {
