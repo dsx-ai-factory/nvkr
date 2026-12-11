@@ -57,7 +57,7 @@
         "vendorCommand": [
           "bash",
           "-euc",
-          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../cluster-service/go.mod ../cluster-service/go.sum ../controller/k8s-apis/go.mod ../controller/k8s-apis/go.sum)\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
+          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# NVKE #2683 moved management-engine to cluster-service; accept either layout.\nsvc=cluster-service\ntest -e ../cluster-service/go.mod || svc=management-engine\npins=\"$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../$svc/go.mod ../$svc/go.sum ../controller/k8s-apis/go.mod ../controller/k8s-apis/go.sum)\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
         ],
         "sourceDateEpoch": 1796408111,
         "versionStamp": {
