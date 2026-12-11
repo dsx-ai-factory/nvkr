@@ -12,7 +12,8 @@ import (
 	"testing"
 )
 
-// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+// NVKE #2639 added the provisioned-provider chart after v0.25.0-rc.4, so the source
+// that packages it keeps its own commit pin until the maintained release includes it.
 const nvkeProvisionedChartSource = "nvke-provisioned-provider"
 
 // The maintained NVKE release, and the earlier release that frozen local-KVM
