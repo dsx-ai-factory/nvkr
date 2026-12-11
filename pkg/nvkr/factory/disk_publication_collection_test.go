@@ -6,7 +6,6 @@ package factory
 import (
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -54,7 +53,7 @@ func TestDiskPublicationCollectionPinsLayoutNotPayload(t *testing.T) {
 			// Disk transport requires explicit metadata and subject evidence even
 			// in a diagnostic root. Use one synthetic root-component slot only.
 			component := artifacts[expected.ArtifactID].Component
-			disk := &delivery.DiskOutput{PayloadDigest: payloadPin, Producer: "fixture", Component: component,
+			disk := &delivery.DiskOutput{EvidenceMode: sbom.DiskGuestInventory, PayloadDigest: payloadPin, Producer: "fixture", Component: component,
 				Format: "qcow2", Encryption: "none", Size: int64(len(payload)), PlanDigest: expected.BuildDigest, Outcome: "succeeded"}
 			objects[0].Output = &delivery.OutputBinding{Repository: expected.Name, Format: PackageDiskImage,
 				BuildDigest: expected.BuildDigest, Components: []string{component}, Disk: disk,
@@ -63,20 +62,11 @@ func TestDiskPublicationCollectionPinsLayoutNotPayload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bom, err = sbom.ForSubject(bom, payloadPin, "build-output", payloadPin)
+			report := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"collection-test","version":"1"}]}`)
+			bom, err = sbom.ForDiskGuestInventory(bom, payloadPin, report, expected.BuildDigest)
 			if err != nil {
 				t.Fatal(err)
 			}
-			dependency := "pkg:generic/collection-test@1"
-			bom.Metadata.Component.BOMRef = "artifact:" + strings.TrimPrefix(payloadPin, "sha256:")
-			bom.Components = []sbom.Component{{Type: "library", Name: "collection-test", Version: "1", PURL: dependency, BOMRef: dependency}}
-			bom.Dependencies = []sbom.Dependency{{Ref: bom.Metadata.Component.BOMRef, DependsOn: []string{dependency}}}
-			bom.Metadata.Component.Type = "operating-system"
-			bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: "disk-reconciled/v1"})
-			for _, key := range []string{"nvkr:dependencyScannerDigest", "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
-				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: expected.BuildDigest})
-			}
-			sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
 			document, err := bom.Marshal()
 			if err != nil {
 				t.Fatal(err)

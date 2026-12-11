@@ -29,6 +29,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"golang.org/x/sys/unix"
 )
 
@@ -1116,14 +1117,14 @@ func TestRunPackerContainerAcquisitionCollection(t *testing.T) {
 						t.Fatalf("complete capture failed: %v", err)
 					}
 					t.Cleanup(func() { _ = artifact.Close() })
-					observation, err := artifact.ObserveAcquisitionsContext(t.Context())
+					observation, err := material.ObserveAcquisitionArchive(t.Context(), artifact.acquisitions)
 					if err != nil || observation.Description().Architecture != architecture {
 						t.Fatalf("original output lost capture binding: %v", err)
 					}
 					if err := artifact.Close(); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := artifact.ObserveAcquisitionsContext(t.Context()); code(err) != e.CodeGateUnmet {
+					if _, err := material.ObserveAcquisitionArchive(t.Context(), artifact.acquisitions); code(err) != e.CodeVerifyFailed {
 						t.Fatalf("closed output kept acquisition authority: %v", err)
 					}
 				}

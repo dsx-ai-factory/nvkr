@@ -41,11 +41,57 @@ bin/nvkr run graph --plan "$NVKR_PIPELINE_DIR/plan.json" \
 Open the `.mmd` file in a Mermaid-compatible viewer. A planned signing or verification step describes
 intended work; it does not establish that the step succeeded.
 
+## Declare execution image access
+
+Each GitHub Environment declares image access independently of its publication prefix:
+
+```yaml
+toolchainAccess:
+  privateRoots:
+    - ghcr.io/example/private-build-tools
+  publicRoots:
+    - docker.io/library/golang
+    - docker.io/moby/buildkit
+  reader:
+    credentialRef: github:NVKR_REGISTRY_READ
+    usernameRef: github:NVKR_REGISTRY_READ_USER
+```
+
+These example roots must be replaced or extended for the Plan's selected images. Roots are sorted,
+unique registry/repository paths without trailing slashes; each covers the repository and descendants
+at a slash boundary. Roots cannot overlap, including across classes, and at most 128 are admitted.
+Every selected registry execution image (producer, vendor, utility, startup container or service)
+must be digest-pinned and classified. Public roots select anonymous pulls; they do not prove visibility.
+Private roots currently support GHCR with `native-kvm-v1`; private ordinary-hosted and startup routes
+remain unavailable. Missing classification or a required reader fails before bundle output.
+
+The reader secret and username variable are confined to manifest preflight and per-job image preparation.
+They must not reuse publication credentials or the fixed production/development writer references;
+comparison is case-insensitive. There is no repository-token fallback for this reader. Operators own
+actual account grants: a root declaration does not constrain the token's provider permissions.
+Preflight checks manifests and configs without layers; it does not replace fresh runtime verification.
+
+Replace the former `runtime.toolchainRegistry` with explicit source-to-destination bindings when needed:
+
+```yaml
+runtime:
+  imageLocations:
+    mirror.invalid/compiler: ghcr.io/example/build-tools/compiler
+```
+
+The catalog pins the source key with its exact digest; compilation preserves that digest at the destination.
+Declare access for the destination separately. Direct public references need no relocation. Measured
+local image IDs, in-Run produced images and native bundle digests are not registry references and are
+never relocated. Location changes preserve logical Build identity but change the complete Plan.
+Access changes alter Environment and Plan digests. Regenerate maintained bundles with
+`make workflows-generate` and check them with `make workflows-check`.
+
 ## Generate and check the bundle
 
-Before generation, [declare consumer image access](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/toolchain-maintenance.md#declare-consumer-access)
-for every selected producer, vendor, utility, inspector and startup image. Ordinary hosted Environments
-require explicit public roots too. Private ordinary-hosted and startup routes are refused.
+Before generation, declare `toolchainAccess.publicRoots` for selected producer, vendor,
+utility and startup images. A private image route also requires its explicit private root
+and scoped reader; private ordinary-hosted and startup routes are refused. Packer
+runtime images are built and admitted inside each disk job and need no private registry reader.
 
 For one Definition whose generated workflow is too large, the Environment can permit a fallback with
 `githubExecutionPartitions: true`. Generation renders the flat workflow first. Only when that workflow
@@ -192,24 +238,25 @@ destination replacement are outside the retry boundary. Error reports include on
 chunk number and byte counts, keeping provider URLs and response bodies out of logs.
 
 The maintained independent-credential publication profile uses registry credentials separate from CI storage. Configure repository secret
-`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering release,
-toolchain and smoke-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
+`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering private release,
+smoke-image and other selected private execution-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
 `NVKR_REGISTRY_WRITE_USER` in the protected `nvkr-release` environment for publication, signing and
 qualification. Use separate accounts and tokens with read-only versus write package scopes; copying a
 write-capable PAT into the reader secret does not narrow its authority. The existing CI storage secrets
-remain unchanged. Native image access scopes its reader to manifest preflight and per-job preparation.
+remain unchanged. Private execution-image access scopes its reader to manifest preflight and per-job preparation.
 
 The repository-level `NVKR_REGISTRY_READ` secret and `NVKR_REGISTRY_READ_USER` variable are also
-required for private native toolchain and smoke-image pulls in development and
+required for private smoke-image and other selected private execution-image pulls in development and
 `github:GITHUB_TOKEN` output-publication profiles. Development output credentials do not replace this
-shared image reader. A missing reader refuses the pull; there is no workflow-token fallback.
+shared image reader. Packer runtimes built inside disk jobs need no private runtime-package reader.
+A missing reader refuses a selected private pull; there is no workflow-token fallback.
 The entry workflow passes both reader values explicitly into composite actions, scoped to preflight
 and preparation. After final Plan validation or refresh, separate jobs check exact manifests and image
 configs on each selected runner placement before producers can start. These point-in-time observations
 download no layers and do not replace per-job pulls or runtime byte/platform checks. A failed reader
 check stops producer fan-out; source and publication credentials are never fallback readers.
 
-The following checklist applies to the default dedicated-credential CI-storage package, private toolchain
+The following checklist applies to the default dedicated-credential CI-storage package, private execution-image
 and smoke-image packages, and release destinations using the independent-credential publication profile.
 For a `githubCarrier: platform-token-v1` carrier or `github:GITHUB_TOKEN` release destinations, follow
 [platform-token destination setup](#platform-token-destination-setup) instead: those profiles require the
@@ -389,7 +436,7 @@ worker and selected-platform matrix (ADR-21).
 
 The accepted [destination-staging decision](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#destination-staging-and-release-by-reference)
 defines the adopter default using the publishing repository's GHCR namespace and job tokens, with no configured
-publication secrets. Private native toolchain and smoke-image pulls still require the independent image reader
+publication secrets. Private smoke-image and other selected private execution-image pulls still require the independent image reader
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
@@ -498,7 +545,7 @@ external directory to retain public reports; keys and kubeconfig stay in disposa
 
 ## Native GitLab execution
 
-The GitLab extension is proposed for maintainer review; it does not inherit acceptance from the existing ADR headers.
+njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09. ADR-20's unsigned GitLab publication extension remains proposed.
 Select `--engine gitlab` with the intended Definition and an Environment that explicitly declares `gitlab`.
 Repeat generation with the same inputs, generator identity and `--check` to check the complete bundle.
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
@@ -541,7 +588,7 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
-The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+The `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
 sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
 of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
 QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
@@ -558,7 +605,7 @@ kernel through the host daemon socket. Whenever the selected execution binding e
 job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
-non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+non-character, unreadable or unwritable device; the route reuses the existing same-kernel guard, which fails
 closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
 path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
 mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
@@ -570,7 +617,7 @@ that the job cannot observe, so it is an operator prerequisite, like the tags. T
 isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
 `engine-capability` and no partial output.
 
-The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+The following refusals describe the accepted contract and are not external evidence. They produce no partial
 output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
@@ -579,7 +626,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
@@ -593,7 +640,7 @@ Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that 
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 
-In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+The disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
 same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
 `access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
 the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
@@ -608,8 +655,17 @@ integrity only.
 
 This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
 byte-for-byte.
-The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
-evidence is required before any claim that this route works on GitLab.
+The disk route is implemented, with synthetic tests for generation, admission and the workspace probe. Real GitLab
+KVM runner evidence is required before any claim that this route works on GitLab. That evidence must include an
+end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
+producer-result carrier. The evidence case uses a `required` KVM build, so it selects a KVM-enabled execution binding
+and exercises the route's device check; a `preferred` build can select a class without KVM, build under emulation and
+still finalize successfully. Record the original disk job, the successful finalizer, and the completed Run's named disk
+output and payload digest. The named output must be the output the original job was planned to build, and the payload
+digest must equal the digest in the original job's producer-result record, which covers the raw QCOW2 payload and not
+its carrier archive. The finalizer and its artifact upload also run on failure, so an uploaded Run record alone does not
+establish a successful handoff. A successful build alone does not exercise the finalizer's provider authentication and
+restoration.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
@@ -617,7 +673,7 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+`.gitlab/nvkr-run/manifest.json`. Keep the root CI file operator-owned. Select
 its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
 and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
@@ -708,7 +764,7 @@ record proves neither success nor absence of remote effects. The recorded comple
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
 
-The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+The source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
 and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, while producer identities and Build Digests remain unchanged.
@@ -725,7 +781,7 @@ variables/services, storage extensions, object-store copying and user-selected i
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
 
-Disk outputs are limited to the proposed route described above.
+Disk outputs are limited to the route described above.
 
 ## Diagnostic projection pilot
 

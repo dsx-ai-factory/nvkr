@@ -10,7 +10,9 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 func TestNVKEIMDSNamedOutputEvidence(t *testing.T) {
@@ -87,7 +89,26 @@ func TestNVKEIMDSNamedOutputEvidence(t *testing.T) {
 				for _, component := range build.ResolvedComponents {
 					hashes[component.Name] = pipeline.FileDigest([]byte(build.Name + "/" + component.Name))
 				}
-				documents, err := diskBuildDocuments(build, hashes)
+				// Synthetic observations exercise the document join, not a live
+				// runtime receipt or an externally executed package build.
+				var runtimes []sbom.RuntimeToolchain
+				for _, node := range build.Graph.Nodes {
+					if node.Kind != ir.KindBuild || node.ProducedToolchain == nil {
+						continue
+					}
+					observed := pipeline.ArtifactResult{Component: node.Component, SHA256: hashes[node.Component],
+						RuntimeImage: &pipeline.ProducedImageBinding{BuildDigest: node.ProducedToolchain.BuildDigest,
+							Component: node.ProducedToolchain.Component, Platform: build.Platform,
+							ArchiveDigest:  pipeline.FileDigest([]byte("runtime archive")),
+							ManifestDigest: pipeline.FileDigest([]byte("runtime manifest")),
+							ConfigDigest:   pipeline.FileDigest([]byte("runtime config")), LocalImageDigest: pipeline.FileDigest([]byte("runtime config"))}}
+					description, err := recordedDiskRuntimeToolchain(plan, build.Name, node.Component, observed)
+					if err != nil {
+						t.Fatal(err)
+					}
+					runtimes = append(runtimes, description...)
+				}
+				documents, err := diskBuildDocuments(build, hashes, runtimes...)
 				if err != nil {
 					t.Fatal(err)
 				}

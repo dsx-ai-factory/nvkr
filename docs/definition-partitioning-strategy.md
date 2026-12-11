@@ -226,7 +226,8 @@ These constraints are owned by
 The pilot adds files under `inputs/definitions/nvke/` without moving or copying catalogs.
 [Catalog ownership](../inputs/catalogs/README.md) maps the shared producers and deliberate variants.
 The combined selection uses `nvke/module-tags`, `nvke/release`, `nvke/release-components`,
-`tools/operator-amd64`, `runtime-dependencies` and `node-images/release` plus its native toolchain overlay.
+`tools/operator-amd64`, `runtime-dependencies` and `node-images/release`, with internal runtime producers
+from `tools/packer-runtime`. Each disk job builds its selected Packer runtime in the same Run.
 Filesystem colocation is not Definition inclusion or Release membership.
 
 Catalog consolidation remains separate work. Source roles may intentionally differ in version, preparation
