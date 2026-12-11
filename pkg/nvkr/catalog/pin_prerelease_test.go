@@ -15,7 +15,7 @@ import (
 // reaches a pre-release.
 func TestSelectTagForSourceExactPreReleaseConstraint(t *testing.T) {
 	tags := []string{
-		"v0.24.1", "v0.25.0-beta.6", "v0.25.0-rc.3", "v0.25.0-rc.4", "v0.25.1",
+		"v0.24.1", "v0.25.0-beta.6", "v0.25.0-rc.3", "v0.25.0-rc.4", "v0.25.1", "v0.25.2-rc.1", "v0.26.0-rc.1",
 		"cli/v0.1.0-rc.2", "cli/v0.25.0-rc.4",
 	}
 	tests := []struct {
