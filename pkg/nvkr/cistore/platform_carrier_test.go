@@ -208,6 +208,17 @@ func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
 
 func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 	const privateMarker = "synthetic-private-provider-detail"
+	remoteAlert := &net.OpError{Op: "remote error", Err: errors.New("tls: unexpected message")}
+	localAlert := &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}
+	networkFailure := &net.OpError{Op: "read", Err: errors.New("synthetic network failure")}
+	joinedRemote := errors.Join(networkFailure, remoteAlert)
+	joinedLocal := errors.Join(networkFailure, localAlert)
+	wrappedJoinedRemote := &net.OpError{Op: "read", Err: errors.Join(errors.New(privateMarker), remoteAlert)}
+	wrappedJoinedLocal := &net.OpError{Op: "read", Err: errors.Join(errors.New(privateMarker), localAlert)}
+	var hiddenAlert error = remoteAlert
+	for range maxChunkDiagnosticNodes {
+		hiddenAlert = fmt.Errorf("wrapped: %w", hiddenAlert)
+	}
 	for _, endpoint := range []string{"source", "package"} {
 		for _, tc := range []struct {
 			name         string
@@ -248,6 +259,35 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 			{name: "scheme mismatch", transportErr: http.ErrSchemeMismatch, code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "opaque protocol error", transportErr: errors.New("synthetic protocol failure"), code: e.CodeTrustPolicyMissing, exit: 25},
 			{name: "local TLS alert", transportErr: &net.OpError{Op: "local error", Err: errors.New("tls: unexpected message")}, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined remote TLS alert", transportErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined local TLS alert", transportErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "wrapped joined remote TLS alert", transportErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "wrapped joined local TLS alert", transportErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body wrapped joined remote TLS alert", bodyErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body wrapped joined local TLS alert", bodyErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body wrapped joined remote TLS alert", status: http.StatusForbidden, bodyErr: wrappedJoinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body wrapped joined local TLS alert", status: http.StatusForbidden, bodyErr: wrappedJoinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS first", transportErr: errors.Join(remoteAlert, networkFailure), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined refused before TLS", transportErr: errors.Join(syscall.ECONNREFUSED, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined EOF before TLS", transportErr: errors.Join(io.EOF, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined closed before TLS", transportErr: errors.Join(net.ErrClosed, remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded unavailable before TLS", transportErr: errors.Join(e.New(e.CodeUnavailable, "synthetic boundary"), remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded timeout before TLS", transportErr: errors.Join(e.New(e.CodeTimeout, "synthetic boundary"), remoteAlert), code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "joined TLS before refused", transportErr: errors.Join(remoteAlert, syscall.ECONNREFUSED), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before EOF", transportErr: errors.Join(remoteAlert, io.EOF), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before closed", transportErr: errors.Join(remoteAlert, net.ErrClosed), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined TLS before coded unavailable", transportErr: errors.Join(remoteAlert, e.New(e.CodeUnavailable, "synthetic boundary")), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined coded TLS boundary", transportErr: errors.Join(networkFailure, e.Wrap(e.CodeUnavailable, remoteAlert, "synthetic boundary")), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "joined coded TLS boundary first", transportErr: errors.Join(e.Wrap(e.CodeUnavailable, remoteAlert, "synthetic boundary"), networkFailure), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "joined coded deep sibling before TLS", transportErr: errors.Join(networkFailure, e.Wrap(e.CodeUnavailable, hiddenAlert, "synthetic boundary"), remoteAlert), code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined remote operation reset", transportErr: errors.Join(networkFailure, &net.OpError{Op: "remote error", Err: syscall.ECONNRESET}), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "body joined remote TLS alert", bodyErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "body joined local TLS alert", bodyErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body joined remote TLS alert", status: http.StatusForbidden, bodyErr: joinedRemote, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "forbidden body joined local TLS alert", status: http.StatusForbidden, bodyErr: joinedLocal, code: e.CodeTrustPolicyMissing, exit: 25},
+			{name: "joined network failures", transportErr: errors.Join(networkFailure, networkFailure), code: e.CodeUnavailable, exit: 30, retry: true},
+			{name: "joined cancellation", transportErr: errors.Join(remoteAlert, context.Canceled), code: e.CodeTimeout, exit: 31, retry: true},
+			{name: "coded unavailable wraps TLS alert", transportErr: e.Wrap(e.CodeUnavailable, remoteAlert, "synthetic boundary"), code: e.CodeUnavailable, exit: 30, retry: true},
 			{name: "redirect refusal", redirect: true, code: e.CodeTrustPolicyMissing, exit: 25},
 		} {
 			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
@@ -453,6 +493,106 @@ func TestPlatformTokenCarrierTLSProtocolRefusal(t *testing.T) {
 				}
 				if strings.Contains(err.Error(), b.api) || strings.Contains(err.Error(), "test-secret") {
 					t.Fatalf("TLS protocol refusal exposed request details: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestAdmissionTLSAlertTraversalBounds(t *testing.T) {
+	alert := &net.OpError{Op: "remote error", Err: errors.New("tls: unexpected message")}
+	for _, tc := range []struct {
+		name   string
+		cause  error
+		budget int
+		want   bool
+	}{
+		{"wrapped alert", fmt.Errorf("wrapped: %w", alert), 3, true},
+		{"joined alert", errors.Join(errors.New("other"), alert), 4, true},
+		{"wrapper limit", fmt.Errorf("wrapped: %w", alert), 1, false},
+		{"joined width limit", errors.Join(alert, errors.New("other"), errors.New("another")), 3, false},
+		{"joined depth limit", errors.Join(errors.Join(alert)), 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remaining := tc.budget
+			if got := classifyChunkCause(tc.cause, &remaining).tlsAlert; got != tc.want || remaining < 0 {
+				t.Fatalf("bounded alert traversal = %v, remaining=%d; want %v", got, remaining, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlatformTokenCarrierRealHTTP2BodyReset(t *testing.T) {
+	bodies := make(map[string]string)
+	for endpoint, metadata := range map[string]any{"source": platformCarrierRepository(), "package": platformCarrierPackage()} {
+		raw, err := json.Marshal(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies[endpoint] = string(raw)
+	}
+	for _, endpoint := range []string{"source", "package"} {
+		for _, tc := range []struct {
+			name  string
+			reset http2.ErrCode
+			code  e.Code
+			exit  int
+		}{
+			{"protocol", http2.ErrCodeProtocol, e.CodeUnavailable, 30},
+			{"internal", http2.ErrCodeInternal, e.CodeUnavailable, 30},
+			{"refused", http2.ErrCodeRefusedStream, e.CodeUnavailable, 30},
+			{"cancel rejected", http2.ErrCodeCancel, e.CodeTrustPolicyMissing, 25},
+		} {
+			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
+				// The peer resets after half the advertised bytes. Padding leaves
+				// complete valid metadata before the reset, so ignoring the read
+				// error would admit the carrier.
+				body := bodies[endpoint]
+				client, api := newHTTP2ChunkServer(t, [][]byte{[]byte(body + strings.Repeat(" ", len(body)))}, 1, tc.reset)
+				transport := client.Transport
+				t.Cleanup(transport.(*http.Transport).CloseIdleConnections)
+				resets := 0
+				client.Transport = admissionTransportFunc(func(request *http.Request) (*http.Response, error) {
+					requested := "package"
+					if request.URL.Path == "/repos/Example/Source" {
+						requested = "source"
+					}
+					if requested != endpoint {
+						return admissionResponseFor(request, http.StatusOK, "", bodies[requested]), nil
+					}
+					request = request.Clone(request.Context())
+					request.URL.Path, request.URL.RawPath = "/0", ""
+					response, err := transport.RoundTrip(request)
+					if err != nil {
+						return nil, err
+					}
+					if response.ProtoMajor != 2 {
+						t.Error("metadata fixture did not negotiate HTTP/2")
+					}
+					response.Body = &observedHTTP2Chunk{ReadCloser: response.Body, observed: func(n int, err error) {
+						if err == nil || err == io.EOF {
+							return
+						}
+						var stream http2.StreamError
+						if !errors.As(err, &stream) || stream.Code != tc.reset || stream.StreamID == 0 ||
+							stream.Cause == nil || stream.Cause.Error() != "received from peer" || n != len(body) {
+							t.Errorf("expected real peer reset after metadata body progress: %T, bytes=%d", err, n)
+						}
+						resets++
+					}}
+					return response, nil
+				})
+				b := newBackend()
+				b.api, b.client = api, client
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				admitted, err := b.checkPlatformTokenCarrier(ctx, testRequest, Options{Token: "test-secret"})
+				assertCode(t, err, tc.code)
+				if admitted || ctx.Err() != nil || resets != 1 || e.ExitCode(err) != tc.exit || e.Retryable(err) != (tc.code == e.CodeUnavailable) {
+					t.Fatalf("real HTTP/2 admission mismatch: admitted=%v parent=%v resets=%d error=%v", admitted, ctx.Err(), resets, err)
+				}
+				if strings.Contains(err.Error(), api) || strings.Contains(err.Error(), "test-secret") {
+					t.Fatalf("real peer reset exposed request details: %v", err)
 				}
 			})
 		}
