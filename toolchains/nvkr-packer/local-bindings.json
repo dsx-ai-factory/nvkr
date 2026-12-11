@@ -23,11 +23,11 @@
     "fromRun": true,
     "runtimeProducers": [
       {
-        "buildDigest": "sha256:4efdc4a5e6a440ce68998b44de0433272eca414e7a5129a2fa606d5de02e2e63",
+        "buildDigest": "sha256:53573cb6cc6cd962821e762efb848acb68fc89e920c64ec9197188c1dea2fbac",
         "component": "nvkr-packer-runtime"
       },
       {
-        "buildDigest": "sha256:96edb052ef8e753de6f43e6660f7e7e990560b594259e5fc4366a5487c7abf3b",
+        "buildDigest": "sha256:6556b17b77bbb88dcf9fcf8d26128282faf9c509ea9ff5a4798e10775a023011",
         "component": "nvkr-packer-runtime-nightly"
       }
     ]
@@ -52,7 +52,7 @@
     "fromRun": true,
     "runtimeProducers": [
       {
-        "buildDigest": "sha256:566c1df8dc079b5f486b0f46d72907705c7888d2b22ca0d55078e308be52a4b3",
+        "buildDigest": "sha256:7bdd20c4b9e22d0e5f9acd45e95cbbffde866e196ef7a20a44992e37791fe2f3",
         "component": "nvkr-packer-runtime"
       }
     ]
@@ -60,7 +60,7 @@
   {
     "catalog": "nvke",
     "arch": "amd64",
-    "from": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+    "from": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nvke-controller-chart-native-site"
     ]
@@ -68,7 +68,7 @@
   {
     "catalog": "nvke",
     "arch": "arm64",
-    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+    "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nvke-controller-chart-native-site"
     ]
@@ -76,7 +76,7 @@
   {
     "catalog": "tools",
     "arch": "amd64",
-    "from": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+    "from": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nico-sim",
       "nico-sim-runtime-assets",
@@ -86,7 +86,7 @@
   {
     "catalog": "tools",
     "arch": "arm64",
-    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+    "from": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
     "components": [
       "nico-sim",
       "nico-sim-runtime-assets",

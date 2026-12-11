@@ -1,5 +1,5 @@
 export GOENV=off GOTOOLCHAIN=local GOWORK=off
-test "$(go env GOVERSION)" = go1.27.4
+test "$(go env GOVERSION)" = go1.27.5
 before="$(sha256sum go.mod go.sum)"
 go mod download
 go mod verify

@@ -714,7 +714,7 @@ imports:
 - components:
     dsx-imds-node-attestor-agent: dsx-imds-node-attestor-agent
   path: ../shared/nvidia-workload-identity.yaml
-  sha256: 5ca559ba36e59b42bd6d06324564bc91b6b04f3a47fbb0ba139b8638f0fdb67d
+  sha256: 6d6a3c149eaef0ddf4f62ba28015110a5b17e4b254f6eae82c4dbb5b90a09bcc
   sources:
     nvidia-workload-identity: nvidia-workload-identity
 - components:
@@ -726,7 +726,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 447265371f3800635c65f0fe226c055196dfd7e87c85ee2ab28ef81b8c8e6692
+  sha256: 898a4023b3aff5f65f206f3e3ca5618362ddfc8f3776ebd99d9e98e12bb35148
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
@@ -747,14 +747,14 @@ sources:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
-      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      amd64: docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      arm64: docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   ovn-kubernetes:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
-      arm64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+      amd64: docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
+      arm64: docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
   ovn-kubernetes-diagnostic:
     constraint: 1.4.x
     repo: https://github.com/ovn-kubernetes/ovn-kubernetes

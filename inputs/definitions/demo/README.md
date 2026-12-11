@@ -142,7 +142,7 @@ build/deploy/cleanup acceptance record remains required.
 
 `amd64-nvidia-local-kvm.json`, used by the scheduled AMD64 E2E, selects the
 [site](../../catalogs/nvke/variants/nightly-go.json) and
-[tools](../../catalogs/tools/variants/nightly-go.json) Go 1.27.4 overlays for NVKE's CLI,
+[tools](../../catalogs/tools/variants/nightly-go.json) Go 1.27.5 overlays for NVKE's CLI,
 controller, installer sources, NICoSim and shared chart toolchain. These overlays retain the source-version
 stamp templates used when the nightly freezes NVKE `main`. They apply only to this Definition;
 the shared catalogs and release Plans keep their existing pins. Freezing `main` also acquires the CAPI
