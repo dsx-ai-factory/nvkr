@@ -126,7 +126,7 @@ func classifyChunkCause(cause error, remaining *int) chunkDiagnostic {
 		diagnostic := classifyChunkCause(typed.Err, remaining)
 		if diagnostic.category == "unknown" {
 			return chunkDiagnostic{category: "network-failure", code: e.CodeUnavailable,
-				tlsAlert: typed.Op == "remote error" || typed.Op == "local error"}
+				tlsAlert: diagnostic.tlsAlert || typed.Op == "remote error" || typed.Op == "local error"}
 		}
 		return diagnostic
 	case *e.Error:
