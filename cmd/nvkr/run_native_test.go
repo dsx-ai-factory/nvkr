@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -85,6 +86,55 @@ func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
 						t.Fatalf("partial result missing %q: %s", want, out.String())
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestLocalNativeFailureJSONSelection(t *testing.T) {
+	lifecycleCommandRepo(t)
+	selection := &factory.NativeSelectionDescription{Platform: "linux/amd64", Native: 5,
+		Skipped: []factory.NativeOperation{{ID: "arm64/build", Kind: factory.NodeBuild, Class: factory.OperationForeign, Platform: "linux/arm64", Reason: "requires linux/arm64; host is linux/amd64"}}}
+	for _, tc := range []struct {
+		name        string
+		selection   *factory.NativeSelectionDescription
+		code        e.Code
+		unavailable bool
+	}{
+		{name: "recorded observation failure", selection: selection, code: e.CodeVerifyFailed},
+		{name: "selected operation failed before capture", code: e.CodeBuildFailed},
+		{name: "failed Run cannot be recorded", code: e.CodeImmutableViolation, unavailable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			cause := e.New(tc.code, "synthetic native failure")
+			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
+				if tc.unavailable {
+					return nil, cause
+				}
+				run := prepared.Description()
+				run.Status, run.Lane = lifecycle.RunFailed, factory.TierLocalExecution.String()
+				run.NativeSelection = tc.selection.Clone()
+				return &run, cause
+			}
+			args := nativePresentationArgs(t, "--format=json")
+			err := localPresentationTestApp(execute, &out, defaultRunPresentationServices()).RunContext(t.Context(), args)
+			assertLifecycleCommandCode(t, err, tc.code)
+			var result localRunResult
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			wantStatus := lifecycle.RunFailed
+			if tc.unavailable {
+				wantStatus = "unavailable"
+			}
+			if result.Status != wantStatus || result.FailureCode != string(tc.code) || result.ExitCode != e.ExitCode(cause) ||
+				result.RecordAvailable == tc.unavailable || len(result.RequiredOutputs) != 2 || len(result.ObservedOutputs) != 0 ||
+				!reflect.DeepEqual(result.NativeSelection, tc.selection) {
+				t.Fatalf("failed JSON result lost selection or failure state: %+v", result)
+			}
+			if got := bytes.Contains(out.Bytes(), []byte(`"nativeSelection":`)); got != (tc.selection != nil) {
+				t.Fatalf("nativeSelection field presence = %v; want %v", got, tc.selection != nil)
 			}
 		})
 	}
