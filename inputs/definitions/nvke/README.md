@@ -40,6 +40,9 @@ No member carries NKTP. NVKE `v0.24.1` installs the NKTP `0.2.0` chart from NGC'
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
 the chart's version and archive digest.
 
+Core includes the provisioned-provider image. The [NVKE catalog](../../catalogs/nvke/registry.yaml)
+provides its Helm chart for the [planned provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624).
+
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
 owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
 covers its exact candidate; current-head execution, independent verification, qualification and guest boots remain separate acceptance work.
@@ -169,8 +172,8 @@ This includes init containers, install/upgrade Jobs and cert-manager's dynamical
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
 `spire-test-toolkit-image`, bringing the selected set to 20 images.
 
-The provisioned-provider and configuration chart outputs are deferred to NVKE's chart owners.
-Provisioned-platform and site-configuration bundles wait on them. Seed PostgreSQL remains a separate
+The provisioned seed bundle still needs to select the catalog's provider chart.
+The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
 NVKE chart choice. No replacement chart source or configuration profile is authored here.
 
 ### Additional release members and their source contracts

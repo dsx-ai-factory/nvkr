@@ -79,7 +79,19 @@ before extraction and never falls back to downloading a missing local archive.
 secret readable by APT's downloader. Archive bytes are not secret mounts.
 Set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` when running native preparation (`scripts/prepare-native-toolchains.sh`) to use a reachable mirror.
 That script validates the URL, passes the `nvkr_ubuntu_snapshot_base` BuildKit secret, reads `ubuntuSnapshot` from this image's lock, and supplies `UBUNTU_SNAPSHOT`.
-Direct Buildx builds must supply `UBUNTU_SNAPSHOT` as above and pass `--secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL`.
+For a direct mirror build, use Docker Buildx from the repository root:
+
+```sh
+export NVKR_UBUNTU_SNAPSHOT_BASE_URL=https://mirror.example/ubuntu
+docker buildx build --platform linux/arm64 --build-arg TARGETARCH=arm64 \
+  --build-arg "UBUNTU_SNAPSHOT=$(jq -er '.ubuntuSnapshot' toolchains/nvkr-disk-inspect/toolchain.lock.json)" \
+  --secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL \
+  --load -f toolchains/nvkr-disk-inspect/Dockerfile \
+  -t localhost/nvkr-disk-inspect:local-arm64 .
+```
+
+Use `amd64` for both architecture arguments and the tag on an AMD64 host.
+The direct Podman commands above use the public snapshot without a mirror secret.
 See [Ubuntu sources](../README.md#ubuntu-sources-for-native-toolchains) for URL validation rules and how the mirror URL and source label affect image identity.
 
 For an emergency diagnostic build, add `--build-arg UBUNTU_SOURCE=archive`

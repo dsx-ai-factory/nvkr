@@ -23,13 +23,13 @@ func TestUbuntuSourcePublicationAdmission(t *testing.T) {
 			for _, tc := range []struct {
 				source string
 				allow  bool
-			}{{"", true}, {"snapshot", true}, {"archive", false}, {"other", false}} {
+			}{{"<missing>", false}, {"", false}, {"snapshot", true}, {"archive", false}, {"other", false}} {
 				t.Run(arch+"/"+kind+"/"+tc.source, func(t *testing.T) {
 					root := t.TempDir()
 					r := archiveFixture(t, root)
 					dir := filepath.Join(root, arch)
 					labels := map[string]string{}
-					if tc.source != "" {
+					if tc.source != "<missing>" {
 						labels["dev.nvkr.toolchain.ubuntu-source"] = tc.source
 					}
 					im, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: arch, Config: v1.Config{Labels: labels}})
@@ -74,6 +74,20 @@ func TestUbuntuSourcePublicationAdmission(t *testing.T) {
 						}
 					} else {
 						assertCode(t, err, e.CodeGateUnmet)
+						// Exercise the same all-subject admission used by Publish,
+						// starting with the changed subject before approval comparison.
+						for i, image := range r.Images {
+							if image.Arch == arch && image.Kind == kind {
+								r.Images[0], r.Images[i] = r.Images[i], r.Images[0]
+								break
+							}
+						}
+						images, err := openApprovedImages(t.Context(), root, r)
+						closeImages(images)
+						assertCode(t, err, e.CodeGateUnmet)
+						if len(images) != 0 {
+							t.Fatal("rejected source returned admitted images")
+						}
 					}
 				})
 			}

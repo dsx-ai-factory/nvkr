@@ -891,7 +891,7 @@ func TestBudgetFallbackBindsMemfdCopyToStatedSize(t *testing.T) {
 	if !errors.Is(err, ErrVerifyFailed) {
 		t.Fatalf("growing file on fallback path: err=%v, want ErrVerifyFailed", err)
 	}
-	if !strings.Contains(err.Error(), "input exceeds 64-byte bound") {
+	if !strings.Contains(err.Error(), "input size is at least 65 bytes, exceeds 64-byte bound") {
 		t.Fatalf("expected copy-bound failure at 64 bytes on fallback path, got: %v", err)
 	}
 }
