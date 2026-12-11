@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-site-go-1-27-4",
-  "requiresCatalogDigest": "sha256:4a10ade0d0c27915c54a3d9bf05135a0d00655177eb12032864fe1eb86701c65",
+  "requiresCatalogDigest": "sha256:17262cf8fb92b5c5434678607c2f20a11db631fc24b88e94bbc8aba2da3532bd",
   "components": {
     "nvke-controller-native-site": {
       "component": {
@@ -56,7 +56,7 @@
         "vendorCommand": [
           "bash",
           "-euc",
-          "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# The source-owned charts module has no dependencies or go.sum.\ntest ! -e controller/deploy/charts/go.sum\n# NVKE #2683 moved management-engine to cluster-service; accept either layout.\nsvc=cluster-service\ntest -e cluster-service/go.mod || svc=management-engine\npins=\"$(sha256sum cli/go.mod cli/go.sum controller/api/go.mod controller/api/go.sum controller/deploy/charts/go.mod $svc/go.mod $svc/go.sum controller/k8s-apis/go.mod controller/k8s-apis/go.sum)\"\ncd cli\ntimeout --kill-after=10s 540s go mod download\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\ncd ..\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\ntest ! -e controller/deploy/charts/go.sum\n"
+          "export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# The source-owned charts module has no dependencies or go.sum.\ntest ! -e controller/deploy/charts/go.sum\n# Follow the CLI's local replace lines; Go validates the module file during download.\nlocal_modules=\"$(awk '$1 != \"//\" { for (i = 1; i \u003c NF; i++) if ($i == \"=\u003e\" \u0026\u0026 $(i+1) ~ /^\\.\\.\\//) print $(i+1) }' cli/go.mod)\"\ntest -n \"$local_modules\" || { echo 'CLI has no local replace targets' \u003e\u00262; exit 1; }\nset -- cli/go.mod cli/go.sum\nwhile IFS= read -r module; do\n  set -- \"$@\" \"${module#../}/go.mod\"\n  if test -e \"${module#../}/go.sum\"; then\n    set -- \"$@\" \"${module#../}/go.sum\"\n  fi\ndone \u003c\u003cEOF\n$local_modules\nEOF\npins=\"$(sha256sum \"$@\")\"\ncd cli\ntimeout --kill-after=10s 540s go mod download\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\ncd ..\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\ntest ! -e controller/deploy/charts/go.sum\n"
         ],
         "sourceDateEpoch": 1796408111,
         "versionStamp": {

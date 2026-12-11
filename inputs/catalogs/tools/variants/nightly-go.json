@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-tools-go-1-27-4",
-  "requiresCatalogDigest": "sha256:194429d97878dd00d29d29dbc02525c6e82a2c0c21cbadc1bb93514ea904e198",
+  "requiresCatalogDigest": "sha256:8ae046a590e39a751c47304f5ebf5dbd730502ca833b7f3d3cd71d0dcf522aa6",
   "components": {
     "nvke-installer-sources": {
       "component": {
@@ -57,7 +57,7 @@
         "vendorCommand": [
           "bash",
           "-euc",
-          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# NVKE #2683 moved management-engine to cluster-service; accept either layout.\nsvc=cluster-service\ntest -e ../cluster-service/go.mod || svc=management-engine\npins=\"$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../$svc/go.mod ../$svc/go.sum ../controller/k8s-apis/go.mod ../controller/k8s-apis/go.sum)\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
+          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# Follow the CLI's local replace lines; Go validates the module file during download.\nlocal_modules=\"$(awk '$1 != \"//\" { for (i = 1; i \u003c NF; i++) if ($i == \"=\u003e\" \u0026\u0026 $(i+1) ~ /^\\.\\.\\//) print $(i+1) }' go.mod)\"\ntest -n \"$local_modules\" || { echo 'CLI has no local replace targets' \u003e\u00262; exit 1; }\nset -- go.mod go.sum\nwhile IFS= read -r module; do\n  set -- \"$@\" \"$module/go.mod\"\n  if test -e \"$module/go.sum\"; then\n    set -- \"$@\" \"$module/go.sum\"\n  fi\ndone \u003c\u003cEOF\n$local_modules\nEOF\npins=\"$(sha256sum \"$@\")\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
         ],
         "sourceDateEpoch": 1796408111,
         "versionStamp": {
