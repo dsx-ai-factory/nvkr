@@ -620,11 +620,13 @@ unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
-The 403 diagnostic read distinguishes secondary rate limits from ordinary forbidden responses. A complete
-body identifying a secondary rate limit is eligible for bounded retries; an exhausted primary quota or an
-invalid or excessive retry delay can return `NVKR-E-UNAVAILABLE` before waiting. Ordinary or oversized
-403 bodies return permanent `NVKR-E-TRUST-POLICY-MISSING` refusals. Diagnostic read errors instead retain
-their classified timeout, availability or permanent cause and the known HTTP status in a sanitized message.
+The 403 diagnostic body is capped at 1 MiB. Primary-quota and retry-delay headers are considered only
+after a complete body within that cap identifies a secondary rate limit. An exhausted primary quota
+or an invalid or excessive retry delay then returns `NVKR-E-UNAVAILABLE` before any wait. Eligible
+retries are bounded to four total requests and at most 120 seconds per wait. Ordinary or oversized
+403 bodies remain permanent `NVKR-E-TRUST-POLICY-MISSING` refusals regardless of those headers.
+Diagnostic read errors instead retain their classified timeout, availability or permanent cause
+and the known HTTP status in a sanitized message.
 Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
 refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
 `NVKR-E-TRUST-POLICY-MISSING` refusals. Among HTTP/2 stream errors, only typed resets received from the
