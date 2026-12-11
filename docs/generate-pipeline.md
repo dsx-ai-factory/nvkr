@@ -584,8 +584,8 @@ integrity only.
 
 This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
 byte-for-byte.
-The route is accepted design and can be called contract-tested only after implementation. Real GitLab KVM runner
-evidence is required before any claim that this route works on GitLab.
+The disk route is implemented, with synthetic tests for generation, admission and the workspace probe. Real GitLab
+KVM runner evidence is required before any claim that this route works on GitLab.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
