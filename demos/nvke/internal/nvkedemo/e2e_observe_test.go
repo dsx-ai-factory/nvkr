@@ -127,14 +127,7 @@ func nativeE2EObserveCluster(ctx context.Context, runner Runner, tools, out, con
 		return err
 	}
 	destination := filepath.Join(work, "capture")
-	command := []string{binary, "observe", "--kubeconfig", config, "--kubeconfig-digest", pin,
-		"--context", selectedContext, "--expected-cluster-uid", cluster.Metadata.UID,
-		// Up to 64 namespaces plus both Node lists, with room for pagination.
-		// The collector still enforces its time, byte and per-list page limits.
-		"--max-requests", "256", "--collection-timeout", "1m", "--timeout", "90s", "--format", "json", "--out-dir", destination}
-	for _, ns := range scope {
-		command = append(command, "--namespace", ns)
-	}
+	command := append([]string{binary}, observation.NativeE2EObserveArgs(config, pin, selectedContext, cluster.Metadata.UID, destination, scope)...)
 	if err := runner.Run(ctx, command, "observe", 100*time.Second); err != nil {
 		return err
 	}

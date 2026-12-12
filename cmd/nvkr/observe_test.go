@@ -356,16 +356,16 @@ func TestObserveNativeE2EInvocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			destination := filepath.Join(parent, "capture")
-			args := append(flags[:4:4], "--context", "target", "--expected-cluster-uid", "cluster-uid",
-				"--max-requests", "256", "--collection-timeout", "1m", "--timeout", "90s", "--format", "json", "--out-dir", destination)
 			namespaces := []string{"apps", "nvke-controller"}
 			for i := len(namespaces); i < count; i++ {
 				namespaces = append(namespaces, "ns-"+strconv.Itoa(i))
 			}
-			for _, namespace := range namespaces {
-				args = append(args, "--namespace", namespace)
-			}
-			out, err := runObserveTest(t, nil, args...)
+			args := observation.NativeE2EObserveArgs(flags[1], flags[3], "target", "cluster-uid", destination, namespaces)
+			var output bytes.Buffer
+			app := newApp()
+			app.Writer, app.ErrWriter = &output, io.Discard
+			err = app.RunContext(t.Context(), append([]string{"nvkr"}, args...))
+			out := output.String()
 			if count > 64 {
 				if cliErrorCode(err) != e.CodeUsage || hits.Load() != 0 || out != "" {
 					t.Fatalf("namespace admission: err=%v requests=%d output=%q", err, hits.Load(), out)
