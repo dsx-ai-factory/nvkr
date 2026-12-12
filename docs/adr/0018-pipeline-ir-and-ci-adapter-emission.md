@@ -198,9 +198,11 @@ download.
 Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
 remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep only the
 request timestamp, the job ID, the artifact path and the response status. The timestamp places the request inside the
-successful finalizer's execution window, which separates it from a later download of the same artifact. Provider debug
-tracing prints job variables to the job log, and the generated pipeline does not start while debug tracing or service
-debugging is enabled, so it cannot be used to capture this evidence.
+successful finalizer's execution window, which separates it from a later download of the same artifact. It does not
+separate it from another request for the same artifact made inside that window. Unless the capture point binds the
+request to the finalizer job, the attempt stays unproven. Provider debug tracing prints job variables to the job log,
+and the generated pipeline does not start while debug tracing or service debugging is enabled, so it cannot be used to
+capture this evidence.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
