@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -195,13 +196,19 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		// A name of only spaces, or a suite node's name with spaces around it, is not a test.
 		{"blank-name", junitReport(`<testcase name="   "/>`), "no passing test"},
 		{"spaced-suite-node", junitReport(`<testcase name=" [BeforeSuite]"/>`), "no passing test"},
-		// JUnit elements are unqualified; an element in a namespace is foreign, like output.
-		{"foreign-case", junitReport(`<x:testcase xmlns:x="urn:x" name="TestFake"/>`), "no tests"},
-		{"foreign-result-in-case", junitReport(testcase("TestPasses", `<x:error xmlns:x="urn:x"/><x:failure xmlns:x="urn:x"/>`)), ""},
-		{"foreign-root", `<x:testsuites xmlns:x="urn:x"><testsuite name="s">` + passingCase + `</testsuite></x:testsuites>`, "not a JUnit report"},
+		// JUnit has no namespaces: a namespaced root is not a JUnit report, and a
+		// namespaced element below it, declared or not, is malformed.
+		{"namespaced-root", `<x:testsuites xmlns:x="urn:x"><testsuite name="s">` + passingCase + `</testsuite></x:testsuites>`, "not a JUnit report"},
 		{"default-namespace", `<testsuites xmlns="urn:x"><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, "not a JUnit report"},
-		{"case-in-foreign-element", junitReport(`<x:group xmlns:x="urn:x">` + passingCase + `</x:group>`), "malformed JUnit report"},
-		{"result-in-foreign-element", junitReport(testcase("TestPasses", `<x:detail xmlns:x="urn:x"><failure/></x:detail>`)), "malformed JUnit report"},
+		{"namespaced-case", junitReport(passingCase, `<x:testcase xmlns:x="urn:x" name="TestOther"/>`), "malformed JUnit report"},
+		{"namespaced-result", junitReport(testcase("TestPasses", `<x:error xmlns:x="urn:x"/>`)), "malformed JUnit report"},
+		{"undeclared-prefix", junitReport(testcase("TestPasses", `<x:failure/>`)), "malformed JUnit report"},
+		{"undeclared-prefix-output", junitReport(testcase("TestPasses", `<x:detail/>`)), "malformed JUnit report"},
+		// Namespaced attributes, such as a schema location, are not read.
+		{"namespaced-attribute", `<testsuites><testsuite name="s" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ` +
+			`xsi:noNamespaceSchemaLocation="report.xsd">` + passingCase + `</testsuite></testsuites>`, ""},
+		// Unqualified elements other than results are output, even inside a case.
+		{"other-element-in-case", junitReport(testcase("TestPasses", `<detail><system-out>x</system-out></detail>`)), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := interpretJUnit(t, tc.report); got.reason != tc.reason {
@@ -270,8 +277,10 @@ func TestJUnitXMLRecordsSkips(t *testing.T) {
 	})
 	// Text split by comments and CDATA is one reason.
 	t.Run("fragmented-text", func(t *testing.T) {
-		got := interpretJUnit(t, junitReport(passingCase, testcase("TestText", `<skipped> needs<!-- c --> a <![CDATA[GPU]]> </skipped>`)))
-		if want := []SkippedTest{{Name: "TestText", Reason: "needs a GPU"}}; !reflect.DeepEqual(got.skipped, want) {
+		got := interpretJUnit(t, junitReport(passingCase, testcase("TestText", `<skipped> needs<!-- c --> a <![CDATA[GPU]]> </skipped>`),
+			testcase("TestNested", `<skipped>needs <b>a GPU</b></skipped>`)))
+		want := []SkippedTest{{Name: "TestText", Reason: "needs a GPU"}, {Name: "TestNested", Reason: "needs a GPU"}}
+		if !reflect.DeepEqual(got.skipped, want) {
 			t.Fatalf("got %+v", got)
 		}
 	})
@@ -317,9 +326,21 @@ func TestJUnitXMLReadErrorsAreNotVerdicts(t *testing.T) {
 	if _, err := interpretJUnitXML(t.Context(), &failingReader{data: []byte(report[:len(report)-20]), err: readErr}); !errors.Is(err, readErr) {
 		t.Fatalf("read error %v, want %v", err, readErr)
 	}
+	// A canceled interpretation reads nothing, not even the byte-order mark.
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := interpretJUnitXML(canceled, strings.NewReader(junitReport(passingCase))); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled %v", err)
+	reader := &countingReader{r: strings.NewReader(junitReport(passingCase))}
+	if _, err := interpretJUnitXML(canceled, reader); !errors.Is(err, context.Canceled) || reader.reads != 0 {
+		t.Fatalf("canceled %v after %d reads", err, reader.reads)
 	}
+}
+
+type countingReader struct {
+	r     io.Reader
+	reads int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	c.reads++
+	return c.r.Read(p)
 }

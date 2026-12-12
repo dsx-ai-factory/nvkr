@@ -37,10 +37,6 @@ const maxSkipTextBytes = 64 << 10
 // xmlSpace is the whitespace XML allows between markup, outside the root.
 const xmlSpace = " \t\r\n"
 
-// foreignElement stands in the element stack for an element in a namespace,
-// which is never a JUnit element and so never a parent JUnit elements accept.
-const foreignElement = ":foreign"
-
 // utf8BOM is the byte-order mark XML allows before a UTF-8 document.
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
@@ -91,10 +87,9 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 // test case with a failure or an error, a testsuite or testsuites element
 // counting failures or errors, no test cases, or no passing test, and as
 // malformed or not a JUnit report when it is not one <testsuites> or
-// <testsuite> document of test cases within suites, with each failure, error
-// and skip directly in its test case and no attribute repeated. JUnit elements
-// are unqualified; an element in a namespace is foreign and, like output, is
-// not a result. A test case counts as a test only when it has a name other than
+// <testsuite> document of unqualified elements, with test cases within suites,
+// each failure, error and skip directly in its test case, and no attribute
+// repeated. A test case counts as a test only when it has a name other than
 // spaces and is not one of Ginkgo's suite nodes; a passing test is one with
 // neither a failure, an error nor a skip.
 // Skipped tests do not fail the report; each is counted, and the first
@@ -102,6 +97,10 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 // error rather than a verdict, even after a rejection was found. A report says
 // nothing about the tests it left out, so completeness stays unknown.
 func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
+	// Nothing is read after cancellation, not even the byte-order mark.
+	if err := ctx.Err(); err != nil {
+		return verdict{}, err
+	}
 	source := &trackedReader{r: input}
 	buffered := bufio.NewReader(source)
 	if start, _ := buffered.Peek(len(utf8BOM)); bytes.Equal(start, utf8BOM) {
@@ -148,7 +147,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 			switch {
 			case len(stack) == 0 && strings.Trim(string(t), xmlSpace) != "":
 				return failed("malformed JUnit report")
-			case current != nil && current.collectSkipText && stack[len(stack)-1] == "skipped":
+			case current != nil && current.collectSkipText:
 				current.skipText.Write(t[:min(len(t), maxSkipTextBytes-current.skipText.Len())])
 				current.collectSkipText = current.skipText.Len() < maxSkipTextBytes
 			}
@@ -156,7 +155,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 			if repeatsAttribute(t) {
 				return failed("malformed JUnit report")
 			}
-			name, parent := junitName(t.Name), ""
+			name, parent := t.Name.Local, ""
 			if len(stack) > 0 {
 				parent = stack[len(stack)-1]
 			}
@@ -167,7 +166,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				if roots > 1 {
 					return failed("malformed JUnit report")
 				}
-				if name != "testsuites" && name != "testsuite" {
+				if t.Name.Space != "" || (name != "testsuites" && name != "testsuite") {
 					if err := decoder.Skip(); err != nil {
 						return failed("malformed JUnit report")
 					}
@@ -175,6 +174,10 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 					reject("not a JUnit report")
 					continue
 				}
+			// JUnit has no namespaces. Go leaves an undeclared prefix in
+			// Space, so this also refuses a prefix no xmlns declares.
+			case t.Name.Space != "":
+				return failed("malformed JUnit report")
 			case name == "testsuites":
 				return failed("malformed JUnit report")
 			case name == "testsuite" && parent != "testsuites" && parent != "testsuite":
@@ -195,7 +198,8 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				case "skipped":
 					current.skipped = true
 					current.skipMessage, current.hasSkipMessage = attributeValue(t, "message")
-					// Text is the reason only without a message, and only while skips are still recorded.
+					// Text, nested elements' included, is the reason only without a
+					// message, and only while skips are still recorded.
 					current.collectSkipText = !current.hasSkipMessage && isJUnitTest(current.name) &&
 						len(result.skipped) < maxRecordedSkips && current.skipText.Len() == 0
 				}
@@ -221,9 +225,9 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 		case xml.EndElement:
 			stack = stack[:len(stack)-1]
 			switch {
-			case junitName(t.Name) == "skipped" && current != nil:
+			case t.Name.Local == "skipped" && current != nil:
 				current.collectSkipText = false
-			case junitName(t.Name) == "testcase" && current != nil:
+			case t.Name.Local == "testcase" && current != nil:
 				cases++
 				name := qualificationoutcome.Scrub(current.name, nil)
 				isTest := isJUnitTest(current.name)
@@ -269,15 +273,6 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 	}
 	result.reason = reason
 	return result, nil
-}
-
-// junitName returns an element's name as a JUnit element, or foreignElement
-// when it is in a namespace.
-func junitName(name xml.Name) string {
-	if name.Space != "" {
-		return foreignElement
-	}
-	return name.Local
 }
 
 // isJUnitTest reports whether a test case's name makes it a test: one other
