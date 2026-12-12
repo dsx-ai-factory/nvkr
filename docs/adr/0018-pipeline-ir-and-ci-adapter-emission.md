@@ -182,17 +182,25 @@ finalizer's provider authentication and restoration.
 
 One way to connect the finalizer's carrier download to the original disk job needs no request trace. Within one day,
 before the generated job artifacts expire, collect the original disk job's outcome records, under
-`.nvkr/gitlab/outcomes/` in its job artifacts. After the finalizer finishes, capture the provider's job list for the
-pipeline, including retried jobs and each job's creation and finish times. Each outcome record names its pipeline, its
-own job ID and each carrier's digest and size. The finalizer downloads a carrier only from the provider's current job
-for that operation, refuses an outcome record that names a different job ID, and refuses carrier bytes that differ from
-the recorded digest or size. A successful finalizer therefore consumed the disk job that was current when it ran. The
-job times show which disk-job attempt that was, even if the disk job is retried after the finalizer finishes. This
-rests on NVKR's own checks, not on a provider record of the download. Do not preserve the finalizer's request headers,
-which carry a job token or a private token. If a request trace is kept, remove the `JOB-TOKEN` and `PRIVATE-TOKEN`
-header values and the storage redirect location, which can be a signed URL, and keep only the job ID, the artifact path
-and the response status. Provider debug tracing prints job variables to the job log, and the generated pipeline does
-not start while debug tracing or service debugging is enabled, so it cannot be used to capture this evidence.
+`.nvkr/gitlab/outcomes/` in its job artifacts, and its producer-result carrier. The producer-result record in that
+carrier holds the payload digest to compare with the completed Run. After the finalizer finishes, capture the provider's
+job list for the pipeline, with each job's status and its creation, start and finish times. Include retried jobs, which
+the provider's job list omits by default. Each outcome record names its pipeline, its own job ID and each carrier's
+digest and size. Match that pipeline and job ID against the captured job list. The finalizer downloads a carrier only
+from the provider's current job for that operation, refuses an outcome record that names a different job ID, and refuses
+carrier bytes that differ from the recorded digest or size. A successful finalizer therefore consumed the disk job that
+was current through its last check of the acquired jobs. That check runs before the finalizer writes the Run record and
+before the provider marks it finished. Use the job history to identify the attempt only when the retry timing makes it
+unambiguous. A disk-job retry that overlaps or ties with the finalizer requires separate sanitized download evidence,
+and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on a provider record of the
+download.
+
+Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
+remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep only the
+request timestamp, the job ID, the artifact path and the response status. The timestamp places the request inside the
+successful finalizer's execution window, which separates it from a later download of the same artifact. Provider debug
+tracing prints job variables to the job log, and the generated pipeline does not start while debug tracing or service
+debugging is enabled, so it cannot be used to capture this evidence.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
