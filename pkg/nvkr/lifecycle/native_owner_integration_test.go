@@ -24,7 +24,7 @@ import (
 
 func TestNativePartialUsesOriginalFactoryOwner(t *testing.T) {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		t.Skip("native execution requires Linux")
+		t.Skip("native execution requires linux/amd64 or linux/arm64")
 	}
 	// The runtime fixture executes utility operations in a child test process,
 	// without a container. Acquisition, scheduling, the original factory owner,
@@ -173,9 +173,14 @@ exit 91
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Lifecycle observes the payload manifest, not the containing layout index.
+	expectedPayloadDescriptor, err := delivery.PayloadDescriptor(t.Context(), expected.LayoutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	observed := result.Observed[0]
-	if observed.Digest != expected.RootDigest || observed.Kind != OutputExecutable || !reflect.DeepEqual(observed.Components, []string{"agent"}) {
-		t.Fatalf("observed package does not contain the native fixture: %+v; expected %s", observed, expected.RootDigest)
+	if observed.Digest != expectedPayloadDescriptor.Digest || observed.Kind != OutputExecutable || !reflect.DeepEqual(observed.Components, []string{"agent"}) {
+		t.Fatalf("observed package does not contain the native fixture: %+v; expected %s", observed, expectedPayloadDescriptor.Digest)
 	}
 	view, err := InspectRun(t.Context(), filepath.Join(directory, "lifecycle.json"))
 	if err != nil || view.Status != RunPartial || !view.RecordAvailable {

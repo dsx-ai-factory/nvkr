@@ -112,7 +112,7 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.nativeOnly && (runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64")) {
-				t.Skip("native-only command admission requires Linux")
+				t.Skip("native-only command admission requires linux/amd64 or linux/arm64")
 			}
 			var out bytes.Buffer
 			var expectedRequired []runResultOutput
@@ -260,7 +260,7 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 
 func TestLocalNativeOnlyDryRunJSONIncludesSelection(t *testing.T) {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		t.Skip("native-only dry-run requires Linux")
+		t.Skip("native-only dry-run requires linux/amd64 or linux/arm64")
 	}
 	lifecycleCommandRepo(t)
 	var out bytes.Buffer
