@@ -243,6 +243,23 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"results-package-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/./b]"},
 		{"results-unknown-field", "  goTestJSON:\n", "  report: junit.xml\n  goTestJSON:\n"},
 		{"results-go-test-json-unknown-field", "    requiredPackages: [command-line-arguments]\n", "    requiredPackages: [command-line-arguments]\n    report: junit.xml\n"},
+		// junit-xml/v1 needs its own settings block, naming one report file in the report directory.
+		{"results-junit-xml-missing", goTestJSONResults, "results:\n  interpreter: junit-xml/v1\n"},
+		{"results-junit-xml-report-missing", goTestJSONResults, "results:\n  interpreter: junit-xml/v1\n  junitXML: {}\n"},
+		{"results-junit-xml-report-empty", goTestJSONResults, junitXMLResults("''")},
+		{"results-junit-xml-report-path", goTestJSONResults, junitXMLResults("reports/site.xml")},
+		{"results-junit-xml-report-absolute", goTestJSONResults, junitXMLResults("/reports/site.xml")},
+		{"results-junit-xml-report-dot", goTestJSONResults, junitXMLResults("'.'")},
+		{"results-junit-xml-report-dot-dot", goTestJSONResults, junitXMLResults("'..'")},
+		{"results-junit-xml-report-hidden", goTestJSONResults, junitXMLResults(".site.xml")},
+		{"results-junit-xml-report-space", goTestJSONResults, junitXMLResults("'site report.xml'")},
+		{"results-junit-xml-report-backslash", goTestJSONResults, junitXMLResults("'a\\b.xml'")},
+		{"results-junit-xml-report-reference", goTestJSONResults, junitXMLResults("'${inputs.executable.version}.xml'")},
+		{"results-junit-xml-report-long", goTestJSONResults, junitXMLResults(strings.Repeat("a", 252) + ".xml")},
+		{"results-junit-xml-unknown-field", goTestJSONResults, junitXMLResults("site.xml") + "    requiredPackages: [command-line-arguments]\n"},
+		// Each interpreter carries only its own settings.
+		{"results-junit-xml-with-go-test-json-settings", goTestJSONResults, junitXMLResults("site.xml") + "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"},
+		{"results-go-test-json-with-junit-xml-settings", goTestJSONResults, goTestJSONResults + "  junitXML:\n    report: site.xml\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -276,6 +293,9 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"several-required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments, example.com/a.b/c_d-e~f+g]"},
 		// Go tests a directory whose name starts with a dot under that name.
 		{"dot-prefixed-required-package", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/.hidden, example.com/a./b]"},
+		{"junit-xml", goTestJSONResults, junitXMLResults("site.junit.xml")},
+		{"junit-xml-longest-report", goTestJSONResults, junitXMLResults(strings.Repeat("a", 251) + ".xml")},
+		{"junit-xml-report-characters", goTestJSONResults, junitXMLResults("Site_2-a.b.XML")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -457,6 +477,14 @@ func TestRegistrationEnvironmentRefusalDeterministic(t *testing.T) {
 	}
 }
 
+// goTestJSONResults is the shipped contract suite's results declaration.
+const goTestJSONResults = "results:\n  interpreter: go-test-json/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"
+
+// junitXMLResults declares junit-xml/v1 reading the named report, given as YAML.
+func junitXMLResults(report string) string {
+	return "results:\n  interpreter: junit-xml/v1\n  junitXML:\n    report: " + report + "\n"
+}
+
 // withResultInterpreter registers a result interpreter for one test.
 func withResultInterpreter(t *testing.T, name string, interpreter resultInterpreter) {
 	t.Helper()
@@ -478,12 +506,13 @@ func TestRegistrationResultInterpreters(t *testing.T) {
 	}{
 		{"registered-without-settings", "  interpreter: test-report/v1\n", nil, true},
 		{"another-interpreters-settings", "  interpreter: test-report/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", nil, false},
+		{"junit-xml-settings", "  interpreter: test-report/v1\n  junitXML:\n    report: site.xml\n", nil, false},
 		{"settings-check-fails", "  interpreter: test-report/v1\n", rejectSettings, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withResultInterpreter(t, "test-report/v1", resultInterpreter{
 				check:  func(Results) error { return tc.check },
-				decide: func(context.Context, io.Reader, Results) (string, error) { return "", nil },
+				decide: func(context.Context, io.Reader, Results) (verdict, error) { return verdict{}, nil },
 			})
 			raw := shippedContract(t)
 			if !bytes.Contains(raw, []byte(goTestJSON)) {

@@ -89,7 +89,8 @@ const (
 // bytes changed during the run are execution errors. At exit 0, a registration's
 // declared result interpreter decides between passed and failed, and
 // Interpreter names it once it decides; without one, exit 0 passes. Interpreter
-// is empty when no interpreter decided.
+// is empty when no interpreter decided. Skipped lists the first skipped tests
+// the interpreter recorded, and SkippedCount how many it found.
 // ExitCode is the container runtime's exit status, including 125-127 for a
 // launch error, and is nil when none was observed. Cleanup is recorded
 // separately from the verdict.
@@ -102,6 +103,8 @@ type SuiteExecution struct {
 	Status                SuiteStatus
 	Reason                string
 	Interpreter           string
+	Skipped               []SkippedTest
+	SkippedCount          int
 	Cleanup               CleanupState
 }
 
@@ -280,12 +283,25 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
-	// With a declared interpreter, the raw output is also kept in the workspace,
-	// up to a limit, to interpret after exit 0.
+	// An interpreter that reads a report gets a fresh directory that only the
+	// test command writes, never the cache acquisition also writes, so a report
+	// left by an earlier phase cannot pass for the suite's.
+	var interpreter resultInterpreter
+	if suite.Results != nil {
+		interpreter = resultInterpreters[suite.Results.Interpreter]
+	}
+	if interpreter.report != nil {
+		test.Reports = filepath.Join(workspace, "reports")
+		if err := os.Mkdir(test.Reports, 0o700); err != nil {
+			return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating the suite report directory"))
+		}
+	}
+	// With an interpreter that reads standard output, the raw output is also
+	// kept in the workspace, up to a limit, to interpret after exit 0.
 	stdout, stderr := options.Stdout, options.Stderr
 	output := &keptOutput{path: filepath.Join(workspace, "test-output"), left: x.outputLimit}
 	var copies []*copiedOutput
-	if suite.Results != nil {
+	if suite.Results != nil && interpreter.report == nil {
 		file, err := os.OpenFile(output.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating suite output file"))
@@ -374,7 +390,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		verdictErr = e.Wrap(code, deliveryErr, "delivering suite %q output", suite.ID)
 	}
 	if verdictErr == nil && suite.Results != nil {
-		verdictErr = interpret(ctx, suite.ID, *suite.Results, output, result)
+		verdictErr = interpret(ctx, suite.ID, *suite.Results, interpretedInput{output: output, reports: test.Reports, limit: x.outputLimit}, result)
 	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
@@ -626,10 +642,46 @@ func (k *keptOutput) Write(p []byte) (int, error) {
 	return k.file.Write(p)
 }
 
+// interpretedInput is what an interpreter may read: the kept standard output,
+// or a report in the test command's report directory, each up to limit bytes.
+type interpretedInput struct {
+	output  *keptOutput
+	reports string
+	limit   int64
+}
+
+// errReportOverLimit marks a report larger than the kept output limit.
+var errReportOverLimit = errors.New("suite report exceeded the kept output limit")
+
+// openReport opens the named report in dir without following a link out of
+// it. A missing report is reported as missing, not as an error; anything but
+// a regular file within the limit is an error.
+func openReport(dir, name string, limit int64) (file *os.File, missing bool, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, true, nil
+	case err != nil:
+		return nil, false, err
+	case !info.Mode().IsRegular():
+		return nil, false, fmt.Errorf("report %s is not a regular file", name)
+	case info.Size() > limit:
+		return nil, false, errReportOverLimit
+	}
+	file, err = root.Open(name)
+	return file, false, err
+}
+
 // interpret lets the declared interpreter decide the verdict of a suite whose
-// command exited 0. Cancellation before or by the end of interpretation is an
-// execution error, not a verdict.
-func interpret(ctx context.Context, id string, results Results, output *keptOutput, result *SuiteExecution) error {
+// command exited 0, from its kept output or the report it names. A report the
+// command did not write fails the suite. Cancellation before or by the end of
+// interpretation is an execution error, not a verdict.
+func interpret(ctx context.Context, id string, results Results, input interpretedInput, result *SuiteExecution) error {
 	canceled := func(err error) error {
 		result.Status, result.Reason = StatusExecutionError, "canceled while interpreting results"
 		return e.Wrap(e.CodeTimeout, err, "interpreting suite %q results canceled", id)
@@ -637,27 +689,57 @@ func interpret(ctx context.Context, id string, results Results, output *keptOutp
 	if err := ctx.Err(); err != nil {
 		return canceled(err)
 	}
-	if output.overflow {
-		result.Status, result.Reason = StatusExecutionError, "suite output exceeded the kept output limit"
-		return e.New(e.CodeBuildFailed, "suite %q output exceeded the kept output limit", id)
-	}
-	file, err := os.Open(output.path)
-	if err != nil {
-		result.Status, result.Reason = StatusExecutionError, "suite output could not be read"
-		return e.Wrap(e.CodeBuildFailed, err, "reading suite %q output", id)
+	interpreter := resultInterpreters[results.Interpreter]
+	var file *os.File
+	var reader io.Reader
+	if interpreter.report == nil {
+		if input.output.overflow {
+			result.Status, result.Reason = StatusExecutionError, "suite output exceeded the kept output limit"
+			return e.New(e.CodeBuildFailed, "suite %q output exceeded the kept output limit", id)
+		}
+		var err error
+		if file, err = os.Open(input.output.path); err != nil {
+			result.Status, result.Reason = StatusExecutionError, "suite output could not be read"
+			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q output", id)
+		}
+	} else {
+		name := interpreter.report(results)
+		opened, missing, err := openReport(input.reports, name, input.limit)
+		switch {
+		case missing:
+			result.Interpreter = results.Interpreter
+			result.Status, result.Reason = StatusFailed, results.Interpreter+": no report "+name
+			return e.New(e.CodeBuildFailed, "suite %q wrote no report %s", id, name)
+		case errors.Is(err, errReportOverLimit):
+			result.Status, result.Reason = StatusExecutionError, err.Error()
+			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
+		case err != nil:
+			result.Status, result.Reason = StatusExecutionError, "suite report could not be read"
+			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
+		}
+		// The report was within the limit when checked; it is read no further.
+		file, reader = opened, io.LimitReader(opened, input.limit)
 	}
 	defer func() { _ = file.Close() }()
-	reason, readErr := resultInterpreters[results.Interpreter].decide(ctx, file, results)
+	if reader == nil {
+		reader = file
+	}
+	decided, readErr := interpreter.decide(ctx, reader, results)
 	if err := ctx.Err(); err != nil {
 		return canceled(err)
 	}
 	if readErr != nil {
-		result.Status, result.Reason = StatusExecutionError, "suite output could not be read"
-		return e.Wrap(e.CodeBuildFailed, readErr, "reading suite %q output", id)
+		read := "output"
+		if interpreter.report != nil {
+			read = "report"
+		}
+		result.Status, result.Reason = StatusExecutionError, "suite "+read+" could not be read"
+		return e.Wrap(e.CodeBuildFailed, readErr, "reading suite %q %s", id, read)
 	}
 	result.Interpreter = results.Interpreter
-	if reason != "" {
-		result.Status, result.Reason = StatusFailed, results.Interpreter+": "+reason
+	result.Skipped, result.SkippedCount = decided.skipped, decided.skippedCount
+	if decided.reason != "" {
+		result.Status, result.Reason = StatusFailed, results.Interpreter+": "+decided.reason
 		return e.New(e.CodeBuildFailed, "suite %q results rejected by %s", id, results.Interpreter)
 	}
 	return nil
