@@ -290,7 +290,7 @@ func TestOSPlanSysconfigRequiresOwnSource(t *testing.T) {
 		t.Skip("OS validation requires jq")
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "IMDS pin", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
+		for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "OS config pin", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
 			t.Run(arch+"/"+scenario, func(t *testing.T) {
 				_, plan := nvkeOSScriptPlan(t, arch)
 				type sourcePin struct {
@@ -334,7 +334,7 @@ func TestOSPlanSysconfigRequiresOwnSource(t *testing.T) {
 					source.TreeHash = strings.Repeat("a", 40)
 				case "release pin":
 					source.Commit, source.TreeHash = pins.Release.Commit, pins.Release.TreeHash
-				case "IMDS pin":
+				case "OS config pin":
 					pin := pins.Exceptions["nvke-os"]
 					source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
 				case "missing exception":
@@ -359,7 +359,8 @@ func TestOSPlanSysconfigRequiresOwnSource(t *testing.T) {
 					t.Fatal(err)
 				}
 				output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", string(pinJSON))
-				if scenario == "exact" {
+				// The sysconfig source shares the nvke-os pin, so borrowing it is accepted.
+				if scenario == "exact" || scenario == "OS config pin" {
 					if err != nil || strings.TrimSpace(string(output)) != "true" {
 						t.Fatalf("sysconfig source rejected: %v: %s", err, output)
 					}
@@ -384,9 +385,8 @@ func nvkeOSQueryPins(t *testing.T) string {
 		}
 		return raw
 	}
-	// Remove the nvke-os and nvke-spire-agent-source exceptions once an NVKE rc includes
-	// https://github.com/dsx-ai-factory/nvke/pull/2419.
-	// Sysconfig remains independently pinned until a release includes its package.
+	// Remove the nvke-os, nvke-spire-agent-source and nvke-node-sysconfig-source exceptions
+	// once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2442.
 	exceptions := map[string]json.RawMessage{}
 	for _, name := range []string{"nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"} {
 		exceptions[name] = read(name)

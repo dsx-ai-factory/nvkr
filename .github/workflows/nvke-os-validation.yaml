@@ -308,9 +308,9 @@ jobs:
           trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
           release_pin="$(bin/nvkr catalog inspect --format json \
             --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
-          # Remove the nvke-os and nvke-spire-agent-source exceptions once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
-          # Sysconfig has an independent pin until the release source includes its package.
+          # Remove the nvke-os, nvke-spire-agent-source and nvke-node-sysconfig-source
+          # exceptions once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2442,
+          # which contains #2419. The sysconfig source also builds the boot and identity packages.
           exceptions='{}'
           for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
             source_pin="$(bin/nvkr catalog inspect --format json --components \

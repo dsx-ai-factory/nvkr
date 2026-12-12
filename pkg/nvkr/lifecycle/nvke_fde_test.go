@@ -58,7 +58,7 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 	wantComponents := strings.Fields(`
 		dsx-imds-node-attestor-agent
 		nvke-agent nvke-cni-calico nvke-cni-ovn nvke-doca-ovs nvke-image-inputs nvke-kubeadm-distro
-		nvke-node-fde-amd64 nvke-node-sysconfig nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
+		nvke-node-boot nvke-node-fde-amd64 nvke-node-identity nvke-node-sysconfig nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
 		ubuntu-installer-iso-amd64`)
 	if roots != 1 || !slices.Equal(plan.Builds[0].Components, wantComponents) ||
 		len(plan.Builds[0].ResolvedComponents) != len(wantComponents) {
@@ -153,7 +153,7 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 			}
 			build := plan.Builds[index]
 			wantComponents := []string{"dsx-imds-node-attestor-agent", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
-				name, "nvke-node-sysconfig", tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
+				"nvke-node-boot", name, "nvke-node-identity", "nvke-node-sysconfig", tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
 				tc.installer}
 			if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != len(wantComponents) {
 				t.Fatalf("unexpected native FDE closure: platform=%s components=%v", build.Platform, build.Components)
@@ -211,6 +211,7 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 				t.Fatal("expected FDE closure omits its disk root")
 			}
 			wantComponents[rootIndex] = tc.plain
+			slices.Sort(wantComponents) // the plain root sorts after nvke-node-identity, the FDE root before it
 			if !slices.Equal(plain.Components, wantComponents) || plain.CatalogSnapshot.Components[tc.plain].Disk.Encryption != "none" ||
 				plain.BuildDigest == build.BuildDigest {
 				t.Fatal("original non-FDE closure changed or shares FDE Build identity")

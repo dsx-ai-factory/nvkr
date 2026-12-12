@@ -12,12 +12,15 @@ import (
 	"testing"
 )
 
-// The IMDS integration advances only the shared OS and SPIRE source roles.
-// Other releases and explicitly frozen overlay selections remain independent.
+// The IMDS integration (NVKE #2419) and the OS configuration packages (NVKE
+// #2414, #2437 and #2442) advance only the shared OS, SPIRE and OS-config
+// source roles, to the NVKE main commit that merged the last of them. That
+// commit contains #2419. Other releases and explicitly frozen overlay
+// selections remain independent.
 const (
-	nvkeIMDSCommit = "643e5eb773a5d9834564089461403e1c16f37b64"
-	nvkeIMDSTree   = "d6a2a3af5ac4cced018a17663bfeb0b02601413e"
-	nvkeIMDSEpoch  = int64(1796146786)
+	nvkeIMDSCommit = "677260d9b5853aa9c196a2a2364cfbbd9bb0f897"
+	nvkeIMDSTree   = "04f5e56e8de30c11ac11c91a7c611c01e350432a"
+	nvkeIMDSEpoch  = int64(1797008597)
 )
 
 // NVKE #2639 added the provisioned-provider chart after v0.24.1.
@@ -93,17 +96,9 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
-					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
+					// https://github.com/dsx-ai-factory/nvke/pull/2442, which contains #2419.
+					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source", "nvke-node-sysconfig-source"}, name) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
-					}
-					// The release composer ignores this extra binding. Its source
-					// predates the package, so sysconfig has an independent exact pin.
-					// Remove the exception once the release source includes the package;
-					// track its introduction at https://github.com/dsx-ai-factory/nvkr/pull/812.
-					if directory == "node-images" && name == "nvke-node-sysconfig-source" {
-						tag, commit = "311ece44506be3e38da87596a956dd5f239986eb", "311ece44506be3e38da87596a956dd5f239986eb"
-						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983
 					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)

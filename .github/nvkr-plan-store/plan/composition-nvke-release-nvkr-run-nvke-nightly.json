@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:cb831c63bb341e8c59efd7134133d31534253c017df57f646f153c2046bbc2ac",
+  "effectiveDefinitionDigest": "sha256:47f781d2d64bee1db7b90af0d18660ec8297cf2fd51a3e060186fd117eadc0c8",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -379,11 +379,11 @@
       "name": "nvke-core"
     },
     {
-      "digest": "sha256:c360d2d8fa269dfa3c287cb908b219f14a733d9e3bbbabf2b1f7cbd1a3087bc7",
+      "digest": "sha256:79eaba1ab43e664a2bc5cf5a76ab212b5ff4220b54e2e2e813b9fba2f07841f8",
       "name": "nvke-disks"
     },
     {
-      "digest": "sha256:3c7ad6218d71e9722603b3081a96a05771220c95cefbb0fd156625ca5df39e81",
+      "digest": "sha256:e42ba040cbb2f4d6596003a46d60ecc43960515c02f96a7e998b6b68aa379240",
       "name": "nvke-disks-ubuntu24"
     },
     {

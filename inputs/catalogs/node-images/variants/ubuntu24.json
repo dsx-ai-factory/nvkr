@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:0f29441e5ea3508ada29b8fd2798a828797e9b58a7d33122673054ca4ae7c0b0",
+  "requiresCatalogDigest": "sha256:d8664a5610e2e784ab4adeaca38b1ffa89f115787c34f5ed46e7f54890a9ce7a",
   "components": {
     "nvke-agent": {
       "component": {
@@ -13,9 +13,9 @@
         "fromSource": true,
         "builderType": "oci-hermetic",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "tag": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "commit": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "treeHash": "04f5e56e8de30c11ac11c91a7c611c01e350432a",
         "toolchainImages": {
           "amd64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
           "arm64": "docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
@@ -25,7 +25,7 @@
         "buildCommand": [
           "bash",
           "-ec",
-          "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' \u003e\u00262; exit 1;\n}\nPATH=\"/src/.nvkr-tools/go/bin:$PATH\" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \\\n  VERSION=643e5eb773a5d9834564089461403e1c16f37b64 \\\n  NFPM_BIN=/src/agent/nvkr-tools/nfpm \\\n  DEB_OUTPUT=/src/agent/bin/nvke-agent.deb\n# Match the pinned source's build-guest.sh: the agent is dynamic, but\n# its updater must remain static. A failed check denies the package output.\nbash /src/os-image/nix/check-ubuntu-elf.sh --arch {{.Arch}} \\\n  /src/agent/bin/linux_{{.Arch}}/nvke-agent\nreadonly updater=/src/agent/bin/linux_{{.Arch}}/nvke-agent-updater\ntest -f \"$updater\" || { echo 'expected updater binary' \u003e\u00262; exit 1; }\nheaders=$(readelf -lW \"$updater\")\n[[ \"$headers\" != *INTERP* ]] || {\n  echo 'expected a static updater, found a program interpreter' \u003e\u00262; exit 1;\n}\n"
+          "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' \u003e\u00262; exit 1;\n}\nPATH=\"/src/.nvkr-tools/go/bin:$PATH\" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \\\n  VERSION=677260d9b5853aa9c196a2a2364cfbbd9bb0f897 \\\n  NFPM_BIN=/src/agent/nvkr-tools/nfpm \\\n  DEB_OUTPUT=/src/agent/bin/nvke-agent.deb\n# Match the pinned source's build-guest.sh: the agent is dynamic, but\n# its updater must remain static. A failed check denies the package output.\nbash /src/os-image/nix/check-ubuntu-elf.sh --arch {{.Arch}} \\\n  /src/agent/bin/linux_{{.Arch}}/nvke-agent\nreadonly updater=/src/agent/bin/linux_{{.Arch}}/nvke-agent-updater\ntest -f \"$updater\" || { echo 'expected updater binary' \u003e\u00262; exit 1; }\nheaders=$(readelf -lW \"$updater\")\n[[ \"$headers\" != *INTERP* ]] || {\n  echo 'expected a static updater, found a program interpreter' \u003e\u00262; exit 1;\n}\n"
         ],
         "artifactPath": "agent/bin/nvke-agent.deb",
         "writeDir": "agent/bin",
@@ -34,7 +34,7 @@
           "-ec",
           "test \"$(getconf GNU_LIBC_VERSION)\" = 'glibc 2.36' || {\n  echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' \u003e\u00262; exit 1;\n}\n# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(GOTOOLCHAIN=local go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n# Capture the exact packaging executable alongside the vendored source.\n# The build phase remains offline and cannot bootstrap another nfpm.\nreadonly package_arch='{{.Arch}}'\ncase \"$package_arch\" in\n  amd64) release_arch=x86_64; archive_sha=0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783; binary_sha=17133a2467ffb7cec851c2d7bae0c6098d09d7ed7d3d101a9605f6a473323936 ;;\n  arm64) release_arch=arm64; archive_sha=1c0f5f2999b9a974bfb04fdb0cc3306096de530ac5dbb25d739cc5f5219c919c; binary_sha=4d7ddf169945f7f557ac5373035d373429050d00476925953560e1ac65e16c74 ;;\n  *) echo 'unsupported nfpm architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir nvkr-tools\ncurl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 67108864 \\\n  --output nvkr-tools/nfpm.tar.gz \\\n  \"https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_${release_arch}.tar.gz\"\nprintf '%s  %s\\n' \"$archive_sha\" nvkr-tools/nfpm.tar.gz | sha256sum --strict -c -\n# The vendor step runs as root, where GNU tar would restore the archive's unmapped owner.\ntar --no-same-owner -xzf nvkr-tools/nfpm.tar.gz -C nvkr-tools nfpm LICENSE.md\nprintf '%s  %s\\n' \"$binary_sha\" nvkr-tools/nfpm | sha256sum --strict -c -\nchmod 0755 nvkr-tools/nfpm\n"
         ],
-        "sourceDateEpoch": 1796146786,
+        "sourceDateEpoch": 1797008597,
         "sourceRecipe": {
           "buildCommand": [
             "bash",
@@ -102,9 +102,9 @@
           "timeoutSeconds": 21600
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "tag": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "commit": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "treeHash": "04f5e56e8de30c11ac11c91a7c611c01e350432a",
         "patches": [
           {
             "name": "patches/packer-toolchain-version.patch",
@@ -159,7 +159,7 @@
           "-ec",
           "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
         ],
-        "sourceDateEpoch": 1796146786
+        "sourceDateEpoch": 1797008597
       }
     },
     "nvke-node-fde-arm64": {
@@ -188,9 +188,9 @@
           "timeoutSeconds": 21600
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "tag": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "commit": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "treeHash": "04f5e56e8de30c11ac11c91a7c611c01e350432a",
         "patches": [
           {
             "name": "patches/packer-toolchain-version.patch",
@@ -246,7 +246,7 @@
           "-ec",
           "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
         ],
-        "sourceDateEpoch": 1796146786
+        "sourceDateEpoch": 1797008597
       }
     },
     "nvke-node-image": {
@@ -275,9 +275,9 @@
           "timeoutSeconds": 21600
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "tag": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "commit": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "treeHash": "04f5e56e8de30c11ac11c91a7c611c01e350432a",
         "patches": [
           {
             "name": "patches/packer-toolchain-version.patch",
@@ -332,7 +332,7 @@
           "-ec",
           "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
         ],
-        "sourceDateEpoch": 1796146786
+        "sourceDateEpoch": 1797008597
       }
     },
     "nvke-node-image-amd64": {
@@ -361,9 +361,9 @@
           "timeoutSeconds": 21600
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
-        "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
+        "tag": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "commit": "677260d9b5853aa9c196a2a2364cfbbd9bb0f897",
+        "treeHash": "04f5e56e8de30c11ac11c91a7c611c01e350432a",
         "patches": [
           {
             "name": "patches/packer-toolchain-version.patch",
@@ -417,7 +417,7 @@
           "-ec",
           "# Retain the source-required compiler; the Packer image owns VM tools.\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\ncase \"$(uname -m)\" in\n  x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;\n  aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;\n  *) echo 'Unsupported Go execution architecture' \u003e\u00262; exit 1 ;;\nesac\nmkdir -p .nvkr-tools\ncurl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \\\n  \"https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz\"\nprintf '%s  .nvkr-tools/go.tar.gz\\n' \"$go_sha\" | sha256sum --quiet -c -\ntar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools\nexport PATH=\"${PWD}/.nvkr-tools/go/bin:$PATH\"\ntest \"$(go version)\" = \"go version go1.27.5 linux/${go_arch}\"\ncd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
         ],
-        "sourceDateEpoch": 1796146786
+        "sourceDateEpoch": 1797008597
       }
     },
     "ubuntu-installer-iso": {

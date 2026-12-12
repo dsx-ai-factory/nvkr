@@ -48,12 +48,14 @@ Their authored release constraints remain unchanged. Routine bumping refuses
 commit-mode pins; moving either source requires explicit `catalog pin --commit`
 or `catalog pin --tag` intent before resuming release-family maintenance.
 
-The node-image sysconfig package has a separate `nvke-node-sysconfig-source` pin at
-[`311ece44506be3e38da87596a956dd5f239986eb`](https://github.com/dsx-ai-factory/nvke/commit/311ece44506be3e38da87596a956dd5f239986eb),
-the NVKE revision selected by the December 10 nightly. Its source-owned packaging script builds
-`nvke-node-sysconfig_0.1.0_all.deb`; the producer checks the package count, name, architecture and version
-before emitting a deterministic archive containing only the Debian package. It stays outside the release
-family until the release source includes this package. Nightly source selection freezes this producer
+The node-image OS configuration packages (`nvke-node-sysconfig`, `nvke-node-boot` and `nvke-node-identity`)
+share one `nvke-node-sysconfig-source` pin at
+[`677260d9b5853aa9c196a2a2364cfbbd9bb0f897`](https://github.com/dsx-ai-factory/nvke/commit/677260d9b5853aa9c196a2a2364cfbbd9bb0f897),
+the NVKE `main` commit that merged the last of the three packages (nvke#2442). The sysconfig producer runs the
+package's packaging script and checks the package count, name, architecture and version. The boot and identity
+producers run each package's `make debs`. Every producer emits a deterministic archive containing only the
+Debian package, because the composer rejects the flat apt index. The source stays outside the release
+family until the release source includes these packages. Nightly source selection freezes these producers
 with the other NVKE source producers.
 
 Both architectures bind that archive as `nvke-node-sysconfig`. Older composers at the retained
