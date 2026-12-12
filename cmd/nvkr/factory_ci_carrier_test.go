@@ -16,15 +16,16 @@ func TestPlatformCarrierCommandCredentials(t *testing.T) {
 	for _, tc := range []struct {
 		name, profile, token, repoToken, user string
 		code                                  e.Code
+		wantMsg                               string
 	}{
-		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", ""},
-		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
-		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing},
-		{"both tokens empty", definition.GitHubCarrierPlatformToken, "", "", "actor", e.CodeTrustPolicyMissing},
-		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
-		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing},
-		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability},
-		{"default", "", "", "synthetic-job-token", "", ""},
+		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", "", ""},
+		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
+		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
+		{"both tokens empty", definition.GitHubCarrierPlatformToken, "", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
+		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
+		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing, ""},
+		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability, ""},
+		{"default", "", "", "synthetic-job-token", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for key, value := range map[string]string{
@@ -44,6 +45,9 @@ func TestPlatformCarrierCommandCredentials(t *testing.T) {
 				var coded *e.Error
 				if !errors.As(err, &coded) || coded.Code != tc.code {
 					t.Fatalf("got %v, want %s", err, tc.code)
+				}
+				if tc.wantMsg != "" && coded.Msg != tc.wantMsg {
+					t.Fatalf("message = %q, want %q", coded.Msg, tc.wantMsg)
 				}
 				return
 			}

@@ -259,7 +259,7 @@ the push step receives. Each credential profile behaves differently.
   `<repositoryPrefix>/exports/<name>` follows
   [ADR-20's destination package admission](0020-artifact-publication-and-target-configuration.md#adopter-default-and-independent-credentials),
   including metadata-only initialization for private/internal publishing repositories and job-token
-  private/internal admission (with exact repository linkage verified for opted-in public destinations and
+  private/internal admission (with exact repository linkage verified for public-visibility destinations and
   public publishing repositories). Signing and verification stay in the export job with `packages: read`. A separate push job depends
   on that job succeeding, downloads the artifact
   selected by the successful signer job's exact exported artifact ID, and gets `packages: write` without OIDC minting permission.

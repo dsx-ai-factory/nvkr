@@ -196,7 +196,7 @@ packages remain admitted on ADR-20's enterprise-wide-read basis with no grant cl
 `repository` link fields and valid links to any private/internal repository stay admitted, while any
 malformed, invalid-identity, or non-private present link fails closed).
 Generated workflows bind the step environment variables `NVKR_CI_CARRIER_TOKEN` and `NVKR_CI_REPOSITORY_TOKEN`
-to `${{ github.token }}`; NVKR refuses missing or mismatched values; see ADR-18 for what NVKR does and does
+to `${{ github.token }}`, and NVKR refuses missing or mismatched values. See ADR-18 for what NVKR does and does
 not verify about that token.
 Uploads can initialize this package with fixed metadata alone, then confirm package identity, private/internal
 visibility, and link policy with the job token before accessing payloads. Downloads never
@@ -217,8 +217,7 @@ Destination staging remains a separate migration.
 Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package with opposing
 Actions-access setup (the dedicated carrier refuses repository linkage and administrators must separately
 remove Actions access, while `platform-token-v1` requires job-token package access for the publishing
-repository), so a publishing
-repository runs one carrier profile at a time. To migrate an existing dedicated
+repository), so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
 carrier, first inventory the workflows. Signed development requires an independent publication writer and
 cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
 development builds. Also retire or convert other workflows that require independent publication
@@ -510,12 +509,12 @@ ADR-20 proposes accepting this shared administration for private/internal reposi
 disabled inheritance or Write-without-Admin access, and does not claim to verify those settings.
 
 Existing packages on private/internal publishing repositories need workflow access (and no link to a public
-repository); opted-in public destinations and public publishing repositories also require exact repository
+repository); public-visibility destinations and public publishing repositories also require exact repository
 linkage. If admission refuses an existing package on a private/internal publishing repository, a package
 administrator must grant **Write** or **Admin** under **Manage Actions access**, enable inherited repository
 access via **Connect repository** where organization policy permits it, or remove an unsuitable public
 repository link. This also applies when migrating an existing dedicated carrier whose setup removed the
-repository's Actions access. For opted-in public destinations or public publishing repositories, use
+repository's Actions access. For public-visibility destinations or public publishing repositories, use
 **Connect repository** to select the publishing repository. See
 [GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
 NVKR does not change package visibility, links or access settings. Reserve `privacy-probe-v1` for NVKR's

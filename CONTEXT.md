@@ -42,7 +42,7 @@ it changes Environment and Plan identity, not logical Build identity or existing
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
 may initialize missing packages with fixed metadata alone, then authenticate package identity,
-private/internal visibility, and absent-or-private link metadata with the job token before payload access
+private/internal visibility, and link policy with the job token before payload access
 (for `private` packages, a successful job-token read is treated as grant evidence under the assumed
 `GITHUB_TOKEN` isolation, proving "granted to this repository", not "owned by it"; `internal` packages remain
 admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null` links stay admitted

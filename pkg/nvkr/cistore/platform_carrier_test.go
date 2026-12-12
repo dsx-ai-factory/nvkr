@@ -252,7 +252,14 @@ func TestPlatformTokenCarrierRejectsInvalidTokenPairs(t *testing.T) {
 			})
 			opts := Options{Token: tc.token, RepositoryToken: tc.repoToken, Username: "actor", PlatformTokenCarrier: true}
 			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
-			assertCode(t, err, e.CodeTrustPolicyMissing)
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeTrustPolicyMissing {
+				t.Fatalf("got %v, want coded %s", err, e.CodeTrustPolicyMissing)
+			}
+			const wantMsg = "platform-token carrier requires matching repository and package job tokens"
+			if coded.Msg != wantMsg {
+				t.Fatalf("invalid token pair message = %q, want %q", coded.Msg, wantMsg)
+			}
 			if e.ExitCode(err) != 25 || e.Retryable(err) {
 				t.Fatalf("invalid token pair exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
 			}

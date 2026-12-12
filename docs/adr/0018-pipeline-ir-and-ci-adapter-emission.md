@@ -678,7 +678,7 @@ Platform-token carrier admission and every platform-token publication seed-polic
 package missing at entry, these checks are the pre-seed check, post-write seed confirmation, and
 that package's final recheck.
 Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate package identity,
-private/internal visibility, and absent-or-private repository link metadata with the job token before payload
+private/internal visibility, and link policy with the job token before payload
 access. Exhausted upload seed confirmation
 fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
 Admission repeats immediately before the first payload write and before each private download.
