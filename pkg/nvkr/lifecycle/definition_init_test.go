@@ -110,7 +110,7 @@ func TestInitDefinitionContractPreparesFromAnotherDirectory(t *testing.T) {
 	if !reflect.DeepEqual(loaded, authored) {
 		t.Fatalf("round trip changed the Definition:\n%+v\n%+v", loaded, authored)
 	}
-	prepared, err := PrepareFiles(t.Context(), path, "inputs/environments/local-conformance-tools-arm64.yaml", "test", "attempt", PreparationOptions{})
+	prepared, err := PrepareFiles(t.Context(), path, "inputs/environments/local-conformance-tools-arm64.yaml", "test", "attempt")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func TestSDKLifecyclePreparationIsOpaqueAndDryRunHasNoOutput(t *testing.T) {
 	t.Chdir(repo)
 	sdk := client.New()
 	ctx := context.Background()
-	prepared, err := sdk.PrepareLifecycleRun(ctx, "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "sdk-attempt", client.PreparationOptions{})
+	prepared, err := sdk.PrepareLifecycleRun(ctx, "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "sdk-attempt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestSDKLocalRuntimeInheritsEnvironmentAndRejectsConflicts(t *testing.T) {
 			if tc.runtime != "" {
 				sdk = client.New(client.WithRuntime(tc.runtime))
 			}
-			prepared, err := sdk.PrepareLifecycleRun(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", environment, "test", "runtime-selection", client.PreparationOptions{})
+			prepared, err := sdk.PrepareLifecycleRun(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", environment, "test", "runtime-selection")
 			if err != nil {
 				t.Fatal(err)
 			}

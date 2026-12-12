@@ -245,7 +245,7 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs", Usage: "parent directory for immutable Run attempts"}, &cli.StringFlag{Name: "runner-source", Value: ".", Usage: "NVKR source checkout used to build execution helpers"},
 			&cli.StringFlag{Name: "capture-inputs-root", Usage: "retain compiler inputs beneath this root; definition and environment paths must be repository-relative"},
 			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1, Usage: "maximum concurrent local build jobs"}, &cli.StringFlag{Name: "runtime", Usage: "container executable matching the Environment (default: Environment runtime)"},
-			&cli.StringFlag{Name: "go", Value: "go", Usage: "Go executable used to build execution helpers"}, &cli.BoolFlag{Name: "publish", Usage: "publish artifacts after successful local execution"}, &cli.BoolFlag{Name: "dry-run", Usage: "describe the Run using local inputs only; refuse required source acquisition"},
+			&cli.StringFlag{Name: "go", Value: "go", Usage: "Go executable used to build execution helpers"}, &cli.BoolFlag{Name: "publish", Usage: "publish artifacts after successful local execution"}, &cli.BoolFlag{Name: "dry-run", Usage: "compile and describe the Run without executing producers"},
 			&cli.BoolFlag{Name: "verbose", Usage: "include exact operation IDs in local build output"},
 			&cli.BoolFlag{Name: "native-only", Usage: "run only host-native operations on linux/amd64 or linux/arm64 and record a partial Run; publication, VM builds and disk outputs are unavailable"},
 			&cli.IntFlag{Name: "build-activity-fd", Hidden: true, Value: -1},

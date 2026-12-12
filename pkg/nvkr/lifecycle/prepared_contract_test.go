@@ -26,7 +26,7 @@ func TestPreparedFilesDryRunPreservesFrozenRequirements(t *testing.T) {
 			if suffix == "" {
 				directory = "docs/examples/nvke-module-tags/"
 			}
-			prepared, err := PrepareFiles(t.Context(), directory+"definition"+suffix+".yaml", directory+"environment-local"+suffix+".yaml", "test", "attempt", PreparationOptions{})
+			prepared, err := PrepareFiles(t.Context(), directory+"definition"+suffix+".yaml", directory+"environment-local"+suffix+".yaml", "test", "attempt")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestPrepareFilesRejectsInputsWithoutIssuingCapability(t *testing.T) {
 		{"invalid attempt", "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "../escape"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prepared, err := PrepareFiles(t.Context(), tc.definition, tc.environment, "test", tc.attempt, PreparationOptions{})
+			prepared, err := PrepareFiles(t.Context(), tc.definition, tc.environment, "test", tc.attempt)
 			if err == nil || prepared != nil {
 				t.Fatalf("invalid input issued capability: %+v, %v", prepared, err)
 			}

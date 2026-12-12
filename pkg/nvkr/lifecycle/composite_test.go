@@ -291,7 +291,7 @@ func TestPinDefinitionDelegatesToOwner(t *testing.T) {
 
 func TestCompositeRunRecordContract(t *testing.T) {
 	compositeLifecycleFixture(t, nil)
-	prepared, err := PrepareFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test", "attempt-1", PreparationOptions{})
+	prepared, err := PrepareFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test", "attempt-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestCompositeRunRecordContract(t *testing.T) {
 	if !prepared.Description().Composition.Equal(prepared.plan.Composition) {
 		t.Fatal("prepared Run description shares its composition record")
 	}
-	plain, err := PrepareFiles(t.Context(), "defs/alpha.yaml", compositeTestEnv, "composite-test", "attempt-1", PreparationOptions{})
+	plain, err := PrepareFiles(t.Context(), "defs/alpha.yaml", compositeTestEnv, "composite-test", "attempt-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestCompositeRunRecordContract(t *testing.T) {
 // prepared Run record and refuses a record that drops or changes it.
 func TestCompositeRunRecordCarriesVariants(t *testing.T) {
 	declared := declareLifecycleVariant(t, compositeLifecycleFixture(t, nil))
-	prepared, err := PrepareFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test", "attempt-1", PreparationOptions{})
+	prepared, err := PrepareFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test", "attempt-1")
 	if err != nil {
 		t.Fatal(err)
 	}

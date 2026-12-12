@@ -27,7 +27,7 @@ func TestLocalCommandCapturedPreparation(t *testing.T) {
 				called = true
 				want, err := lifecycle.PrepareCapturedFiles(t.Context(), tc.root,
 					"docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml",
-					factoryGeneratorVersion(), "presenter-test", lifecycle.PreparationOptions{})
+					factoryGeneratorVersion(), "presenter-test")
 				if err != nil || prepared.Description().PlanDigest != want.Description().PlanDigest {
 					t.Fatalf("CLI did not delegate captured preparation: %v", err)
 				}
