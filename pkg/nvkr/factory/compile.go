@@ -5,7 +5,6 @@ package factory
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -112,7 +111,7 @@ func compileDocumentsForExports(ctx context.Context, definitionPath string, defi
 		}
 		targetStack, err := loadStack(ctx, *target.Catalog)
 		if err != nil {
-			return nil, wrapCatalogLoadError(err, "loading catalog stack for build %q", target.Name)
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "loading catalog stack for build %q", target.Name)
 		}
 		targetStacks[target.Name] = targetStack
 	}
@@ -129,22 +128,13 @@ func compileDocumentsForExports(ctx context.Context, definitionPath string, defi
 		}
 		selected, err := loadStack(ctx, *tool.Catalog)
 		if err != nil {
-			return nil, wrapCatalogLoadError(err, "loading internal tool %q catalog", tool.Name)
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "loading internal tool %q catalog", tool.Name)
 		}
 		targetStacks[internalToolSelection(tool).Name] = selected
 	}
 	return compileWithTargetStacksForExports(ctx, definition, delivery, stack, targetStacks, generatorVersion, options,
 		filepath.ToSlash(filepath.Clean(definitionPath)), filepath.ToSlash(filepath.Clean(environmentPath)), record, candidates, runtimeSourceCommit...)
 
-}
-
-func wrapCatalogLoadError(err error, message string, args ...any) error {
-	code := e.CodeInvalidCatalog
-	var coded *e.Error
-	if errors.As(err, &coded) && coded.Code == e.CodeEngineCapability {
-		code = coded.Code
-	}
-	return e.Wrap(code, err, message, args...)
 }
 
 func loadFactoryCatalogStack(ctx context.Context, definitionPath string, catalogSpec authored.Catalog) (*catalog.Stack, error) {

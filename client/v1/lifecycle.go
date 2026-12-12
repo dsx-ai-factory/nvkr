@@ -37,7 +37,6 @@ const (
 )
 
 type LocalRunOptions = lifecycle.LocalOptions
-type PreparationOptions = lifecycle.PreparationOptions
 type PreparedRun = lifecycle.PreparedRun
 
 func (c *Client) LoadDefinition(ctx context.Context, path string) (Definition, error) {
@@ -72,13 +71,12 @@ func (c *Client) LoadEnvironment(ctx context.Context, path string) (Environment,
 }
 
 // PrepareLifecycleRun resolves and freezes one new attempt without exposing its
-// generated compiler plan to the caller. Set preparation.DryRun for previews;
-// source-dependent authentication then refuses before acquisition.
-func (c *Client) PrepareLifecycleRun(ctx context.Context, definitionPath, environmentPath, generatorVersion, attempt string, preparation PreparationOptions) (*PreparedRun, error) {
+// generated compiler plan to the caller.
+func (c *Client) PrepareLifecycleRun(ctx context.Context, definitionPath, environmentPath, generatorVersion, attempt string) (*PreparedRun, error) {
 	if err := c.ready(ctx, "lifecycle run preparation"); err != nil {
 		return nil, err
 	}
-	return lifecycle.PrepareFiles(ctx, definitionPath, environmentPath, generatorVersion, attempt, preparation)
+	return lifecycle.PrepareFiles(ctx, definitionPath, environmentPath, generatorVersion, attempt)
 }
 
 func (c *Client) ExecuteLifecycleRun(ctx context.Context, prepared *PreparedRun, options LocalRunOptions) (*Run, error) {

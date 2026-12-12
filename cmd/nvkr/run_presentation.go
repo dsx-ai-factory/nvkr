@@ -128,7 +128,6 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 		defer func() { _ = activity.Close() }()
 	}
 	var prepared *lifecycle.PreparedRun
-	preparation := lifecycle.PreparationOptions{DryRun: c.Bool("dry-run")}
 	if !c.IsSet("environment") && c.Bool("publish") {
 		err = e.New(e.CodeEngineCapability, "publication requires an explicit --environment; the built-in local Environment is build-only")
 	} else if !c.IsSet("environment") {
@@ -141,12 +140,12 @@ func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor,
 			}
 		}
 		if err == nil {
-			prepared, err = lifecycle.PrepareDefaultLocal(c.Context, root, definitionPath, factoryGeneratorVersion(), c.String("attempt"), preparation)
+			prepared, err = lifecycle.PrepareDefaultLocal(c.Context, root, definitionPath, factoryGeneratorVersion(), c.String("attempt"))
 		}
 	} else if c.IsSet("capture-inputs-root") {
-		prepared, err = lifecycle.PrepareCapturedFiles(c.Context, c.String("capture-inputs-root"), c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("attempt"), preparation)
+		prepared, err = lifecycle.PrepareCapturedFiles(c.Context, c.String("capture-inputs-root"), c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("attempt"))
 	} else {
-		prepared, err = lifecycle.PrepareFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("attempt"), preparation)
+		prepared, err = lifecycle.PrepareFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("attempt"))
 	}
 	if err != nil {
 		if view.json {

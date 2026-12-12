@@ -110,11 +110,11 @@ func waitPinTreeRetry(ctx context.Context, delay time.Duration) error {
 }
 
 func openPinnedTreeWithLimit(ctx context.Context, src Source, pin Pin, fileLimit int64) (pinnedTree, error) {
-	if err := admitSourceAcquisition(ctx); err != nil {
-		return nil, err
-	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return nil, e.New(e.CodeEngineCapability, "bounded pin-tree acquisition requires Linux or macOS")
+	}
+	if err := pinContextError(ctx); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(src.Repo) == "" || !fullSHA.MatchString(pin.Commit) ||
 		!fullSHA.MatchString(pin.TreeHash) || pin.SourceDateEpoch <= 0 {

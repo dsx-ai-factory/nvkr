@@ -50,9 +50,6 @@ func ResolveSourceRevisionAtRef(ctx context.Context, repository, ref, commit str
 }
 
 func sourceRevisionAtRefDepth(ctx context.Context, repository, ref, commit string, depth int) (bool, error) {
-	if err := admitSourceAcquisition(ctx); err != nil {
-		return false, err
-	}
 	dir, err := os.MkdirTemp("", "nvkr-source-ref-")
 	if err != nil {
 		return false, e.Wrap(e.CodeFetchFailed, err, "creating source membership repository")
