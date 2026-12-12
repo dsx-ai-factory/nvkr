@@ -65,6 +65,9 @@ func resolveSourceRevision(ctx context.Context, src Source, tag, commit string) 
 func resolveSourceRevisionWithGit(ctx context.Context, src Source, tag, commit string,
 	gitAt func(context.Context, string, ...string) (string, error),
 ) (Pin, error) {
+	if err := admitSourceAcquisition(ctx); err != nil {
+		return Pin{}, err
+	}
 	tmp, err := os.MkdirTemp("", "nvkr-pin-")
 	if err != nil {
 		return Pin{}, e.Wrap(e.CodeFetchFailed, err, "temp dir")
