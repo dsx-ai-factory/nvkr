@@ -41,6 +41,10 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	if err != nil {
 		return err
 	}
+	nested, err := admitProducerNestedBuild(ctx, plan, build, instruction, runtime, access)
+	if err != nil {
+		return err
+	}
 	_, artifacts := planIndex(plan)
 	var sourceRoot string
 	if instruction.Kind == ir.KindFetch {
@@ -84,6 +88,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	opts := pipeline.RunOptions{
 		Ctx: ctx, SourceRoot: sourceRoot, Runtime: runtime, Jobs: jobs, Launch: true, ImageAccess: access,
 		BuildMaterials: buildMaterials, ToolExecutable: toolExecutable, Stdout: stdout, Stderr: stderr,
+		NestedBuild: nested,
 	}
 	if instruction.ProducedToolchain != nil {
 		selected, ok := plan.runtimeToolForNode(node)
@@ -201,4 +206,41 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		producedRuntime = nil
 	}
 	return nil
+}
+
+// Probe all nested producers in this native build before any of its source
+// fetches. Probe again for the exact build instruction rather than persisting a
+// host capability as a boolean in the Plan or a source receipt.
+func admitProducerNestedBuild(ctx context.Context, plan *Plan, build BuildPlan, instruction ir.Node,
+	runtime string, access pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error) {
+	if instruction.BuildKitProfile != "" {
+		return pipeline.AdmitNestedBuild(ctx, instruction, runtime, plan.Environment.Runtime.BuildKitProfiles, access)
+	}
+	if instruction.Kind != ir.KindFetch {
+		return nil, nil
+	}
+	for _, producer := range build.Graph.Nodes {
+		if producer.BuildKitProfile == "" {
+			continue
+		}
+		var consumer *Node
+		for i := range plan.Graph.Nodes {
+			candidate := &plan.Graph.Nodes[i]
+			if candidate.BuildTarget == build.Name && candidate.IRNode == producer.ID {
+				consumer = candidate
+				break
+			}
+		}
+		if consumer == nil {
+			return nil, e.New(e.CodePipelineDrift, "nested producer is absent from the operation graph")
+		}
+		producerAccess, err := plan.runtimeImageAccess(*consumer, plan.operationImageEngine())
+		if err != nil {
+			return nil, err
+		}
+		if _, err := pipeline.AdmitNestedBuild(ctx, producer, runtime, plan.Environment.Runtime.BuildKitProfiles, producerAccess); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }

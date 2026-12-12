@@ -442,6 +442,62 @@ image manifest, platform, config and compressed/uncompressed layer identities. N
 signed production predicate claim hermeticity, independent reproduction, or qualified execution. Qualified
 and direct in-container execution reject this mode before source work.
 
+The versioned `rootless-nested-build-v1` profile governs NVKR's own entitlement grant
+and identity. A catalog component named `qcow-imager-amd64` or `qcow-imager-arm64`
+must request it through `buildKitProfile`, and the Environment must independently
+allow it through `runtime.buildKitProfiles`. The scope is component-name based, not
+a restriction to a particular catalog or source repository. Both request and matched
+grant enter logical Build identity; the Environment enters Plan identity. Unknown,
+omitted or unmatched grants cannot enable NVKR's grant. Standalone compilation without
+an Environment refuses producers requesting this profile. Producer command text is
+reviewed and bound into Build identity. Catalog and IR validation check BuildKit
+producer argv case-insensitively for `security.insecure`,
+`--allow-insecure-entitlement` and `BUILDKITD`. Only `security.insecure` is exempt:
+the catalog component must request `rootless-nested-build-v1`, and the IR node must
+request it with a matching grant. This permits the client's `--allow security.insecure`
+opt-in. The other two tokens remain forbidden for every producer, including granted
+ones: only NVKR sets daemon flags. The refusal uses `NVKR-E-INVALID-CATALOG` with
+the message `rootless BuildKit command for "<component-or-node>" contains forbidden token "<token>"`,
+using the canonical token spelling above.
+The lint covers both `buildCommand` and every `buildCommandByPlatform` command.
+Catalog `{file: ...}` operands are inlined before validation and therefore linted.
+This is a command-text lint, not shell interpretation. It does not inspect anything
+read at build time: source-tree files, patches, Dockerfiles or image contents.
+A command can still construct equivalent strings, configure its own daemon
+or invoke rootlesskit without this profile. This declarative gate and lint do not
+contain those capabilities; the outer rootless container remains the security boundary.
+
+The profile is admitted for native Linux Docker execution, locally or on an admitted hosted
+runner. Podman is refused at compilation. Before source fetching, the executor
+authenticates the pinned service on a same-architecture daemon, then probes user,
+mount and network namespaces with networking disabled. The service image may be
+materialized before that probe. The probe exercises the outer container, not a
+BuildKit build step; it runs before each fetch in the build and again at build admission.
+An opaque process-local receipt binds the exact instruction and observed image/runtime;
+launch reauthenticates the image without pulling. A passing probe does not guarantee
+the inner build will succeed.
+
+**Security boundary:** the unchanged outer rootless container is the only enforcement
+boundary. In the pinned BuildKit service, `security.insecure` gives the inner step
+the full capability set in its rootless user namespace, removes seccomp filtering
+and masked/read-only `/proc` mounts, and permits mounts and nested user/mount/network
+namespaces. Device-node creation is still refused. To the host, the step remains
+UID 1000 and its subordinate UID range. NVKR adds no outer privileged flag, host
+runtime socket, device, credential or sysctl grant. Source and output retain their
+private bounded transport.
+
+Nested BuildKit builds use the default container network: BuildKit nodes are exempt
+from the Environment's `offline-only` build-network policy. Tool construction inside
+the Run, authentication of the complete pinned package closure, bounded acquisition
+retries and an offline final build are recipe obligations that this admission path
+does not enforce. The declared regular EFI file is inspected by the imager package
+owner before consumption. No producer recipe is enabled yet; namespace probes and
+contract tests do not demonstrate a cold EFI build or boot on either architecture.
+The first producer recipe using this profile requires its own security review before
+that recipe is pushed. That review must account for `ResolveBuild` and SBOM identity
+recomputation: both currently use standalone compilation and cannot reproduce a
+granted graph.
+
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,
 preserving that exact order. Fetch privately held inputs first using a read-only credential; no credential may

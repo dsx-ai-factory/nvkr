@@ -12,6 +12,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
 
 func TestAdmissionPreservesAuthoredIdentityAndRejectsUnknownInputs(t *testing.T) {
@@ -225,6 +226,47 @@ func TestEnvironmentRejectsRetiredBuilderImage(t *testing.T) {
 			digest, err := environment.Digest()
 			if !errors.As(err, &coded) || coded.Code != test.wantCode || digest != "" {
 				t.Fatalf("unsupported runtime received identity: %q (%v)", digest, err)
+			}
+		})
+	}
+}
+
+func TestEnvironmentBuildKitProfilesWithoutProducer(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		profiles []string
+		want     e.Code
+	}{
+		{"omitted", nil, ""},
+		{"known", []string{execution.RootlessNestedBuildProfile}, ""},
+		{"unknown", []string{"rootless-nested-build-v2"}, e.CodeEngineCapability},
+		{"repeated", []string{execution.RootlessNestedBuildProfile, execution.RootlessNestedBuildProfile}, e.CodeEngineCapability},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// No Definition or producer participates in this admission.
+			environment := Environment{
+				APIVersion: EnvironmentAPIVersion, Kind: EnvironmentKind,
+				Metadata: Metadata{Name: "fixture"}, UtilityPlatform: "linux/amd64",
+				UtilityContainer: "golang@sha256:" + strings.Repeat("a", 64),
+				Runtime:          Runtime{BuildKitProfiles: test.profiles},
+			}
+			raw, err := canonical.Marshal(environment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "environment.yaml")
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, loadErr := LoadEnvironment(t.Context(), path)
+			for _, err := range []error{environment.Validate(), loadErr} {
+				if test.want == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					requireCode(t, err, test.want)
+				}
 			}
 		})
 	}

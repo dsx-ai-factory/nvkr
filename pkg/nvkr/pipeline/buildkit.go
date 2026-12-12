@@ -12,6 +12,13 @@ import (
 )
 
 func admitBuildKit(node ir.Node, opts RunOptions) error {
+	if node.BuildKitProfile != "" {
+		if err := opts.NestedBuild.require(node, opts.Runtime); err != nil {
+			return err
+		}
+	} else if opts.NestedBuild != nil {
+		return e.New(e.CodeEngineCapability, "undeclared nested-build admission")
+	}
 	if node.BuilderType != ir.BuilderBuildKit {
 		return nil
 	}
@@ -28,7 +35,9 @@ func admitBuildKit(node ir.Node, opts RunOptions) error {
 	return nil
 }
 
-// BuildKit runs as UID 1000, never as host/container root, with its documented
+const buildKitDaemonFlags = "--oci-worker-snapshotter=overlayfs"
+
+// The outer BuildKit container runs as UID 1000 with its documented
 // rootless namespace permissions. It gets neither a host runtime socket nor
 // credentials. Overlayfs avoids copying entire source/toolchain trees for each
 // Dockerfile step and requires a kernel supporting unprivileged overlay mounts.
@@ -38,11 +47,15 @@ func admitBuildKit(node ir.Node, opts RunOptions) error {
 // nested BuildKit worker can mount proc and devpts. This grants no host device,
 // runtime socket, credential, or privileged-container access.
 func buildKitRuntimeArgs(runtime string) []string {
+	return buildKitArgsWithDaemonFlags(runtime, buildKitDaemonFlags)
+}
+
+func buildKitArgsWithDaemonFlags(runtime, daemonFlags string) []string {
 	args := []string{"--user", "1000:1000", "--security-opt", "seccomp=unconfined",
 		"--security-opt", "apparmor=unconfined", "--security-opt", "systempaths=unconfined",
 	}
 	if filepath.Base(runtime) == "podman" {
 		args = append(args, "--security-opt", "label=disable")
 	}
-	return append(args, "--entrypoint", "", "-e", "BUILDKITD_FLAGS=--oci-worker-snapshotter=overlayfs")
+	return append(args, "--entrypoint", "", "-e", "BUILDKITD_FLAGS="+daemonFlags)
 }

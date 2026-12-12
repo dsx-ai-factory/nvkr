@@ -4,12 +4,14 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -30,6 +32,11 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
 	}
 	if n.ProducedToolchain != nil {
+		// Produced-runtime fetches launch directly below; reject unrelated
+		// nested-build receipts before acquiring the runtime image.
+		if err := admitBuildKit(n, opts); err != nil {
+			return nil, err
+		}
 		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
 			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
 		}
@@ -82,6 +89,16 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, e.New(e.CodeEngineCapability, "rootless BuildKit requires launched OCI export execution")
 	}
 	opts = withDefaults(opts)
+	if err := admitBuildKit(n, opts); err != nil {
+		return nil, err
+	}
+	if opts.NestedBuild != nil {
+		// Bound the entire build, including source materialization and cleanup.
+		var cancel context.CancelFunc
+		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, 90*time.Minute)
+		defer cancel()
+		opts.preparedImage = opts.NestedBuild.image
+	}
 	if err := opts.ctx().Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "exec-node %q canceled", n.ID)
 	}
@@ -122,7 +139,7 @@ func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, erro
 			return nil, err
 		}
 	}
-	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
+	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil && opts.preparedImage == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {
 			image, platform = n.VendorImage, "linux/"+runtime.GOARCH

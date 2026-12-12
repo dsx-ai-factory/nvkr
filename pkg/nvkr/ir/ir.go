@@ -195,7 +195,11 @@ type Node struct {
 	// BuilderType selects the from-source build substrate (oci-hermetic | nix,
 	// ADR-10). It is a build-semantic input, so it participates in buildDigest; the
 	// runner dispatches on it and records the observed engineClass for verify.
-	BuilderType string `json:"builderType,omitempty"`
+	BuilderType     string `json:"builderType,omitempty"`
+	BuildKitProfile string `json:"buildKitProfile,omitempty"`
+	// BuildKitProfileGrant is the compiler's matched Environment policy. Both
+	// request and grant enter Build identity; neither substitutes for a probe.
+	BuildKitProfileGrant string `json:"buildKitProfileGrant,omitempty"`
 	// Tool names the catalog tool a pinned-tool build runs. Artifact carries its
 	// release URL as transport, Digest its executable digest and ExecutableArchive
 	// its archive digest and member; together they bind the shared tool/<name>

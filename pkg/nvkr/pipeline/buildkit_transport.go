@@ -42,6 +42,15 @@ func (r buildKitCommandRuntime) AdmittedIdentity() (string, string) { return "",
 func (r buildKitCommandRuntime) Run(ctx context.Context, in io.Reader, out, stderr io.Writer, args ...string) error {
 	opts := r.opts
 	opts.Ctx = ctx
+	// The nested profile's fixed offline preparation helper uses the same
+	// authenticated service image as its probe and build; eviction cannot pull.
+	if opts.NestedBuild != nil && len(args) > 0 && args[0] == "create" {
+		var err error
+		args, err = preparedImageArgs(ctx, opts.Runtime, opts.NestedBuild.image, args)
+		if err != nil {
+			return err
+		}
+	}
 	cmd := execCmd(opts, opts.Runtime, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, stderr
 	return runOwnedCommand(ctx, cmd)
