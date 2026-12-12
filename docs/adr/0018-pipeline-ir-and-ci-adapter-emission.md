@@ -540,9 +540,10 @@ original attempt per control name.
 Consumer Plan, invocation, signature and completeness checks still own acceptance under ADR-20.
 Private locators retain their 32 KiB decoded limit;
 public metadata uses the bounds above. Each ZIP is limited to 129 MiB, with a separate 1 MiB read
-budget for its footer and directory. The serialized records extracted from all candidate ZIPs,
-including unselected retries, must total at most 256 MiB. Development qualification also limits the
-combined ZIP sizes to 256 MiB per control name.
+budget for its footer and directory. Actions acquisition limits the serialized records extracted from
+all candidate ZIPs to 256 MiB per selection, including unselected retries. For each control name,
+development qualification separately limits the combined ZIP sizes and the combined extracted
+record sizes to 256 MiB each, including unselected retries.
 Provider digests and all selected records are checked before publishing the fresh index. Actions acquisition
 uses the repository workflow token; metadata-only restoration needs no registry credential or package API
 request. Mixed stage batches admit their complete selection and private credentials before transfer. Private

@@ -83,6 +83,36 @@ func TestDevelopmentMetadataRecoveryUsesExactProviderAndPlanSelection(t *testing
 	}
 }
 
+func TestDevelopmentMetadataDownloadBound(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		length int64
+		want   string
+	}{
+		{"at limit", cistore.MaxGitHubLocatorZIPBytes, "download is truncated"},
+		{"one byte over", cistore.MaxGitHubLocatorZIPBytes + 1, "download exceeds its byte bound"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newHandoffDownloadFixture(t)
+			defer func() { _ = fixture.source.Close() }()
+			origin, err := fixture.source.Description()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A short body distinguishes an admitted length from an oversized
+			// response without allocating the advertised bytes.
+			fixture.contentLength = tc.length
+			artifact := fixture.list.Artifacts[0]
+			var used uint64
+			_, err = fixture.github(t).downloadDevelopmentLocator(t.Context(), fixture.source, origin, artifact.Name, artifact, &used)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestDevelopmentMetadataLargeRecord(t *testing.T) {
 	testutil.RequireExtended(t)
 	fixture := newHandoffDownloadFixture(t)

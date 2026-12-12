@@ -28,7 +28,8 @@ const (
 	MaxMetadataTextBytes   = 64 << 20
 	MaxMetadataFileBytes   = 8 << 20
 	MaxMetadataEntries     = 4096
-	// MaxGitHubIndexBytes counts extracted records, including unselected retries.
+	// MaxGitHubIndexBytes bounds extracted records, including unselected retries.
+	// Development recovery applies the same budget separately to ZIP sizes.
 	MaxGitHubIndexBytes = 256 << 20
 )
 

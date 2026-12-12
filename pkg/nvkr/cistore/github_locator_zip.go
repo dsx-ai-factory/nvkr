@@ -93,7 +93,7 @@ func (r *locatorZIPReader) ReadAt(p []byte, off int64) (int, error) {
 		return 0, err
 	}
 	if int64(len(p)) > r.remaining {
-		return 0, e.New(e.CodeVerifyFailed, "CI locator ZIP directory exceeds its read bound")
+		return 0, e.New(e.CodeVerifyFailed, "CI locator ZIP exceeds its read bound")
 	}
 	r.remaining -= int64(len(p))
 	return r.reader.ReadAt(p, off)

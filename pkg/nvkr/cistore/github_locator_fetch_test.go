@@ -466,7 +466,7 @@ func TestGitHubLocatorZIPDirectoryBound(t *testing.T) {
 	}
 	_, err := unpackGitHubLocator(t.Context(), buf.Bytes(), testRequest, false)
 	assertCode(t, err, e.CodeVerifyFailed)
-	if !strings.Contains(err.Error(), "directory exceeds its read bound") {
+	if !strings.Contains(err.Error(), "decoding CI locator ZIP directory") || !strings.Contains(err.Error(), "exceeds its read bound") {
 		t.Fatalf("expected bounded directory refusal before member selection, got %v", err)
 	}
 }
