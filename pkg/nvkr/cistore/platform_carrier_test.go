@@ -99,8 +99,29 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 		{"unknown privacy linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
 			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel}
 		}},
+		{"null linked visibility", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": true, "visibility": nil}
+		}},
+		{"empty linked visibility", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": true, "visibility": ""}
+		}},
+		{"unknown linked visibility", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/" + sentinel, "private": true, "visibility": sentinel}
+		}},
 		{"identity-less private linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
 			p["repository"] = map[string]any{"private": true, "visibility": "private"}
+		}},
+		{"zero id linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 0, "full_name": "Example/" + sentinel, "private": true, "visibility": "private"}
+		}},
+		{"missing full_name linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "private": true, "visibility": "private"}
+		}},
+		{"blank full_name linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": " ", "private": true, "visibility": "private"}
+		}},
+		{"malformed full_name linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
+			p["repository"] = map[string]any{"id": 2, "full_name": "not-a-repo-" + sentinel, "private": true, "visibility": "private"}
 		}},
 		{"malformed linked repository", "package", 200, platformTokenLinkedRepoPublicMsg, false, func(p map[string]any) {
 			p["repository"] = []any{sentinel}
@@ -196,7 +217,7 @@ func TestPlatformTokenCarrierRoundTrip(t *testing.T) {
 					body["visibility"] = visibility
 					return 200, body
 				})
-				opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
+				opts := Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true}
 				root := t.TempDir()
 				writePayload(t, root, "payload", "private payload", 0600)
 				locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)
@@ -215,19 +236,30 @@ func TestPlatformTokenCarrierRoundTrip(t *testing.T) {
 	}
 }
 
-func TestPlatformTokenCarrierRejectsMismatchedTokens(t *testing.T) {
-	f := platformCarrierFixture(t, func(string, int) (int, any) {
-		t.Fatal("mismatched tokens must fail before contacting GitHub API")
-		return 200, nil
-	})
-	opts := Options{Token: "package-token", RepositoryToken: "different-job-token", Username: "actor", PlatformTokenCarrier: true}
-	_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
-	assertCode(t, err, e.CodeTrustPolicyMissing)
-	if e.ExitCode(err) != 25 || e.Retryable(err) {
-		t.Fatalf("mismatched token exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
-	}
-	if f.transport.calls.Load() != 0 {
-		t.Fatal("mismatched tokens touched registry payloads")
+func TestPlatformTokenCarrierRejectsInvalidTokenPairs(t *testing.T) {
+	for _, tc := range []struct {
+		name, token, repoToken string
+	}{
+		{"mismatched", "package-token", "different-job-token"},
+		{"missing repository token", "package-token", ""},
+		{"missing package token", "", "job-token"},
+		{"both empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := platformCarrierFixture(t, func(string, int) (int, any) {
+				t.Fatal("invalid token pair must fail before contacting GitHub API")
+				return 200, nil
+			})
+			opts := Options{Token: tc.token, RepositoryToken: tc.repoToken, Username: "actor", PlatformTokenCarrier: true}
+			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
+			assertCode(t, err, e.CodeTrustPolicyMissing)
+			if e.ExitCode(err) != 25 || e.Retryable(err) {
+				t.Fatalf("invalid token pair exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
+			}
+			if f.transport.calls.Load() != 0 {
+				t.Fatal("invalid token pair touched registry payloads")
+			}
+		})
 	}
 }
 
@@ -246,7 +278,7 @@ func TestPlatformTokenCarrierRechecksBeforeFirstWrite(t *testing.T) {
 			})
 			root := t.TempDir()
 			writePayload(t, root, "payload", "private payload", 0600)
-			_, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, Options{Token: "test-secret", PlatformTokenCarrier: true})
+			_, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true})
 			assertCode(t, err, e.CodeTrustPolicyMissing)
 			if f.transport.calls.Load() != 0 {
 				t.Fatal("privacy changed before upload but registry was contacted")
@@ -269,7 +301,7 @@ func TestPlatformTokenCarrierPreservesCancellationCode(t *testing.T) {
 				}
 				return 200, platformCarrierPackage()
 			})
-			_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, Options{Token: "test-secret", PlatformTokenCarrier: true})
+			_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true})
 			assertCode(t, err, e.CodeTimeout)
 			if f.transport.calls.Load() != 0 {
 				t.Fatal("canceled admission reached payload storage")
@@ -406,7 +438,7 @@ func TestPlatformTokenCarrierPreservesProviderFailureCode(t *testing.T) {
 				})
 				waits := 0
 				f.b.wait = func(context.Context, time.Duration) error { waits++; return nil }
-				opts := Options{Token: "test-secret", PlatformTokenCarrier: true}
+				opts := Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true}
 				root := t.TempDir()
 				writePayload(t, root, "payload", "private payload", 0600)
 				locator, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, opts)

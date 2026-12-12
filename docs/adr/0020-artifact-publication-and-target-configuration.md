@@ -917,16 +917,20 @@ successful job-token read of a `private` package is treated as the grant evidenc
 `GITHUB_TOKEN` can read only private packages granted to this repository (GitHub documents that isolation for
 registry downloads, not specifically for the Packages REST API read NVKR performs; a `private` package
 granted to several repositories is readable from each, so the read proves "granted to this repository", not
-"owned by it"). `internal` packages remain admitted on the enterprise-wide-read basis below with no grant
-claim. Absent or `null` `repository` link fields stay admitted for `private` and `internal` packages across
-seeding, confirmation, and later runs on private/internal publishing repositories; a present `repository`
-link that is malformed, lacks repository identity, or names a non-private (public) repository fails closed
-with `NVKR-E-TRUST-POLICY-MISSING`. When both `NVKR_CREDENTIAL` and `NVKR_CI_REPOSITORY_TOKEN` are supplied,
+"owned by it", and it shows read access only, not the write role the job needs; a read-only grant is not
+detected by admission). `internal` packages remain admitted on the enterprise-wide-read basis below with no
+grant claim. Absent or `null` `repository` link fields stay admitted for `private` and `internal` packages
+across seeding, confirmation, and later runs on private/internal publishing repositories. A present
+`repository` link must carry a nonzero repository ID and canonical `owner/name` full name and name a `private`
+or `internal` repository; it need not be the publishing repository, so a link to another private/internal
+repository is admitted. Any other present link (malformed, invalid identity, or non-private) fails closed with
+`NVKR-E-TRUST-POLICY-MISSING`. When both `NVKR_CREDENTIAL` and `NVKR_CI_REPOSITORY_TOKEN` are supplied,
 platform-token admission refuses mismatched tokens; as ADR-18 notes, NVKR does not introspect token type or
 scopes with GitHub if a broader credential is supplied in both bindings. Because reading a `public` package
-proves no repository grant and public publishing repositories retain their existing contract, opted-in public
-destinations (`publication.allowPublicPackages: true`) and public publishing repositories continue to require
-exact publishing-repository linkage.
+proves no repository grant and public publishing repositories retain their existing contract, a destination
+package with `public` visibility (admitted only under `publication.allowPublicPackages: true`) and every
+destination of a public publishing repository continue to require exact publishing-repository linkage; the
+opt-in does not change admission of `private` or `internal` packages.
 Destination packages are internal/private by default; an unexpected public package fails admission before
 payload writes. Public destinations require an explicit `publication.allowPublicPackages: true` in the
 Environment. This boolean defaults to false when omitted, is bound into Environment/Plan identity,
@@ -969,15 +973,17 @@ so its metadata seed may precede inspection of output and evidence destinations.
 existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
 It then reads the Packages API with the job token and requires the exact package
 name/type/owner, private/internal visibility, and the job-token access and present-link policy above (absent
-or `null` `repository` link fields stay admitted across seeding, confirmation, later rechecks, and subsequent
-runs of existing private/internal destinations on private/internal publishing repositories; a present link
-that is malformed, lacks repository identity, or names a non-private repository fails closed). Opted-in
-public destinations (`publication.allowPublicPackages: true`) and public publishing repositories continue to
-verify exact `repository` linkage in package metadata. Confirmation
+or `null` `repository` link fields and valid links to any private/internal repository stay admitted across
+seeding, confirmation, later rechecks, and subsequent runs of existing private/internal destinations on
+private/internal publishing repositories; any malformed, invalid-identity, or non-private present link fails
+closed). Destination packages with `public` visibility (admitted under `publication.allowPublicPackages: true`)
+and every destination of a public publishing repository continue to verify exact `repository` linkage in
+package metadata. Confirmation
 must succeed before the final check that
 allows admission to return. Every seed check refreshes the publishing repository's visibility while retaining
-its initial ID; a changed ID is refused. Public or unknown visibility, non-private present link metadata,
-wrong package identity, inaccessible metadata and exhausted confirmation fail closed before payload access.
+its initial ID; a changed ID is refused. Public or unknown visibility, invalid or non-private present link
+metadata, wrong package identity, inaccessible metadata and exhausted confirmation fail closed before payload
+access.
 Carrier uploads repeat admission immediately before
 payload writes; downloads only admit existing packages. No seed or payload write changes package settings.
 
@@ -999,8 +1005,10 @@ or access setting; subsequent checks still refuse unsafe package metadata. The
 Contract tests cover seeding output, evidence, release, export and carrier packages, delayed confirmation,
 unsafe metadata, cancellation and final revalidation. They do not establish hosted GHCR acceptance;
 this seed path has no recorded external proof Run. An authorized hosted proof must start with an absent
-package, record its seeded identity and private/internal job-token read, and then exercise payload transfer through
-the generated workflow. A precreated package does not cover first-time seeding.
+package, record its seeded identity and private/internal job-token read, exercise payload transfer through
+the generated workflow, and include a grant-isolation control against the same private package and Packages
+REST endpoint confirming success with a granted repository's job token and denial with an ungranted
+repository's job token. A precreated package does not cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer

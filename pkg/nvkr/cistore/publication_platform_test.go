@@ -102,6 +102,7 @@ func TestPlatformPublicationPrivateSourcePackagePolicy(t *testing.T) {
 			p["repository"] = map[string]any{"private": true, "visibility": "private"}
 		}, code: e.CodeTrustPolicyMissing},
 		{name: "private source/public opted in linked", public: true, edit: func(p map[string]any) { p["visibility"] = "public" }},
+		{name: "private source/private unlinked with public opt in", public: true, edit: func(p map[string]any) { delete(p, "repository") }},
 		{name: "private source/public opted in unlinked refused", public: true, edit: func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
 		{name: "public source/private unlinked refused", source: publicSource, edit: func(p map[string]any) { delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
 		{name: "public source/private null link refused", source: publicSource, edit: func(p map[string]any) { p["repository"] = nil }, code: e.CodeTrustPolicyMissing},

@@ -20,6 +20,7 @@ func TestPlatformCarrierCommandCredentials(t *testing.T) {
 		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", ""},
 		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
 		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing},
+		{"both tokens empty", definition.GitHubCarrierPlatformToken, "", "", "actor", e.CodeTrustPolicyMissing},
 		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing},
 		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing},
 		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability},

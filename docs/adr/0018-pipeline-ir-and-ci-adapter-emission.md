@@ -631,10 +631,13 @@ package, a successful job-token read is treated as the grant evidence under the 
 can read only private packages granted to this repository (GitHub documents that isolation for registry
 downloads, not specifically for the Packages REST API read NVKR performs); `internal` packages remain
 admitted on ADR-20's enterprise-wide-read basis with no grant claim. Absent or `null` `repository` link
-fields stay admitted; a present `repository` link that is malformed, lacks repository identity, or names a
-non-private (public) repository fails with `NVKR-E-TRUST-POLICY-MISSING`.
+fields stay admitted. A present `repository` link must carry a nonzero repository ID and canonical `owner/name`
+full name and name a `private` or `internal` repository; it need not be the publishing repository, so a link to
+another private/internal repository is admitted. Any other present link (malformed, invalid identity, or
+non-private) fails with `NVKR-E-TRUST-POLICY-MISSING`.
 Limits: a `private` package granted to several repositories is readable from each, so the read proves
-"granted to this repository", not "owned by it"; `internal` packages are readable enterprise-wide and carry
+"granted to this repository", not "owned by it", and shows read access only, not a write role (a read-only
+grant is not detected by admission); `internal` packages are readable enterprise-wide and carry
 no repository-grant claim. `NVKR_CI_CARRIER_TOKEN` must be the workflow job token (`GITHUB_TOKEN`): generated
 workflows bind both `NVKR_CI_CARRIER_TOKEN` and `NVKR_CI_REPOSITORY_TOKEN` to `${{ github.token }}`, and NVKR
 refuses missing or mismatched bindings before contacting GitHub. NVKR does not verify the token's type,

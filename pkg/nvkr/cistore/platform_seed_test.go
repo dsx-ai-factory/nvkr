@@ -63,6 +63,7 @@ func admitSeedFixture(ctx context.Context, t *testing.T, f *storageFixture, pack
 			PublicationOptions{Options: publisherOptions, PlatformToken: true, AllowPublicPackages: true})
 	}
 	opts := publisherOptions
+	opts.RepositoryToken = opts.Token
 	opts.PlatformTokenCarrier = true
 	root := t.TempDir()
 	writePayload(t, root, "payload", "private payload", 0600)
@@ -167,6 +168,9 @@ func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 			}},
 			{name: "unknown privacy linked repository", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
 				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other"}
+			}},
+			{name: "unknown linked visibility", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other", "private": true, "visibility": "future"}
 			}},
 			{name: "wrong package", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["name"] = "source/other" }},
 			{name: "wrong owner", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["owner"] = map[string]any{"login": "Other"} }},
@@ -319,6 +323,7 @@ func TestPlatformTokenMissingCarrierDownloadDoesNotSeed(t *testing.T) {
 		return http.StatusOK, seededPlatformPackage(packageName)
 	})
 	opts := publisherOptions
+	opts.RepositoryToken = opts.Token
 	opts.PlatformTokenCarrier = true
 	root := t.TempDir()
 	writePayload(t, root, "payload", "private payload", 0600)
@@ -367,6 +372,7 @@ func TestPlatformTokenSeedConfirmationPrecedesPayloadAccess(t *testing.T) {
 				return http.StatusOK, p
 			})
 			opts := publisherOptions
+			opts.RepositoryToken = opts.Token
 			opts.PlatformTokenCarrier = true
 			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
 			assertCode(t, err, e.CodeTrustPolicyMissing)
@@ -427,7 +433,7 @@ func TestPlatformTokenCarrierSeedSourceRefusalCode(t *testing.T) {
 				return http.StatusNotFound, nil
 			})
 			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"},
-				Options{Token: "test-secret", PlatformTokenCarrier: true})
+				Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true})
 			assertCode(t, err, e.CodeTrustPolicyMissing)
 			if e.Retryable(err) || sourceReads != 2 || f.transport.calls.Load() != 0 {
 				t.Fatalf("source refusal must stop before seed without retries: reads=%d registryCalls=%d error=%v",
@@ -479,6 +485,9 @@ func TestPackageSeedWriteFailureCodes(t *testing.T) {
 					return nil
 				}
 				opts := publisherOptions
+				if platformToken {
+					opts.RepositoryToken = opts.Token
+				}
 				opts.PlatformTokenCarrier = platformToken
 				_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
 				want := tc.code

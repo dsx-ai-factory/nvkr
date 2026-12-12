@@ -4,7 +4,6 @@
 package main
 
 import (
-	"crypto/subtle"
 	"os"
 	"strings"
 
@@ -168,8 +167,8 @@ func factoryCIContext() (cistore.Request, cistore.Options, error) {
 	repoToken := os.Getenv("NVKR_CI_REPOSITORY_TOKEN")
 	if profile != "" {
 		token, username = os.Getenv("NVKR_CI_CARRIER_TOKEN"), os.Getenv("NVKR_CI_CARRIER_USER")
-		if token == "" || repoToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(repoToken)) != 1 {
-			return cistore.Request{}, cistore.Options{}, e.New(e.CodeTrustPolicyMissing, "platform-token carrier requires NVKR_CI_CARRIER_TOKEN to match the workflow job token in NVKR_CI_REPOSITORY_TOKEN")
+		if err := cistore.RequirePlatformTokenPair(token, repoToken); err != nil {
+			return cistore.Request{}, cistore.Options{}, err
 		}
 	}
 	if strings.TrimSpace(username) == "" {
