@@ -260,6 +260,9 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		references["inputs."+role+".path"] = path.Join(inputsPath, role, input.Output)
 		references["inputs."+role+".version"] = input.Version
 	}
+	for name, value := range suite.ParameterValues {
+		references["parameters."+name] = value
+	}
 	environment := make([]string, 0, len(suite.Environment))
 	for _, name := range slices.Sorted(maps.Keys(suite.Environment)) {
 		environment = append(environment, name+"="+substitute(suite.Environment[name], references))
@@ -800,8 +803,9 @@ func codedAs(err error, code e.Code, format string, args ...any) error {
 	return e.Wrap(code, err, format, args...)
 }
 
-// substitute replaces each admitted ${inputs.<role>.path|version} reference as
-// plain text; loading refused every other ${ text.
+// substitute replaces each admitted ${inputs.<role>.path|version} and
+// ${parameters.<name>} reference as plain text in one pass, so substituted
+// text is never expanded again; loading refused every other ${ text.
 func substitute(value string, references map[string]string) string {
 	var output strings.Builder
 	for {

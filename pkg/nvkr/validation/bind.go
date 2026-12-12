@@ -222,6 +222,7 @@ func (b *BoundValidation) Suites() []BoundSuite {
 	for _, suite := range b.suites {
 		suite.Registration = suite.detached()
 		suite.Inputs = maps.Clone(suite.Inputs)
+		suite.ParameterValues = maps.Clone(suite.ParameterValues)
 		result = append(result, suite)
 	}
 	return result

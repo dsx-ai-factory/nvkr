@@ -289,7 +289,7 @@ func TestExecuteSubstitutesInputReferences(t *testing.T) {
 	raw = raw[:start] + "command: [check, \"--bin=${inputs.executable.path}\", \"${inputs.executable.version}-${inputs.executable.version}\", literal]\n" + raw[end:]
 	raw = strings.Replace(raw, "environment:\n", "environment:\n  BOTH: ${inputs.executable.path}:${inputs.executable.version}\n", 1)
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +307,38 @@ func TestExecuteSubstitutesInputReferences(t *testing.T) {
 	}
 	if fake.commands[1].Timeout != 90*time.Second {
 		t.Fatal("registration timeout not applied", fake.commands[1].Timeout)
+	}
+}
+
+// Parameter values reach the commands and environment as plain text in one
+// pass: a value that looks like a reference is never expanded again.
+func TestExecuteSubstitutesParameters(t *testing.T) {
+	root := registrationFixture(t)
+	raw := registrationText(t, "nvke/nvkectl/contract")
+	raw = strings.Replace(raw, "  command: [go, mod, download]", "  command: [fetch, \"--kube=${parameters.kube}\"]", 1)
+	start := strings.Index(raw, "command:\n  - make")
+	end := strings.Index(raw, "environment:")
+	raw = raw[:start] + "command: [check, \"-ginkgo.dry-run=${parameters.dryRun}\", \"-e2e.versions=cli=${inputs.executable.version},kube=${parameters.kube}\", \"${parameters.gpu}\"]\n" + raw[end:]
+	raw = strings.Replace(raw, "environment:\n", "environment:\n  STAGE: ${parameters.dryRun}/${parameters.gpu}\n", 1)
+	raw += "parameters:\n  dryRun: {default: 'false'}\n  kube: {}\n  gpu: {default: ''}\n"
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local",
+		[]ParameterValue{{Name: "kube", Value: "${inputs.executable.path},${parameters.gpu}"}, {Name: "dryRun", Value: "true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := boundFixture(t, prepared)
+	fake := &fakeExecutor{t: t}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fake.commands[0].Command, []string{"fetch", "--kube=${inputs.executable.path},${parameters.gpu}"}) ||
+		!reflect.DeepEqual(fake.commands[1].Command, []string{"check", "-ginkgo.dry-run=true",
+			"-e2e.versions=cli=v1.2.3,kube=${inputs.executable.path},${parameters.gpu}", ""}) {
+		t.Fatalf("parameters not substituted once as plain text: %q %q", fake.commands[0].Command, fake.commands[1].Command)
+	}
+	if stage, _ := environmentValue(fake.commands[1].Environment, "STAGE"); stage != "true/" {
+		t.Fatal(stage)
 	}
 }
 
@@ -670,7 +702,7 @@ func uninterpretedFixture(t *testing.T) *BoundValidation {
 	}
 	root := t.TempDir()
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, declaration, nil, 1))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,7 +821,7 @@ func junitFixtureBound(t *testing.T) *BoundValidation {
 	}
 	root := t.TempDir()
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(goTestJSONResults), []byte(junitXMLResults("site.junit.xml")), 1))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1430,7 +1462,7 @@ func TestExecuteWithTheLongestTimeout(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte("timeout: 30m\n"), []byte("timeout: 2562047h47m16.854775807s\n"), 1))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
