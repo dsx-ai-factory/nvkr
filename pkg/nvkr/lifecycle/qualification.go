@@ -30,18 +30,15 @@ const ArtifactCheckGateVersion = "nvkr.dev/artifact-checks/v1"
 // are report vocabulary, not receipts or independent inspection authority.
 const (
 	DiskEvidenceDescriptionBuildProvenance = "producer-only; content inspection not performed"
-	DiskEvidenceDescriptionPackages        = "installed packages inventoried; file integrity and material reconciliation not checked"
-	DiskEvidenceDescriptionStrict          = "content and material reconciliation performed"
+	DiskEvidenceDescriptionGuestInventory  = "guest-reported package inventory before shutdown; final disk bound by digest"
 )
 
 func qualificationDiskEvidence(mode string) (string, error) {
 	switch mode {
 	case sbom.DiskBuildProvenance:
 		return DiskEvidenceDescriptionBuildProvenance, nil
-	case sbom.DiskInstalledPackages:
-		return DiskEvidenceDescriptionPackages, nil
-	case "":
-		return DiskEvidenceDescriptionStrict, nil
+	case sbom.DiskGuestInventory:
+		return DiskEvidenceDescriptionGuestInventory, nil
 	default:
 		return "", e.New(e.CodeVerifyFailed, "unknown qualification disk evidence mode")
 	}

@@ -330,7 +330,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 		fmt.Fprintf(&body, "    needs: [%s]\n", strings.Join(needs, ", "))
 		fmt.Fprintf(&body, "    if: %s\n", stage.condition(plan, preflightJobs...))
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			fmt.Fprintf(&body, "    environment: %s\n", yamlSingle(githubARCEnvironmentFor(plan)))
 		}
 		if githubProtectedPublication(plan, node) {
@@ -378,7 +378,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if err := writeGitHubPlatformCheck(&body, plan, node.RunsOn); err != nil {
 			return nil, err
 		}
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			check := githubKVMAccessCheck()
 			fmt.Fprintf(&body, "      - name: %s\n        timeout-minutes: %d\n        run: |-\n", check.Name, check.TimeoutMinutes)
 			for _, line := range strings.Split(check.Run, "\n") {
@@ -412,19 +412,16 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "prepare-images", "stage", stage.ID))
 		}
 		if stage.DiskOutput != "" {
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				writeStagedDiskPreflight(&body)
+			}
 			fmt.Fprintf(&body, "      - name: %s\n        id: run-disk\n", yamlSingle(stage.Name))
 			if minutes := githubDiskStepTimeoutMinutes(stage); minutes != 0 {
 				fmt.Fprintf(&body, "        timeout-minutes: %d\n", minutes)
 			}
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput))
-			writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
-			if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-				// Diagnostics are short-lived descriptions, never planned evidence
-				// carriers. Preserve them even when the live inspection fails.
-				diagnostic := githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)
-				fmt.Fprintf(&body, "      - name: %s\n        uses: %s\n        if: %s\n        continue-on-error: %t\n        timeout-minutes: %d\n        with:\n          name: %s\n          path: %s\n          include-hidden-files: %s\n          if-no-files-found: %s\n          retention-days: %s\n",
-					diagnostic.Name, diagnostic.Uses, diagnostic.If, diagnostic.ContinueOnError, diagnostic.TimeoutMinutes,
-					yamlSingle(diagnostic.With["name"]), yamlSingle(diagnostic.With["path"]), diagnostic.With["include-hidden-files"], diagnostic.With["if-no-files-found"], diagnostic.With["retention-days"])
+			if !plan.debianPublicationTarget(stage.DiskOutput) {
+				writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
 			}
 			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
 				fmt.Fprintln(&body, "      - name: Stage disk at destination by digest\n        id: stage-disk\n        timeout-minutes: 35\n        env:")

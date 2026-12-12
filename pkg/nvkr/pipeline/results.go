@@ -32,6 +32,9 @@ func ObserveResult(ctx context.Context, node ir.Node, payloadPath, resultPath st
 	if err != nil {
 		return ArtifactResult{}, err
 	}
+	if err := ValidateRuntimeImageObservation(node, result); err != nil {
+		return ArtifactResult{}, err
+	}
 	if result.Component != node.Component || result.OutputType != node.OutputType ||
 		!canonical.IsDigest(result.SHA256) || result.Size < 0 {
 		return ArtifactResult{}, e.New(e.CodeVerifyFailed, "producer result %q has no exact component, output type or byte identity", node.ID)
@@ -107,6 +110,9 @@ func AuthenticateResultForConsumption(ctx context.Context, node ir.Node, payload
 }
 
 func authenticateConsumedResultMetadata(node ir.Node, result ArtifactResult) (ArtifactResult, error) {
+	if err := ValidateRuntimeImageObservation(node, result); err != nil {
+		return ArtifactResult{}, err
+	}
 	switch node.Kind {
 	case ir.KindBuild:
 		if !canonical.IsDigest(result.InputDigest) {
