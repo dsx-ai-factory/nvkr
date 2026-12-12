@@ -58,7 +58,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "operator-tools",
+  "name": "operator-tools/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

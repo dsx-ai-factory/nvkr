@@ -352,7 +352,20 @@ func matchNativeSmokeOrigins(source, current qualificationorigin.Description, po
 }
 
 func runNativeSmokeMember(ctx context.Context, checks *ArtifactCheckReceipt, owner nativeSmokeRuntime, member ToolSmokeMember) (nativeSmokeObservation, error) {
-	return runHeldSmokeMember(ctx, checks.lifetime.verified.publication, owner, member)
+	return runHeldSmokeMember(ctx, artifactCheckSmokeWriter{checks: checks, platform: member.Platform, maxBytes: member.Size}, owner, member)
+}
+
+// Use the receipt's platform-aware selection and lifetime checks before sealing
+// bytes for execution. The outer smoke operation retains the receipt throughout.
+type artifactCheckSmokeWriter struct {
+	checks   *ArtifactCheckReceipt
+	platform string
+	maxBytes int64
+}
+
+func (writer artifactCheckSmokeWriter) WriteExecutableMember(ctx context.Context, output, member string, destination io.Writer) (int64, error) {
+	description, err := writer.checks.WriteExecutableMember(ctx, output, member, writer.platform, writer.maxBytes, destination)
+	return description.Size, err
 }
 
 type smokeMemberWriter interface {

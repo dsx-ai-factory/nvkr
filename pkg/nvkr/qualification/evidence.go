@@ -230,6 +230,9 @@ func validateOutputSubjects(output lifecycle.ArtifactCheckOutput) error {
 	if err := delivery.ValidatePublicationReference(output.Reference); err != nil {
 		return err
 	}
+	if output.ExecutableIndex != nil {
+		return output.ValidateExecutableIndex()
+	}
 	if output.Derived != nil {
 		if output.ImageIndex != nil || len(output.BuildSubjects) != 0 || output.Platform != "" {
 			return e.New(e.CodeVerifyFailed, "derived inventory cannot claim native producer subjects or an aggregate image")

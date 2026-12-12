@@ -256,7 +256,7 @@ The native MVP uses one fixed same-repository reusable GitHub Actions smoke work
 qualifier's exact commit. The existing `run generate --qualification-policy` operation emits this worker
 and the qualifier alongside the producer workflow; the worker is generated infrastructure, not a separately
 authored operator workflow. The independent policy selects native Linux AMD64/ARM64 image pins and fixed
-nvkectl, Helm, kubectl, Kind, clusterctl or ORAS version profiles by exact component name. Every delivered executable member must be exercised;
+nvkectl, Helm, kubectl, Kind, clusterctl or ORAS version profiles by exact component name. Every selected tool must be exercised;
 expected versions and source stamps come from A's frozen Plan. Kind uses its quiet version response;
 clusterctl and ORAS additionally require the exact source commit, clean tree and native platform in
 their responses. A profile cannot substitute usage text or unsuccessful execution for a version check.
@@ -276,6 +276,15 @@ A pure lifecycle admission operation joins the frozen Plan and smoke policy befo
 reads. It rejects missing or extra tool profiles, non-tool membership and native execution images, and
 validates expected versions/source stamps. Generated workers cover exactly the selected executable
 platforms; the final AMD64 signer additionally requires its independently pinned cosign executable.
+
+For ADR-28 executable indexes, artifact checks authenticate the index and every child manifest against the
+original output predicate, including each child's SBOMs and acquired payload pins. The receipt retains all
+native payloads. A smoke worker names its platform explicitly and reads that child's selected tools through
+the retained receipt. Its report binds the child manifest, native Build Digest and exact member bytes.
+Aggregation requires every selected tool on every required platform; companions remain authenticated payload
+members and cannot satisfy tool coverage. Qualification evidence preserves the complete index binding.
+This path is contract-tested; hosted acceptance is unexercised. Local rehearsal and Tekton index execution
+remain capability-gated.
 
 The hosted worker and final qualifier each own a fifty-nine-minute operation deadline inside their
 sixty-minute Actions step and ninety-minute job. The complete-operation budget covers source admission,

@@ -602,6 +602,7 @@ func cloneBaselineArtifacts(input []lifecycle.Artifact) []lifecycle.Artifact {
 	for i := range out {
 		out[i].Components = slices.Clone(out[i].Components)
 		out[i].ImageIndex = out[i].ImageIndex.Clone()
+		out[i].ExecutableIndex = out[i].ExecutableIndex.Clone()
 		out[i].Derived = out[i].Derived.Clone()
 		if out[i].Disk != nil {
 			d := *out[i].Disk

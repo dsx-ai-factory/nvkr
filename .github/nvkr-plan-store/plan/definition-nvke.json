@@ -833,18 +833,10 @@
       ],
       "format": "executable",
       "name": "nvkectl",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nvkectl-module-tags"
-      ],
-      "format": "executable",
-      "name": "nvkectl-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -856,19 +848,10 @@
       ],
       "format": "executable",
       "name": "operator-tools",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/tools"
-      },
-      "components": [
-        "helm-operator",
-        "kubectl-operator"
-      ],
-      "format": "executable",
-      "name": "operator-tools-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {

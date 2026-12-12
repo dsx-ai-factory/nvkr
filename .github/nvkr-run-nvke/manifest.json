@@ -771,19 +771,19 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/steps/nvke-release/nvkectl-linux-arm64/linux-arm64.json"
-    },
-    {
-      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/nvkectl/linux-amd64.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/steps/nvke-release/operator-tools-linux-arm64/linux-arm64.json"
+      "path": ".github/nvkr-plan-store/steps/nvke-release/nvkectl/linux-arm64.json"
     },
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/operator-tools/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/operator-tools/linux-arm64.json"
     },
     {
       "mode": 420,

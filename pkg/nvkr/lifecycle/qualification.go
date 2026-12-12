@@ -71,18 +71,19 @@ type ArtifactCheckResult struct {
 }
 
 type ArtifactCheckOutput struct {
-	Derived       *derivedoutput.Binding      `json:"derived,omitempty"`
-	Name          string                      `json:"name"`
-	Kind          string                      `json:"kind"`
-	Reference     string                      `json:"reference"`
-	Subject       string                      `json:"subject"`
-	BuildDigest   string                      `json:"buildDigest"`
-	Platform      string                      `json:"platform,omitempty"`
-	ImageIndex    *delivery.ImageIndexBinding `json:"imageIndex,omitempty"`
-	BuildSubjects []delivery.BuildSubject     `json:"buildSubjects"`
-	Checks        []ArtifactCheckResult       `json:"checks"`
-	Overall       string                      `json:"overall"`
-	DiskEvidence  string                      `json:"diskEvidence,omitempty"`
+	Derived         *derivedoutput.Binding           `json:"derived,omitempty"`
+	Name            string                           `json:"name"`
+	Kind            string                           `json:"kind"`
+	Reference       string                           `json:"reference"`
+	Subject         string                           `json:"subject"`
+	BuildDigest     string                           `json:"buildDigest"`
+	Platform        string                           `json:"platform,omitempty"`
+	ImageIndex      *delivery.ImageIndexBinding      `json:"imageIndex,omitempty"`
+	ExecutableIndex *delivery.ExecutableIndexBinding `json:"executableIndex,omitempty"`
+	BuildSubjects   []delivery.BuildSubject          `json:"buildSubjects"`
+	Checks          []ArtifactCheckResult            `json:"checks"`
+	Overall         string                           `json:"overall"`
+	DiskEvidence    string                           `json:"diskEvidence,omitempty"`
 }
 
 type ArtifactCheckDescription struct {
@@ -384,6 +385,13 @@ func (consumer *Consumer) checkQualification(ctx context.Context, request Qualif
 		outputRunErr := errors.Join(rootErr, outputRunOriginErr)
 		checks = append(checks, qualificationCheck("run-and-inputs", outputRunErr), qualificationCheck("signed-evidence", outputEvidenceErr))
 		signatureErr := verifyQualificationSubject(ctx, verifier, output.Reference, predicates[output.Reference], policy, origin)
+		if output.ExecutableIndex != nil {
+			children, err := delivery.ExecutableIndexChildReferences(output.Reference, output.ExecutableIndex)
+			signatureErr = errors.Join(signatureErr, err)
+			for _, child := range children {
+				signatureErr = errors.Join(signatureErr, verifyQualificationSubject(ctx, verifier, child, predicates[output.Reference], policy, origin))
+			}
+		}
 		checks = append(checks, qualificationCheck("build-signature-and-provenance", signatureErr))
 		pinErr := checkAcquiredQualificationSubjects(&plan, output)
 		checks = append(checks, qualificationCheck("payload-pins", pinErr))
@@ -401,7 +409,7 @@ func (consumer *Consumer) checkQualification(ctx context.Context, request Qualif
 		verdict := ArtifactCheckOutput{Name: output.Name, Kind: output.Kind, Reference: output.Reference,
 			Derived: output.Derived.Clone(),
 			Subject: output.Digest, BuildDigest: output.BuildDigest, BuildSubjects: output.BuildSubjects,
-			Checks: checks, Overall: "pass", ImageIndex: output.ImageIndex.Clone()}
+			Checks: checks, Overall: "pass", ImageIndex: output.ImageIndex.Clone(), ExecutableIndex: output.ExecutableIndex.Clone()}
 		if output.OS != "" && output.Arch != "" {
 			verdict.Platform = output.OS + "/" + output.Arch
 		}
@@ -541,12 +549,21 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 		subjects[subject.Component] = subject.Digest
 	}
 	found := false
+	matched := make(map[string]int)
 	for _, build := range plan.Builds {
 		belongs := build.Name == output.Name
 		if output.ImageIndex != nil {
 			for _, child := range output.ImageIndex.Children {
 				if build.Name == output.Name+"/"+child.Platform && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
 					belongs = true
+				}
+			}
+		}
+		if output.ExecutableIndex != nil {
+			for _, child := range output.ExecutableIndex.Builds {
+				if build.Name == output.Name+"/"+child.Platform && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
+					belongs = true
+					matched[child.Platform]++
 				}
 			}
 		}
@@ -559,6 +576,18 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 				continue
 			}
 			observed := subjects[node.Component]
+			if output.ExecutableIndex != nil {
+				for _, child := range output.ExecutableIndex.Builds {
+					if child.Platform != build.Platform {
+						continue
+					}
+					for _, subject := range child.BuildSubjects {
+						if subject.Component == node.Component {
+							observed = subject.Digest
+						}
+					}
+				}
+			}
 			if output.ImageIndex != nil {
 				for _, child := range output.ImageIndex.Children {
 					if child.Platform == build.Platform && child.Component == node.Component {
@@ -574,6 +603,13 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 	if !found {
 		return e.New(e.CodeReleaseIncomplete, "output %q has no producing build", output.Name)
 	}
+	if output.ExecutableIndex != nil {
+		for _, child := range output.ExecutableIndex.Builds {
+			if matched[child.Platform] != 1 {
+				return e.New(e.CodeVerifyFailed, "output %q child %s requires exactly one matching planned build", output.Name, child.Platform)
+			}
+		}
+	}
 	return nil
 }
 
@@ -586,13 +622,22 @@ func checkQualificationEmbedded(ctx context.Context, plan *factory.Plan, outputN
 	}
 	if len(selected) == 0 {
 		for _, output := range plan.LifecycleOutputs {
-			if output.Name != outputName || output.ImageIndex == nil {
+			if output.Name != outputName {
 				continue
 			}
 			for _, build := range plan.Builds {
-				for _, child := range output.ImageIndex.Children {
-					if child.BuildTarget == build.Name && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
-						selected = append(selected, build)
+				if output.ImageIndex != nil {
+					for _, child := range output.ImageIndex.Children {
+						if child.BuildTarget == build.Name && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
+							selected = append(selected, build)
+						}
+					}
+				}
+				if output.ExecutableIndex != nil {
+					for _, child := range output.ExecutableIndex.Children {
+						if child.BuildTarget == build.Name && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
+							selected = append(selected, build)
+						}
 					}
 				}
 			}

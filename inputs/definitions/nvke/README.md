@@ -1,9 +1,9 @@
 # NVKE composite release inputs
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
-It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 63 payload
-outputs and the composite-owned `aicr-inventory` as the 64th required output.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 63 outputs.
+It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 61 payload
+outputs and the composite-owned `aicr-inventory` as the 62nd required output.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 61 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nvke-controller`, `postgresql`,
@@ -30,7 +30,7 @@ does not make their derived inventories into component outputs.
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 27 | Controller, CLI/operator tools, profiles, NICo charts/images and infrastructure images |
+| [Core](core.yaml) | 25 | Controller, CLI/operator tools, profiles, NICo charts/images and infrastructure images |
 | [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
@@ -131,9 +131,9 @@ selects their outputs.
 
 | Output group | Owning inputs | Selection |
 |---|---|---|
-| CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.24.1 source pin |
+| CLI | `../../catalogs/nvke` | `nvkectl` executable index with Linux AMD64 and ARM64 children, from the shared NVKE v0.24.1 source pin |
 | Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.24.1` installs; no output selects it |
-| Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
+| Operator tools | `../../catalogs/tools` | `operator-tools` executable index with Linux AMD64 and ARM64 children, each containing Helm and kubectl at the same pinned versions |
 | Node images | `../../catalogs/node-images` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
 | Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
 | CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.3.0 source commit |
@@ -144,6 +144,10 @@ selects their outputs.
 | Provisioned infrastructure provider | `../../catalogs/nvke` | Existing source-built `cluster-api-provider-provisioned`, independently delivered for both architectures; not CAPNICo or CAPI core |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
 | Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
+
+The core executable indexes replace the former architecture-suffixed outputs without changing native
+producer selections or Build Digests. Pulling either output writes both `linux-amd64/` and `linux-arm64/`
+directories. The legacy combined Definition retains its native outputs as comparison fixtures.
 
 ### Runtime image output migration
 

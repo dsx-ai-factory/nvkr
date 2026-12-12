@@ -4,6 +4,7 @@
 package lifecycle
 
 import (
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -69,45 +70,109 @@ func deriveToolSmokeMembers(planned []plannedSmokeOutput, checkedOutputs []Artif
 		if output.kind != OutputExecutable {
 			continue
 		}
-		if checked.Platform != output.platform {
-			return nil, e.New(e.CodeVerifyFailed, "executable output has inconsistent native build platform")
+		if len(output.children) == 0 {
+			if checked.ExecutableIndex != nil {
+				return nil, e.New(e.CodeVerifyFailed, "native smoke output claims an index")
+			}
+			bundle, err := bundles.ExecutableBundle(output.name)
+			if err != nil {
+				return nil, err
+			}
+			native, err := deriveNativeToolSmokeMembers(output, checked, bundle)
+			if err != nil {
+				return nil, err
+			}
+			members = append(members, native...)
+			continue
 		}
-		bundle, err := bundles.ExecutableBundle(output.name)
+		if checked.ExecutableIndex == nil {
+			return nil, e.New(e.CodeVerifyFailed, "index smoke output lacks native bindings")
+		}
+		natives, err := nativeExecutableChecks(checked)
 		if err != nil {
 			return nil, err
 		}
-		if err := bundle.Validate(); err != nil {
-			return nil, err
+		if len(natives) != len(output.children) {
+			return nil, e.New(e.CodeReleaseIncomplete, "smoke native child set differs from frozen Plan")
 		}
-		if bundle.OS+"/"+bundle.Arch != output.platform || len(bundle.Entries) != len(output.members) {
-			return nil, e.New(e.CodeReleaseIncomplete, "executable bundle differs from exact selected members or platform")
+		platformBundles, ok := bundles.(executablePlatformBundles)
+		if !ok {
+			return nil, e.New(e.CodeEngineCapability, "smoke requires retained native executable children")
 		}
-		for _, entry := range bundle.Entries {
-			member, exists := output.members[entry.Name]
-			if !exists || entry.Size <= 0 || entry.Size > pipeline.MaxToolSmokeExecutableBytes {
-				return nil, e.New(e.CodeEngineCapability, "output %q has an unselected, non-executable or unsupported-size member", output.name)
+		for i, child := range output.children {
+			checkedChild := natives[i]
+			if child.platform != checkedChild.Platform || child.buildDigest != checkedChild.BuildDigest {
+				return nil, e.New(e.CodeVerifyFailed, "smoke native build differs from frozen Plan")
 			}
-			if !canonical.IsDigest(checked.Subject) {
-				return nil, e.New(e.CodeVerifyFailed, "smoke output has no exact subject")
+			bundle, err := platformBundles.ExecutablePlatformBundle(output.name, child.platform)
+			if err != nil {
+				return nil, err
 			}
-			if member.nonToolReason != "" {
-				if member.nonToolReason != "runtime-assets-archive" || entry.Mode&0o111 != 0 {
-					return nil, e.New(e.CodeGateUnmet, "non-tool archive member is executable or has an unsupported role")
+			if !reflect.DeepEqual(bundle, checked.ExecutableIndex.Description.Children[i].Record) {
+				return nil, e.New(e.CodeVerifyFailed, "retained native files differ from authenticated index")
+			}
+			// Companions stay authenticated in the complete record but never satisfy
+			// a selected producer's tool or non-tool policy slot.
+			selected := make(map[string]bool, len(checkedChild.BuildSubjects))
+			for _, subject := range checkedChild.BuildSubjects {
+				selected[subject.Component] = true
+			}
+			entries := make([]delivery.BinaryEntry, 0, len(selected))
+			for _, entry := range bundle.Entries {
+				if selected[entry.Name] {
+					entries = append(entries, entry)
 				}
-				continue
 			}
-			if entry.Mode&0o111 == 0 {
-				return nil, e.New(e.CodeEngineCapability, "selected smoke tool is not executable")
+			bundle.Entries = entries
+			native, err := deriveNativeToolSmokeMembers(child, checkedChild, bundle)
+			if err != nil {
+				return nil, err
 			}
-			members = append(members, ToolSmokeMember{Output: output.name, Member: entry.Name, Subject: checked.Subject, BuildDigest: output.buildDigest, Platform: output.platform, PayloadDigest: entry.SHA256, Size: entry.Size, Profile: member.profile, ExpectedVersion: member.version, ExpectedCommit: member.commit})
+			members = append(members, native...)
 		}
 	}
 	sort.Slice(members, func(i, j int) bool {
 		if members[i].Output != members[j].Output {
 			return members[i].Output < members[j].Output
 		}
-		return members[i].Member < members[j].Member
+		if members[i].Member != members[j].Member {
+			return members[i].Member < members[j].Member
+		}
+		return members[i].Platform < members[j].Platform
 	})
+	return members, nil
+}
+
+func deriveNativeToolSmokeMembers(output plannedSmokeOutput, checked ArtifactCheckOutput, bundle delivery.BinaryBundle) ([]ToolSmokeMember, error) {
+	if checked.Platform != output.platform {
+		return nil, e.New(e.CodeVerifyFailed, "executable output has inconsistent native build platform")
+	}
+	members := []ToolSmokeMember{}
+	if err := bundle.Validate(); err != nil {
+		return nil, err
+	}
+	if bundle.OS+"/"+bundle.Arch != output.platform || len(bundle.Entries) != len(output.members) {
+		return nil, e.New(e.CodeReleaseIncomplete, "executable bundle differs from exact selected members or platform")
+	}
+	for _, entry := range bundle.Entries {
+		member, exists := output.members[entry.Name]
+		if !exists || entry.Size <= 0 || entry.Size > pipeline.MaxToolSmokeExecutableBytes {
+			return nil, e.New(e.CodeEngineCapability, "output %q has an unselected, non-executable or unsupported-size member", output.name)
+		}
+		if !canonical.IsDigest(checked.Subject) {
+			return nil, e.New(e.CodeVerifyFailed, "smoke output has no exact subject")
+		}
+		if member.nonToolReason != "" {
+			if member.nonToolReason != "runtime-assets-archive" || entry.Mode&0o111 != 0 {
+				return nil, e.New(e.CodeGateUnmet, "non-tool archive member is executable or has an unsupported role")
+			}
+			continue
+		}
+		if entry.Mode&0o111 == 0 {
+			return nil, e.New(e.CodeEngineCapability, "selected smoke tool is not executable")
+		}
+		members = append(members, ToolSmokeMember{Output: output.name, Member: entry.Name, Subject: checked.Subject, BuildDigest: output.buildDigest, Platform: output.platform, PayloadDigest: entry.SHA256, Size: entry.Size, Profile: member.profile, ExpectedVersion: member.version, ExpectedCommit: member.commit})
+	}
 	return members, nil
 }
 

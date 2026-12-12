@@ -165,6 +165,21 @@ func collectPublicationObjects(ctx context.Context, plan *Plan, output Artifact,
 			object.ArtifactType = image.MediaType
 			object.OS, object.Arch = image.OS, image.Arch
 		case PackageBinaryBundle:
+			if planNode(plan, input.Producer).ExecutableIndex != nil {
+				var expected LifecycleOutputPlan
+				for _, candidate := range plan.LifecycleOutputs {
+					if candidate.Name == input.Name {
+						expected = candidate
+					}
+				}
+				observation, err := observeExecutableIndex(ctx, plan, expected, input, artifacts)
+				if err != nil {
+					return nil, nil, err
+				}
+				object.Kind, object.ArtifactType = "executable-index", delivery.MediaOCIIndex
+				object.Layout, object.SemanticDigest, object.BlobDigest = true, observation.Digest, observation.Digest
+				break
+			}
 			_, inspected, err := delivery.InspectBinaryBundle(ctx, input.Path)
 			if err != nil {
 				return nil, nil, err
@@ -283,7 +298,7 @@ func bindPublicationOutputObjects(ctx context.Context, plan *Plan, node Node, ar
 			continue
 		}
 		var subjects []delivery.BuildSubject
-		if output.ImageIndex == nil {
+		if output.ImageIndex == nil && output.ExecutableIndex == nil {
 			var err error
 			subjects, err = publicationBuildSubjects(ctx, output, node.Inputs, artifacts)
 			if err != nil {
@@ -291,8 +306,9 @@ func bindPublicationOutputObjects(ctx context.Context, plan *Plan, node Node, ar
 			}
 		}
 		objects[i].Output = &delivery.OutputBinding{Repository: output.Name, Format: output.Kind,
-			Derived:     output.Derived.Clone(),
-			BuildDigest: output.BuildDigest, Components: output.Components, BuildSubjects: subjects, Disk: output.Disk, ImageIndex: output.ImageIndex.Clone()}
+			ExecutableIndex: output.ExecutableIndex.Clone(),
+			Derived:         output.Derived.Clone(),
+			BuildDigest:     output.BuildDigest, Components: output.Components, BuildSubjects: subjects, Disk: output.Disk, ImageIndex: output.ImageIndex.Clone()}
 		inventoryEvidence, err := observeInventoryEvidence(ctx, plan, output.Name, artifacts)
 		if err != nil {
 			return err

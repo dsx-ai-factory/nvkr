@@ -276,22 +276,22 @@
     {
       "catalogDigest": "sha256:b5d99f9a0f8ba516a8cce3e07a5893197d034b8265dd6f314fb3abf2656ab11a",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-amd64.json",
-      "name": "nvkectl"
+      "name": "nvkectl/linux/amd64"
     },
     {
       "catalogDigest": "sha256:b5d99f9a0f8ba516a8cce3e07a5893197d034b8265dd6f314fb3abf2656ab11a",
-      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl-linux-arm64/linux-arm64.json",
-      "name": "nvkectl-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-arm64.json",
+      "name": "nvkectl/linux/arm64"
     },
     {
       "catalogDigest": "sha256:6110ef5722272aa3c807ef59cc2fd990424d0939da620c1b57845efafe2c9017",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-amd64.json",
-      "name": "operator-tools"
+      "name": "operator-tools/linux/amd64"
     },
     {
       "catalogDigest": "sha256:6110ef5722272aa3c807ef59cc2fd990424d0939da620c1b57845efafe2c9017",
-      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools-linux-arm64/linux-arm64.json",
-      "name": "operator-tools-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-arm64.json",
+      "name": "operator-tools/linux/arm64"
     },
     {
       "catalogDigest": "sha256:b5d99f9a0f8ba516a8cce3e07a5893197d034b8265dd6f314fb3abf2656ab11a",
@@ -538,7 +538,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release-nvkr-run-nvke-nightly.json"
   },
-  "definitionDigest": "sha256:933369944698246e97f0f2c352ff70f53aa113651c788eba6e036c2923b12f56",
+  "definitionDigest": "sha256:5bdf82929bb4266dd2c0d97663e4d9f9ea45a81755a316e2108343a4fba0da45",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-nightly-github-nvkr-run-nvke-nightly.json"

@@ -25,6 +25,7 @@ func ValidateQualificationSmokePlan(plan *factory.Plan, policy QualificationPoli
 type plannedSmokeOutput struct {
 	name, kind, buildDigest, platform string
 	members                           map[string]plannedSmokeMember
+	children                          []plannedSmokeOutput
 }
 type plannedSmokeMember struct {
 	profile, version, commit string
@@ -61,6 +62,7 @@ func toolSmokePlanScope(plan *factory.Plan, smoke QualificationSmokePolicy) ([]p
 	for _, rule := range smoke.NonToolMembers {
 		memberExemptions[rule.Key()] = rule
 	}
+	usedMemberExemptions := map[string]bool{}
 	seenOutputs := map[string]bool{}
 	usedTools := map[string]bool{}
 	platforms := map[string]bool{}
@@ -88,66 +90,81 @@ func toolSmokePlanScope(plan *factory.Plan, smoke QualificationSmokePolicy) ([]p
 			}
 			delete(exemptions, output.Name)
 		case OutputExecutable:
-			build, err := smokeOutputBuild(plan, output.Name)
-			if err != nil {
-				return nil, err
-			}
-			if build.BuildDigest != output.BuildDigest || !qualificationNativePlatform(build.Platform) {
-				return nil, e.New(e.CodeVerifyFailed, "executable output has inconsistent native build platform")
-			}
-			if len(output.Components) == 0 || len(output.Components) > 1024 {
-				return nil, e.New(e.CodeReleaseIncomplete, "executable smoke requires nonempty bounded component membership")
-			}
-			scope.platform = build.Platform
-			scope.members = make(map[string]plannedSmokeMember, len(output.Components))
-			toolCount := 0
-			for _, component := range output.Components {
-				if _, exists := scope.members[component]; exists || !qualificationSmokeName.MatchString(component) {
-					return nil, e.New(e.CodeReleaseIncomplete, "executable smoke component names must be exact and unique")
+			targets := []factory.ExecutableIndexChildPlan{{BuildTarget: output.Name, BuildDigest: output.BuildDigest, Components: output.Components}}
+			if output.ExecutableIndex != nil {
+				if err := output.ExecutableIndex.ValidateFor(output.Name, output.BuildDigest, output.Components); err != nil {
+					return nil, err
 				}
-				key := output.Name + "\x00" + component
-				if rule, exists := memberExemptions[key]; exists {
-					node, err := smokeProducerNode(build, component)
+				targets = output.ExecutableIndex.Children
+			}
+			for _, target := range targets {
+				build, err := smokeOutputBuild(plan, target.BuildTarget)
+				if err != nil {
+					return nil, err
+				}
+				if build.BuildDigest != target.BuildDigest || !qualificationNativePlatform(build.Platform) || (target.Platform != "" && build.Platform != target.Platform) {
+					return nil, e.New(e.CodeVerifyFailed, "executable output has inconsistent native build platform")
+				}
+				native := plannedSmokeOutput{name: output.Name, kind: output.Kind, buildDigest: build.BuildDigest}
+				if len(output.Components) == 0 || len(output.Components) > 1024 {
+					return nil, e.New(e.CodeReleaseIncomplete, "executable smoke requires nonempty bounded component membership")
+				}
+				native.platform = build.Platform
+				native.members = make(map[string]plannedSmokeMember, len(output.Components))
+				toolCount := 0
+				for _, component := range output.Components {
+					if _, exists := native.members[component]; exists || !qualificationSmokeName.MatchString(component) {
+						return nil, e.New(e.CodeReleaseIncomplete, "executable smoke component names must be exact and unique")
+					}
+					key := output.Name + "\x00" + component
+					if rule, exists := memberExemptions[key]; exists {
+						node, err := smokeProducerNode(build, component)
+						if err != nil {
+							return nil, err
+						}
+						if node.Kind != ir.KindBuild || node.OutputType != "tarball" {
+							return nil, e.New(e.CodeGateUnmet, "non-tool member requires a source-built tarball producer")
+						}
+						native.members[component] = plannedSmokeMember{nonToolReason: rule.Reason}
+						usedMemberExemptions[key] = true
+						continue
+					}
+					profile, exists := smoke.Tools[component]
+					if !exists {
+						return nil, e.New(e.CodeGateUnmet, "member %q has no fixed smoke profile", component)
+					}
+					node, err := smokeComponentNode(build, component)
 					if err != nil {
 						return nil, err
 					}
-					if node.Kind != ir.KindBuild || node.OutputType != "tarball" {
-						return nil, e.New(e.CodeGateUnmet, "non-tool member requires a source-built tarball producer")
+					version, commit, err := expectedSmokeVersion(node, profile)
+					if err != nil {
+						return nil, err
 					}
-					scope.members[component] = plannedSmokeMember{nonToolReason: rule.Reason}
-					delete(memberExemptions, key)
-					continue
+					memberCount++
+					if memberCount > 4096 {
+						return nil, e.New(e.CodeEngineCapability, "complete tool smoke member set exceeds supported bound")
+					}
+					native.members[component] = plannedSmokeMember{profile: profile, version: version, commit: commit}
+					usedTools[component] = true
+					toolCount++
 				}
-				profile, exists := smoke.Tools[component]
-				if !exists {
-					return nil, e.New(e.CodeGateUnmet, "member %q has no fixed smoke profile", component)
+				if toolCount == 0 {
+					return nil, e.New(e.CodeGateUnmet, "executable smoke output requires at least one delivered tool")
 				}
-				node, err := smokeComponentNode(build, component)
-				if err != nil {
-					return nil, err
+				platforms[build.Platform] = true
+				if output.ExecutableIndex == nil {
+					scope = native
+				} else {
+					scope.children = append(scope.children, native)
 				}
-				version, commit, err := expectedSmokeVersion(node, profile)
-				if err != nil {
-					return nil, err
-				}
-				memberCount++
-				if memberCount > 4096 {
-					return nil, e.New(e.CodeEngineCapability, "complete tool smoke member set exceeds supported bound")
-				}
-				scope.members[component] = plannedSmokeMember{profile: profile, version: version, commit: commit}
-				usedTools[component] = true
-				toolCount++
 			}
-			if toolCount == 0 {
-				return nil, e.New(e.CodeGateUnmet, "executable smoke output requires at least one delivered tool")
-			}
-			platforms[build.Platform] = true
 		default:
 			return nil, e.New(e.CodeEngineCapability, "output kind %q has no smoke applicability rule", output.Kind)
 		}
 		planned = append(planned, scope)
 	}
-	if len(exemptions) != 0 || len(memberExemptions) != 0 || len(usedTools) != len(smoke.Tools) || len(platforms) != len(smoke.Images) {
+	if len(exemptions) != 0 || len(usedMemberExemptions) != len(memberExemptions) || len(usedTools) != len(smoke.Tools) || len(platforms) != len(smoke.Images) {
 		return nil, e.New(e.CodeReleaseIncomplete, "smoke policy has missing or extra tool, image or output scope")
 	}
 	for platform := range platforms {

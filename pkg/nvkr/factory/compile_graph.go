@@ -236,6 +236,14 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				inputs = append(inputs, child.ResultArtifactID, child.SBOMArtifactID)
 			}
 		}
+		if spec.ExecutableIndex != nil {
+			for _, child := range spec.ExecutableIndex.Children {
+				inputs = append(inputs, "sbom/"+child.BuildTarget)
+				for _, component := range child.Components {
+					inputs = append(inputs, "result/"+child.BuildTarget+"/"+component)
+				}
+			}
+		}
 		if spec.Kind == PackageOCI || spec.Derived != nil {
 			inputs = append(inputs, packageProducerResults(inputs, nodes, artifacts)...)
 		}
@@ -250,10 +258,11 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		nodeID := "package/" + spec.Name
 		artifactID := "package/" + spec.Name
 		nodes[nodeID] = Node{ID: nodeID, Kind: NodePackage, PackageKind: spec.Kind,
-			Derived:      spec.Derived.Clone(),
-			HelmImage:    spec.HelmImage,
-			ImageIndex:   spec.ImageIndex.Clone(),
-			Distribution: spec.Distribution, PackageComponent: spec.Component,
+			Derived:         spec.Derived.Clone(),
+			HelmImage:       spec.HelmImage,
+			ImageIndex:      spec.ImageIndex.Clone(),
+			ExecutableIndex: spec.ExecutableIndex.Clone(),
+			Distribution:    spec.Distribution, PackageComponent: spec.Component,
 			Inputs: inputs, Outputs: []string{artifactID}, Network: ir.NetworkNone, RunsOn: nativeUtilityRunner(delivery, platform, runsOn),
 			Container: container, Platform: platform}
 		artifacts[artifactID] = Artifact{ID: artifactID, Name: spec.Name, Kind: spec.Kind,

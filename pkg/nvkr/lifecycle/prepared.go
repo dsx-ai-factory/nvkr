@@ -148,6 +148,7 @@ func cloneArtifact(artifact Artifact) Artifact {
 	clone := artifact
 	clone.Derived = artifact.Derived.Clone()
 	clone.ImageIndex = artifact.ImageIndex.Clone()
+	clone.ExecutableIndex = artifact.ExecutableIndex.Clone()
 	clone.Components = append([]string(nil), artifact.Components...)
 	if artifact.Disk != nil {
 		disk := *artifact.Disk

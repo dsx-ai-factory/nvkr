@@ -19,6 +19,7 @@ type Output struct {
 	Reference string
 	Digest    string
 	Platform  string
+	Platforms []string
 
 	// Version is what a suite takes as the output's version, such as the tag
 	// of the source it was built from. It is empty when the output has none.

@@ -134,15 +134,16 @@ type Run struct {
 }
 
 type requiredOutput struct {
-	Derived          *derivedoutput.Binding  `json:"derived,omitempty"`
-	ImageIndex       *factory.ImageIndexPlan `json:"imageIndex,omitempty"`
-	Name             string                  `json:"name"`
-	Kind             string                  `json:"kind"`
-	ArtifactID       string                  `json:"artifactId"`
-	MemberArtifactID string                  `json:"memberArtifactId"`
-	BuildDigest      string                  `json:"buildDigest"`
-	Components       []string                `json:"components"`
-	ComponentResults []string                `json:"componentResults"`
+	ExecutableIndex  *factory.ExecutableIndexPlan `json:"executableIndex,omitempty"`
+	Derived          *derivedoutput.Binding       `json:"derived,omitempty"`
+	ImageIndex       *factory.ImageIndexPlan      `json:"imageIndex,omitempty"`
+	Name             string                       `json:"name"`
+	Kind             string                       `json:"kind"`
+	ArtifactID       string                       `json:"artifactId"`
+	MemberArtifactID string                       `json:"memberArtifactId"`
+	BuildDigest      string                       `json:"buildDigest"`
+	Components       []string                     `json:"components"`
+	ComponentResults []string                     `json:"componentResults"`
 }
 
 type runFailure struct {

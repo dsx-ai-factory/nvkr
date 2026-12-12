@@ -93,8 +93,9 @@ func prepareRun(definition Definition, environment Environment, plan *factory.Pl
 		}
 
 		slot := requiredOutput{Name: output.Name, Kind: output.Format, ArtifactID: artifactID, MemberArtifactID: memberArtifactID,
-			Derived:     compiledOutput.Derived.Clone(),
-			BuildDigest: compiledOutput.BuildDigest, Components: append([]string(nil), output.Components...), ImageIndex: compiledOutput.ImageIndex.Clone()}
+			ExecutableIndex: compiledOutput.ExecutableIndex.Clone(),
+			Derived:         compiledOutput.Derived.Clone(),
+			BuildDigest:     compiledOutput.BuildDigest, Components: append([]string(nil), output.Components...), ImageIndex: compiledOutput.ImageIndex.Clone()}
 		bindings, err := requiredProducerBindings(slot)
 		if err != nil {
 			return nil, err
@@ -147,7 +148,7 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		if artifact.Kind != slot.Kind || artifact.BuildDigest != slot.BuildDigest || !equalStrings(artifact.Components, slot.Components) {
 			return nil, e.New(e.CodeVerifyFailed, "run artifact %q does not satisfy its frozen kind/build/component slot", artifact.Name)
 		}
-		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex, Derived: slot.Derived}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
+		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex, ExecutableIndex: slot.ExecutableIndex, Derived: slot.Derived}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
 			return nil, err
 		}
 		if artifact.Kind == OutputDiskImage && (artifact.Disk == nil || artifact.Disk.PlanDigest != run.PlanDigest) {
@@ -280,6 +281,7 @@ func cloneRequired(source []requiredOutput) []requiredOutput {
 		clone[index] = slot
 		clone[index].Derived = slot.Derived.Clone()
 		clone[index].ImageIndex = slot.ImageIndex.Clone()
+		clone[index].ExecutableIndex = slot.ExecutableIndex.Clone()
 		clone[index].Components = append([]string(nil), slot.Components...)
 		clone[index].ComponentResults = append([]string(nil), slot.ComponentResults...)
 	}

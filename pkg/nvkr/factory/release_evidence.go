@@ -86,6 +86,24 @@ func releaseEvidenceObjectsForOutputs(ctx context.Context, plan *Plan, node Node
 		if !ok || !containsString(node.Inputs, artifact.ID) {
 			return nil, e.New(e.CodeProvenanceMissing, "release omits output %q", output.Name)
 		}
+		if output.ExecutableIndex != nil {
+			observation, err := observeExecutableIndex(ctx, plan, output, artifact, artifacts)
+			if err != nil {
+				return nil, err
+			}
+			for i, child := range output.ExecutableIndex.Children {
+				for _, subject := range observation.ExecutableIndex.Builds[i].BuildSubjects {
+					bom := boms[child.BuildTarget+"/"+child.BuildDigest+"/"+subject.Component]
+					if bom == nil {
+						return nil, e.New(e.CodeProvenanceMissing, "release omits executable inventory for %q/%q/%q", output.Name, child.Platform, subject.Component)
+					}
+					if err := add(bom, output.Name, child.Platform, subject.Component, "build-output", "file", subject.Digest, subject.Digest); err != nil {
+						return nil, err
+					}
+				}
+			}
+			continue
+		}
 		if output.ImageIndex != nil {
 			observation, err := observeImageIndex(ctx, plan, output, artifact, artifacts)
 			if err != nil {

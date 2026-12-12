@@ -149,6 +149,7 @@ func PrepareExactInputs(definition Definition, environment Environment, plan *fa
 		frozenOutputs[index].Derived = output.Derived.Clone()
 		frozenOutputs[index].Components = append([]string(nil), output.Components...)
 		frozenOutputs[index].ImageIndex = output.ImageIndex.Clone()
+		frozenOutputs[index].ExecutableIndex = output.ExecutableIndex.Clone()
 	}
 	return &ExactInputExpectation{issued: true, prepared: prepared, outputs: frozenOutputs}, nil
 }
@@ -292,6 +293,9 @@ func (consumer *Consumer) Verify(ctx context.Context, reference string, policy V
 	}()
 	description, err := describeVerifiedPublication(reference, policy, publication)
 	if err != nil {
+		return nil, err
+	}
+	if err := consumer.verifyExecutablePublication(ctx, reference, policy, publication); err != nil {
 		return nil, err
 	}
 	failed = false

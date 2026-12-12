@@ -158,7 +158,7 @@ func inspectPublicationWithDisks(ctx context.Context, root string, fetchOutputs 
 			continue
 		}
 		descriptor := Descriptor{MediaType: publishedManifestMediaType(object), Digest: object.DescriptorDigest, Size: object.Size, ArtifactType: object.ArtifactType}
-		if err := verifyDescriptorForInspection(ctx, root, descriptor, visited, disks); err != nil {
+		if err := verifyOutputDescriptor(ctx, root, object, descriptor, visited, disks); err != nil {
 			return Inspection{}, err
 		}
 		descriptors[descriptor.Digest] = descriptor
@@ -198,6 +198,27 @@ func inspectPublicationWithDisks(ctx context.Context, root string, fetchOutputs 
 		return Inspection{}, e.New(e.CodeVerifyFailed, "publication index semantic digest does not match root config")
 	}
 	return Inspection{Root: publication, RootDigest: rootDigest, RootConfig: rootConfig, sources: sources}, nil
+}
+
+// Executable indexes select their command-free image verifier through the
+// admitted output binding. Generic descriptor walks retain runnable semantics.
+func verifyOutputDescriptor(ctx context.Context, root string, object PublishedObject, descriptor Descriptor, visited map[string]bool, disks map[string]DiskArtifactInspection) error {
+	if object.Output == nil || object.Output.ExecutableIndex == nil {
+		return verifyDescriptorForInspection(ctx, root, descriptor, visited, disks)
+	}
+	if descriptor.MediaType != MediaOCIIndex || descriptor.Digest != object.DescriptorDigest || descriptor.Size != object.Size {
+		return e.New(e.CodeVerifyFailed, "executable index descriptor differs from output")
+	}
+	index, err := openPublishedImageIndex(ctx, root, object)
+	if err != nil {
+		return err
+	}
+	// This handle is local to this invocation and cannot be closed concurrently.
+	visited[descriptor.Digest] = true
+	for digest := range index.closure.blobs {
+		visited[digest] = true
+	}
+	return index.Close()
 }
 
 func verifyPublishedObjectBinding(ctx context.Context, root string, object PublishedObject, descriptor Descriptor, disks map[string]DiskArtifactInspection) error {

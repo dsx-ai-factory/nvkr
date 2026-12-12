@@ -4,11 +4,15 @@
 - **Implementation maturity:** Multi-platform tool declarations, complete `tools` locks, native utility selection
   and release-executable graph projection are implemented under ADR-22. The executable aggregate identity
   and held packaging owner are implemented. Executable `platforms` output admission, lifecycle integration,
-  generation, publication, consumption and qualification remain unimplemented.
+  generation, publication, consumption and hosted qualification are implemented. The maintained NVKE CLI
+  and operator-tool outputs use executable indexes. Local qualification rehearsal and Tekton index execution
+  remain deferred.
 - **Acceptance-test maturity:** Catalog and buildgraph contract tests cover declaration and lock admission,
   all-platform acquisition failure, exact platform selection and native graph equivalence. Identity and
-  delivery tests cover the aggregate vector, standard child images and held file membership. No hosted Run or
-  consumer verification exercises an executable index.
+  delivery tests cover the aggregate vector, standard child images, held file membership and registry
+  round trips. Lifecycle tests cover native completeness, child signatures, retained platform reads and exact
+  smoke coverage; qualification tests cover aggregate evidence membership. No hosted Run or external
+  consumer acceptance is recorded for an executable index.
 - **Deciders:** njhensley
 - **Index:** ADR-28 in the consolidated NVKR ADR set. The tool companion and native multi-platform catalog contracts are implemented under ADR-22.
   Executable-index implementation and the remaining retrofit are tracked in #296; #297 was closed as a duplicate.
@@ -18,8 +22,8 @@
   and qualification), ADR-20 (Binary Bundle, runnable image indexes, `release pull`), ADR-21 (regeneration),
   ADR-22 (tool release assets, lock v1), ADR-27 §3 (one tool pin per platform).
 - **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `static-unqualified` and
-  `pipeline-attested` lanes. Darwin children, qualification over an index output and the qualified lane are
-  deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
+  `pipeline-attested` lanes. Darwin children, local qualification rehearsal over an index, Tekton index
+  execution and the qualified lane are deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
 
 ## Context
 
@@ -30,9 +34,9 @@ architecture. ADR-22 now expresses those assets in one declaration; executable a
   record. Native, operator and scanner assets therefore required separate source names. ADR-22 now admits one
   source with a complete per-platform `tools` lock set. The domain catalogs consolidate equal-version assets;
   different versions, build recipes and packaging contracts remain explicit variants.
-- **Executable outputs are single-platform.** ADR-12 §1 states that "the image-index contract does not create
-  an executable aggregate". The NVKE Definitions publish `nvkectl` and `nvkectl-linux-arm64` as two outputs, and
-  NVSentinel publishes 19 executables twice, from two Definitions.
+- **Executable outputs previously required separate names.** NVKE published `nvkectl` and
+  `nvkectl-linux-arm64` as two outputs. Its maintained core Definition now selects one index; NVSentinel
+  still publishes 19 executables twice, from two Definitions.
 - **The Binary Bundle is not an image.** ADR-20 publishes each executable output as an OCI manifest with NVKR
   config and layer media types and files under `files/`. ORAS can download its layer. BuildKit `COPY --from`
   expects an image config, and Kubernetes guarantees image volumes only for the types the container image
@@ -50,8 +54,7 @@ publish one standard index over native children (ADR-12 §1, ADR-20). AICR v1.1.
 ## Placement
 
 ADR-12 §1 owns executable platform-set admission, and ADR-22 owns multi-platform tool declarations and
-lock entries. Their accepted contracts incorporate §1–§2 and §4 below; current executable-index refusal and deferred
-index implementation remain in force. This ADR records the remaining cross-cutting identity, packaging, evidence
+lock entries. Their accepted contracts incorporate §1–§2 and §4 below. This ADR records the cross-cutting identity, packaging, evidence
 and consumption contract and its implementation units.
 
 ## Decision
@@ -122,7 +125,7 @@ this decision; the archive digest matches `aicr_checksums.txt`. `catalog pin` pr
   `derivedFrom` (ADR-22 §1).
 - The optional `companions` field uses the implemented single-platform companion contract in the declaration
   and in each `tools` entry. Multi-platform declarations and the `tools` lock list implement the tool-only
-  portion of E1; executable indexes remain deferred.
+  portion of E1; executable-index qualification follows §7.
 - A list rather than an architecture-keyed map, as prebuilt artifacts use, because `darwin/arm64` and
   `linux/arm64` share an architecture.
 - Completeness is an exact key set: one entry per declared platform. A missing entry, or one that disagrees with
@@ -168,7 +171,8 @@ ADR-12 §1 owns admission for `format: executable`. `platforms` is a nonempty, s
 validator rejects `darwin/arm64` in a set with `invalid-catalog`. Darwin stays a single-platform local
 diagnostic output.
 
-Every selected component must support every platform in the set. For each platform, the compiler derives the
+Every selected component must support every platform in the set. Each child requires at least one selected
+executable; additional file or tarball producers remain non-executable assets. For each platform, the compiler derives the
 native closure that a single-platform output on that platform derives today, then adds one index package node
 that joins every child's exact results and evidence. Each child keeps its own Build Digest, producer results,
 observations and evidence obligations. An output may select several components, as `operator-tools` selects
@@ -217,14 +221,15 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   separately from its file record, in `executableIndex.description.children[].executables`. Consumers must
   authenticate that per-child selection and use it in the expected description for held verification.
   File modes and OCI bytes alone do not establish selected roles; different multi-executable selections
-  can share both the file record and OCI bytes. Publication and consumption integration remain deferred.
+  can share both the file record and OCI bytes. The admitted publication and consumption paths implement
+  this binding; §11 records their limits.
 - **The index is plain.** It is a standard OCI image index with one descriptor per platform, in sorted order,
   each carrying its `platform`. Neither the index nor a child manifest sets `artifactType`, and their config
   and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
 - **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
-  to the output name. When all selected executable producers share the same pinned source repository, tag,
-  commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
+  to the output name. When all selected producers of a child, including non-executable file and tarball assets,
+  share the same pinned source repository, tag, commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
   and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
   is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
   tag omits version. These values never come from the packaging clock, host, registry tag or first component.
@@ -274,6 +279,12 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   the child it describes. A companion copy, if declared, stays in the layer. The referrer carries the
   authenticity claim; the companion carries only the file the tool reads.
 - **Tool-side signatures** confer no authority (ADR-27 §6).
+- **Qualification retains every native child.** Artifact checks authenticate the index and each child
+  against the original output predicate, verify every required SBOM, and bind acquired payload pins to
+  that child's producer subjects. Each native smoke worker selects its platform explicitly and streams
+  executable members from the retained child. Results bind the child manifest, native Build Digest and
+  exact file digest. Aggregation requires every selected tool on every required platform; companions
+  cannot satisfy tool coverage. The output remains one aggregate subject in qualification evidence.
 
 ### 8. Consumption
 
@@ -294,25 +305,30 @@ Verification Policy.
 
 - Existing `platform` tool declarations, `tool` lock records, single-platform executable outputs and Binary
   Bundles keep their bytes, Build Digests and meaning. Nothing migrates implicitly.
-- **AICR is the first index migration.** The acquired CLI now belongs to the `aicr` domain. Declare
+- **AICR remains a separate migration.** The acquired CLI now belongs to the `aicr` domain. Declare
   `platforms: [linux/amd64, linux/arm64]`, and pin v1.1.2 for both. Then change the nvke-core `aicr` output to
   `platforms: [linux/amd64, linux/arm64]`. The ARM64 producer keeps its Build Digest (§3), and a contract test
   must assert that. The output's identity becomes the new aggregate Build Digest, and consumers move from the
   ARM64 Binary Bundle to the index.
+- **NVKE CLI and operator tools use indexes.** The core Definition selects `nvkectl` and `operator-tools`
+  with both Linux platforms. Each child preserves its native selection and Build Digest. The shipped CLI rules
+  for the `nvke-qualify` validation planner ([ADR-32](0032-validation-plan.md)) request their Linux platform
+  explicitly, so an ARM64 rule refuses an old AMD64-only CLI. Custom rules that omit the platform do not
+  require that check. Historical single-platform fixtures retain their original names and bytes.
 - **Output renames reach consumers.** Replacing `nvkectl` and `nvkectl-linux-arm64` with one index output
   changes release navigation, quickstart guides, generated bundles and every downstream reference. Each retrofit
   in §10 lands with its consumer, generated-bundle and documentation updates.
 
 ### 10. Retrofit inventory
 
-The catalog consolidation implements the native selection part of this inventory. #296 tracks the remaining
-output and consumer migrations; those require the index units below before changing existing Definitions.
+The catalog consolidation implements native selection. NVKE's maintained CLI and operator-tool outputs now
+use indexes; the other output migrations below remain separate work.
 
 | Delivery | Current form | Remaining migration |
 |---|---|---|
 | AICR CLI | `aicr` domain, ARM64 acquired release executable with companion | Add a separately verified AMD64 pin, then the index output (§9) |
-| `nvkectl` | `nvke` domain, explicit release, module and site variants with their original native platforms | Aggregate matching native outputs only after qualification supports each child (E7) |
-| Operator tools | `tools` domain, `helm-operator` and `kubectl-operator` each use one two-platform source and lock set | Aggregate the existing native operator outputs |
+| `nvkectl` | Maintained core output is an AMD64/ARM64 executable index | Preserve separate release, module and site variants in other Definitions |
+| Operator tools | Maintained core output is one AMD64/ARM64 index; each child contains Helm and kubectl | None for the core output |
 | Installer tools | `tools` domain, explicit hosted/local recipes and packaging variants | Add platforms only when corresponding pins and consumers exist; do not conflate source builds with acquired releases |
 | Native demo tools | `tools` domain, shared release sources across their declared platforms; Darwin-only tools remain native | Host-specific outputs stay concrete; Darwin index children remain deferred |
 | SBOM scanner | NVKE and tools retain their independently pinned cohorts; NVSentinel selects native Syft from one multi-platform source | No executable index needed for Run-wide utilities |
@@ -320,7 +336,7 @@ output and consumer migrations; those require the index units below before chang
 | NVSentinel binaries | 19 from-source components, native outputs in the existing per-platform Definitions | One Definition with executable `platforms` outputs after index support and consumer migration |
 | Kubernetes conformance | One domain with explicit Kubernetes-version producers and native platforms | Add aggregate Linux outputs only when their consumers need them; Darwin stays concrete |
 | NICo simulator | `tools` domain, explicit patched and native producer variants | Preserve recipe distinctions; aggregate only compatible native deliveries |
-| Examples and quickstart | Existing concrete executable outputs | Show index form after implementation while retaining a single-platform example |
+| Examples and quickstart | Maintained NVKE guides show index pulls; native examples remain | Other retrofits follow their owning Definitions |
 
 Not in scope: toolchain images and helper pins under `toolchains/` (the execution helper, Packer, disk
 inspection and NVSentinel Debian toolchains, the quickstart Go SDK checksums and the govulncheck module) are
@@ -332,11 +348,13 @@ Admission runs before acquisition, packaging or output work.
 
 | Use | Admission |
 |---|---|
-| `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `static-unqualified` |
-| `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job |
+| `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
+| `run local` | Implemented on the hosts that already admit each child's native executable output; `static-unqualified` |
+| `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
+| Tekton generation over an executable index, including a singleton | Deferred; `engine-capability` |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
-| Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
+| Hosted qualification, `run check-artifacts` and `run qualify` over an index output | Implemented and contract-tested; exact per-child smoke coverage; hosted acceptance unexercised |
+| Local qualification rehearsal over an index output | Deferred; `engine-capability` |
 | Qualified lane | Deferred; `engine-capability` |
 
 ### 12. Coded errors
@@ -348,7 +366,7 @@ The decision reuses existing ADR-03 codes.
 | Tool declaration with both or neither of `platform` and `platforms`; an empty, unsorted or duplicate set; an unknown token; two platforms rendering the same URL and executable path; executable `platforms` set outside the Linux domain, or combined with `platform`; a component that does not support a platform in the set | `invalid-catalog` |
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
-| Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; qualified lane | `engine-capability` |
+| Run-wide or producer tool without an entry for the platform that needs it; local qualification rehearsal or Tekton over an index output; qualified lane | `engine-capability` |
 | Reserved whiteout file name; held index, child descriptor or child whose contents differ from the frozen expectation, including layer, file record, config platform, media types, annotations or semantic digest; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
@@ -364,7 +382,7 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 | E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms, NVKR child media types and annotation or semantic-digest mismatches |
 | E5 Evidence and publication | `pkg/nvkr/factory`, `pkg/nvkr/delivery`, `pkg/nvkr/releasemanifest` | Index and child signatures and provenance; child SBOM referrers; PublicationRoot and Release binding; reader rejection of the unknown kind |
 | E6 Consumption | `pkg/nvkr/delivery`, `pkg/nvkr/lifecycle` | `release pull` per-platform projection; artifact verification and retention for index outputs |
-| E7 Qualification and smoke | `pkg/nvkr/qualification`, `pkg/nvkr/lifecycle` | Per-child native smoke from the child's files; until it lands, index outputs fail qualification admission |
+| E7 Qualification and smoke | `pkg/nvkr/qualification`, `pkg/nvkr/lifecycle` | Implemented: index and child artifact checks, retained per-platform reads, complete native smoke coverage and aggregate evidence membership |
 | E8 Generation | `pkg/nvkr/factory` GitHub emitter | Per-platform native jobs and the index job on default hosted routing; `run generate --check` is byte-stable |
 | E9 AICR migration | `inputs/` | §9, with the ARM64 Build Digest preservation test and regenerated nvke-core bundle |
 
@@ -430,14 +448,14 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 
 ## Follow-ups
 
-- **ADR-12 §1:** owns the accepted target contract; executable `platforms` output admission remains unimplemented.
+- **ADR-12 §1:** owns the implemented executable `platforms` target contract.
 - **ADR-22:** native declarations, exact per-platform locks and selection from §1–§2 are implemented there;
   executable-index publication remains governed by this accepted decision.
 - **ADR-01/02:** record `nvkr.dev/executable-index-build/v1` beside the image-index projection; the pure projection is implemented.
-- **ADR-20:** add the executable index publication form, its metadata binding and its `release pull` projection.
+- **ADR-20:** records the executable index publication form, its metadata binding and its `release pull` projection.
 - **ADR-13:** child SBOM referrers; verified upstream evidence referrers once #287 lands.
 - **ADR-27 §3:** concrete pinned-tool producers select the exact native entry from the ADR-22 lock set.
-- **Retrofit:** #296 tracks §10.
+- **Retrofit:** #296 implements the maintained NVKE CLI and operator-tool outputs; other §10 migrations remain separate.
 
 ## Acceptance evidence
 
@@ -447,6 +465,20 @@ Linux singleton and two-platform sets, standard OCI reader access, deterministic
 multi-binary path omission, semantic file checks, held ownership, cancellation and no-replace layout writes.
 Malformed platform, file, config, layer, annotation and semantic bindings fail with coded errors.
 
-This is local contract evidence only. Public executable-platform admission remains disabled; no hosted
+`pkg/nvkr/factory/executable_index_plan_test.go` and `executable_index_observed_test.go` cover native graph
+membership, byte-stable generation, producer/result/SBOM joins and retained publication. Delivery lifecycle
+tests cover local registry round trips, both SBOM attestation handoffs, child SBOM attachments and extraction
+of both platform directories. `Consumer.Verify` tests reject missing index or child signatures, missing or
+invalid SBOM attestations, and verifiers without SBOM support.
+
+`pkg/nvkr/lifecycle/qualification_executable_index_test.go` covers index and child artifact authentication,
+singleton and two-platform reads, acquired pins, companion exclusion and native smoke coverage. Missing
+platforms, missing members, substituted child subjects, payloads and native Build Digests fail closed.
+`pkg/nvkr/qualification/executable_index_test.go` covers canonical aggregate evidence and malformed
+membership. Factory tests compare both migrated outputs with their native build graphs and Build Digests;
+`nvke-qualify` validation planner tests reject an old native CLI when the requested index child is absent.
+Local qualification rehearsal and Tekton index generation, including singleton indexes, still return `engine-capability`.
+
+This is local contract evidence only. Public executable-platform admission is enabled; no hosted
 executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,
 BuildKit, ORAS and Kubernetes acceptance remain unexercised for this format.
