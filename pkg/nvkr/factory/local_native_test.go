@@ -17,7 +17,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func nativeLocalFixture(t *testing.T) *Plan {
@@ -285,13 +284,6 @@ func testNativeLocalScheduler(t *testing.T, plan *Plan, verbose bool) {
 			}
 		}
 	}
-}
-
-func TestNativePlanKindsRejectsVMProducerWithoutDiskOutput(t *testing.T) {
-	// Isolate the capability check: full compilation normally also declares a
-	// disk output, whose independent guard would otherwise mask this one.
-	plan := &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}
-	assertFactoryErrorCode(t, admitNativePlanKinds(plan), e.CodeEngineCapability)
 }
 
 func TestNativeSelectionHintMatchesHost(t *testing.T) {

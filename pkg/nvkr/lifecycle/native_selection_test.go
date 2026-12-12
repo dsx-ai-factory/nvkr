@@ -41,7 +41,7 @@ func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := ExecuteLocal(t.Context(), prepared, LocalOptions{NativeOnly: true, DryRun: tc.dry, Publish: tc.publish, Runtime: "/missing/docker"})
-			if runtime.GOOS == "linux" && tc.dry && !tc.publish {
+			if runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") && tc.dry && !tc.publish {
 				if err != nil {
 					t.Fatal(err)
 				}
