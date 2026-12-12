@@ -786,7 +786,7 @@
   },
   {
     "artifactId": "package/nvkectl",
-    "buildDigest": "sha256:4cec4a87cc86024b8a8ac505ce21350da127df80d9926622dbd1a8efb9142447",
+    "buildDigest": "sha256:d1c78fe834aaa222f266bb7308b6f4556659534535546c369c73f6b459e05953",
     "components": [
       "nvkectl-module-tags"
     ],
@@ -795,7 +795,7 @@
   },
   {
     "artifactId": "package/nvkectl-linux-arm64",
-    "buildDigest": "sha256:19ec810e3d27157a26d3b63cc2057456a9ed75ceb7a2614642b80c0f13790813",
+    "buildDigest": "sha256:ace0ed6750df2186b6eb5aa014731f9290e2368106632bafa1cffbb532386ad4",
     "components": [
       "nvkectl-module-tags"
     ],
