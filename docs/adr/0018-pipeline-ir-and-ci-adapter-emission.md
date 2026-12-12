@@ -639,6 +639,8 @@ delay over 120 seconds returns `NVKR-E-UNAVAILABLE` before waiting for that resp
 The primary-quota guard does not parse a singleton as a
 number: a single `0, 1`, another malformed value, or a missing value does not itself trigger it.
 Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait.
+A retryable error code does not itself trigger another metadata request; transport and body-read
+failures return to the caller.
 The delay cap also applies to defaults without `Retry-After`, indexed by the request attempt
 within the GET.
 HTTP 429 and secondary-limit 403 default to 60, 120, then 240 seconds across attempts 1–3;
@@ -655,6 +657,8 @@ errors return `NVKR-E-FETCH-FAILED` from the shared metadata reader.
 A non-alert `net.OpError` converts only an inner `unknown` classification to `NVKR-E-UNAVAILABLE`
 while preserving any TLS-alert flag; text-fallback matches (messages over 4 KiB, `http2: ` or
 `stream error: stream ID ` prefixes, or anchored digest/size mismatches) are not `unknown`.
+An unrecognized leaf is `unknown`; oversized and HTTP/2 text fallbacks return
+`NVKR-E-FETCH-FAILED`, while anchored digest and size mismatches return `NVKR-E-VERIFY-FAILED`.
 For an inner `unknown` classification, a `net.OpError` reporting `remote error` or `local error`
 is also classified `NVKR-E-UNAVAILABLE` and sets the TLS-alert flag.
 The classifier shares a 32-node traversal budget across the error tree. A node past budget, an
@@ -666,36 +670,43 @@ This requires the sentinel itself, directly or through unwrapping. Coded errors 
 TLS-record-header, filesystem, and registry transport errors) are classified without unwrapping.
 These boundaries hide their own causes, not a separately traversed sibling context sentinel.
 Otherwise, a join keeps its first sibling's classification unless that classification carries
-chunk-read retry permission; the first later sibling without that permission then replaces it.
+the transient marker; the first later sibling without that marker then replaces it.
+A completed join clears the transient marker before it participates in an outer join; actual
+chunk-read retry also requires a reading operation.
 The join also carries the TLS-alert flag from any traversed sibling. Admission maps any
 `NVKR-E-UNAVAILABLE` result with that flag to `NVKR-E-FETCH-FAILED`. A connection refusal joined
 with a TLS alert classified within the traversal budget returns `NVKR-E-FETCH-FAILED` in either order.
-A later limit or permanent failure without a TLS-alert flag does not replace the refusal's
+A later coded limit or traversal-budget failure without a TLS-alert flag does not replace the refusal's
 `NVKR-E-UNAVAILABLE`.
 An arbitrary wrapper's `errors.Is` match alone does not grant context precedence.
-Separately, a `net/http` `Client.Timeout` error is classified through its timeout behavior and
+Separately, a `net/http` `Client.Timeout` error is classified as a transient timeout and
 retains `NVKR-E-TIMEOUT` alone. When joined with a traversed TLS alert in either order, the classifier
 produces an `NVKR-E-UNAVAILABLE` result with the TLS-alert flag; admission maps that result to
 `NVKR-E-FETCH-FAILED`. Among HTTP/2 stream errors, only typed resets received from the
 peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
 classification above; local stream errors and other stream reset categories remain permanent.
-Dedicated-credential storage and direct GHCR publication metadata lookups return these errors unchanged.
+The shared metadata error mapper applies the TLS-alert mapping to direct metadata reads and
+platform-token seed-write errors; the platform-token policy caller applies the separate wrapper
+described below. Dedicated-credential storage and direct GHCR publication metadata lookups return
+the mapped errors unchanged.
 Under the platform token, direct lookups are the initial source and package lookups and the final
 recheck of a destination that existed at entry.
 Platform-token carrier admission and every platform-token publication seed-policy check wrap
 non-retryable lookup errors, such as `NVKR-E-FETCH-FAILED`, as `NVKR-E-TRUST-POLICY-MISSING`
 only while the operation context is live. Once it is canceled or expired, lookup errors return
 unchanged without the policy wrapper. Cancellation checks return `NVKR-E-TIMEOUT`; an error
-produced before a check keeps its own code. A source 404 received as the context ends stays
-`NVKR-E-FETCH-FAILED`; a malformed 200 response stays `NVKR-E-TRUST-POLICY-MISSING`.
+produced before a check keeps its own code. During carrier admission or a seed-policy check,
+a source 404 received as the context ends stays `NVKR-E-FETCH-FAILED`; a malformed 200 response
+already has `NVKR-E-TRUST-POLICY-MISSING` before the wrapper and retains that code.
 With a live context at the seed-write error boundary, platform-token seed-write errors return their
 admission-mapped code without the lookup policy wrapper and dedicated-credential seed-write errors
 return `NVKR-E-FETCH-FAILED`; a done context returns `NVKR-E-TIMEOUT` in either profile.
 For each package missing at entry, seed-policy checks are the pre-seed check, post-write seed
-confirmation if this invocation wrote a seed, and that package's final recheck. If another uploader
-creates an admissible package before the pre-seed check, this invocation skips the seed write and
-post-write confirmation; the final recheck still uses seed policy because the package was missing
-at entry.
+confirmation if this invocation wrote a seed, and that package's final recheck. If the pre-seed
+check observes an admissible package created by another uploader, this invocation skips the seed
+write and post-write confirmation. The final recheck still uses seed policy because the package
+was missing at entry, comparing the freshly authenticated source repository ID with the entry ID
+to reject replacement by a different repository with the same name.
 Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
 visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
 fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
