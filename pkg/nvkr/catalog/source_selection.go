@@ -29,6 +29,9 @@ func FreezeSourceHead(ctx context.Context, repository, ref string) (SourceSelect
 }
 
 func freezeSourceHeadWithLimit(ctx context.Context, repository, ref string, fileLimit int64) (SourceSelection, error) {
+	if err := admitSourceAcquisition(ctx); err != nil {
+		return SourceSelection{}, err
+	}
 	if err := pinContextError(ctx); err != nil {
 		return SourceSelection{}, err
 	}
