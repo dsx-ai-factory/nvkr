@@ -76,7 +76,17 @@ exec /usr/bin/tar "${args[@]}"
 `,
 		"touch":     "#!/bin/sh\nexit 0\n",
 		"sha256sum": "#!/bin/sh\nprintf '%064d  %s\\n' 0 \"$1\"\n",
-		"dpkg-deb":  "#!/bin/bash\nprintf '%s\\n' \"$@\" >>\"$TEST_DEB_ARGS\"\n: >\"${@: -1}\"\n",
+		"dpkg-deb": `#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$@" >>"$TEST_DEB_ARGS"
+case "$1" in
+  --fsys-tarfile) cat "$2" ;;
+  --field)
+    tar -xOf "$2" ./DEBIAN/control | sed -n "s/^$3: //p"
+    ;;
+  *) tar -cf "${@: -1}" -C "${@: -2:1}" . ;;
+esac
+`,
 	} {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
