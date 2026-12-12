@@ -66,12 +66,35 @@ func TestCompileNestedBuildPolicy(t *testing.T) {
 				case "repeated":
 					policy.Profiles = append(policy.Profiles, execution.RootlessNestedBuildProfile)
 				}
-				var graph *ir.Graph
 				if scenario == "standalone" {
-					graph, err = Compile(resolved)
-				} else {
-					graph, err = CompileWithBindings(resolved, nil, nil, nil, policy)
+					for _, entry := range []struct {
+						name    string
+						compile func(*Resolved) (*ir.Graph, error)
+					}{
+						{"Compile", Compile},
+						{"CompileForHostPlatforms", func(r *Resolved) (*ir.Graph, error) {
+							return CompileForHostPlatforms(r, nil)
+						}},
+						{"CompileWithRuntimeTools", func(r *Resolved) (*ir.Graph, error) {
+							return CompileWithRuntimeTools(r, nil, nil)
+						}},
+						{"CompileForRuntimeProducers", func(r *Resolved) (*ir.Graph, error) {
+							return CompileForRuntimeProducers(r, nil, nil)
+						}},
+						{"CompileWithInventories", func(r *Resolved) (*ir.Graph, error) {
+							return CompileWithInventories(r, nil, nil)
+						}},
+					} {
+						t.Run(entry.name, func(t *testing.T) {
+							graph, err := entry.compile(resolved)
+							if code(err) != e.CodeEngineCapability || graph != nil {
+								t.Fatalf("standalone profile refusal: graph returned=%t err=%v", graph != nil, err)
+							}
+						})
+					}
+					return
 				}
+				graph, err := CompileWithBindings(resolved, nil, nil, nil, policy)
 				if scenario != "allowed" {
 					if code(err) != e.CodeEngineCapability || graph != nil {
 						t.Fatalf("profile refusal: graph returned=%t err=%v", graph != nil, err)

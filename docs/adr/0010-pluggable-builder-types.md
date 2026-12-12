@@ -448,7 +448,8 @@ must request it through `buildKitProfile`, and the Environment must independentl
 allow it through `runtime.buildKitProfiles`. The scope is component-name based, not
 a restriction to a particular catalog or source repository. Both request and matched
 grant enter logical Build identity; the Environment enters Plan identity. Unknown,
-omitted or unmatched grants cannot enable NVKR's grant. Producer command text is
+omitted or unmatched grants cannot enable NVKR's grant. Standalone compilation without
+an Environment refuses producers requesting this profile. Producer command text is
 reviewed and bound into Build identity. Catalog and IR validation check BuildKit
 producer argv case-insensitively for `security.insecure`,
 `--allow-insecure-entitlement` and `BUILDKITD`. Only `security.insecure` is exempt:
@@ -493,7 +494,9 @@ does not enforce. The declared regular EFI file is inspected by the imager packa
 owner before consumption. No producer recipe is enabled yet; namespace probes and
 contract tests do not demonstrate a cold EFI build or boot on either architecture.
 The first producer recipe using this profile requires its own security review before
-that recipe is pushed.
+that recipe is pushed. That review must account for `ResolveBuild` and SBOM identity
+recomputation: both currently use standalone compilation and cannot reproduce a
+granted graph.
 
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,
