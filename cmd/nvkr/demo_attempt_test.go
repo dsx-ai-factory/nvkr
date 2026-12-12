@@ -31,7 +31,7 @@ func TestDemoDefaultAttemptsAreAcceptedByRunPreparation(t *testing.T) {
 				t.Fatalf("generate default attempt: %v\n%s", err, output)
 			}
 			attempt := strings.TrimSpace(string(output))
-			prepared, err := lifecycle.PrepareFiles(context.Background(), test.definition, test.environment, "test (test)", attempt)
+			prepared, err := lifecycle.PrepareFiles(context.Background(), test.definition, test.environment, "test (test)", attempt, lifecycle.PreparationOptions{})
 			if err != nil {
 				t.Fatalf("demo default %q rejected by actual Run preparation: %v", attempt, err)
 			}

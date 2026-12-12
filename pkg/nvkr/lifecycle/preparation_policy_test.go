@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -19,8 +20,9 @@ func TestDryRunPreparationPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, route := range []string{"explicit", "captured", "built-in", "composite"} {
-		for _, acquire := range []bool{false, true} {
-			t.Run(route+map[bool]string{false: "/local", true: "/source-required"}[acquire], func(t *testing.T) {
+		for _, catalogRoute := range []string{"local", "definition", "output", "tool"} {
+			t.Run(route+"/"+catalogRoute, func(t *testing.T) {
+				acquire := catalogRoute != "local"
 				root, _ := starterCatalog(t, "host-package", false)
 				d := Definition{APIVersion: DefinitionAPIVersion, Kind: DefinitionKind,
 					Metadata: Metadata{Name: "preview"}, Catalog: Catalog{Base: "catalog"},
@@ -29,7 +31,17 @@ func TestDryRunPreparationPolicy(t *testing.T) {
 					if err := os.CopyFS(filepath.Join(root, "catalogs"), os.DirFS(source)); err != nil {
 						t.Fatal(err)
 					}
-					d.Catalog.Base = "catalogs/nvke"
+					switch catalogRoute {
+					case "definition":
+						d.Catalog.Base = "catalogs/nvke"
+					case "output":
+						d.Outputs[0].Catalog = &Catalog{Base: "catalogs/nvke"}
+					case "tool":
+						d.InternalTools = []authored.InternalTool{{
+							Name: "helper", Platform: "linux/amd64", Format: OutputExecutable,
+							Catalog: &Catalog{Base: "catalogs/nvke"}, Components: []string{"artifact"}, Result: "artifact",
+						}}
+					}
 				}
 				writeCanonicalTestFile(t, filepath.Join(root, "definition.json"), d)
 				t.Chdir(root)
@@ -63,6 +75,9 @@ func TestDryRunPreparationPolicy(t *testing.T) {
 				prepared, err := prepare(true)
 				if acquire {
 					assertCode(t, err, e.CodeEngineCapability)
+					if !strings.Contains(err.Error(), "dry-run preparation requires source authentication") {
+						t.Fatalf("wrong capability refusal: %v", err)
+					}
 					if prepared != nil {
 						t.Fatal("refusal exposed a prepared Run")
 					}

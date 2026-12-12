@@ -40,7 +40,7 @@ func captureMixedFixtureInputs(t *testing.T, definition Definition, environment 
 	writeCanonicalTestFile(t, filepath.Join(root, "catalog", "pins.lock.yaml"), catalog.PinLock{APIVersion: "nvkr.dev/lock/v1", Kind: "PinLock", Pins: pins})
 	writeCanonicalTestFile(t, filepath.Join(root, "definition.json"), definition)
 	writeCanonicalTestFile(t, filepath.Join(root, "environment.json"), environment)
-	prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "mixed")
+	prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "mixed", PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

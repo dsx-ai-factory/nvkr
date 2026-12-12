@@ -47,7 +47,7 @@ type localBuild struct {
 }
 
 func planLocalBuild(ctx context.Context, request BuildRequest) (plannedBuild, error) {
-	prepared, err := lifecycle.PrepareCapturedFiles(ctx, ".", request.Definition, request.Environment, request.GeneratorVersion, request.Attempt)
+	prepared, err := lifecycle.PrepareCapturedFiles(ctx, ".", request.Definition, request.Environment, request.GeneratorVersion, request.Attempt, lifecycle.PreparationOptions{})
 	if err != nil {
 		return nil, err
 	}

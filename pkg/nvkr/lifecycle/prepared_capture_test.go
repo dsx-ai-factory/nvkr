@@ -26,7 +26,7 @@ func capturedLocalFixture(t *testing.T) (string, *PreparedRun) {
 	environment.Publication = nil
 	writeCanonicalTestFile(t, filepath.Join(root, "definition.json"), definition)
 	writeCanonicalTestFile(t, filepath.Join(root, "environment.json"), environment)
-	prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "captured")
+	prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "captured", PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestPrepareCapturedFilesReplaysOriginalInputs(t *testing.T) {
 	if err != nil || digest != prepared.Description().PlanDigest {
 		t.Fatalf("captured inputs did not reproduce original Plan: %s, %v", digest, err)
 	}
-	if _, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "other"); err == nil {
+	if _, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", "test", "other", PreparationOptions{}); err == nil {
 		t.Fatal("fresh preparation ignored the invalid current catalog")
 	}
 }
@@ -113,7 +113,7 @@ func TestExecuteLocalHandsCapturedInputsToFactory(t *testing.T) {
 
 func TestPreparedRunCLIArtifactTestInputs(t *testing.T) {
 	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
-		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "cli-inputs")
+		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "cli-inputs", PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPreparedRunCLIArtifactTestInputs(t *testing.T) {
 
 func TestPreparedRunAdmitsLocalDiagnosticCapture(t *testing.T) {
 	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
-		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "capture-admission")
+		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "capture-admission", PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

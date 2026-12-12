@@ -33,11 +33,9 @@ type PreparationOptions struct {
 	DryRun bool
 }
 
-func preparationContext(ctx context.Context, options []PreparationOptions) context.Context {
-	for _, option := range options {
-		if option.DryRun {
-			return catalog.WithoutSourceAcquisition(ctx)
-		}
+func preparationContext(ctx context.Context, options PreparationOptions) context.Context {
+	if options.DryRun {
+		return catalog.WithoutSourceAcquisition(ctx)
 	}
 	return ctx
 }
@@ -46,7 +44,7 @@ func preparationContext(ctx context.Context, options []PreparationOptions) conte
 // authored bytes read by compilation. Paths are logical repository-relative
 // paths beneath root. Local execution saves this snapshot before producer work;
 // qualification must still authenticate the Run and every output independently.
-func PrepareCapturedFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion, attempt string, preparation ...PreparationOptions) (*PreparedRun, error) {
+func PrepareCapturedFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion, attempt string, preparation PreparationOptions) (*PreparedRun, error) {
 	ctx = preparationContext(ctx, preparation)
 	options, err := generationExportOptions(ctx, filepath.Join(root, definitionPath), filepath.Join(root, environmentPath), "", root, true)
 	if err != nil {
@@ -74,7 +72,7 @@ func prepareCaptured(plan *factory.Plan, inputs factory.InputSnapshot, attempt s
 
 // PrepareDefaultLocal prepares a build-only Run with the built-in local policy.
 // Definition paths are relative to root, as with PrepareCapturedFiles.
-func PrepareDefaultLocal(ctx context.Context, root, definitionPath, generatorVersion, attempt string, preparation ...PreparationOptions) (*PreparedRun, error) {
+func PrepareDefaultLocal(ctx context.Context, root, definitionPath, generatorVersion, attempt string, preparation PreparationOptions) (*PreparedRun, error) {
 	ctx = preparationContext(ctx, preparation)
 	plan, inputs, err := factory.CaptureCompileDefaultLocal(ctx, root, definitionPath, generatorVersion)
 	if err != nil {
@@ -88,7 +86,7 @@ func PrepareDefaultLocal(ctx context.Context, root, definitionPath, generatorVer
 	return prepared, nil
 }
 
-func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, attempt string, preparation ...PreparationOptions) (*PreparedRun, error) {
+func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, attempt string, preparation PreparationOptions) (*PreparedRun, error) {
 	ctx = preparationContext(ctx, preparation)
 	// A composite prepares through bounded capture beneath the working
 	// directory, so its static-unqualified local Run retains member bytes.
@@ -101,7 +99,7 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 		if err != nil {
 			return nil, err
 		}
-		return PrepareCapturedFiles(ctx, ".", relativeDefinition, relativeEnvironment, generatorVersion, attempt)
+		return PrepareCapturedFiles(ctx, ".", relativeDefinition, relativeEnvironment, generatorVersion, attempt, preparation)
 	}
 	definition, err := LoadDefinition(ctx, definitionPath)
 	if err != nil {

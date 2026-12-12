@@ -29,7 +29,7 @@ func BenchmarkProgressPreparation(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	prepared, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt")
+	prepared, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt", PreparationOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func BenchmarkProgressPreparation(b *testing.B) {
 	b.Run("opaque-preparation", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt"); err != nil {
+			if _, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt", PreparationOptions{}); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -52,7 +52,7 @@ func BenchmarkProgressPreparation(b *testing.B) {
 	b.Run("prepare-first-monitor", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			prepared, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt")
+			prepared, err := PrepareFiles(b.Context(), definitionPath, environmentPath, "benchmark", "attempt", PreparationOptions{})
 			if err != nil {
 				b.Fatal(err)
 			}

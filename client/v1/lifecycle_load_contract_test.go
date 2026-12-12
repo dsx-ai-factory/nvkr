@@ -95,7 +95,7 @@ func TestSDKLifecycleAdmissionPrecedesFileAccess(t *testing.T) {
 			requireLifecycleCode(t, err, tc.code)
 			_, err = tc.sdk.LoadDefinition(ctx, "absent")
 			requireLifecycleCode(t, err, tc.code)
-			_, err = tc.sdk.PrepareLifecycleRun(ctx, "absent", "absent", "test", "attempt")
+			_, err = tc.sdk.PrepareLifecycleRun(ctx, "absent", "absent", "test", "attempt", client.PreparationOptions{})
 			requireLifecycleCode(t, err, tc.code)
 			_, err = tc.sdk.GenerateLifecycleRun(ctx, "absent", "absent", "test", "github", "absent", true)
 			requireLifecycleCode(t, err, tc.code)

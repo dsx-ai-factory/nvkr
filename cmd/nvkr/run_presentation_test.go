@@ -331,7 +331,7 @@ func TestLocalPresentationFailureDoesNotReplaceBuildCode(t *testing.T) {
 
 func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
 	lifecycleCommandRepo(t)
-	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "summary-test")
+	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "summary-test", lifecycle.PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
 
 func TestLocalJSONResultRejectsUnknownOwnerDescriptionsBeforeWriting(t *testing.T) {
 	lifecycleCommandRepo(t)
-	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "projection-test")
+	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "projection-test", lifecycle.PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
