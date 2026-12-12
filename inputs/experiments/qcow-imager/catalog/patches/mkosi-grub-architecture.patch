@@ -1,11 +1,13 @@
-diff --git a/mkosi/resources/mkosi-tools/mkosi.conf.d/10-debian-kali-ubuntu/mkosi.conf b/mkosi/resources/mkosi-tools/mkosi.conf.d/10-debian-kali-ubuntu/mkosi.conf
---- a/mkosi/resources/mkosi-tools/mkosi.conf.d/10-debian-kali-ubuntu/mkosi.conf
-+++ b/mkosi/resources/mkosi-tools/mkosi.conf.d/10-debian-kali-ubuntu/mkosi.conf
-@@ -8,7 +8,6 @@ Distribution=|ubuntu
+diff --git a/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf b/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
+--- a/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
++++ b/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
+@@ -6,9 +6,8 @@ Distribution=|kali
+ Distribution=|ubuntu
+
  [Content]
  Packages=
-         ?exact-name(distribution-gpg-keys)
 -        ?exact-name(grub-pc-bin)
-         ?exact-name(kali-archive-keyring)
-         ?exact-name(virtiofsd)
          apt
+         apt-utils
+         btrfs-progs
+         erofs-utils

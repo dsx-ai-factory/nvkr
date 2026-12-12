@@ -15,7 +15,7 @@ sources:
     repo: https://github.com/NVIDIA/infra-controller.git
     patches:
     - name: patches/release-stale-disk-state.patch
-      sha256: sha256:e8611156c997450e2baeda18b9546d999d2cb66c3e98f9e0a3d1682246f4edf7
+      sha256: sha256:d9080f1e12874a11b179044c4053e99f6bc1db148f242933457ee29049e8ea86
     submodules:
       pxe/ipxe/upstream: qcow-imager-ipxe
       pxe/mkosi: qcow-imager-mkosi
@@ -25,7 +25,7 @@ sources:
     repo: https://github.com/systemd/mkosi.git
     patches:
     - name: patches/mkosi-grub-architecture.patch
-      sha256: sha256:613ea16353e88934905eb9f4d6e1430fb549e642ffd8d2a03e72ef60a99c26d9
+      sha256: sha256:55d99a276d96720becbeb3bfd6e2acb48a37f659098c61d1fb79f1279c895b56
 components:
   qcow-imager-amd64:
     fromSource: false

@@ -6,35 +6,54 @@ Definition selects this catalog. No prebuilt or published custom toolchain image
 
 ## Source selection
 
-The [NVKE wrapper at `28b9e338`](https://github.com/dsx-ai-factory/nvke/blob/28b9e338c1d08a4a0427b7c6d79c8174358ad991/os-image/efi/Makefile)
-selects NVIDIA/infra-controller `288755ffba508af7086af5463779f5ebf6e8ef8f`.
-The catalog preserves that repository identity and independently pins both gitlinks:
-mkosi `52448a27f6f869c108352ed82fcfb9be633703fb` and iPXE
+NVKR owns this EFI producer; NVKE's existing imager build will be retired separately.
+The catalog now pins NVIDIA/infra-controller
+[`26f237132f8eb3b06ff2000ba639ad317a19f6aa`](https://github.com/dsx-ai-factory/infra-controller/commit/26f237132f8eb3b06ff2000ba639ad317a19f6aa),
+a descendant of the [TLS-default fix](https://github.com/dsx-ai-factory/infra-controller/pull/8922).
+The selected source enables TLS verification by default and adds curl's `-k` only for
+`insecure_tls=yes`. This removes the unconditional `curl -k` behavior in the source
+still selected by [NVKE's imager build](https://github.com/dsx-ai-factory/nvke/blob/e9644d2d4bf90b2f563c4a036cfa30772480c945/os-image/efi/Makefile#L30),
+which pins `288755ffba508af7086af5463779f5ebf6e8ef8f`. This source comparison does not
+establish what bytes an existing deployed EFI contains.
+
+The catalog preserves the NVIDIA repository identity and independently pins the new parent's gitlinks:
+mkosi `84af20892b61c8e177e391f997ded8b4cb5514f2` and iPXE
 `bbd7821bd42da5456ee068a471ef73d525ea26a1`. The EFI tasks use mkosi; recording iPXE
 keeps the complete upstream source descriptor authenticated without recursive Git discovery.
 
-The two source patches come from that exact NVKE revision:
+Both integration patches retain the changes from the
+[NVKE wrapper at `28b9e338`](https://github.com/dsx-ai-factory/nvke/blob/28b9e338c1d08a4a0427b7c6d79c8174358ad991/os-image/efi/Makefile):
 
 | Catalog patch | NVKE source | Original SHA-256 |
 |---|---|---|
 | `release-stale-disk-state.patch` | `os-image/efi/patches/0001-release-stale-disk-state.patch` | `ba7d20f4b6a141e357cf254f2e4a2da093c348c6abdc08688daf1d42cf7772d5` |
 | `mkosi-grub-architecture.patch` | `os-image/efi/patches/mkosi/0001-scope-grub-pc-bin-to-x86-64.patch` | `613ea16353e88934905eb9f4d6e1430fb549e642ffd8d2a03e72ef60a99c26d9` |
 
-The installer patch has been regenerated with three lines of context against the pinned upstream
-files. Its resulting file bytes match NVKE's zero-context patch, while ordinary NVKR patch checks
-remain enabled. Its catalog digest therefore differs from the original patch digest above. The mkosi
-patch is byte-for-byte unchanged and applies to the independently acquired child before parent assembly.
-Upstream symlink text remains unchanged.
+Both patches were re-derived with four lines of context against the selected trees.
+The installer helper and test additions are unchanged; the cleanup call remains immediately after
+`precheck_image_identifiers`, before writing the image. The mkosi patch still removes the same
+architecture-independent `grub-pc-bin` entry, now under
+`mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf`.
+Their catalog digests therefore differ from the original patch digests above. The mkosi patch applies
+to the independently acquired child before parent assembly. Upstream symlink text remains unchanged.
 
-The patch equivalence was checked by applying each patch to separate copies of the two files at
-the pinned upstream revision (`git apply --unidiff-zero` for NVKE's original, ordinary `git apply`
-for the contextual patch), outside any enclosing Git repository so paths cannot be silently skipped,
-then comparing both resulting files byte-for-byte. The resulting SHA-256
-values are `ea1f0069d870b3b86f39f1d6b867e1f1a28e9a46d58f5f9f8f3f041701216820`
-for `pxe/common_files/disk_imaging.sh` and
-`05514d81ec4c6156f6f02c7a76a75c4010c9bce1f5c7c103c88c1e83395e0223`
-for `pxe/common_files/disk_imaging_test.sh`. This is recorded source-transformation evidence, not
-an automated upstream equivalence gate or execution of either script. Repeat it when refreshing pins.
+For each patch, the original NVKE additions/deletion were relocated to these anchors and the renamed
+mkosi path in a zero-context reference patch. Applying that reference with `git apply --unidiff-zero`
+and the regenerated patch with ordinary `git apply` to separate copies produced byte-identical files.
+Both passed apply checks and reverse checks; reversing each restored every original file byte-for-byte.
+These checks ran outside any enclosing Git repository so paths could not be silently skipped.
+The resulting SHA-256 values are:
+
+| Patched file | SHA-256 |
+|---|---|
+| `pxe/common_files/disk_imaging.sh` | `e2a054b9ed0a4478c3f450e7954c724cd8d299dccaca2cd4d80cb0ed4e8ce3fc` |
+| `pxe/common_files/disk_imaging_test.sh` | `8bfd3a36b55fa97a9494f2d9d7d8e9d4f81f4d696abe3fc9b43a2602fa23d343` |
+| mkosi tools `debian-kali-ubuntu/mkosi.conf` | `c7e5b23208b4c908ac448e74a9b58f0d94ce95584933a84871cd7216b0438533` |
+
+This is source-transformation evidence, not execution of either imaging script or an EFI build.
+Repeat it when refreshing pins. The selected imager now preserves checksum-command failure with
+`PIPESTATUS`; its parser still accepts `image_disk`, not NVKE's `disk_strategy` argument.
+The compatible profile remains part of [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365).
 
 Refresh the parent and both children together: inspect the new parent tree and set each child pin
 to its exact gitlink commit. `catalog pin` does not check this relationship; mismatched children fail
@@ -43,24 +62,25 @@ pinned trees as part of every refresh. Use the owning CLI, with flags before the
 
 ```sh
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
-  --commit 288755ffba508af7086af5463779f5ebf6e8ef8f qcow-imager
+  --commit 26f237132f8eb3b06ff2000ba639ad317a19f6aa qcow-imager
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit bbd7821bd42da5456ee068a471ef73d525ea26a1 qcow-imager-ipxe
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
-  --commit 52448a27f6f869c108352ed82fcfb9be633703fb qcow-imager-mkosi
+  --commit 84af20892b61c8e177e391f997ded8b4cb5514f2 qcow-imager-mkosi
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --tag 0.37.24 cargo-make
 ```
 
 ## Remaining build closure
 
-Both upstream profiles resolve Ubuntu noble packages from main, restricted, universe and multiverse.
-The ARM64 profile also declares the NVIDIA CUDA SBSA repository. The package names, including
-`linux-image-virtual` and `systemd-boot`, do not pin the kernel, EFI stub, initrd contents or transitive
-package bytes. mkosi's `ToolsTree=default` resolves a second package root. Both roots need immutable
-repository metadata and exact package inventories before either producer can be enabled.
+Both upstream profiles resolve Ubuntu resolute packages from main, restricted, universe and multiverse.
+Their kernel packages are `linux-image-nvidia-hwe-26.04` on amd64 and
+`linux-image-nvidia-64k-hwe-26.04` on arm64. These package names and `systemd-boot` do not pin the
+kernel, EFI stub, initrd contents or transitive package bytes. mkosi's `ToolsTree=default` resolves
+a second Ubuntu resolute package root. Both roots need immutable repository metadata and exact
+package inventories before either producer can be enabled.
 
-The upstream Rust channel is `1.97.1`. The wrapper does not pin cargo-make, but the selected
+The upstream Rust channel is `1.100.0`. The wrapper does not pin cargo-make, but the selected
 infra-controller revision's `setup-mkosi-environment` action installs exactly `0.37.24`, while
 `Makefile.toml` specifies only `min_version = "0.37.24"`. The root Makefile does not select a version.
 The independent cargo-make Git pin is a placeholder for the future runtime lock: no component or

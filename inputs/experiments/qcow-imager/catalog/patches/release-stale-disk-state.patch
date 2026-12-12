@@ -1,13 +1,14 @@
 diff --git a/pxe/common_files/disk_imaging.sh b/pxe/common_files/disk_imaging.sh
 --- a/pxe/common_files/disk_imaging.sh
 +++ b/pxe/common_files/disk_imaging.sh
-@@ -369,7 +369,21 @@
+@@ -485,8 +485,22 @@ function get_root_dev() {
+ 		efi_dev=$(resolve_esp_partition "$image_disk")
  	fi
  	return 0
  }
 +function release_existing_disk_state() {
 +	echo "Releasing existing storage state on $image_disk" | tee "$log_output"
- 
++
 +	# This environment runs from its initramfs. It does not need volume groups
 +	# from the disk that it is about to replace. Active mappings can keep the
 +	# old partition table busy and can expose stale filesystem identifiers after
@@ -19,38 +20,43 @@ diff --git a/pxe/common_files/disk_imaging.sh b/pxe/common_files/disk_imaging.sh
 +	udevadm settle 2>&1 | tee "$log_output" || return 1
 +}
 +
-+
+
  function is_port_in_list() {
  	my_test_port=$1
  	my_port_list=$2
-@@ -1091,6 +1105,7 @@
+@@ -1635,8 +1649,9 @@ function main() {
+ 		return 1;
  	fi
  	image_disk=$resolved_image_disk
  	precheck_image_identifiers || return 1
 +	release_existing_disk_state || return 1
- 
- 	echo "Imaging $file to $image_disk" | tee $log_output
- 	qemu-img convert -p -O raw -S 0 $file $image_disk 2>&1 | tee $log_output
+
+ 	write_image_to_disk || return $?
+
+ 	local status
 diff --git a/pxe/common_files/disk_imaging_test.sh b/pxe/common_files/disk_imaging_test.sh
 --- a/pxe/common_files/disk_imaging_test.sh
 +++ b/pxe/common_files/disk_imaging_test.sh
-@@ -28,6 +28,8 @@
+@@ -32,8 +32,10 @@ log_output="$temp_dir/disk-imaging.log"
+ configure_curl_args
  mock_blkid_status=0
  mock_blkid_stdout=
  mock_blkid_stderr=
 +storage_calls_file="$temp_dir/storage-calls"
 +: >"$storage_calls_file"
- 
+ mock_lsblk_scan=
+ mock_lsblk_esp_disk=
+
  fail() {
- 	echo "FAIL: $1" >&2
-@@ -84,7 +86,27 @@
+@@ -160,8 +162,28 @@ lsblk() {
+ 			return 1
  			;;
  	esac
  }
 +vgchange() {
 +	printf 'vgchange %s\n' "$*" >>"$storage_calls_file"
 +}
- 
++
 +udevadm() {
 +	printf 'udevadm %s\n' "$*" >>"$storage_calls_file"
 +}
@@ -67,7 +73,7 @@ diff --git a/pxe/common_files/disk_imaging_test.sh b/pxe/common_files/disk_imagi
 +release_existing_disk_state >/dev/null || fail "existing disk state was not released"
 +assert_eq "storage cleanup calls" $'vgchange -an\nudevadm settle\nwipefs --all --force /dev/target\npartprobe /dev/target\nudevadm settle' "$(cat "$storage_calls_file")"
 +
-+
+
  declare -a devices
- 
+
  echo "no match"
