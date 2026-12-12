@@ -311,9 +311,10 @@ Verification Policy.
   must assert that. The output's identity becomes the new aggregate Build Digest, and consumers move from the
   ARM64 Binary Bundle to the index.
 - **NVKE CLI and operator tools use indexes.** The core Definition selects `nvkectl` and `operator-tools`
-  with both Linux platforms. Each child preserves its native selection and Build Digest. The planner requires
-  its requested platform explicitly; it refuses an old AMD64-only CLI for an ARM64 request. Historical
-  single-platform fixtures retain their original names and bytes.
+  with both Linux platforms. Each child preserves its native selection and Build Digest. The shipped CLI rules
+  for the `nvke-qualify` validation planner ([ADR-32](0032-validation-plan.md)) request their Linux platform
+  explicitly, so an ARM64 rule refuses an old AMD64-only CLI. Custom rules that omit the platform do not
+  require that check. Historical single-platform fixtures retain their original names and bytes.
 - **Output renames reach consumers.** Replacing `nvkectl` and `nvkectl-linux-arm64` with one index output
   changes release navigation, quickstart guides, generated bundles and every downstream reference. Each retrofit
   in §10 lands with its consumer, generated-bundle and documentation updates.
@@ -475,7 +476,7 @@ singleton and two-platform reads, acquired pins, companion exclusion and native 
 platforms, missing members, substituted child subjects, payloads and native Build Digests fail closed.
 `pkg/nvkr/qualification/executable_index_test.go` covers canonical aggregate evidence and malformed
 membership. Factory tests compare both migrated outputs with their native build graphs and Build Digests;
-planner tests reject an old native CLI when the requested index child is absent. Local qualification
+`nvke-qualify` validation planner tests reject an old native CLI when the requested index child is absent. Local qualification
 rehearsal and Tekton index generation, including singleton indexes, still return `engine-capability`.
 
 This is local contract evidence only. Public executable-platform admission is enabled; no hosted

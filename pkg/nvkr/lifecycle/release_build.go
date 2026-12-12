@@ -37,6 +37,8 @@ type PublishedSource struct {
 // output's release-content identity. It equals the digest in Reference except
 // for semantic kinds such as apt-repository, whose Digest is not the manifest
 // digest, so a caller pulls by the digest in Reference and never by Digest.
+// Platform names a native output; Platforms lists the child platforms of an
+// executable or OCI image index in their declared order.
 // Components names what the output was built from, and Sources names the
 // source each of its from-source components resolved. Sources is sorted by
 // component and omits components that were not built from source. PublishedOutput keeps its JSON tags because it is the part of a

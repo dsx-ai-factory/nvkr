@@ -29,6 +29,9 @@ func TestArtifactTestInputCommand(t *testing.T) {
 				if (output == "nvkectl" || output == "nvkectl-linux-arm64") && !strings.Contains(err.Error(), "no matching standalone CLI output") {
 					t.Fatalf("aggregate or removed output was refused for another reason: %v", err)
 				}
+				if output != "" && !strings.Contains(err.Error(), "nvkectl/linux/arm64") {
+					t.Fatalf("missing native selection hint: %v", err)
+				}
 				if raw != "" {
 					t.Fatalf("invalid selection produced output: %q, %v", raw, err)
 				}

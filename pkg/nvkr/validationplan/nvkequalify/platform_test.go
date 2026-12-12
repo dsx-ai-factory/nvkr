@@ -24,7 +24,7 @@ func TestReleaseLocationRequiresRequestedPlatform(t *testing.T) {
 		{name: "missing child", platforms: []string{"linux/amd64"}, requested: "linux/arm64", wantErr: true},
 		{name: "unknown platform", requested: "linux/arm64", wantErr: true},
 		{name: "empty request", native: "linux/arm64", wantErr: true},
-		{name: "unsupported", requested: "darwin/arm64", wantErr: true},
+		{name: "unsupported", native: "darwin/arm64", requested: "darwin/arm64", wantErr: true},
 		{name: "ambiguous shape", native: "linux/amd64", platforms: []string{"linux/arm64"}, requested: "linux/arm64", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

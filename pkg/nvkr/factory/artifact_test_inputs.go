@@ -40,8 +40,9 @@ func LoadCLIArtifactTestInputs(ctx context.Context, path, output string) (*CLIAr
 }
 
 // SelectCLIArtifactTestInputs derives the test inputs of one explicitly named
-// CLI output from an already validated Plan, such as one replayed from a
-// completed Run. It never infers the output, and refuses an output built from
+// native CLI build target from an already validated Plan, such as one replayed from a
+// completed Run. An executable index child is named <output>/<os>/<arch>.
+// It never infers the target, and refuses a target built from
 // any component other than the named one.
 func SelectCLIArtifactTestInputs(plan *Plan, output, component string) (*CLIArtifactTestInputs, error) {
 	if plan == nil || output == "" || component == "" {
@@ -80,7 +81,7 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 		selected = build
 	}
 	if selected == nil {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
+		return nil, e.New(e.CodeUsage, "no matching standalone CLI output (select a native build target; an executable index child is <output>/<os>/<arch>, for example nvkectl/linux/arm64)")
 	}
 	if selected.Platform != "linux/amd64" && selected.Platform != "linux/arm64" {
 		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require Linux AMD64 or ARM64")

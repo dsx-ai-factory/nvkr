@@ -549,6 +549,7 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 		subjects[subject.Component] = subject.Digest
 	}
 	found := false
+	matched := make(map[string]int)
 	for _, build := range plan.Builds {
 		belongs := build.Name == output.Name
 		if output.ImageIndex != nil {
@@ -562,6 +563,7 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 			for _, child := range output.ExecutableIndex.Builds {
 				if build.Name == output.Name+"/"+child.Platform && child.BuildDigest == build.BuildDigest && child.Platform == build.Platform {
 					belongs = true
+					matched[child.Platform]++
 				}
 			}
 		}
@@ -600,6 +602,13 @@ func checkAcquiredQualificationSubjects(plan *factory.Plan, output delivery.Publ
 	}
 	if !found {
 		return e.New(e.CodeReleaseIncomplete, "output %q has no producing build", output.Name)
+	}
+	if output.ExecutableIndex != nil {
+		for _, child := range output.ExecutableIndex.Builds {
+			if matched[child.Platform] != 1 {
+				return e.New(e.CodeVerifyFailed, "output %q child %s requires exactly one matching planned build", output.Name, child.Platform)
+			}
+		}
 	}
 	return nil
 }

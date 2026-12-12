@@ -151,8 +151,9 @@ The selected output's format determines what appears directly beneath `--out`:
 | `apt-repository` | The checked APT repository tree of regular files and directories, directly beneath the destination directory |
 
 For the indexed output above, the executables are `./nvkectl/linux-amd64/nvkectl-module-tags` and
-`./nvkectl/linux-arm64/nvkectl-module-tags`. The destination's parent must exist;
-the destination itself must not already exist, and it is exposed only after successful integrity checks.
+`./nvkectl/linux-arm64/nvkectl-module-tags`; the member name is the selected component, not the output name.
+The destination's parent must exist; the destination itself must not already exist, and it is exposed only
+after successful integrity checks.
 Bundle installation suggestions do not choose destination paths. Pulling neither installs nor executes a
 file and does not import images into a runtime. It does not infer a platform from the host or output name or
 reduce an aggregate image to the current host's platform. Inspect the declared platform before choosing an output.

@@ -241,6 +241,16 @@ func TestExecutableIndexQualificationSingletonAndLocalAdmission(t *testing.T) {
 				t.Fatal("wrong native bytes")
 			}
 			assertCode(t, localPolicyFixture(t).RequirePlan(receipt.lifetime.plan), e.CodeEngineCapability)
+			absent := "linux/arm64"
+			if platform == absent {
+				absent = "linux/amd64"
+			}
+			destination.Reset()
+			_, err = receipt.WriteExecutableMember(t.Context(), "cli", "kubectl", absent, 4096, &destination)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if destination.Len() != 0 {
+				t.Fatal("absent platform wrote bytes")
+			}
 			if err := receipt.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -270,11 +280,46 @@ func TestExecutableIndexAcquiredPinsAreNative(t *testing.T) {
 	}
 	for _, child := range []int{0, 1} {
 		t.Run(plan.Builds[child].Platform, func(t *testing.T) {
-			changed := output
-			changed.ExecutableIndex = output.ExecutableIndex.Clone()
-			changed.ExecutableIndex.Builds[child].BuildSubjects[0].Digest = nativeSmokeTestDigest("9")
-			assertCode(t, checkAcquiredQualificationSubjects(plan, changed), e.CodeVerifyFailed)
+			for _, mutation := range []string{"payload", "build", "build and payload", "missing build", "duplicate build"} {
+				t.Run(mutation, func(t *testing.T) {
+					changed := output
+					changed.ExecutableIndex = output.ExecutableIndex.Clone()
+					changedPlan := *plan
+					changedPlan.Builds = slices.Clone(plan.Builds)
+					switch mutation {
+					case "payload":
+						changed.ExecutableIndex.Builds[child].BuildSubjects[0].Digest = nativeSmokeTestDigest("9")
+					case "build":
+						changed.ExecutableIndex.Builds[child].BuildDigest = nativeSmokeTestDigest("9")
+					case "build and payload":
+						changed.ExecutableIndex.Builds[child].BuildDigest = nativeSmokeTestDigest("9")
+						changed.ExecutableIndex.Builds[child].BuildSubjects[0].Digest = nativeSmokeTestDigest("9")
+					case "missing build":
+						changedPlan.Builds = slices.Delete(changedPlan.Builds, child, child+1)
+					case "duplicate build":
+						changedPlan.Builds = append(changedPlan.Builds, plan.Builds[child])
+					}
+					assertCode(t, checkAcquiredQualificationSubjects(&changedPlan, changed), e.CodeVerifyFailed)
+				})
+			}
 		})
+	}
+}
+
+func TestImageIndexReleasePlatformsArePreserved(t *testing.T) {
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	output := delivery.PublicationOutput{Output: delivery.Output{Name: "image", Kind: OutputOCI,
+		Digest: nativeSmokeTestDigest("1"), ImageIndex: &delivery.ImageIndexBinding{},
+		Reference: "registry.example.test/image@" + nativeSmokeTestDigest("1")}}
+	for _, platform := range platforms {
+		output.ImageIndex.Children = append(output.ImageIndex.Children, delivery.ImageIndexChildBinding{Platform: platform})
+	}
+	listed, err := rootOutputs([]delivery.PublicationOutput{output}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed[0].Platform != "" || !slices.Equal(listed[0].Platforms, platforms) {
+		t.Fatalf("lost image index platforms: %+v", listed[0])
 	}
 }
 
@@ -407,6 +452,9 @@ func TestExecutableIndexNativeSmokeRequiresEveryPlatformMember(t *testing.T) {
 			if len(description.Workers) != 2 {
 				t.Fatal("lost native smoke coverage")
 			}
+			description.Workers[0].Members[0].PayloadDigest = nativeSmokeTestDigest("9")
+			// The worker's exact index file record rejects this before aggregate coverage.
+			assertCode(t, description.Validate(), e.CodeVerifyFailed)
 		})
 	}
 }
