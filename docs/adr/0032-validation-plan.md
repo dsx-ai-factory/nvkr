@@ -116,6 +116,8 @@ requires, and refuses a target that lacks one.
 A plan is used only inside the workflow run that generated it. It is never stored or committed, so the release
 check and the pulls happen in one trust domain. A stored plan is only as trustworthy as where it is stored.
 Passing the plan between the jobs of that same workflow run, for example as a run artifact, stays inside the run.
+ADR-35 (proposed) permits one stored copy: a published validation result carries a projection of its target, as a
+description. No NVKR code reads it back as input, and it grants no authority.
 
 An executor name is admitted only when a planner produces it. Today that is `nvke-e2e-gotest`. The validator
 catalog (ADR-24) is the intended second executor, under the name `validators`. It is added with the planner that
@@ -287,7 +289,7 @@ caller supply resolvers, this choice is worth revisiting.
 | Job scheduling and runners | ADR-18 (pipeline IR and CI adapter emission) and ADR-21 (generated pipeline maintenance) | No generated job consumes a plan |
 | Downstream NVKE E2E adapter | ADR-16 §6 (release gates) and ADR-18 §3 (pipeline IR and CI adapter emission) | Stays downstream CI, outside the product lifecycle, until a validator catalog executor replaces it. The hardware workflow that consumes a plan has runner and trust constraints that ADR-18 §3 does not record yet |
 | SBOM source properties | ADR-13 (supply-chain evidence) | A release whose SBOMs do not record `nvkr:tag` cannot be planned, because the version a build stamps is derived from the tag and cannot be rebuilt from the other properties |
-| Results of a target | The target's executor | ADR-24 (validator catalog) defines ValidationResult for the `validators` executor only. ADR-31 (qualification results index) is the nearest precedent for publishing outcomes |
+| Results of a target | The target's executor | ADR-24 (validator catalog) defines ValidationResult, and ADR-35 (proposed) lets each executor report one and publishes it to the ADR-31 TestGrid index |
 | NVKE strategy semantics | NVKE's `release` module | NVKR admits a closed set of strategies. The module is pinned at a commit until NVKE tags a release |
 
 ## Consequences

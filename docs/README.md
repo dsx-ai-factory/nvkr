@@ -159,6 +159,10 @@ toolchains and reference-only delivery. File capture, staging, inventory product
 are implemented, along with runtime binding and acquired image indexes.
 The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
 
+[ADR-35: Validation results index](adr/0035-validation-results-index.md) proposes publishing the result of a
+validation plan target, run by `validators` or `nvke-e2e-gotest`, to the ADR-31 TestGrid index, from a validation
+plan, a target id and a ValidationResult. Nothing in it is implemented.
+
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch
 dispatch, separate generated development bundles, artifact downloads and short retention.
