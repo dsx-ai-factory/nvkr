@@ -37,15 +37,23 @@ type PreparedValidation struct {
 	suites      []PreparedSuite
 }
 
-// PreparedSuite is one selected registration and its source-document SHA-256.
+// PreparedSuite is one selected registration, its source-document SHA-256 and
+// the parameter values it receives: those it declares, supplied or defaulted.
 type PreparedSuite struct {
 	Registration
-	DocumentSHA256 string
+	DocumentSHA256  string
+	ParameterValues map[string]string
 }
 
-// Prepare loads the catalog, resolves selections in order and admits every
-// selected suite against the named test environment and the executor.
-func Prepare(ctx context.Context, catalog string, selections []string, environment string) (*PreparedValidation, error) {
+// ParameterValue is one run-scoped value supplied for an invocation.
+type ParameterValue struct {
+	Name, Value string
+}
+
+// Prepare loads the catalog, resolves selections in order, admits every
+// selected suite against the named test environment and the executor, and
+// resolves each suite's parameter values from those supplied.
+func Prepare(ctx context.Context, catalog string, selections []string, environment string, parameters []ParameterValue) (*PreparedValidation, error) {
 	if ctx == nil {
 		return nil, usage("validation requires context")
 	}
@@ -67,15 +75,87 @@ func Prepare(ctx context.Context, catalog string, selections []string, environme
 	if err != nil {
 		return nil, err
 	}
-	prepared := &PreparedValidation{environment: selected}
+	supplied, err := suppliedParameters(parameters)
+	if err != nil {
+		return nil, err
+	}
+	declared := map[string]bool{}
 	for _, id := range ids {
 		r := registrations.entries[id]
 		if err := admitSuite(r, selected); err != nil {
 			return nil, e.Wrap(e.CodeEngineCapability, err, "suite %q", id)
 		}
-		prepared.suites = append(prepared.suites, PreparedSuite{Registration: r.detached(), DocumentSHA256: registrations.documents[id]})
+		for name := range r.Parameters {
+			declared[name] = true
+		}
+	}
+	// A misspelled name would otherwise run a suite on its default unnoticed.
+	for _, name := range slices.Sorted(maps.Keys(supplied)) {
+		if !declared[name] {
+			return nil, e.New(e.CodeUsage, "no selected suite declares parameter %q", name)
+		}
+	}
+	prepared := &PreparedValidation{environment: selected}
+	for _, id := range ids {
+		r := registrations.entries[id]
+		values, err := resolveParameters(r, supplied)
+		if err != nil {
+			return nil, err
+		}
+		prepared.suites = append(prepared.suites, PreparedSuite{Registration: r.detached(), DocumentSHA256: registrations.documents[id], ParameterValues: values})
 	}
 	return prepared, nil
+}
+
+// suppliedParameters checks the supplied values by name. A refusal names the
+// parameter and never repeats its value.
+func suppliedParameters(parameters []ParameterValue) (map[string]string, error) {
+	supplied := make(map[string]string, len(parameters))
+	for _, parameter := range parameters {
+		if !parameterName.MatchString(parameter.Name) {
+			return nil, usage("parameter names must be a lowercase letter followed by at most 62 letters and digits")
+		}
+		if _, repeated := supplied[parameter.Name]; repeated {
+			return nil, e.New(e.CodeUsage, "parameter %q is given more than once", parameter.Name)
+		}
+		if !validParameterValue(parameter.Value) {
+			return nil, e.New(e.CodeUsage, "parameter %q value must be valid UTF-8 of at most 4096 bytes without NUL", parameter.Name)
+		}
+		supplied[parameter.Name] = parameter.Value
+	}
+	return supplied, nil
+}
+
+// resolveParameters gives a suite each name it declares, supplied or else
+// defaulted, and nothing else.
+func resolveParameters(r Registration, supplied map[string]string) (map[string]string, error) {
+	if len(r.Parameters) == 0 {
+		return nil, nil
+	}
+	values := make(map[string]string, len(r.Parameters))
+	for _, name := range slices.Sorted(maps.Keys(r.Parameters)) {
+		value, ok := supplied[name]
+		if !ok {
+			if r.Parameters[name].Default == nil {
+				return nil, e.New(e.CodeUsage, "suite %q requires parameter %q", r.ID, name)
+			}
+			value = *r.Parameters[name].Default
+		}
+		values[name] = value
+	}
+	// The program a command runs cannot be empty; input references are never
+	// empty, so only parameters can empty it, and that is known before any build.
+	references := map[string]string{}
+	for role := range r.Inputs {
+		references["inputs."+role+".path"], references["inputs."+role+".version"] = role, role
+	}
+	for name, value := range values {
+		references["parameters."+name] = value
+	}
+	if substitute(r.Command[0], references) == "" || (r.Acquisition != nil && substitute(r.Acquisition.Command[0], references) == "") {
+		return nil, e.New(e.CodeUsage, "suite %q parameters leave a command without a program", r.ID)
+	}
+	return values, nil
 }
 
 // resolve expands exact IDs and parent paths in argument order, keeping the
@@ -159,6 +239,7 @@ func (p *PreparedValidation) Suites() []PreparedSuite {
 	result := make([]PreparedSuite, 0, len(p.suites))
 	for _, suite := range p.suites {
 		suite.Registration = suite.detached()
+		suite.ParameterValues = maps.Clone(suite.ParameterValues)
 		result = append(result, suite)
 	}
 	return result

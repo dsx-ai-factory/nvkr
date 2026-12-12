@@ -63,7 +63,7 @@ since `/cache` is already writable. Only a new executor version changes that iso
 `${parameters.<declared name>}`. Each reference is replaced in one pass with the bound text before the container
 starts, without shell evaluation, so substituted text is never expanded again; any other `${` text fails loading.
 Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
-interpreter, exists now, then `parameters`; credential and network fields come later, and until then suites
+interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
@@ -151,11 +151,12 @@ nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parame
 A flag splits at its first `=`, so a value may contain `=` and commas, and `--parameters gpu=` supplies the empty
 string. Values and defaults are strings, and the empty string is a value: a name given an empty value, or declared
 with `default: ""`, is set and empty, because a suite may give the empty string a meaning of its own. A name is
-a lowercase letter followed by at most 62 letters and digits, and a value or default holds no NUL byte and at most
-4 KiB. A default that breaks those rules or is not a string, such as YAML `false`, fails loading as
-`invalid-catalog`. A name no selected suite declares, a name given twice, a value that breaks those rules, and a
-declared name with no value and no default are refused as `usage` before any build, because a misspelled name
-would otherwise run the suite on its default without notice. Each selected suite receives only the names it
+a lowercase letter followed by at most 62 letters and digits, a suite declares at most 64, and a value or default
+is valid UTF-8 with no NUL byte and at most 4 KiB, since it is passed as an argument and recorded. A default that
+breaks those rules or is not a string, such as YAML `false`, fails loading as `usage`, like any other invalid
+registration. A name no selected suite declares, a name given twice, a value that breaks those rules, a declared
+name with no value and no default, and a value that leaves a command without a program are refused as `usage`
+before any build, because a misspelled name would otherwise run the suite on its default without notice. Each selected suite receives only the names it
 declares, with its own defaults applied, and that resolved set is frozen before execution (§7).
 
 NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
