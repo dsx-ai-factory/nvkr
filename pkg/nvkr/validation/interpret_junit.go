@@ -76,11 +76,12 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 // test case with a failure or an error, a testsuite or testsuites element
 // counting failures or errors, no test cases, or no passing test, and as
 // malformed or not a JUnit report when it is not one <testsuites> or
-// <testsuite> document of test cases within suites. A passing test case is one
-// with neither a failure, an error nor a skip; it counts as a test only when it
-// is named and is not one of Ginkgo's suite nodes. Skipped test cases do not
-// fail the report; each is counted, and the first maxRecordedSkips are kept
-// with their reasons. A report that cannot be read, or a canceled ctx, is an
+// <testsuite> document of test cases within suites, with each failure, error
+// and skip directly in its test case and no attribute repeated. A test case
+// counts as a test only when it is named and is not one of Ginkgo's suite
+// nodes; a passing test is one with neither a failure, an error nor a skip.
+// Skipped tests do not fail the report; each is counted, and the first
+// maxRecordedSkips are kept with their reasons. A report that cannot be read, or a canceled ctx, is an
 // error rather than a verdict, even after a rejection was found. A report says
 // nothing about the tests it left out, so completeness stays unknown.
 func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
@@ -130,6 +131,9 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				current.skipText += string(t[:min(len(t), maxSkipTextBytes-len(current.skipText))])
 			}
 		case xml.StartElement:
+			if repeatsAttribute(t) {
+				return failed("malformed JUnit report")
+			}
 			name, parent := t.Name.Local, ""
 			if len(stack) > 0 {
 				parent = stack[len(stack)-1]
@@ -160,6 +164,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				current = &junitCase{name: attribute(t, "name")}
 				continue
 			case current != nil && parent == "testcase":
+				// A result element elsewhere is malformed, below.
 				switch name {
 				case "failure":
 					current.failure = true
@@ -170,6 +175,8 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 					current.skipMessage, current.hasSkipMessage = attributeValue(t, "message")
 				}
 				continue
+			case name == "failure" || name == "error" || name == "skipped":
+				return failed("malformed JUnit report")
 			}
 			if name == "testsuites" || name == "testsuite" {
 				for _, count := range []string{"failures", "errors"} {
@@ -194,11 +201,13 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 			case t.Name.Local == "testcase" && current != nil:
 				cases++
 				name := qualificationoutcome.Scrub(current.name, nil)
+				isTest := current.name != "" && !ginkgoSuiteNode.MatchString(current.name)
 				switch {
 				case current.failure:
 					reject("failure: " + name)
 				case current.error:
 					reject("error: " + name)
+				case current.skipped && !isTest:
 				case current.skipped:
 					result.skippedCount++
 					if len(result.skipped) < maxRecordedSkips {
@@ -208,7 +217,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 						}
 						result.skipped = append(result.skipped, SkippedTest{Name: name, Reason: qualificationoutcome.Scrub(why, nil)})
 					}
-				case current.name != "" && !ginkgoSuiteNode.MatchString(current.name):
+				case isTest:
 					passed++
 				}
 				current = nil
@@ -235,6 +244,19 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 	}
 	result.reason = reason
 	return result, nil
+}
+
+// repeatsAttribute reports whether an element names one attribute twice, which
+// XML forbids but the decoder accepts.
+func repeatsAttribute(element xml.StartElement) bool {
+	for i, a := range element.Attr {
+		for _, b := range element.Attr[:i] {
+			if a.Name == b.Name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // attributeValue returns an element's attribute by local name and whether it is present.

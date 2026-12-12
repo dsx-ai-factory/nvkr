@@ -246,14 +246,15 @@ With `junit-xml/v1`, the standard output is passed through and not interpreted. 
 reads the named report from `/reports` without following a link, up to 256 MiB. A missing report
 fails the suite; one that is not a regular file, is larger or cannot be read is an execution error.
 The report must be one `<testsuites>` or `<testsuite>` document whose test cases sit directly in
-suites, which may nest; a document type declaration, an unknown entity, a second root, text outside
-the root or a non-numeric count makes it malformed, which fails the suite. The suite fails when a
+suites, which may nest, and whose `<failure>`, `<error>` and `<skipped>` elements sit directly in
+test cases; a document type declaration, an unknown entity, a repeated attribute, a second root, text
+outside the root or a non-numeric count makes it malformed, which fails the suite. The suite fails when a
 test case has a `<failure>` or an `<error>`, when a suite counts failures or errors, when there is
 no test case, or when no test case passed. A test case passes when it has none of those and no
 `<skipped>`, and counts as a passing test only when it is named and is not one of Ginkgo's suite
 nodes (`[BeforeSuite]`, `[SynchronizedBeforeSuite]`, `[AfterSuite]`, `[SynchronizedAfterSuite]`,
 `[ReportBeforeSuite]`, `[ReportAfterSuite]`, `[DeferCleanup (Suite)]` or `[DeferOnFailure (Suite)]`),
-which pass even when every spec skipped. A skipped test case, including a Ginkgo pending spec, is
+which pass even when every spec skipped. A skipped test, including a Ginkgo pending spec, is
 recorded with its `message`, or its text when it has none, and does not fail the suite. Ginkgo's
 own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite that filters
 specs should write a report of only the specs it selected, as NVKE's site controller suite does with

@@ -175,6 +175,16 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		{"case-in-case", junitReport(testcase("TestOuter", passingCase)), "malformed JUnit report"},
 		{"count-not-a-number", `<testsuites><testsuite name="s" failures="none">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
 		{"count-negative", `<testsuites><testsuite name="s" errors="-1">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
+		// XML forbids a repeated attribute; reading only one of them could hide a count.
+		{"repeated-count", `<testsuites><testsuite name="s" failures="0" failures="1">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
+		{"repeated-case-attribute", junitReport(`<testcase name="TestA" name="TestB"/>`), "malformed JUnit report"},
+		// A result element counts only directly in its test case; anywhere else it is malformed, not ignored.
+		{"failure-nested-in-case", junitReport(testcase("TestPasses", "<details><failure/></details>")), "malformed JUnit report"},
+		{"error-in-output", junitReport(testcase("TestPasses", "<system-out><error/></system-out>")), "malformed JUnit report"},
+		{"failure-in-skip", junitReport(passingCase, testcase("TestSkips", "<skipped><failure/></skipped>")), "malformed JUnit report"},
+		{"failure-in-suite", junitReport(passingCase, "<failure/>"), "malformed JUnit report"},
+		{"error-in-suites", `<testsuites><error/><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
+		{"skipped-in-properties", junitReport(`<properties><skipped/></properties>`, passingCase), "malformed JUnit report"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := interpretJUnit(t, tc.report); got.reason != tc.reason {
@@ -222,6 +232,23 @@ func TestJUnitXMLRecordsSkips(t *testing.T) {
 		if skip.Name != qualificationoutcome.Scrub(name, nil) || skip.Reason != qualificationoutcome.Scrub(reason, nil) ||
 			strings.Contains(skip.Reason, token) || len(skip.Name) > qualificationoutcome.MaxMessageBytes || strings.Contains(skip.Name, "\n") {
 			t.Fatalf("skip not scrubbed: %+v", skip)
+		}
+	})
+	// Ginkgo's suite nodes and unnamed cases are not tests, so a skip of one is
+	// neither counted nor recorded.
+	t.Run("not-tests", func(t *testing.T) {
+		got := interpretJUnit(t, junitReport(passingCase, `<testcase name="[AfterSuite]"><skipped message="skipped"/></testcase>`,
+			`<testcase name="[ReportAfterSuite] selected specs"><skipped/></testcase>`, `<testcase classname="s"><skipped/></testcase>`,
+			testcase("TestSkips", "<skipped/>")))
+		if got.reason != "" || got.skippedCount != 1 || !reflect.DeepEqual(got.skipped, []SkippedTest{{Name: "TestSkips"}}) {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	// A suite node that failed still fails the report.
+	t.Run("failed-suite-node", func(t *testing.T) {
+		got := interpretJUnit(t, junitReport(passingCase, `<testcase name="[AfterSuite]"><failure/></testcase>`))
+		if got.reason != "failure: [AfterSuite]" {
+			t.Fatalf("got %+v", got)
 		}
 	})
 	// A failed report still records what it skipped.
