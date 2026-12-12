@@ -336,6 +336,63 @@ func observeTLSAPI(t *testing.T, override func(http.ResponseWriter, *http.Reques
 	return []string{"--kubeconfig", path, "--kubeconfig-digest", digest.FromBytes(raw).String(), "--context", "target", "--namespace", "ns-a"}, hits
 }
 
+// Keep the demo's nativeE2EObserveCluster flag contract covered by the real CLI,
+// admission and live collector. The API is synthetic; no live NVKE is exercised.
+func TestObserveNativeE2EInvocation(t *testing.T) {
+	for _, count := range []int{2, 62, 64, 65} {
+		t.Run(strconv.Itoa(count)+" namespaces", func(t *testing.T) {
+			flags, hits := observeTLSAPI(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if strings.HasSuffix(r.URL.Path, "/pods") {
+					io.WriteString(w, `{"apiVersion":"v1","kind":"PodList","metadata":{"resourceVersion":"p1"},"items":[]}`)
+					return true
+				}
+				return false
+			})
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			destination := filepath.Join(parent, "capture")
+			args := append(flags[:4:4], "--context", "target", "--expected-cluster-uid", "cluster-uid",
+				"--max-requests", "256", "--collection-timeout", "1m", "--timeout", "90s", "--format", "json", "--out-dir", destination)
+			namespaces := []string{"apps", "nvke-controller"}
+			for i := len(namespaces); i < count; i++ {
+				namespaces = append(namespaces, "ns-"+strconv.Itoa(i))
+			}
+			for _, namespace := range namespaces {
+				args = append(args, "--namespace", namespace)
+			}
+			out, err := runObserveTest(t, nil, args...)
+			if count > 64 {
+				if cliErrorCode(err) != e.CodeUsage || hits.Load() != 0 || out != "" {
+					t.Fatalf("namespace admission: err=%v requests=%d output=%q", err, hits.Load(), out)
+				}
+				if _, err := os.Stat(destination); !os.IsNotExist(err) {
+					t.Fatal("namespace refusal created output", err)
+				}
+				return
+			}
+			if err != nil || out != "" || hits.Load() != int64(count+3) {
+				t.Fatalf("native E2E invocation: err=%v requests=%d output=%q", err, hits.Load(), out)
+			}
+			raw, err := os.ReadFile(filepath.Join(destination, "observation.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var snapshot observation.Snapshot
+			if err := json.Unmarshal(raw, &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Coverage != observation.CoverageComplete || snapshot.Live == nil || len(snapshot.Live.Lists) != count+2 {
+				t.Fatal("native E2E invocation did not produce complete Node/Pod lists")
+			}
+		})
+	}
+}
+
 func TestObserveLiveFailuresAndRedaction(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
