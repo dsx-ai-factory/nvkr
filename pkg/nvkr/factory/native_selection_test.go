@@ -293,6 +293,17 @@ func TestNativeOnlyVMExecutionRefusesBeforeWork(t *testing.T) {
 	}
 }
 
+func TestNativePlanKindsRejectsVMProducerWithoutDiskOutput(t *testing.T) {
+	// Isolate the capability check: full compilation normally also declares a
+	// disk output, whose independent guard would otherwise mask this one.
+	plan := &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}
+	err := admitNativePlanKinds(plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "does not support VM builds") {
+		t.Fatalf("wrong VM refusal: %v", err)
+	}
+}
+
 func TestNativeOnlyDryRunNoIO(t *testing.T) {
 	plan := githubTestPlan(t)
 	t.Chdir(t.TempDir())
