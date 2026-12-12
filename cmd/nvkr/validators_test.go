@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,6 +95,7 @@ func TestValidatorCommandRefusals(t *testing.T) {
 		{"run-run-and-attempts-root", []string{"run", "--run", ".nvkr/runs/a", "--attempts-root", "r", "nvke/nvkectl/contract"}},
 		{"run-build-without-environment", []string{"run", "--definition", "d.yaml", "--attempt", "a", "nvke/nvkectl/contract"}},
 		{"run-build-without-attempt", []string{"run", "--definition", "d.yaml", "--environment", "e.yaml", "nvke/nvkectl/contract"}},
+		{"run-parameter-without-equals", []string{"run", "--run", ".nvkr/runs/a", "--parameters", "dryRun", "nvke/nvkectl/contract"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := runValidators
@@ -158,6 +160,19 @@ func TestValidatorsRunRoutesRequestAndOutput(t *testing.T) {
 			if r.Run != "" || r.Build == nil || r.Build.Definition != "d.yaml" || r.Build.Environment != "e.yaml" || r.Build.Attempt != "a" ||
 				r.Build.AttemptsRoot != "r" || r.Build.GeneratorVersion == "" || r.Catalog != "c" || r.WorkspaceRoot != "w" {
 				t.Fatalf("request %+v build %+v", r, r.Build)
+			}
+		}, true, nil, "", true},
+		// Each value splits at its first '=', keeps commas and may be empty.
+		{"parameters", []string{"--run", ".nvkr/runs/a", "--parameters", "versions=controller=v1,cli=v2", "--parameters", "gpu=",
+			"--parameters", "dryRun=true", "nvke/nvkectl/contract"}, func(t *testing.T, r client.ValidationRequest) {
+			want := []client.ValidationParameter{{Name: "versions", Value: "controller=v1,cli=v2"}, {Name: "gpu", Value: ""}, {Name: "dryRun", Value: "true"}}
+			if !reflect.DeepEqual(r.Parameters, want) {
+				t.Fatalf("parameters %+v", r.Parameters)
+			}
+		}, true, nil, "", true},
+		{"no-parameters", []string{"--run", ".nvkr/runs/a", "nvke/nvkectl/contract"}, func(t *testing.T, r client.ValidationRequest) {
+			if len(r.Parameters) != 0 {
+				t.Fatalf("parameters %+v", r.Parameters)
 			}
 		}, true, nil, "", true},
 		// A suite that did not pass still prints its record; its error stays primary.

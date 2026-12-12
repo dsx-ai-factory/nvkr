@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
@@ -39,8 +40,10 @@ type Registration struct {
 	Acquisition      *Acquisition                 `json:"acquisition,omitempty" yaml:"acquisition,omitempty"`
 	Command          []string                     `json:"command" yaml:"command"`
 	Environment      map[string]string            `json:"environment,omitempty" yaml:"environment,omitempty"`
-	Requires         Requirements                 `json:"requires" yaml:"requires"`
-	Timeout          string                       `json:"timeout" yaml:"timeout"`
+	// Parameters declares the run-scoped values the commands read, by name.
+	Parameters map[string]Parameter `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Requires   Requirements         `json:"requires" yaml:"requires"`
+	Timeout    string               `json:"timeout" yaml:"timeout"`
 	// Results is optional; without it the verdict follows the process outcome.
 	Results *Results `json:"results,omitempty" yaml:"results,omitempty"`
 }
@@ -52,11 +55,13 @@ type Results struct {
 	Interpreter string `json:"interpreter" yaml:"interpreter"`
 	// GoTestJSON configures go-test-json/v1.
 	GoTestJSON *GoTestJSONResults `json:"goTestJSON,omitempty" yaml:"goTestJSON,omitempty"`
+	// JUnitXML configures junit-xml/v1.
+	JUnitXML *JUnitXMLResults `json:"junitXML,omitempty" yaml:"junitXML,omitempty"`
 }
 
 // settings reports, for each interpreter's settings block, whether it is present.
 func (r Results) settings() map[string]bool {
-	return map[string]bool{GoTestJSONInterpreter: r.GoTestJSON != nil}
+	return map[string]bool{GoTestJSONInterpreter: r.GoTestJSON != nil, JUnitXMLInterpreter: r.JUnitXML != nil}
 }
 
 // GoTestJSONResults configures go-test-json/v1: each required package needs a
@@ -64,6 +69,21 @@ func (r Results) settings() map[string]bool {
 type GoTestJSONResults struct {
 	RequiredPackages []string `json:"requiredPackages" yaml:"requiredPackages"`
 }
+
+// JUnitXMLResults configures junit-xml/v1: Report names the file, in the test
+// command's report directory, that the command writes its JUnit XML report to.
+type JUnitXMLResults struct {
+	Report string `json:"report" yaml:"report"`
+}
+
+// Parameter is one run-scoped value a suite reads. Without a default, every
+// invocation that selects the suite must supply it; an empty default is a value.
+type Parameter struct {
+	Default *string `json:"default,omitempty" yaml:"default,omitempty"`
+}
+
+// maxParameters bounds the parameters one suite declares, and so the values it records.
+const maxParameters = 64
 
 // RegistrationInput names the exact Run output, producer component and format of one input role.
 type RegistrationInput struct {
@@ -91,7 +111,10 @@ type Requirements struct {
 var (
 	environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	inputReference  = regexp.MustCompile(`^inputs\.([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.(path|version)$`)
-	goPackage       = regexp.MustCompile(`^[A-Za-z0-9._~+-]+(?:/[A-Za-z0-9._~+-]+)*$`)
+	// parameterName is a lowercase letter followed by at most 62 letters and digits.
+	parameterName      = regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,62}$`)
+	parameterReference = regexp.MustCompile(`^parameters\.([a-z][A-Za-z0-9]{0,62})$`)
+	goPackage          = regexp.MustCompile(`^[A-Za-z0-9._~+-]+(?:/[A-Za-z0-9._~+-]+)*$`)
 )
 
 // validate checks one decoded registration against the identity derived from its path.
@@ -122,11 +145,22 @@ func (r *Registration) validate(id string) error {
 	if r.WorkingDirectory != "" && !relativeDirectory(r.WorkingDirectory) {
 		return usage("workingDirectory must be a clean relative path within the test origin")
 	}
+	if len(r.Parameters) > maxParameters {
+		return e.New(e.CodeUsage, "registration declares more than %d parameters", maxParameters)
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Parameters)) {
+		if !parameterName.MatchString(name) {
+			return usage("parameter names must be a lowercase letter followed by at most 62 letters and digits")
+		}
+		if value := r.Parameters[name].Default; value != nil && !validParameterValue(*value) {
+			return e.New(e.CodeUsage, "parameter %q default must be valid UTF-8 of at most 4096 bytes without NUL", name)
+		}
+	}
 	if !r.validCommand(r.Command) {
-		return usage("command requires 1..256 safe, non-empty arguments with declared input references")
+		return usage("command requires 1..256 safe, non-empty arguments with declared input and parameter references")
 	}
 	if r.Acquisition != nil && !r.validCommand(r.Acquisition.Command) {
-		return usage("acquisition command requires 1..256 safe, non-empty arguments with declared input references")
+		return usage("acquisition command requires 1..256 safe, non-empty arguments with declared input and parameter references")
 	}
 	// Acquisition runs without inputs, so no staged input path exists for it.
 	if r.Acquisition != nil && slices.ContainsFunc(r.Acquisition.Command, referencesPath) {
@@ -180,7 +214,14 @@ func validGoPackage(p string) bool {
 		!slices.ContainsFunc(strings.Split(p, "/"), func(element string) bool { return element == "." || element == ".." })
 }
 
-// validReferences admits only ${inputs.<declared role>.path|version}; other text is literal.
+// validParameterValue admits a parameter value or default: any text that
+// can be passed as an argument and recorded, which the empty string is.
+func validParameterValue(value string) bool {
+	return len(value) <= 4096 && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
+// validReferences admits only ${inputs.<declared role>.path|version} and
+// ${parameters.<declared name>}; other text is literal.
 func (r *Registration) validReferences(value string) bool {
 	for {
 		start := strings.Index(value, "${")
@@ -191,11 +232,16 @@ func (r *Registration) validReferences(value string) bool {
 		if end < 0 {
 			return false
 		}
-		match := inputReference.FindStringSubmatch(value[start+2 : start+end])
-		if match == nil {
-			return false
-		}
-		if _, ok := r.Inputs[match[1]]; !ok {
+		reference := value[start+2 : start+end]
+		if match := inputReference.FindStringSubmatch(reference); match != nil {
+			if _, ok := r.Inputs[match[1]]; !ok {
+				return false
+			}
+		} else if match := parameterReference.FindStringSubmatch(reference); match != nil {
+			if _, ok := r.Parameters[match[1]]; !ok {
+				return false
+			}
+		} else {
 			return false
 		}
 		value = value[start+end+1:]
@@ -372,12 +418,27 @@ func (r Registration) detached() Registration {
 		r.Acquisition = &Acquisition{Command: slices.Clone(r.Acquisition.Command)}
 	}
 	r.Environment = maps.Clone(r.Environment)
+	if r.Parameters != nil {
+		parameters := make(map[string]Parameter, len(r.Parameters))
+		for name, parameter := range r.Parameters {
+			if parameter.Default != nil {
+				value := *parameter.Default
+				parameter.Default = &value
+			}
+			parameters[name] = parameter
+		}
+		r.Parameters = parameters
+	}
 	r.Requires.Platforms = slices.Clone(r.Requires.Platforms)
 	r.Requires.Capabilities = slices.Clone(r.Requires.Capabilities)
 	if r.Results != nil {
 		results := Results{Interpreter: r.Results.Interpreter}
 		if r.Results.GoTestJSON != nil {
 			results.GoTestJSON = &GoTestJSONResults{RequiredPackages: slices.Clone(r.Results.GoTestJSON.RequiredPackages)}
+		}
+		if r.Results.JUnitXML != nil {
+			junit := *r.Results.JUnitXML
+			results.JUnitXML = &junit
 		}
 		r.Results = &results
 	}

@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -129,6 +132,70 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 	// The record names the interpreter that interpreted the output, as ADR-24 §7 requires.
 	if interpreter := suite["results"].(map[string]any)["interpreter"]; interpreter != GoTestJSONInterpreter {
 		t.Fatalf("results.interpreter must name %s: %s", GoTestJSONInterpreter, raw)
+	}
+	// Nothing skipped: the optional skip fields are omitted.
+	for _, key := range []string{"skipped", "skippedCount"} {
+		if _, ok := suite["results"].(map[string]any)[key]; ok {
+			t.Fatalf("results.%s recorded without skips: %s", key, raw)
+		}
+	}
+}
+
+// Each suite's record holds the parameter values it received, verbatim, and
+// omits the field when the suite declares none.
+func TestRunRecordsParameterValues(t *testing.T) {
+	f := newRunFixture(t)
+	request := f.request(bothSuites...)
+	declareParameters(t, request.Catalog, "nvke/nvkectl/contract", "parameters:\n  stage: {default: full}\n  gpu: {default: none}\n")
+	request.Parameters = []ParameterValue{{Name: "gpu", Value: ""}}
+	result, err := run(t.Context(), request, f.invocation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"gpu": "", "stage": "full"}; !reflect.DeepEqual(result.Suites[0].Parameters, want) {
+		t.Fatalf("parameters %v, want %v", result.Suites[0].Parameters, want)
+	}
+	raw, err := canonical.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Suites []map[string]json.RawMessage `json:"suites"`
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	if string(document.Suites[0]["parameters"]) != `{"gpu":"","stage":"full"}` {
+		t.Fatalf("contract parameters recorded as %s", document.Suites[0]["parameters"])
+	}
+	if _, ok := document.Suites[1]["parameters"]; ok {
+		t.Fatalf("cli declares no parameters but records them: %s", raw)
+	}
+}
+
+// declareParameters appends a parameters block to one registration of a catalog.
+func declareParameters(t *testing.T, catalog, id, block string) {
+	t.Helper()
+	file := filepath.Join(catalog, filepath.FromSlash(id)+".yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCatalogFile(t, file, append(raw, block...))
+}
+
+// Skips an interpreter recorded reach the record with their total.
+func TestResultRecordsSkippedTests(t *testing.T) {
+	suite := preparedFixture(t).Suites()[0]
+	skipped := []SkippedTest{{Name: "TestA", Reason: "needs a GPU"}, {Name: "TestB"}}
+	record := resultSuite(BoundSuite{PreparedSuite: suite}, SuiteExecution{ID: suite.ID, State: ExecutionCompleted, Status: StatusPassed,
+		Interpreter: JUnitXMLInterpreter, Skipped: skipped, SkippedCount: 70})
+	raw, err := canonical.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"results":{"interpreter":"junit-xml/v1","skipped":[{"name":"TestA","reason":"needs a GPU"},{"name":"TestB"}],"skippedCount":70,"status":"passed"}`; !strings.Contains(string(raw), want) {
+		t.Fatalf("record %s, want %s", raw, want)
 	}
 }
 
@@ -309,6 +376,15 @@ func TestRunRefusesBeforeWork(t *testing.T) {
 		{"no-selection", t.Context(), func(r *Request, _ *runFixture) { r.Selections = nil }, e.CodeUsage},
 		{"unknown-suite", t.Context(), func(r *Request, _ *runFixture) { r.Selections = []string{"nvke/other"} }, e.CodeUnsupported},
 		{"unknown-environment", t.Context(), func(r *Request, _ *runFixture) { r.TestEnvironment = "forge" }, e.CodeUnsupported},
+		// Parameters are refused before any build, so a misspelled name never runs a suite on its default.
+		{"undeclared-parameter", t.Context(), func(r *Request, _ *runFixture) {
+			r.Run, r.Build = "", build
+			r.Parameters = []ParameterValue{{Name: "dryRun", Value: "true"}}
+		}, e.CodeUsage},
+		{"missing-parameter", t.Context(), func(r *Request, _ *runFixture) {
+			r.Run, r.Build = "", build
+			declareParameters(t, r.Catalog, "nvke/nvkectl/cli", "parameters:\n  kube: {}\n")
+		}, e.CodeUsage},
 		{"root", t.Context(), func(_ *Request, f *runFixture) {
 			f.userErr = e.New(e.CodeEngineCapability, "isolated commands must not run as root")
 		}, e.CodeEngineCapability},

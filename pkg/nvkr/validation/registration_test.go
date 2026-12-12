@@ -243,6 +243,41 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"results-package-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/./b]"},
 		{"results-unknown-field", "  goTestJSON:\n", "  report: junit.xml\n  goTestJSON:\n"},
 		{"results-go-test-json-unknown-field", "    requiredPackages: [command-line-arguments]\n", "    requiredPackages: [command-line-arguments]\n    report: junit.xml\n"},
+		// junit-xml/v1 needs its own settings block, naming one report file in the report directory.
+		{"results-junit-xml-missing", goTestJSONResults, "results:\n  interpreter: junit-xml/v1\n"},
+		{"results-junit-xml-report-missing", goTestJSONResults, "results:\n  interpreter: junit-xml/v1\n  junitXML: {}\n"},
+		{"results-junit-xml-report-empty", goTestJSONResults, junitXMLResults("''")},
+		{"results-junit-xml-report-path", goTestJSONResults, junitXMLResults("reports/site.xml")},
+		{"results-junit-xml-report-absolute", goTestJSONResults, junitXMLResults("/reports/site.xml")},
+		{"results-junit-xml-report-dot", goTestJSONResults, junitXMLResults("'.'")},
+		{"results-junit-xml-report-dot-dot", goTestJSONResults, junitXMLResults("'..'")},
+		{"results-junit-xml-report-hidden", goTestJSONResults, junitXMLResults(".site.xml")},
+		{"results-junit-xml-report-space", goTestJSONResults, junitXMLResults("'site report.xml'")},
+		{"results-junit-xml-report-backslash", goTestJSONResults, junitXMLResults("'a\\b.xml'")},
+		{"results-junit-xml-report-reference", goTestJSONResults, junitXMLResults("'${inputs.executable.version}.xml'")},
+		{"results-junit-xml-report-long", goTestJSONResults, junitXMLResults(strings.Repeat("a", 252) + ".xml")},
+		{"results-junit-xml-unknown-field", goTestJSONResults, junitXMLResults("site.xml") + "    requiredPackages: [command-line-arguments]\n"},
+		// Each interpreter carries only its own settings.
+		{"results-junit-xml-with-go-test-json-settings", goTestJSONResults, junitXMLResults("site.xml") + "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"},
+		{"results-go-test-json-with-junit-xml-settings", goTestJSONResults, goTestJSONResults + "  junitXML:\n    report: site.xml\n"},
+		// A name is a lowercase letter followed by at most 62 letters and digits.
+		{"parameter-name-uppercase", "timeout: 30m", "timeout: 30m\nparameters:\n  DryRun: {}"},
+		{"parameter-name-digit", "timeout: 30m", "timeout: 30m\nparameters:\n  1run: {}"},
+		{"parameter-name-dash", "timeout: 30m", "timeout: 30m\nparameters:\n  dry-run: {}"},
+		{"parameter-name-long", "timeout: 30m", "timeout: 30m\nparameters:\n  a" + strings.Repeat("b", 63) + ": {}"},
+		{"parameters-too-many", "timeout: 30m", "timeout: 30m\n" + declaredParameters(maxParameters+1)},
+		// Defaults are strings: YAML false or 1 is not the string a suite reads.
+		{"parameter-default-bool", "timeout: 30m", "timeout: 30m\nparameters:\n  dryRun: {default: false}"},
+		{"parameter-default-number", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: 1}"},
+		{"parameter-default-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: null}"},
+		{"parameter-default-nul", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\0b\"}"},
+		{"parameter-default-long", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4097) + "}"},
+		{"parameter-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube:"},
+		{"parameter-unknown-field", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {value: a}"},
+		{"parameters-list", "timeout: 30m", "timeout: 30m\nparameters: [kube]"},
+		// A reference names a declared parameter.
+		{"parameter-reference-undeclared", "  - --no-print-directory\n", "  - ${parameters.kube}\n"},
+		{"parameter-environment-undeclared", "${inputs.executable.path}", "${parameters.kube}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -276,6 +311,15 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"several-required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments, example.com/a.b/c_d-e~f+g]"},
 		// Go tests a directory whose name starts with a dot under that name.
 		{"dot-prefixed-required-package", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/.hidden, example.com/a./b]"},
+		{"junit-xml", goTestJSONResults, junitXMLResults("site.junit.xml")},
+		{"junit-xml-longest-report", goTestJSONResults, junitXMLResults(strings.Repeat("a", 251) + ".xml")},
+		{"junit-xml-report-characters", goTestJSONResults, junitXMLResults("Site_2-a.b.XML")},
+		{"parameter-without-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {}"},
+		// The empty string is a value.
+		{"parameter-empty-default", "timeout: 30m", "timeout: 30m\nparameters:\n  gpu: {default: ''}"},
+		{"parameter-longest-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4096) + "}"},
+		{"parameter-longest-name", "timeout: 30m", "timeout: 30m\nparameters:\n  a" + strings.Repeat("B", 62) + ": {}"},
+		{"parameters-most", "timeout: 30m", "timeout: 30m\n" + declaredParameters(maxParameters)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -366,6 +410,51 @@ func TestRegistrationsRefuseMissingRootAndCancellation(t *testing.T) {
 }
 
 // registrationText returns the shipped contract rewritten for id.
+// References name declared parameters, in command, acquisition and
+// environment values alike, and may sit inside a longer value.
+func TestRegistrationParameterReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, replacement string
+		valid                  bool
+	}{
+		{"command", "  - --no-print-directory\n", "  - -e2e.versions=cli=${inputs.executable.version},kube=${parameters.kube}\n", true},
+		{"environment", "${inputs.executable.path}", "${parameters.kube}", true},
+		{"acquisition", "command: [go, mod, download]", "command: [go, mod, '${parameters.kube}']", true},
+		{"repeated", "  - --no-print-directory\n", "  - ${parameters.kube}${parameters.kube}\n", true},
+		{"other", "  - --no-print-directory\n", "  - ${parameters.stage}\n", false},
+		{"form", "  - --no-print-directory\n", "  - ${parameters.kube.value}\n", false},
+		{"unclosed", "  - --no-print-directory\n", "  - ${parameters.kube\n", false},
+		{"scope", "  - --no-print-directory\n", "  - ${parameter.kube}\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := shippedContract(t)
+			if !bytes.Contains(raw, []byte(tc.old)) || !bytes.HasSuffix(raw, []byte("\n")) {
+				t.Fatalf("fixture no longer contains %q", tc.old)
+			}
+			raw = append(bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1), "parameters:\n  kube: {default: '1.36'}\n"...)
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			_, err := LoadRegistrations(t.Context(), root)
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid {
+				catalogCode(t, err, e.CodeUsage)
+			}
+		})
+	}
+}
+
+// declaredParameters declares n parameters without defaults.
+func declaredParameters(n int) string {
+	var text strings.Builder
+	text.WriteString("parameters:\n")
+	for i := range n {
+		fmt.Fprintf(&text, "  p%d: {}\n", i)
+	}
+	return text.String()
+}
+
 func registrationText(t *testing.T, id string) string {
 	t.Helper()
 	return strings.Replace(string(shippedContract(t)), "id: nvke/nvkectl/contract", "id: "+id, 1)
@@ -457,6 +546,14 @@ func TestRegistrationEnvironmentRefusalDeterministic(t *testing.T) {
 	}
 }
 
+// goTestJSONResults is the shipped contract suite's results declaration.
+const goTestJSONResults = "results:\n  interpreter: go-test-json/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"
+
+// junitXMLResults declares junit-xml/v1 reading the named report, given as YAML.
+func junitXMLResults(report string) string {
+	return "results:\n  interpreter: junit-xml/v1\n  junitXML:\n    report: " + report + "\n"
+}
+
 // withResultInterpreter registers a result interpreter for one test.
 func withResultInterpreter(t *testing.T, name string, interpreter resultInterpreter) {
 	t.Helper()
@@ -478,12 +575,13 @@ func TestRegistrationResultInterpreters(t *testing.T) {
 	}{
 		{"registered-without-settings", "  interpreter: test-report/v1\n", nil, true},
 		{"another-interpreters-settings", "  interpreter: test-report/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", nil, false},
+		{"junit-xml-settings", "  interpreter: test-report/v1\n  junitXML:\n    report: site.xml\n", nil, false},
 		{"settings-check-fails", "  interpreter: test-report/v1\n", rejectSettings, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withResultInterpreter(t, "test-report/v1", resultInterpreter{
 				check:  func(Results) error { return tc.check },
-				decide: func(context.Context, io.Reader, Results) (string, error) { return "", nil },
+				decide: func(context.Context, io.Reader, Results) (verdict, error) { return verdict{}, nil },
 			})
 			raw := shippedContract(t)
 			if !bytes.Contains(raw, []byte(goTestJSON)) {

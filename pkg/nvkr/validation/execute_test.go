@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -288,7 +289,7 @@ func TestExecuteSubstitutesInputReferences(t *testing.T) {
 	raw = raw[:start] + "command: [check, \"--bin=${inputs.executable.path}\", \"${inputs.executable.version}-${inputs.executable.version}\", literal]\n" + raw[end:]
 	raw = strings.Replace(raw, "environment:\n", "environment:\n  BOTH: ${inputs.executable.path}:${inputs.executable.version}\n", 1)
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +307,38 @@ func TestExecuteSubstitutesInputReferences(t *testing.T) {
 	}
 	if fake.commands[1].Timeout != 90*time.Second {
 		t.Fatal("registration timeout not applied", fake.commands[1].Timeout)
+	}
+}
+
+// Parameter values reach the commands and environment as plain text in one
+// pass: a value that looks like a reference is never expanded again.
+func TestExecuteSubstitutesParameters(t *testing.T) {
+	root := registrationFixture(t)
+	raw := registrationText(t, "nvke/nvkectl/contract")
+	raw = strings.Replace(raw, "  command: [go, mod, download]", "  command: [fetch, \"--kube=${parameters.kube}\"]", 1)
+	start := strings.Index(raw, "command:\n  - make")
+	end := strings.Index(raw, "environment:")
+	raw = raw[:start] + "command: [check, \"-ginkgo.dry-run=${parameters.dryRun}\", \"-e2e.versions=cli=${inputs.executable.version},kube=${parameters.kube}\", \"${parameters.gpu}\"]\n" + raw[end:]
+	raw = strings.Replace(raw, "environment:\n", "environment:\n  STAGE: ${parameters.dryRun}/${parameters.gpu}\n", 1)
+	raw += "parameters:\n  dryRun: {default: 'false'}\n  kube: {}\n  gpu: {default: ''}\n"
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local",
+		[]ParameterValue{{Name: "kube", Value: "${inputs.executable.path},${parameters.gpu}"}, {Name: "dryRun", Value: "true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := boundFixture(t, prepared)
+	fake := &fakeExecutor{t: t}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fake.commands[0].Command, []string{"fetch", "--kube=${inputs.executable.path},${parameters.gpu}"}) ||
+		!reflect.DeepEqual(fake.commands[1].Command, []string{"check", "-ginkgo.dry-run=true",
+			"-e2e.versions=cli=v1.2.3,kube=${inputs.executable.path},${parameters.gpu}", ""}) {
+		t.Fatalf("parameters not substituted once as plain text: %q %q", fake.commands[0].Command, fake.commands[1].Command)
+	}
+	if stage, _ := environmentValue(fake.commands[1].Environment, "STAGE"); stage != "true/" {
+		t.Fatal(stage)
 	}
 }
 
@@ -669,7 +702,7 @@ func uninterpretedFixture(t *testing.T) *BoundValidation {
 	}
 	root := t.TempDir()
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, declaration, nil, 1))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,6 +808,196 @@ func TestExecuteInterpretsResults(t *testing.T) {
 			}
 			requireEmptyRoot(t, root)
 		})
+	}
+}
+
+// junitFixtureBound binds the shipped contract registration declaring
+// junit-xml/v1 with the report site.junit.xml in place of its own interpreter.
+func junitFixtureBound(t *testing.T) *BoundValidation {
+	t.Helper()
+	raw := shippedContract(t)
+	if !bytes.Contains(raw, []byte(goTestJSONResults)) {
+		t.Fatal("shipped contract no longer declares its interpreter")
+	}
+	root := t.TempDir()
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(goTestJSONResults), []byte(junitXMLResults("site.junit.xml")), 1))
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := boundFixture(t, prepared)
+	return bound
+}
+
+// writesReport makes the test command write report as its JUnit report, after
+// checking that it received a fresh, empty report directory.
+func writesReport(t *testing.T, report string) func(pipeline.IsolatedCommand) {
+	return func(command pipeline.IsolatedCommand) {
+		if !command.Offline {
+			return
+		}
+		entries, err := os.ReadDir(command.Reports)
+		if err != nil || len(entries) != 0 {
+			t.Errorf("test command's report directory is not fresh and empty: %v %v", entries, err)
+		}
+		if err := os.WriteFile(filepath.Join(command.Reports, "site.junit.xml"), []byte(report), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// The test command alone receives a fresh report directory, outside the cache
+// acquisition writes, and junit-xml/v1 decides from the report it wrote there.
+func TestExecuteInterpretsJUnitReports(t *testing.T) {
+	skipped := junitReport(passingCase, testcase("TestSkips", `<skipped message="needs a GPU"/>`))
+	for _, tc := range []struct {
+		name     string
+		setup    func(*testing.T, *fakeExecutor)
+		status   SuiteStatus
+		exitCode int
+		code     e.Code // empty for success
+		reason   string
+		skipped  []SkippedTest
+	}{
+		{"passed", func(t *testing.T, f *fakeExecutor) { f.during = writesReport(t, junitReport(passingCase)) },
+			StatusPassed, 0, "", "", nil},
+		{"real-nvke-dry-run", func(t *testing.T, f *fakeExecutor) {
+			f.during = writesReport(t, junitFixture(t, "nvke-site-dry-run.xml"))
+		},
+			StatusPassed, 0, "", "", nil},
+		{"passed-with-skips", func(t *testing.T, f *fakeExecutor) { f.during = writesReport(t, skipped) },
+			StatusPassed, 0, "", "", []SkippedTest{{Name: "TestSkips", Reason: "needs a GPU"}}},
+		{"failed-report", func(t *testing.T, f *fakeExecutor) {
+			f.during = writesReport(t, junitReport(testcase("TestFails", "<failure/>")))
+		}, StatusFailed, 0, e.CodeBuildFailed, "junit-xml/v1: failure: TestFails", nil},
+		// Test output on stdout is not the report.
+		{"stdout-not-interpreted", func(t *testing.T, f *fakeExecutor) {
+			f.output = func(pipeline.IsolatedCommand) string { return junitReport(passingCase) }
+		}, StatusFailed, 0, e.CodeBuildFailed, "junit-xml/v1: no report site.junit.xml", nil},
+		{"no-report", func(*testing.T, *fakeExecutor) {}, StatusFailed, 0, e.CodeBuildFailed, "junit-xml/v1: no report site.junit.xml", nil},
+		// A report acquisition left in the shared cache is not the report.
+		{"report-in-cache", func(t *testing.T, f *fakeExecutor) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if err := os.WriteFile(filepath.Join(command.Cache, "site.junit.xml"), []byte(junitReport(passingCase)), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+		}, StatusFailed, 0, e.CodeBuildFailed, "junit-xml/v1: no report site.junit.xml", nil},
+		{"report-is-directory", func(t *testing.T, f *fakeExecutor) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					_ = os.Mkdir(filepath.Join(command.Reports, "site.junit.xml"), 0o700)
+				}
+			}
+		}, StatusExecutionError, 0, e.CodeBuildFailed, "suite report could not be read", nil},
+		{"report-is-symlink", func(t *testing.T, f *fakeExecutor) {
+			outside := filepath.Join(t.TempDir(), "outside.xml")
+			if err := os.WriteFile(outside, []byte(junitReport(passingCase)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					_ = os.Symlink(outside, filepath.Join(command.Reports, "site.junit.xml"))
+				}
+			}
+		}, StatusExecutionError, 0, e.CodeBuildFailed, "suite report could not be read", nil},
+		// A link is not followed, even to another report in the directory.
+		{"report-is-symlink-within", func(t *testing.T, f *fakeExecutor) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					other := filepath.Join(command.Reports, "other.xml")
+					_ = os.WriteFile(other, []byte(junitReport(passingCase)), 0o600)
+					_ = os.Symlink("other.xml", filepath.Join(command.Reports, "site.junit.xml"))
+				}
+			}
+		}, StatusExecutionError, 0, e.CodeBuildFailed, "suite report could not be read", nil},
+		// A FIFO would block the read forever; it is refused before opening.
+		{"report-is-fifo", func(t *testing.T, f *fakeExecutor) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					if err := syscall.Mkfifo(filepath.Join(command.Reports, "site.junit.xml"), 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+		}, StatusExecutionError, 0, e.CodeBuildFailed, "suite report could not be read", nil},
+		{"report-at-limit", func(t *testing.T, f *fakeExecutor) {
+			report := junitReport(passingCase)
+			f.during, f.outputLimit = writesReport(t, report), int64(len(report))
+		}, StatusPassed, 0, "", "", nil},
+		{"report-over-limit", func(t *testing.T, f *fakeExecutor) {
+			report := junitReport(passingCase)
+			f.during, f.outputLimit = writesReport(t, report), int64(len(report))-1
+		}, StatusExecutionError, 0, e.CodeBuildFailed, "suite report exceeded the kept output limit", nil},
+		// A failed process keeps the process verdict; the interpreter did not decide.
+		{"exit-status", func(t *testing.T, f *fakeExecutor) {
+			f.during, f.results = writesReport(t, junitReport(passingCase)), []error{nil, exitStatus(t, 1)}
+		}, StatusFailed, 1, e.CodeBuildFailed, "exited with status 1", nil},
+		{"canceled-after-exit-zero", func(t *testing.T, f *fakeExecutor) {
+			write := writesReport(t, junitReport(passingCase))
+			f.during = func(command pipeline.IsolatedCommand) {
+				write(command)
+				if command.Offline {
+					f.cancel()
+				}
+			}
+		}, StatusExecutionError, 0, e.CodeTimeout, "canceled", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bound := junitFixtureBound(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fake, root := &fakeExecutor{t: t, cancel: cancel}, t.TempDir()
+			tc.setup(t, fake)
+			var stdout bytes.Buffer
+			result, err := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root, Stdout: &stdout}, fake.executor())
+			if tc.code == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.code != "" {
+				catalogCode(t, err, tc.code)
+			}
+			interpreter := ""
+			if tc.status != StatusExecutionError && tc.exitCode == 0 {
+				interpreter = JUnitXMLInterpreter
+			}
+			if result.Status != tc.status || result.Interpreter != interpreter || result.ExitCode == nil || *result.ExitCode != tc.exitCode ||
+				result.Termination != TerminationExited || result.Cleanup != CleanupComplete || !strings.Contains(result.Reason, tc.reason) ||
+				!reflect.DeepEqual(result.Skipped, tc.skipped) || result.SkippedCount != len(tc.skipped) {
+				t.Fatalf("execution %+v", result)
+			}
+			if len(fake.commands) != 2 || fake.commands[0].Reports != "" || fake.commands[1].Reports == "" ||
+				strings.HasPrefix(fake.commands[1].Reports, fake.commands[1].Cache) {
+				t.Fatalf("only the test command gets a report directory outside the cache: %+v", fake.commands)
+			}
+			// The raw output stream is unchanged.
+			want := ""
+			for _, command := range fake.commands {
+				if fake.output != nil {
+					want += fake.output(command)
+				} else if command.Offline {
+					want += fixtureTestOutput
+				}
+			}
+			if stdout.String() != want {
+				t.Fatalf("raw output changed: %q", stdout.String())
+			}
+			requireEmptyRoot(t, root)
+		})
+	}
+}
+
+// A suite whose interpreter reads stdout gets no report directory.
+func TestExecuteGoTestJSONHasNoReportDirectory(t *testing.T) {
+	bound, _ := boundFixture(t, preparedFixture(t))
+	fake := &fakeExecutor{t: t}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range fake.commands {
+		if command.Reports != "" {
+			t.Fatalf("command got a report directory: %+v", command)
+		}
 	}
 }
 
@@ -1150,7 +1373,7 @@ func TestInterpretCanceledDuringInterpretation(t *testing.T) {
 	}
 	results := Results{Interpreter: GoTestJSONInterpreter, GoTestJSON: &GoTestJSONResults{RequiredPackages: []string{contractPackage}}}
 	var result SuiteExecution
-	err := interpret(&laterCanceled{Context: t.Context()}, "suite", results, &keptOutput{path: path}, &result)
+	err := interpret(&laterCanceled{Context: t.Context()}, "suite", results, interpretedInput{output: &keptOutput{path: path}}, &result)
 	catalogCode(t, err, e.CodeTimeout)
 	if result.Status != StatusExecutionError || result.Interpreter != "" || !strings.Contains(result.Reason, "canceled while interpreting") {
 		t.Fatalf("execution %+v", result)
@@ -1161,8 +1384,8 @@ func TestInterpretCanceledDuringInterpretation(t *testing.T) {
 func TestInterpretDispatchesByName(t *testing.T) {
 	withResultInterpreter(t, "test-report/v1", resultInterpreter{
 		check: func(Results) error { return nil },
-		decide: func(context.Context, io.Reader, Results) (string, error) {
-			return "rejected by the test interpreter", nil
+		decide: func(context.Context, io.Reader, Results) (verdict, error) {
+			return verdict{reason: "rejected by the test interpreter"}, nil
 		},
 	})
 	path := filepath.Join(t.TempDir(), "test-output")
@@ -1170,7 +1393,7 @@ func TestInterpretDispatchesByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result SuiteExecution
-	err := interpret(t.Context(), "suite", Results{Interpreter: "test-report/v1"}, &keptOutput{path: path}, &result)
+	err := interpret(t.Context(), "suite", Results{Interpreter: "test-report/v1"}, interpretedInput{output: &keptOutput{path: path}}, &result)
 	catalogCode(t, err, e.CodeBuildFailed)
 	if result.Status != StatusFailed || result.Interpreter != "test-report/v1" || result.Reason != "test-report/v1: rejected by the test interpreter" {
 		t.Fatalf("execution %+v", result)
@@ -1182,7 +1405,7 @@ func TestInterpretDispatchesByName(t *testing.T) {
 func TestInterpretUnreadableOutput(t *testing.T) {
 	var result SuiteExecution
 	results := Results{Interpreter: GoTestJSONInterpreter, GoTestJSON: &GoTestJSONResults{RequiredPackages: []string{contractPackage}}}
-	err := interpret(t.Context(), "suite", results, &keptOutput{path: t.TempDir()}, &result)
+	err := interpret(t.Context(), "suite", results, interpretedInput{output: &keptOutput{path: t.TempDir()}}, &result)
 	catalogCode(t, err, e.CodeBuildFailed)
 	if result.Status != StatusExecutionError || result.Interpreter != "" || result.Reason != "suite output could not be read" {
 		t.Fatalf("execution %+v", result)
@@ -1239,7 +1462,7 @@ func TestExecuteWithTheLongestTimeout(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte("timeout: 30m\n"), []byte("timeout: 2562047h47m16.854775807s\n"), 1))
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
