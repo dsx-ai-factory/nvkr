@@ -1472,10 +1472,11 @@ this order:
 |---|---|---|
 | Publication | Publish, sign, verify-publication or attest-sboms operation | Skipped; publication is disabled |
 | Foreign | Nonempty execution platform differs from the host | Skipped; reason names the required and host platforms |
-| Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the first blocking operation by ID |
+| Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the lexically first directly skipped input producer by ID |
 | Native | Execution platform matches the host or is empty, and no input comes from a skipped operation | Runs through the ordinary operation owner |
 
-The result is sorted by operation ID. During execution admission, host checks, runtime capability checks and
+Selection visits operations in dependency order, then sorts the returned descriptions by operation ID.
+During execution admission, host checks, runtime capability checks and
 helper preparation cover only native operations, including selected Run-built runtimes. The scheduler marks
 every other operation skipped before its first batch. Container producers still require their native runtime
 even if all utility helpers are skipped. `--native-only` keeps each producer's declared
@@ -1497,9 +1498,16 @@ alone do not count as a producer. Dry-run applies these selection refusals too, 
 run or skipped with its reason without execution or attempt storage. The local summary reports the host,
 counts by class and unobserved outputs; ADR-17 §6 owns the partial record and its authority limits.
 
+Dry-run preparation permits local input reads but refuses required source acquisition with
+`engine-capability`, before a temporary Git store or Git subprocess is created. The restriction applies to
+explicit and built-in Environments, captured inputs and composite Definitions. Catalog source owners enforce
+it when authenticating pin sets, exact revisions, source-head selections or ref membership. Saved metadata
+does not substitute for that authentication; live preparation retains the existing acquisition behavior.
+
 Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
 another host can execute a producer while its observation, SBOM or packaging stays foreign. Such an output is
-not observed. An aggregate that requires a missing child and any dependent package remain blocked; neither the
+not observed. An aggregate that requires a missing child and any dependent package cannot complete. A foreign
+execution platform takes precedence over the blocked classification; neither the
 aggregate's declared platform set nor its required output is reduced. These selection, scheduling and record
 rules are implemented and contract-tested. Native producer execution on both architectures remains separate
 external acceptance work.

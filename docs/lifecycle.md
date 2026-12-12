@@ -193,7 +193,11 @@ bin/nvkr run local \
   --attempt review-001 --dry-run
 ```
 
-The dry-run remains pending with no observed outputs. Actual execution uses an explicit attempt name under the
+Dry-run reads local inputs and refuses with `NVKR-E-ENGINE-CAPABILITY` if preparation requires source
+acquisition, including authentication of source-derived catalog pins. It creates no temporary Git store and
+does not fetch sources. This also applies to captured inputs, composite Definitions and the built-in local
+Environment; saved pin metadata alone does not replace source authentication.
+A successful preview remains pending with no observed outputs. Actual execution uses an explicit attempt name under the
 selected attempts root; the default root is `.nvkr/runs`. The attempts root must be a clean repository-relative
 path under `.nvkr`. Publication is a separately enabled operation.
 
@@ -214,7 +218,14 @@ If the hosted Environment selects `githubCarrier: platform-token-v1`, use a loca
 `githubCarrier` for the comparison, preview and local `--native-only` execution.
 That local Environment has a different identity, so its Plan digest differs from the hosted Plan's.
 
-From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection first:
+Before previewing, configure the Environment's `utilityContainers` map for every output platform and its
+default `utilityPlatform`. Each value is a digest-pinned utility image; the default entry must match
+`utilityContainer`. This keeps per-output observation, SBOM and packaging on their output's platform.
+Aggregate packages use the default `utilityPlatform`. With only one utility platform, another host may build
+bytes but skip the operations needed to observe that output. See the
+[utility-platform contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
+
+From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection:
 
 ```sh
 nvkr run local --definition definition.yaml --environment environment.yaml \
@@ -226,13 +237,13 @@ host's execution platform or require none. Foreign operations name their require
 name a skipped dependency. Publication operations are always skipped. Dry-run creates no attempt and leaves
 the descriptive status `pending`; it proves neither runtime availability nor successful production.
 
-Configure the Environment's `utilityContainers` map for every output platform and its default
-`utilityPlatform`. Each value is a digest-pinned utility image; the default entry must match `utilityContainer`.
-This keeps observation, SBOM and output packaging on their output's platform. With only one utility platform,
-another host may build bytes but skip the operations needed to observe that output. The preview makes this
-visible. See the [utility-platform contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
+Repeat the preview after changing the Definition or Environment, including utility routing. The source
+authentication refusal above also applies to native-only previews.
 
-After reviewing the preview, execute with a fresh attempt name and the ordinary local prerequisites:
+After reviewing the preview, execute with a fresh attempt name and the ordinary local prerequisites.
+A CGO-enabled CLI compiles an execution helper for selected native utility operations. From a separate input
+repository, pass `--runner-source /path/to/nvkr` to select the NVKR source checkout and make its required Go
+compiler available. The default runner source is the current directory.
 
 ```sh
 nvkr run local --definition definition.yaml --environment environment.yaml \
@@ -241,12 +252,15 @@ nvkr run local --definition definition.yaml --environment environment.yaml \
 
 The command returns 0 when the selected work, recording and cleanup succeed. The Run is `partial` on the
 `unqualified-local-execution` lane, even if all named outputs were observed. Its summary gives the host
-platform, counts of native, foreign, blocked and publication operations, and outputs not produced. The record
+platform, counts of native, foreign, blocked and publication operations, and outputs labeled `not produced`.
+This label means the output was not observed; its producer may still have built bytes. The record
 retains the full expected output set and skipped operations sorted by ID. Add `--format json` for the descriptive
 `nativeSelection` metadata alongside the usual status and output membership.
 
-A missing aggregate child blocks the index and any package that needs it. Successful child builds alone do
-not produce the declared index. `--native-only` keeps each producer's declared toolchain or Run-built runtime
+A missing aggregate child prevents completion of the index and any package that needs it. A dependent
+operation assigned to a foreign platform is classified `foreign`; an otherwise eligible dependent is
+`blocked`. Successful child builds alone do not produce the declared index.
+`--native-only` keeps each producer's declared toolchain or Run-built runtime
 on its declared platform and introduces neither runtime substitution nor emulation. A foreign Run-built
 runtime and its consumers are skipped. With an explicit Environment, skipped runtimes do not impose host or
 Docker requirements on the selected work.
