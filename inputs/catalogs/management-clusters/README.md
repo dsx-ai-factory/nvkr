@@ -24,7 +24,7 @@ Management NKTP uses the
 `management-nktp-chart` producer and the eight `management-nktp-*-image` producers
 in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
 `management-nktp` and `management-nktp-*-image`. Release and demo NKTP is the
-NGC 0.2.0 chart that NVKE `v0.24.1` installs.
+NGC 0.2.0 chart that NVKE `v0.25.0-rc.4` installs.
 
 The resulting OCI bundle has no platform field. Its image references use
 two-platform indexes; choosing a native resolver does not narrow those indexes.
@@ -127,7 +127,7 @@ registry.k8s.io. Its generated values bypass the copies published by the NVKR
 Release; inventory bindings do not relocate NKTP repositories. Operators must
 provide pull access to those upstream registries.
 
-Controller chart 0.24.1 has a catalog source patch exposing `tests.enabled`.
+Controller chart 0.25.0-rc.4 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
 Other users of the patched chart retain its default test behavior. The controller's
 three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
@@ -141,7 +141,7 @@ with credential references and inventory-filled image fields. They target chart
 versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
 
 Controller API authentication is enforced (`apiAuth.enabled: true`,
-`permissive: false`). Controller 0.24.1 embeds authentication in the mounted
+`permissive: false`). Controller 0.25.0-rc.4 embeds authentication in the mounted
 `nvke-controller-config` settings file; the separate `nvke-auth-config` and
 `AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
 `controller:apiAuth.config` with their accepted audiences, issuers and JWKS

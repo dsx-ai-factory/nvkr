@@ -21,8 +21,8 @@ func TestOSWorkflowUpstreamPushGuard(t *testing.T) {
 	}
 }
 
-// Remove this two-pin exception test once an NVKE rc includes
-// https://github.com/dsx-ai-factory/nvke/pull/2419.
+// Remove this two-pin exception test; tracked in
+// https://github.com/dsx-ai-factory/nvkr/issues/839.
 func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 	for _, tool := range []string{"git", "jq", "timeout", "sha256sum"} {
 		if _, err := exec.LookPath(tool); err != nil {

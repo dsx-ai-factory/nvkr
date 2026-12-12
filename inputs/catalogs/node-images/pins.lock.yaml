@@ -35,35 +35,35 @@ pins:
     tag: v1.15.0
     treeHash: b9c85948e417d42d7529d2306f1b80db61c629ae
   nvke-cni-calico-source:
-    commit: 9261977adfa370f69f818b064e8071af3af3016e
-    sourceDateEpoch: 1796408111
-    tag: v0.24.1
-    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
+    commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
+    sourceDateEpoch: 1796738096
+    tag: v0.25.0-rc.4
+    treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
   nvke-cni-ovn-source:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152
     tag: v2.4.2
     treeHash: c4a54b0b3b615e5bd6df2d591451d7ab03dffc08
   nvke-doca-ovs-source:
-    commit: 9261977adfa370f69f818b064e8071af3af3016e
-    sourceDateEpoch: 1796408111
-    tag: v0.24.1
-    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
+    commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
+    sourceDateEpoch: 1796738096
+    tag: v0.25.0-rc.4
+    treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
   nvke-kubeadm-distro-source:
-    commit: 9261977adfa370f69f818b064e8071af3af3016e
-    sourceDateEpoch: 1796408111
-    tag: v0.24.1
-    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
+    commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
+    sourceDateEpoch: 1796738096
+    tag: v0.25.0-rc.4
+    treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
   nvke-os:
-    commit: 643e5eb773a5d9834564089461403e1c16f37b64
-    sourceDateEpoch: 1796146786
-    tag: 643e5eb773a5d9834564089461403e1c16f37b64
-    treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
+    commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
+    sourceDateEpoch: 1796738096
+    tag: v0.25.0-rc.4
+    treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
   nvke-spire-agent-source:
-    commit: 643e5eb773a5d9834564089461403e1c16f37b64
-    sourceDateEpoch: 1796146786
-    tag: 643e5eb773a5d9834564089461403e1c16f37b64
-    treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
+    commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
+    sourceDateEpoch: 1796738096
+    tag: v0.25.0-rc.4
+    treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
   ovn-kubernetes:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152

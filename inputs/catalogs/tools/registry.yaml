@@ -570,7 +570,7 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-cli:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
@@ -586,11 +586,11 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-deploy:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   nvke-nicosim:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
@@ -608,7 +608,7 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-nicosim-nicosim:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.4
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b

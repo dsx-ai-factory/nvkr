@@ -6,8 +6,8 @@ source-owned Packer project. Architecture-dependent build and vendor argv use th
 substitution. The AMD64 disk root and ARM64 execution overlay are explicit producer declarations, not one
 architecture-neutral root.
 
-The source lock selects NVKE `v0.24.1` at
-`9261977adfa370f69f818b064e8071af3af3016e`. The release tag alone does not establish
+The source lock selects NVKE `v0.25.0-rc.4` at
+`1dc843d2da6e18a6357922cbc2d354f5852a2837`. The release tag alone does not establish
 build, runtime or coordinated release acceptance.
 
 Local development and CI are parallel supported paths sharing material producers, not substitutes for one another.
@@ -92,14 +92,16 @@ For a full dispatch, supply an exact main-reachable NVKR commit or the copy-pr-b
 open, non-draft same-repository PR. Maintainers must vet the exact head first. The workflow does not
 authenticate an `/ok to test` comment or independently enforce human approval. `approved_nvke_commit`
 must match the selected NVKE catalog lock and source nodes in the trusted compiler's complete Plans.
-Only the named SPIRE producer may use the exact pre-DSX commit/tree retained above; its catalog
-snapshot and executable source edge must both match that exception.
+Every NVKE source selects one release identity, so there is one commit/tree pair. The workflow still carries
+plumbing for a second exact pair for `nvke-os` and `nvke-spire-agent-source` (the retired IMDS exception); today
+both pairs are the release's, and retiring that plumbing is tracked in
+https://github.com/dsx-ai-factory/nvkr/issues/839.
 This is a consistency check; the input is not itself source-owner approval.
 
 The selector and source fetch use trusted main code. The fetch job reads the public repository
-anonymously; it verifies both exact source commit/tree pairs, removes persistent credentials, and
-transports one Git checkout containing both commits to the candidate job. The consumer verifies the
-archive digest and both pins before using that checkout. Candidate execution receives verified source content and declared
+anonymously; it verifies the exact source commit/tree pair (each distinct pair, while the exception
+plumbing remains), removes persistent credentials, and transports one Git checkout to the candidate job.
+The consumer verifies the archive digest and the pins before using that checkout. Candidate execution receives verified source content and declared
 build network, but no source token. The process-local Git transport override keeps canonical source pins.
 
 The runner identity must already have read/write KVM access; the workflow prints device ownership/mode

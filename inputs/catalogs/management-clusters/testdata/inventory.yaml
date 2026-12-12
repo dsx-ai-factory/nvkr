@@ -52,7 +52,7 @@ artifacts:
 - name: controller-chart
   type: chart
   reference: oci://registry.invalid/charts/nvke-controller
-  version: 0.24.1
+  version: 0.25.0-rc.4
   manifestDigest: sha256:e4fd032c3e71b278a99daeb1979c390a03da800bba47a8dabc4e046f849e338e
   archiveDigest: sha256:e06cb3765af8831dbd5dca864c31338931a6698469628168d95f9f8477c3f628
 - name: controller-profiles
