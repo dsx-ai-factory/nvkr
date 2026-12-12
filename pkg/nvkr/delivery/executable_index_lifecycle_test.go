@@ -119,6 +119,14 @@ func TestExecutableIndexPublicationRetainsEveryPlatform(t *testing.T) {
 	}
 	_, err = publication.ExecutableBundle("cli")
 	requireExecutableCode(t, err, e.CodeEngineCapability)
+	// Retained streaming records own their entries independently of inspection metadata.
+	for _, object := range publication.inspection.Root.Objects {
+		if object.Output != nil && object.Output.ExecutableIndex != nil {
+			for i := range object.Output.ExecutableIndex.Description.Children {
+				object.Output.ExecutableIndex.Description.Children[i].Record.Entries[0].Name = "substituted"
+			}
+		}
+	}
 	for _, platform := range binding.Description.RequiredPlatforms {
 		bundle, err := publication.ExecutablePlatformBundle("cli", platform)
 		if err != nil || len(bundle.Entries) != 2 {

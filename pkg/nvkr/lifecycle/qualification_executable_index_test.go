@@ -245,6 +245,8 @@ func TestExecutableIndexQualificationSingletonAndLocalAdmission(t *testing.T) {
 			if platform == absent {
 				absent = "linux/amd64"
 			}
+			_, err = nativeExecutableCheck(report.Outputs[0], absent)
+			assertCode(t, err, e.CodeVerifyFailed)
 			destination.Reset()
 			_, err = receipt.WriteExecutableMember(t.Context(), "cli", "kubectl", absent, 4096, &destination)
 			assertCode(t, err, e.CodeVerifyFailed)

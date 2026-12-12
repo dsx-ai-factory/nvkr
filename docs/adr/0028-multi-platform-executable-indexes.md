@@ -476,8 +476,8 @@ singleton and two-platform reads, acquired pins, companion exclusion and native 
 platforms, missing members, substituted child subjects, payloads and native Build Digests fail closed.
 `pkg/nvkr/qualification/executable_index_test.go` covers canonical aggregate evidence and malformed
 membership. Factory tests compare both migrated outputs with their native build graphs and Build Digests;
-`nvke-qualify` validation planner tests reject an old native CLI when the requested index child is absent. Local qualification
-rehearsal and Tekton index generation, including singleton indexes, still return `engine-capability`.
+`nvke-qualify` validation planner tests reject an old native CLI when the requested index child is absent.
+Local qualification rehearsal and Tekton index generation, including singleton indexes, still return `engine-capability`.
 
 This is local contract evidence only. Public executable-platform admission is enabled; no hosted
 executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,

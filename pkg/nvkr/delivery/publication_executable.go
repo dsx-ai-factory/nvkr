@@ -59,7 +59,9 @@ func retainPublicationExecutables(ctx context.Context, layout string, inspection
 				if layer == nil || layer.Size() != manifest.Layers[0].Size {
 					return nil, e.New(e.CodeVerifyFailed, "executable child has no held layer")
 				}
-				aggregate.children[child.Platform] = publicationExecutable{bundle: child.Record, layer: layer, selected: slices.Clone(child.Executables)}
+				record := child.Record
+				record.Entries = slices.Clone(record.Entries)
+				aggregate.children[child.Platform] = publicationExecutable{bundle: record, layer: layer, selected: slices.Clone(child.Executables)}
 			}
 			result[object.Name] = aggregate
 			continue
