@@ -23,7 +23,8 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 	const dsxRepository = "https://github.com/dsx-ai-factory/project-dsx-identity"
 	const ovnRepository = "https://github.com/dsx-ai-factory/ovn-kubernetes"
 	const wliRepository = "https://github.com/dsx-ai-factory/nvidia-workload-identity"
-	wantFetches := map[string]int{repository: 5, ovnRepository: 3, wliRepository: 1}
+	// Sysconfig has its own source role and pin alongside the existing five NVKE fetches.
+	wantFetches := map[string]int{repository: 6, ovnRepository: 3, wliRepository: 1}
 	environment, err := definition.LoadEnvironment(t.Context(), filepath.Join(root, "../../environments/github-release.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +99,7 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 				}
 			}
 			if !maps.Equal(publicFetches, wantFetches) {
-				t.Fatalf("public source fetches = %v, want five NVKE, three OVN and one WLI source closure", publicFetches)
+				t.Fatalf("public source fetches = %v, want %v", publicFetches, wantFetches)
 			}
 		})
 	}
