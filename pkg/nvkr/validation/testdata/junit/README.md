@@ -14,4 +14,4 @@ go test -v -timeout 60m . -args -ginkgo.dry-run '-ginkgo.label-filter=site-contr
   -e2e.versions=controller=v0.0.0-test,cli=v0.0.0-test,capi-provisioned=v0.0.0-test,kube=1.36.0
 ```
 
-Other Ginkgo report shapes are excerpted inline in `interpret_junit_test.go`.
+Other Ginkgo report shapes are excerpted inline in [`interpret_junit_test.go`](../../interpret_junit_test.go).

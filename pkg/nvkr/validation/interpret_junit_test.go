@@ -185,6 +185,23 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		{"failure-in-suite", junitReport(passingCase, "<failure/>"), "malformed JUnit report"},
 		{"error-in-suites", `<testsuites><error/><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
 		{"skipped-in-properties", junitReport(`<properties><skipped/></properties>`, passingCase), "malformed JUnit report"},
+		// XML allows a UTF-8 byte-order mark before the document, and only its own
+		// whitespace between markup outside the root.
+		{"byte-order-mark", "\xef\xbb\xbf" + junitReport(passingCase), ""},
+		{"byte-order-mark-after-root", junitReport(passingCase) + "\xef\xbb\xbf", "malformed JUnit report"},
+		{"two-byte-order-marks", "\xef\xbb\xbf\xef\xbb\xbf" + junitReport(passingCase), "malformed JUnit report"},
+		{"xml-whitespace-outside-root", " \t\r\n" + strings.TrimPrefix(junitReport(passingCase), `<?xml version="1.0" encoding="UTF-8"?>`) + " \t\r\n", ""},
+		{"non-xml-space-after-root", junitReport(passingCase) + "\u00a0", "malformed JUnit report"},
+		// A name of only spaces, or a suite node's name with spaces around it, is not a test.
+		{"blank-name", junitReport(`<testcase name="   "/>`), "no passing test"},
+		{"spaced-suite-node", junitReport(`<testcase name=" [BeforeSuite]"/>`), "no passing test"},
+		// JUnit elements are unqualified; an element in a namespace is foreign, like output.
+		{"foreign-case", junitReport(`<x:testcase xmlns:x="urn:x" name="TestFake"/>`), "no tests"},
+		{"foreign-result-in-case", junitReport(testcase("TestPasses", `<x:error xmlns:x="urn:x"/><x:failure xmlns:x="urn:x"/>`)), ""},
+		{"foreign-root", `<x:testsuites xmlns:x="urn:x"><testsuite name="s">` + passingCase + `</testsuite></x:testsuites>`, "not a JUnit report"},
+		{"default-namespace", `<testsuites xmlns="urn:x"><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, "not a JUnit report"},
+		{"case-in-foreign-element", junitReport(`<x:group xmlns:x="urn:x">` + passingCase + `</x:group>`), "malformed JUnit report"},
+		{"result-in-foreign-element", junitReport(testcase("TestPasses", `<x:detail xmlns:x="urn:x"><failure/></x:detail>`)), "malformed JUnit report"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := interpretJUnit(t, tc.report); got.reason != tc.reason {
@@ -251,6 +268,13 @@ func TestJUnitXMLRecordsSkips(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+	// Text split by comments and CDATA is one reason.
+	t.Run("fragmented-text", func(t *testing.T) {
+		got := interpretJUnit(t, junitReport(passingCase, testcase("TestText", `<skipped> needs<!-- c --> a <![CDATA[GPU]]> </skipped>`)))
+		if want := []SkippedTest{{Name: "TestText", Reason: "needs a GPU"}}; !reflect.DeepEqual(got.skipped, want) {
+			t.Fatalf("got %+v", got)
+		}
+	})
 	// A failed report still records what it skipped.
 	t.Run("with-failure", func(t *testing.T) {
 		got := interpretJUnit(t, junitReport(testcase("TestSkips", "<skipped/>"), testcase("TestFails", "<failure/>")))
@@ -265,6 +289,20 @@ func TestJUnitXMLScrubsReasons(t *testing.T) {
 	name := "TestFails " + strings.Repeat("x", 300)
 	got := interpretJUnit(t, junitReport(testcase(name, "<failure/>")))
 	if got.reason != "failure: "+qualificationoutcome.Scrub(name, nil) {
+		t.Fatalf("reason %q", got.reason)
+	}
+}
+
+// Duplicate detection is linear, so an element with very many distinct
+// attributes is decided as fast as it is decoded; a quadratic scan of this one
+// would run for minutes.
+func TestJUnitXMLDecidesManyAttributes(t *testing.T) {
+	var attributes strings.Builder
+	for i := range 200_000 {
+		fmt.Fprintf(&attributes, ` a%d=""`, i)
+	}
+	report := junitReport(`<testcase name="TestPasses"` + attributes.String() + ` a0=""/>`)
+	if got := interpretJUnit(t, report); got.reason != "malformed JUnit report" {
 		t.Fatalf("reason %q", got.reason)
 	}
 }

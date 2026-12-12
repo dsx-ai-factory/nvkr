@@ -146,8 +146,8 @@ output, even when a later execution error, such as changed input bytes, replaced
 null when none did: the registration declares none, the command did not exit 0, or the suite
 became an execution error before its output was interpreted (the output or report exceeded the kept
 limit or could not be read, or the suite was canceled). When the interpreter recorded skipped tests,
-`results.skipped` lists the first 64 as `{"name", "reason"}`, both scrubbed of credential-shaped text
-and cut to 140 bytes, and `results.skippedCount` gives how many there were; both are omitted
+`results.skipped` lists the first 64, each with a `name` and, when the skip gave one, a `reason`,
+both scrubbed of credential-shaped text and cut to 140 bytes, and `results.skippedCount` gives how many there were; both are omitted
 otherwise. The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
@@ -241,27 +241,35 @@ that is accepted, even when the same package passed tests in another invocation 
 report; a package invocation that reported tests and then skipped fails. Event fields are read by
 their exact names, an event may not repeat a key, and a present `Test` must be a non-empty string. These
 are the checks of the earlier Go diagnostic adapter, with the required packages moved into the registration.
+Package membership is a guard, not an upstream inventory of required tests, so a pass still does
+not establish that testing was complete.
 
 With `junit-xml/v1`, the standard output is passed through and not interpreted. After exit 0, NVKR
 reads the named report from `/reports` without following a link, up to 256 MiB. A missing report
 fails the suite; one that is not a regular file, is larger or cannot be read is an execution error.
 The report must be one `<testsuites>` or `<testsuite>` document whose test cases sit directly in
 suites, which may nest, and whose `<failure>`, `<error>` and `<skipped>` elements sit directly in
-test cases; a document type declaration, an unknown entity, a repeated attribute, a second root, text
-outside the root or a non-numeric count makes it malformed, which fails the suite. The suite fails when a
+test cases. JUnit elements are unqualified: an element in a namespace is foreign, like output, and is
+not a result. A UTF-8 byte-order mark may precede the document, and XML whitespace (space, tab,
+carriage return and line feed) may surround the root. A document type declaration, an unknown
+entity, a repeated attribute, a second root, any other text outside the root, or a `failures` or
+`errors` count on a suite that is not a non-negative integer makes it malformed, which fails the
+suite; other attributes, such as `tests`, are not checked. The suite fails when a
 test case has a `<failure>` or an `<error>`, when a suite counts failures or errors, when there is
 no test case, or when no test case passed. A test case passes when it has none of those and no
-`<skipped>`, and counts as a passing test only when it is named and is not one of Ginkgo's suite
+`<skipped>`, and counts as a passing test only when its name is not blank and is not one of Ginkgo's suite
 nodes (`[BeforeSuite]`, `[SynchronizedBeforeSuite]`, `[AfterSuite]`, `[SynchronizedAfterSuite]`,
 `[ReportBeforeSuite]`, `[ReportAfterSuite]`, `[DeferCleanup (Suite)]` or `[DeferOnFailure (Suite)]`),
-which pass even when every spec skipped. A skipped test, including a Ginkgo pending spec, is
+which pass even when every spec skipped; a failing suite node still fails the suite. A skipped test, including a Ginkgo pending spec, is
 recorded with its `message`, or its text when it has none, and does not fail the suite. Ginkgo's
 own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite that filters
 specs should write a report of only the specs it selected, as NVKE's site controller suite does with
-`-e2e.junit-report`. Like the Go checks, a pass cannot show that the report covers every test the
-suite owns.
-Package membership is a guard, not an upstream inventory of required tests, so a pass still does
-not establish that testing was complete. A pass also becomes an execution error if the Run is
+`-e2e.junit-report`. Under `-ginkgo.dry-run`, Ginkgo reports every selected spec as passed without
+running it, and this interpreter cannot tell that report from a real run's; a registration meant to
+exercise its inputs must not pass the dry-run flag. Like the Go checks, a pass cannot show that the
+report covers every test the suite owns.
+
+For every interpreter, a pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
 separately and never replaces a suite failure: it fails when the workspace cannot be removed or
 a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left
