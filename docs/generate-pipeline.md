@@ -482,7 +482,7 @@ private/internal destinations on private/internal publishing repositories; a pre
 is malformed, lacks repository identity, or names a non-private (public) repository fails closed. Opted-in
 public destinations (`publication.allowPublicPackages: true`) and public publishing repositories still verify
 exact `repository` linkage in package metadata.
-After confirmation succeeds, NVKR checks again before admission returns. Each check refreshes the
+After confirmation succeeds, NVKR checks again before admission returns. Each seed check refreshes the
 publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
 Public or unknown visibility, non-private present link metadata, wrong package identity and inaccessible
 metadata stop the operation.

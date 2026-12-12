@@ -77,29 +77,41 @@ func TestPlatformPublicationPackagePolicy(t *testing.T) {
 }
 
 func TestPlatformPublicationPrivateSourcePackagePolicy(t *testing.T) {
+	publicSource := func(int) map[string]any {
+		p := platformCarrierRepository()
+		p["private"], p["visibility"] = false, "public"
+		return p
+	}
 	for _, tc := range []struct {
 		name   string
+		source func(int) map[string]any
 		public bool
 		edit   func(map[string]any)
 		code   e.Code
 	}{
-		{name: "private unlinked", edit: func(p map[string]any) { delete(p, "repository") }},
-		{name: "private null link", edit: func(p map[string]any) { p["repository"] = nil }},
-		{name: "internal unlinked", edit: func(p map[string]any) { p["visibility"] = "internal"; delete(p, "repository") }},
-		{name: "private link", edit: func(p map[string]any) {
+		{name: "private source/private unlinked", edit: func(p map[string]any) { delete(p, "repository") }},
+		{name: "private source/private null link", edit: func(p map[string]any) { p["repository"] = nil }},
+		{name: "private source/internal unlinked", edit: func(p map[string]any) { p["visibility"] = "internal"; delete(p, "repository") }},
+		{name: "private source/private link", edit: func(p map[string]any) {
 			p["repository"] = map[string]any{"id": 2, "full_name": "Example/OtherPrivate", "private": true, "visibility": "private"}
 		}},
-		{name: "public link refused", edit: func(p map[string]any) {
+		{name: "private source/public link refused", edit: func(p map[string]any) {
 			p["repository"] = map[string]any{"id": 2, "full_name": "Example/Public", "private": false, "visibility": "public"}
 		}, code: e.CodeTrustPolicyMissing},
-		{name: "identity-less link refused", edit: func(p map[string]any) {
+		{name: "private source/identity-less link refused", edit: func(p map[string]any) {
 			p["repository"] = map[string]any{"private": true, "visibility": "private"}
 		}, code: e.CodeTrustPolicyMissing},
-		{name: "public opted in linked", public: true, edit: func(p map[string]any) { p["visibility"] = "public" }},
-		{name: "public opted in unlinked refused", public: true, edit: func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+		{name: "private source/public opted in linked", public: true, edit: func(p map[string]any) { p["visibility"] = "public" }},
+		{name: "private source/public opted in unlinked refused", public: true, edit: func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+		{name: "public source/private unlinked refused", source: publicSource, edit: func(p map[string]any) { delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+		{name: "public source/private null link refused", source: publicSource, edit: func(p map[string]any) { p["repository"] = nil }, code: e.CodeTrustPolicyMissing},
+		{name: "public source/internal unlinked refused", source: publicSource, edit: func(p map[string]any) { p["visibility"] = "internal"; delete(p, "repository") }, code: e.CodeTrustPolicyMissing},
+		{name: "public source/internal null link refused", source: publicSource, edit: func(p map[string]any) { p["visibility"] = "internal"; p["repository"] = nil }, code: e.CodeTrustPolicyMissing},
+		{name: "public source/private exact link admitted", source: publicSource, edit: func(p map[string]any) { p["repository"] = publicSource(1) }},
+		{name: "public source/internal exact link admitted", source: publicSource, edit: func(p map[string]any) { p["visibility"] = "internal"; p["repository"] = publicSource(1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := platformSeedBackend(t, nil, func(packageName string, _ int) (int, any) {
+			f := platformSeedBackend(t, tc.source, func(packageName string, _ int) (int, any) {
 				p := seededPlatformPackage(packageName)
 				tc.edit(p)
 				return http.StatusOK, p

@@ -43,9 +43,10 @@ The GitHub platform-token publication profile admits private/internal packages b
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
 may initialize missing packages with fixed metadata alone, then authenticate package identity,
 private/internal visibility, and absent-or-private link metadata with the job token before payload access
-(for `private` packages, a successful job-token read proves "granted to this repository", not "owned by it";
-`internal` packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or
-`null` links stay admitted across seeding and later runs, while present non-private links fail closed),
+(for `private` packages, a successful job-token read is treated as grant evidence under the assumed
+`GITHUB_TOKEN` isolation, proving "granted to this repository", not "owned by it"; `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null` links stay admitted
+across seeding and later runs, while present non-private links fail closed),
 retaining the publishing repository's initial ID
 through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
 workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
@@ -376,7 +377,8 @@ the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
 The opt-in `githubCarrier: platform-token-v1` uses the job token with a private/internal
 publishing repository and a private/internal carrier readable by that job token (for `private` packages, the
-read proves "granted to this repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
+read is treated as grant evidence under the assumed `GITHUB_TOKEN` isolation, proving "granted to this
+repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
 enterprise-wide-read basis with no grant claim, and present non-private links fail closed). Uploads may initialize a missing
 carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
 It grants job-level package permissions

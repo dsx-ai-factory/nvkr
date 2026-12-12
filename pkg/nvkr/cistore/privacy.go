@@ -158,14 +158,15 @@ func validatePlatformTokenPair(opts Options) error {
 }
 
 // Seeded job-token destinations and carriers share the same private admission.
-// For a private package, a successful job-token read is the grant evidence:
-// GITHUB_TOKEN can read only private packages granted to this repository,
-// proving access is granted to this repository rather than owned by it (a
-// private package granted to several repositories is readable from each).
-// Internal packages stay admitted on ADR-20's enterprise-wide-read basis with
-// no grant claim. Absent or null repository links are admitted; a present link
-// naming a non-private repository is refused. Absence permits only a metadata
-// seed, never payload access.
+// For a private package, a successful job-token read is treated as grant
+// evidence under the assumption that GITHUB_TOKEN can read only private
+// packages granted to this repository (proving access is granted to this
+// repository rather than owned by it; a private package granted to several
+// repositories is readable from each). Internal packages stay admitted on
+// ADR-20's enterprise-wide-read basis with no grant claim. Absent or null
+// repository links are admitted; a present link that is malformed, lacks
+// repository identity, or names a non-private repository is refused. Absence
+// permits only a metadata seed, never payload access.
 func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceRepository, packageName string, opts Options) (repositoryRecord, bool, error) {
 	if err := validatePlatformTokenPair(opts); err != nil {
 		return repositoryRecord{}, false, err

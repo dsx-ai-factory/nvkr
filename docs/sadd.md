@@ -175,8 +175,9 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
   ADR-20 proposes that GitHub platform-token publication accept inherited access and package-admin workflow authority for
   private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
-  identity and visibility: for `private` packages, a successful job-token read is the grant evidence (proving
-  "granted to this repository", not "owned by it"), while `internal` packages remain admitted on the
+  identity and visibility: for `private` packages, a successful job-token read is treated as grant evidence
+  under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this repository", not "owned by it"),
+  while `internal` packages remain admitted on the
   enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted across seeding and later
   runs, and present non-private links are refused on private/internal publishing repositories. Opted-in public
   destinations and public publishing repositories still verify exact
@@ -895,8 +896,9 @@ Private carriers use Go-owned, digest-verified chunks, by default in an unlinked
 The opt-in `githubCarrier: platform-token-v1` instead requires a private/internal
 publishing repository and a private/internal carrier readable by the job token, with job-token access scoped to
 transfer steps and package permissions at job scope. For a `private` package, a successful job-token read
-is the grant evidence (proving "granted to this repository", not "owned by it", because a private package
-granted to several repositories is readable from each); `internal` packages remain admitted on ADR-20's
+is treated as grant evidence under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this
+repository", not "owned by it", because a private package granted to several repositories is readable from
+each); `internal` packages remain admitted on ADR-20's
 enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted, and present non-private
 links fail closed. Uploads seed missing carriers with fixed metadata
 alone and confirm package identity, private/internal visibility, and link policy before payload access. Downloads never seed. This profile

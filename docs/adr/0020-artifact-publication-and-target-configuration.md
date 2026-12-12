@@ -975,7 +975,7 @@ that is malformed, lacks repository identity, or names a non-private repository 
 public destinations (`publication.allowPublicPackages: true`) and public publishing repositories continue to
 verify exact `repository` linkage in package metadata. Confirmation
 must succeed before the final check that
-allows admission to return. Every check refreshes the publishing repository's visibility while retaining
+allows admission to return. Every seed check refreshes the publishing repository's visibility while retaining
 its initial ID; a changed ID is refused. Public or unknown visibility, non-private present link metadata,
 wrong package identity, inaccessible metadata and exhausted confirmation fail closed before payload access.
 Carrier uploads repeat admission immediately before
