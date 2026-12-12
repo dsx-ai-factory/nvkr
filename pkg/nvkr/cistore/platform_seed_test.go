@@ -63,6 +63,7 @@ func admitSeedFixture(ctx context.Context, t *testing.T, f *storageFixture, pack
 			PublicationOptions{Options: publisherOptions, PlatformToken: true, AllowPublicPackages: true})
 	}
 	opts := publisherOptions
+	opts.RepositoryToken = opts.Token
 	opts.PlatformTokenCarrier = true
 	root := t.TempDir()
 	writePayload(t, root, "payload", "private payload", 0600)
@@ -103,41 +104,50 @@ func assertMetadataSeed(t *testing.T, f *storageFixture, packageName string) {
 func TestPlatformTokenSeedsEveryPackageKind(t *testing.T) {
 	for _, packageName := range []string{"source/output", "source/output-evidence", "source/releases", "source/exports/manifest", "source/ci-artifacts"} {
 		for _, visibility := range []string{"private", "internal"} {
-			t.Run(packageName+"/"+visibility, func(t *testing.T) {
-				reads := 0
-				f := platformSeedBackend(t, func(int) map[string]any {
-					p := platformCarrierRepository()
-					p["visibility"] = visibility
-					return p
-				}, func(packageName string, count int) (int, any) {
-					reads = count
-					if count <= 4 { // Admission, pre-seed, then two delayed API observations.
-						return http.StatusNotFound, nil
+			for _, link := range []struct {
+				name string
+				edit func(map[string]any)
+			}{
+				{"unlinked", func(p map[string]any) { delete(p, "repository") }},
+				{"null link", func(p map[string]any) { p["repository"] = nil }},
+				{"linked", func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = visibility }},
+			} {
+				t.Run(packageName+"/"+visibility+"/"+link.name, func(t *testing.T) {
+					reads := 0
+					f := platformSeedBackend(t, func(int) map[string]any {
+						p := platformCarrierRepository()
+						p["visibility"] = visibility
+						return p
+					}, func(packageName string, count int) (int, any) {
+						reads = count
+						if count <= 4 { // Admission, pre-seed, then two delayed API observations.
+							return http.StatusNotFound, nil
+						}
+						p := seededPlatformPackage(packageName)
+						p["visibility"] = visibility
+						link.edit(p)
+						return http.StatusOK, p
+					})
+					var waits []time.Duration
+					var seedCalls int64
+					f.b.wait = func(_ context.Context, delay time.Duration) error {
+						waits = append(waits, delay)
+						if seedCalls == 0 {
+							seedCalls = f.transport.calls.Load()
+						} else if f.transport.calls.Load() != seedCalls {
+							t.Fatal("confirmation repeated seed or wrote payload")
+						}
+						return nil
 					}
-					p := seededPlatformPackage(packageName)
-					p["visibility"] = visibility
-					p["repository"].(map[string]any)["visibility"] = visibility
-					return http.StatusOK, p
+					if err := admitSeedFixture(t.Context(), t, f, packageName); err != nil {
+						t.Fatal(err)
+					}
+					if reads != 6 || seedCalls == 0 || !slices.Equal(waits, []time.Duration{2 * time.Second, 4 * time.Second}) {
+						t.Fatalf("missing seed confirmation or final recheck: reads=%d seedCalls=%d waits=%v", reads, seedCalls, waits)
+					}
+					assertMetadataSeed(t, f, packageName)
 				})
-				var waits []time.Duration
-				var seedCalls int64
-				f.b.wait = func(_ context.Context, delay time.Duration) error {
-					waits = append(waits, delay)
-					if seedCalls == 0 {
-						seedCalls = f.transport.calls.Load()
-					} else if f.transport.calls.Load() != seedCalls {
-						t.Fatal("confirmation repeated seed or wrote payload")
-					}
-					return nil
-				}
-				if err := admitSeedFixture(t.Context(), t, f, packageName); err != nil {
-					t.Fatal(err)
-				}
-				if reads != 6 || seedCalls == 0 || !slices.Equal(waits, []time.Duration{2 * time.Second, 4 * time.Second}) {
-					t.Fatalf("missing seed confirmation or final recheck: reads=%d seedCalls=%d waits=%v", reads, seedCalls, waits)
-				}
-				assertMetadataSeed(t, f, packageName)
-			})
+			}
 		}
 	}
 }
@@ -151,20 +161,17 @@ func TestPlatformTokenSeedRefusesUnsafeConfirmation(t *testing.T) {
 			edit    func(map[string]any)
 		}{
 			{name: "public", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { p["visibility"] = "public" }},
+			{name: "public unlinked", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { p["visibility"] = "public"; delete(p, "repository") }},
 			{name: "unknown visibility", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { delete(p, "visibility") }},
-			{name: "unlinked", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { delete(p, "repository") }},
-			{name: "null linkage", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { p["repository"] = nil }},
-			{name: "non-object linkage", wantMsg: platformTokenLinkMissingMsg, edit: func(p map[string]any) { p["repository"] = []any{} }},
-			{name: "wrong repository ID", wantMsg: platformTokenLinkMismatchMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["id"] = 2 }},
-			{name: "wrong repository name", wantMsg: platformTokenLinkMismatchMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["full_name"] = "Example/Other" }},
-			{name: "public linked repository", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["private"] = false }},
-			{name: "public linked private and visibility", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) {
-				r := p["repository"].(map[string]any)
-				r["private"], r["visibility"] = false, "public"
+			{name: "public linked repository", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other", "private": false, "visibility": "public"}
 			}},
-			{name: "missing linked private", wantMsg: platformTokenLinkNotPrivateMsg, edit: func(p map[string]any) { delete(p["repository"].(map[string]any), "private") }},
-			{name: "public linked visibility", wantMsg: platformTokenLinkVisibilityMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = "public" }},
-			{name: "null linked visibility", wantMsg: platformTokenLinkVisibilityMsg, edit: func(p map[string]any) { p["repository"].(map[string]any)["visibility"] = nil }},
+			{name: "unknown privacy linked repository", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other"}
+			}},
+			{name: "unknown linked visibility", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other", "private": true, "visibility": "future"}
+			}},
 			{name: "wrong package", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["name"] = "source/other" }},
 			{name: "wrong owner", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["owner"] = map[string]any{"login": "Other"} }},
 			{name: "wrong type", wantMsg: "platform-token package metadata is unavailable", edit: func(p map[string]any) { p["package_type"] = "npm" }},
@@ -316,6 +323,7 @@ func TestPlatformTokenMissingCarrierDownloadDoesNotSeed(t *testing.T) {
 		return http.StatusOK, seededPlatformPackage(packageName)
 	})
 	opts := publisherOptions
+	opts.RepositoryToken = opts.Token
 	opts.PlatformTokenCarrier = true
 	root := t.TempDir()
 	writePayload(t, root, "payload", "private payload", 0600)
@@ -349,7 +357,7 @@ func TestPlatformTokenWholeSetRefusalPreventsSeed(t *testing.T) {
 }
 
 func TestPlatformTokenSeedConfirmationPrecedesPayloadAccess(t *testing.T) {
-	for _, refusal := range []string{"public", "unlinked"} {
+	for _, refusal := range []string{"public", "unknown visibility"} {
 		t.Run(refusal, func(t *testing.T) {
 			f := platformSeedBackend(t, nil, func(packageName string, count int) (int, any) {
 				if count <= 2 {
@@ -359,11 +367,12 @@ func TestPlatformTokenSeedConfirmationPrecedesPayloadAccess(t *testing.T) {
 				if refusal == "public" {
 					p["visibility"] = "public"
 				} else {
-					delete(p, "repository")
+					delete(p, "visibility")
 				}
 				return http.StatusOK, p
 			})
 			opts := publisherOptions
+			opts.RepositoryToken = opts.Token
 			opts.PlatformTokenCarrier = true
 			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
 			assertCode(t, err, e.CodeTrustPolicyMissing)
@@ -424,7 +433,7 @@ func TestPlatformTokenCarrierSeedSourceRefusalCode(t *testing.T) {
 				return http.StatusNotFound, nil
 			})
 			_, err := f.b.upload(t.Context(), testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"},
-				Options{Token: "test-secret", PlatformTokenCarrier: true})
+				Options{Token: "test-secret", RepositoryToken: "test-secret", PlatformTokenCarrier: true})
 			assertCode(t, err, e.CodeTrustPolicyMissing)
 			if e.Retryable(err) || sourceReads != 2 || f.transport.calls.Load() != 0 {
 				t.Fatalf("source refusal must stop before seed without retries: reads=%d registryCalls=%d error=%v",
@@ -476,6 +485,9 @@ func TestPackageSeedWriteFailureCodes(t *testing.T) {
 					return nil
 				}
 				opts := publisherOptions
+				if platformToken {
+					opts.RepositoryToken = opts.Token
+				}
 				opts.PlatformTokenCarrier = platformToken
 				_, err := f.b.upload(ctx, testRequest, filepath.Join(t.TempDir(), "absent"), []string{"payload"}, opts)
 				want := tc.code
@@ -528,4 +540,135 @@ func TestPlatformTokenSeedBindsInitialRepositoryID(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestEnsurePrivatePackageRefusesUnsafeConfirmationDirectly(t *testing.T) {
+	for _, packageName := range []string{"source/releases", "source/ci-artifacts"} {
+		for _, tc := range []struct {
+			name    string
+			wantMsg string
+			edit    func(map[string]any)
+		}{
+			{name: "public visibility", wantMsg: platformTokenPackageVisibilityMsg, edit: func(p map[string]any) { p["visibility"] = "public" }},
+			{name: "public linked repository", wantMsg: platformTokenLinkedRepoPublicMsg, edit: func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other", "private": false, "visibility": "public"}
+			}},
+		} {
+			t.Run(packageName+"/"+tc.name, func(t *testing.T) {
+				var f *storageFixture
+				var seedCalls int64
+				reads := 0
+				f = platformSeedBackend(t, nil, func(name string, count int) (int, any) {
+					reads = count
+					if count == 1 {
+						return http.StatusNotFound, nil
+					}
+					seedCalls = f.transport.calls.Load()
+					p := seededPlatformPackage(name)
+					tc.edit(p)
+					return http.StatusOK, p
+				})
+				f.b.wait = func(context.Context, time.Duration) error {
+					t.Fatal("unsafe direct seed confirmation must not retry")
+					return nil
+				}
+				repo, err := name.NewRepository("ghcr.io/example/"+packageName, name.StrictValidation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				isPrivate := true
+				source := repositoryRecord{
+					ID:         1,
+					FullName:   "Example/Source",
+					Owner:      account{Login: "Example", Type: "Organization"},
+					Private:    &isPrivate,
+					Visibility: json.RawMessage(`"private"`),
+				}
+				err = f.b.ensurePrivatePackage(t.Context(), repo, source, publisherOptions, platformTokenSeed)
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeTrustPolicyMissing {
+					t.Fatalf("got %v, want coded %s", err, e.CodeTrustPolicyMissing)
+				}
+				if coded.Msg != tc.wantMsg {
+					t.Fatalf("direct confirmation message = %q, want %q (err=%v)", coded.Msg, tc.wantMsg, err)
+				}
+				if e.ExitCode(err) != 25 || e.Retryable(err) {
+					t.Fatalf("direct confirmation exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
+				}
+				if reads != 2 || seedCalls == 0 || f.transport.calls.Load() != seedCalls {
+					t.Fatalf("unexpected seed confirmation calls: reads=%d seedCalls=%d total=%d", reads, seedCalls, f.transport.calls.Load())
+				}
+				assertMetadataSeed(t, f, packageName)
+			})
+		}
+	}
+}
+
+func TestPlatformTokenPublicationSecondRunAdmitsExistingUnlinkedPackage(t *testing.T) {
+	destinations := []string{"ghcr.io/example/source/releases", "ghcr.io/example/source/output", "ghcr.io/example/source/output-evidence"}
+	for _, visibility := range []string{"private", "internal"} {
+		for _, link := range []struct {
+			name string
+			edit func(map[string]any)
+		}{
+			{"omitted link", func(p map[string]any) { delete(p, "repository") }},
+			{"null link", func(p map[string]any) { p["repository"] = nil }},
+			{"private link", func(p map[string]any) {
+				p["repository"] = map[string]any{"id": 2, "full_name": "Example/OtherPrivate", "private": true, "visibility": visibility}
+			}},
+		} {
+			t.Run(visibility+"/"+link.name, func(t *testing.T) {
+				f := platformSeedBackend(t, nil, func(packageName string, _ int) (int, any) {
+					p := seededPlatformPackage(packageName)
+					p["visibility"] = visibility
+					link.edit(p)
+					return http.StatusOK, p
+				})
+				opts := PublicationOptions{Options: publisherOptions, PlatformToken: true}
+				if err := f.b.admitPublication(t.Context(), "Example/Source", destinations, opts); err != nil {
+					t.Fatalf("second-run admission failed: %v", err)
+				}
+				if f.transport.calls.Load() != 0 {
+					t.Fatal("existing destination triggered unexpected registry writes")
+				}
+			})
+		}
+	}
+
+	t.Run("refuses present public link on private source", func(t *testing.T) {
+		f := platformSeedBackend(t, nil, func(packageName string, _ int) (int, any) {
+			p := seededPlatformPackage(packageName)
+			p["repository"] = map[string]any{"id": 2, "full_name": "Example/Other", "private": false, "visibility": "public"}
+			return http.StatusOK, p
+		})
+		opts := PublicationOptions{Options: publisherOptions, PlatformToken: true}
+		err := f.b.admitPublication(t.Context(), "Example/Source", destinations, opts)
+		var coded *e.Error
+		if !errors.As(err, &coded) || coded.Code != e.CodeTrustPolicyMissing {
+			t.Fatalf("got %v, want coded %s", err, e.CodeTrustPolicyMissing)
+		}
+		if coded.Msg != platformTokenLinkedRepoPublicMsg {
+			t.Fatalf("message = %q, want %q", coded.Msg, platformTokenLinkedRepoPublicMsg)
+		}
+		if e.ExitCode(err) != 25 || e.Retryable(err) {
+			t.Fatalf("exit=%d retryable=%v, want 25/false", e.ExitCode(err), e.Retryable(err))
+		}
+		if f.transport.calls.Load() != 0 {
+			t.Fatal("refused existing destination triggered registry writes")
+		}
+	})
+
+	t.Run("refuses mismatched repository token", func(t *testing.T) {
+		f := platformSeedBackend(t, nil, func(string, int) (int, any) {
+			t.Fatal("mismatched tokens must fail before contacting GitHub API")
+			return http.StatusOK, nil
+		})
+		opts := publisherOptions
+		opts.RepositoryToken = "different-job-token"
+		err := f.b.admitPublication(t.Context(), "Example/Source", destinations, PublicationOptions{Options: opts, PlatformToken: true})
+		assertCode(t, err, e.CodeTrustPolicyMissing)
+		if f.transport.calls.Load() != 0 {
+			t.Fatal("mismatched tokens triggered registry writes")
+		}
+	})
 }

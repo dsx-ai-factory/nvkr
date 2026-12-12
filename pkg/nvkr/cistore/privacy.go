@@ -6,6 +6,7 @@ package cistore
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -82,8 +83,12 @@ func (b *backend) source(ctx context.Context, repository string, opts Options) (
 }
 
 // Default transfer packages must have no reported repository association even
-// while the source is private. The explicit job-token profile requires linkage.
-// Neither check proves independent grants; operators retain that ACL obligation.
+// while the source is private. The explicit job-token profile admits a private
+// package readable by the job token (grant evidence: a private package granted
+// to several repositories is readable from each) and internal packages on
+// ADR-20's enterprise-wide-read basis with no grant claim, while refusing any
+// present link naming a non-private repository. Neither check proves
+// independent grants; operators retain that ACL obligation.
 func (b *backend) checkPrivacy(ctx context.Context, request Request, source repositoryRecord, opts Options) (bool, error) {
 	if opts.PlatformTokenCarrier {
 		if source.ID != 0 {
@@ -107,15 +112,82 @@ func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request
 
 const (
 	platformTokenPackageVisibilityMsg = "platform-token package visibility is not private or internal"
-	platformTokenLinkMissingMsg       = "platform-token package linked repository metadata is absent or invalid"
-	platformTokenLinkMismatchMsg      = "platform-token package linked repository does not match the source repository"
-	platformTokenLinkNotPrivateMsg    = "platform-token package linked repository is not marked private"
-	platformTokenLinkVisibilityMsg    = "platform-token package linked repository visibility is not private or internal"
+	platformTokenLinkedRepoPublicMsg  = "platform-token package linked repository is not private or internal"
 )
 
-// Seeded job-token destinations and carriers share the same private, exact-link
-// admission. Absence permits only a metadata seed, never payload access.
+func isPrivateRepository(repo repositoryRecord) bool {
+	return repo.Private != nil && *repo.Private && privateRepositoryVisibility(repo.Visibility)
+}
+
+func isAbsentJSON(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func decodeLinkedRepository(raw json.RawMessage) (repositoryRecord, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return repositoryRecord{}, false
+	}
+	var linked repositoryRecord
+	if err := json.Unmarshal(trimmed, &linked); err != nil {
+		return repositoryRecord{}, false
+	}
+	return linked, true
+}
+
+func isValidPrivateLinkedRepository(raw json.RawMessage) bool {
+	linked, ok := decodeLinkedRepository(raw)
+	return ok && linked.ID != 0 && validateSourceRepository(linked.FullName) == nil && isPrivateRepository(linked)
+}
+
+// validatePresentPrivateLink admits absent or null repository metadata and
+// refuses a present link that is malformed, lacks a canonical repository
+// identity, or does not name a private/internal repository.
+func validatePresentPrivateLink(raw json.RawMessage) error {
+	if isAbsentJSON(raw) {
+		return nil
+	}
+	if !isValidPrivateLinkedRepository(raw) {
+		return e.New(e.CodeTrustPolicyMissing, platformTokenLinkedRepoPublicMsg)
+	}
+	return nil
+}
+
+// RequirePlatformTokenPair checks that both package and repository job tokens
+// are present and identical for platform-token-v1 carrier admission.
+func RequirePlatformTokenPair(token, repositoryToken string) error {
+	if !safeText(token, 16384) || !safeText(repositoryToken, 16384) ||
+		subtle.ConstantTimeCompare([]byte(token), []byte(repositoryToken)) != 1 {
+		return e.New(e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens")
+	}
+	return nil
+}
+
+func validatePlatformTokenPair(opts Options) error {
+	if opts.PlatformTokenCarrier {
+		return RequirePlatformTokenPair(opts.Token, opts.RepositoryToken)
+	}
+	if opts.RepositoryToken != "" && subtle.ConstantTimeCompare([]byte(opts.Token), []byte(opts.RepositoryToken)) != 1 {
+		return e.New(e.CodeTrustPolicyMissing, "platform-token admission requires matching repository and package job tokens")
+	}
+	return nil
+}
+
+// Seeded job-token destinations and carriers share the same private admission.
+// For a private package, a successful job-token read is treated as grant
+// evidence under the assumption that GITHUB_TOKEN can read only private
+// packages granted to this repository (proving access is granted to this
+// repository rather than owned by it; a private package granted to several
+// repositories is readable from each). Internal packages stay admitted on
+// ADR-20's enterprise-wide-read basis with no grant claim. Absent or null
+// repository links are admitted; a present link that is malformed, lacks
+// repository identity, or names a non-private repository is refused. Absence
+// permits only a metadata seed, never payload access.
 func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceRepository, packageName string, opts Options) (repositoryRecord, bool, error) {
+	if err := validatePlatformTokenPair(opts); err != nil {
+		return repositoryRecord{}, false, err
+	}
 	source, err := b.source(ctx, sourceRepository, opts)
 	if err != nil {
 		if ctx.Err() != nil || e.Retryable(err) {
@@ -123,7 +195,7 @@ func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceReposit
 		}
 		return source, false, e.Wrap(e.CodeTrustPolicyMissing, err, "platform-token source metadata is unavailable")
 	}
-	if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
+	if !isPrivateRepository(source) {
 		return source, false, e.New(e.CodeTrustPolicyMissing, "platform-token package requires a private/internal source repository")
 	}
 	record, exists, err := b.lookupPackage(ctx, packageName, source, opts)
@@ -139,37 +211,15 @@ func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceReposit
 	if !privateVisibility(record.Visibility) {
 		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenPackageVisibilityMsg)
 	}
-	linked, ok := decodeLinkedRepository(record.Repository)
-	if !ok {
-		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkMissingMsg)
-	}
-	if linked.ID != source.ID || linked.FullName != source.FullName {
-		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkMismatchMsg)
-	}
-	if linked.Private == nil || !*linked.Private {
-		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkNotPrivateMsg)
-	}
-	if !privateRepositoryVisibility(linked.Visibility) {
-		return source, false, e.New(e.CodeTrustPolicyMissing, platformTokenLinkVisibilityMsg)
+	if err := validatePresentPrivateLink(record.Repository); err != nil {
+		return source, false, err
 	}
 	return source, true, nil
 }
 
-func decodeLinkedRepository(raw json.RawMessage) (repositoryRecord, bool) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return repositoryRecord{}, false
-	}
-	var linked repositoryRecord
-	if err := json.Unmarshal(trimmed, &linked); err != nil {
-		return repositoryRecord{}, false
-	}
-	return linked, true
-}
-
-func linkedPackageRepository(record packageRecord, source repositoryRecord) (repositoryRecord, bool) {
+func linkedPackageRepository(record packageRecord, source repositoryRecord) bool {
 	linked, ok := decodeLinkedRepository(record.Repository)
-	return linked, ok && linked.ID == source.ID && linked.FullName == source.FullName
+	return ok && linked.ID == source.ID && linked.FullName == source.FullName
 }
 
 func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, source repositoryRecord, opts Options, requireUnlinked bool) (bool, error) {
@@ -184,12 +234,11 @@ func (b *backend) checkPackagePrivacy(ctx context.Context, packageName string, s
 	// example omits the field. Both forms report no association. This is only
 	// provider metadata, not proof of effective grants or future visibility.
 	// https://docs.github.com/en/rest/packages/packages#get-a-package-for-an-organization
-	if len(record.Repository) != 0 && !bytes.Equal(bytes.TrimSpace(record.Repository), []byte("null")) {
+	if !isAbsentJSON(record.Repository) {
 		if requireUnlinked {
 			return false, e.New(e.CodeTrustPolicyMissing, "GHCR package %q must be private/internal and unlinked from repositories", packageName)
 		}
-		var linked repositoryRecord
-		if err := json.Unmarshal(record.Repository, &linked); err != nil || linked.ID == 0 || linked.FullName == "" || linked.Private == nil || !*linked.Private || !privateRepositoryVisibility(linked.Visibility) {
+		if !isValidPrivateLinkedRepository(record.Repository) {
 			return false, e.New(e.CodeTrustPolicyMissing, "CI storage rejects public or unknown linked repository access; a public source GITHUB_TOKEN may auto-link an unsuitable package")
 		}
 	}
@@ -405,6 +454,11 @@ func admitSource(ctx context.Context, repository string, opts Options) (context.
 	}
 	if opts.RepositoryToken != "" && !safeText(opts.RepositoryToken, 16384) {
 		return nil, nil, opts, e.New(e.CodeTrustPolicyMissing, "repository metadata credential is malformed")
+	}
+	if opts.PlatformTokenCarrier {
+		if err := RequirePlatformTokenPair(opts.Token, opts.RepositoryToken); err != nil {
+			return nil, nil, opts, err
+		}
 	}
 	if !safeText(opts.Token, 16384) {
 		return nil, nil, opts, e.New(e.CodeTrustPolicyMissing, "CI storage requires an explicit access token")
