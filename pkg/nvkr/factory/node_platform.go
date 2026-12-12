@@ -72,7 +72,16 @@ func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string) (Node, e
 	if IsBootPublicationNode(plan, nodeID) {
 		return Node{}, e.New(e.CodeEngineCapability, "selective boot phase %q runs only through its lifecycle publisher", nodeID)
 	}
-	if err := admitInternalToolExecution(plan); err != nil {
+	admitTools := admitInternalToolExecution
+	if hasLocalVMBuild(plan) && plan.Qualification == TierStaticUnqualified &&
+		plan.Environment.Publication == nil && plan.Environment.Signing == nil &&
+		plan.Environment.GitHubARC == "" && len(plan.Environment.GitHubRunners) == 0 && plan.Environment.Tekton == nil {
+		// Only descriptions cross into the offline utility child. The existing
+		// mixed-Plan gate below excludes producers, disks and execution bindings;
+		// evidence completion still requires the original local Run owner.
+		admitTools = func(plan *Plan) error { return admitInternalToolGroups(plan, internalToolOutput) }
+	}
+	if err := admitTools(plan); err != nil {
 		return Node{}, err
 	}
 	if err := admitRuntimeSourcesExecution(plan); err != nil {

@@ -1039,6 +1039,9 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			return launchLocalUtility(ctx, plan, node, options, runners)
 		},
 		owned: func(plan *Plan, node Node) bool {
+			if node.Kind == NodeAcquire && node.IRNode == "" {
+				return true // Pinned tool acquisition belongs to the already admitted Run.
+			}
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
 				return true
 			}

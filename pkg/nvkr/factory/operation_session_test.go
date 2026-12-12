@@ -4,8 +4,80 @@
 package factory
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
+
+func TestLocalDiskRuntimeUtilityRouting(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			payload := []byte("pinned scanner fixture")
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(payload)
+			}))
+			defer server.Close()
+			transport := http.DefaultTransport
+			http.DefaultTransport = server.Client().Transport
+			t.Cleanup(func() { http.DefaultTransport = transport })
+			_, baseline := internalRuntimePlanFixture(t, platform)
+			env := baseline.Environment.Clone()
+			env.Publication, env.Signing = nil, nil
+			definition := baseline.Definition.Clone()
+			definition.InternalTools[0].SBOMTool = "scanner"
+			scanner := baseline.CatalogSnapshot.Tools["cosign"]
+			scanner.Platform = platform
+			scanner.Format, scanner.URL = ToolFormatRaw, server.URL
+			scanner.ArchiveDigest, scanner.ExecutableDigest = pipeline.FileDigest(payload), pipeline.FileDigest(payload)
+			baseline.CatalogSnapshot.Tools["scanner"] = scanner
+			stack, err := catalog.ApplyStack(baseline.CatalogSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), definition, env, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, nil)
+			acquisitions := 0
+			for _, node := range plan.Graph.Nodes {
+				if node.Kind == NodeAcquire && node.IRNode == "" {
+					acquisitions++
+					if got := local.route(node); got != routeOwned {
+						t.Errorf("local acquisition %s routes %s, want original Run owner", node.ID, got)
+					}
+					if err := local.execute(t.Context(), node); err != nil {
+						t.Errorf("local scanner acquisition: %v", err)
+					} else {
+						_, artifacts := planIndex(plan)
+						raw, err := os.ReadFile(artifacts[node.Outputs[0]].Path)
+						if err != nil || string(raw) != string(payload) {
+							t.Fatalf("scanner bytes changed: %q, %v", raw, err)
+						}
+					}
+				}
+			}
+			if acquisitions == 0 {
+				t.Fatal("fixture lacks scanner acquisition")
+			}
+			if _, err := admitExecutionNode(t.Context(), plan, "internal/inspector/sbom"); err != nil {
+				t.Errorf("offline scanner child rejected the local runtime Plan: %v", err)
+			}
+			// Descriptive child operations cannot produce, consume or complete a
+			// runtime, or observe/package the disk without its original owner.
+			for _, id := range []string{"internal/inspector/build-helper", "internal/inspector/terminal-observe", "node-image/build-image", "node-image/terminal-observe"} {
+				assertFactoryErrorCode(t, ExecuteNode(t.Context(), plan, id, io.Discard, io.Discard), e.CodeEngineCapability)
+			}
+		})
+	}
+}
 
 // TestOperationSessionRouteInventory freezes where each target places every
 // operation kind. Owned work was admitted by the local Run's whole Plan;

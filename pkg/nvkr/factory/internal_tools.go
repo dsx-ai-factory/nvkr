@@ -175,6 +175,12 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // native hosted owner. Other consumers and cross-job capability restoration
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
+	return admitInternalToolGroups(plan, internalToolDiskOutput)
+}
+
+// Validate the shared producer/consumer contract using the adapter's grouping
+// rule. Local Runs retain the original owner without a hosted runner policy.
+func admitInternalToolGroups(plan *Plan, output func(*Plan, InternalToolPlan) (string, error)) error {
 	if _, err := runtimeGroupTargets(plan); err != nil {
 		return err
 	}
@@ -182,7 +188,7 @@ func admitInternalToolExecution(plan *Plan) error {
 		if !plan.usesProducedImage(tool.Name) {
 			continue
 		}
-		_, err := internalToolDiskOutput(plan, tool)
+		_, err := output(plan, tool)
 		if err != nil {
 			return err
 		}
@@ -202,15 +208,12 @@ func admitLocalInternalTools(plan *Plan) error {
 	if err := admitRuntimeImageRuntime(plan); err != nil {
 		return err
 	}
+	if err := admitInternalToolGroups(plan, internalToolOutput); err != nil {
+		return err
+	}
 	for _, tool := range plan.InternalTools {
 		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH || tool.Format != authored.OutputOCI {
 			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
-		}
-		if !plan.usesProducedImage(tool.Name) {
-			continue
-		}
-		if _, err := internalToolOutput(plan, tool); err != nil {
-			return err
 		}
 	}
 	return nil
