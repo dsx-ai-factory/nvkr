@@ -46,7 +46,8 @@ ADR-18 also defines the Tekton implementation contract: exact cluster-authentica
 signer roles, digest-bound transport and publication, and independent artifact qualification. It uses
 the shared Plan, runner and lifecycle gates with explicit cluster public keys and native per-task runtimes.
 
-ADR-18's proposed ordinary GitLab extension projects the same complete Plan onto explicit native Linux runner routes.
+ADR-18's ordinary GitLab execution extension projects the same complete Plan onto explicit native Linux runner
+routes; ADR-20's optional GitLab publication extension remains proposed.
 The root may retain its single include or keep repository jobs outside an exactly enumerated generated child.
 The provider API authenticates current jobs and original artifact carriers; shared owners retain producer
 execution, exact named-output membership and Run finalization. Optional bounded HTTPS publication checks the
@@ -61,10 +62,9 @@ are unavailable or invalid, while producer identities and Build Digests stay unc
 schedule with `artifacts: false`; NVKR downloads the outcome and carriers through the job-artifacts API.
 Missing or mismatched owner artifacts and outcomes fail with `verify-failed` for seed consumers, while transport
 timeouts retain `timeout`, without a network-fetch fallback. Ordinary consumers receive metadata-free closures.
-Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner; the extension
-remains outside the existing ADR acceptance.
+Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner.
 
-The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
+The GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 

@@ -316,3 +316,14 @@ utilityContainers:
 	t.Chdir(root)
 	return append([]string{"nvkr", "run", "local", "--definition", "definition.yaml", "--environment", "environment.yaml", "--attempt", "native-test"}, flags...)
 }
+
+func TestLocalNativeOnlyHelpListsHostPlatforms(t *testing.T) {
+	var out bytes.Buffer
+	app := localPresentationTestApp(lifecycle.ExecuteLocal, &out, defaultRunPresentationServices())
+	if err := app.RunContext(t.Context(), []string{"nvkr", "run", "local", "--help"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "linux/amd64 or linux/arm64") {
+		t.Fatalf("native-only help omits supported hosts: %s", out.String())
+	}
+}

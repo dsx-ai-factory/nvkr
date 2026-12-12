@@ -1,7 +1,7 @@
 # ADR-21 — Generated-pipeline maintenance & lifecycle
 
 - **Decision status:** Accepted (2026-11-14); Phase 2 storage and merge-queue decision accepted
-  by njhensley (2026-12-04). GitLab extension below proposed for maintainer review.
+  by njhensley (2026-12-04). GitLab extension below accepted by njhensley (2026-12-09).
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -40,7 +40,7 @@ workflow are removed. Cluster-composition files and nodes are also removed; rege
 owned members through the same prior-manifest checks described below. Changed graph/plan and lifecycle records use their new schema majors; old records
 cannot be relabeled into current identities.
 
-The GitLab extension remains proposed for maintainer review. Existing ADR acceptance does not ratify it.
+njhensley accepted the GitLab extension on 2026-12-09.
 GitLab uses the fixed `.gitlab/nvkr-run/` namespace containing `pipeline.yml`, canonical `plan.json` and
 `manifest.json`. The manifest binds the complete generated payload inventory and is written last through
 the same owned-file writer, drift and retirement rules. The writer never generates, adopts or retires the
@@ -92,7 +92,7 @@ ADR-18 owns native invocation, authenticated current-job/original-carrier admiss
 ADR-20 owns its bounded publication exception. Named GitHub bundles, GitHub runtime Plan/source refresh,
 qualification generation, catalog maintenance and the projection pilot do not extend this GitLab profile.
 
-The proposed GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
+The GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
 
 In production mode, Environment's optional `githubBundle` selects an independent generated GitHub namespace.
 Empty preserves `.github/workflows/nvkr-run.yml` and `.github/nvkr-run/{plan,manifest}.json`

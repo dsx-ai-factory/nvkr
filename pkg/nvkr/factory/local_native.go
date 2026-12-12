@@ -7,9 +7,7 @@ import (
 	"slices"
 	"sort"
 
-	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // NativeSelectionDescription is detached metadata, never execution authority.
@@ -61,9 +59,6 @@ func selectLocalNative(plan *Plan, platform string) (*localNativeSelection, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := admitNativePlanKinds(plan); err != nil {
-		return nil, err
-	}
 	digest, err := plan.Digest()
 	if err != nil {
 		return nil, err
@@ -85,22 +80,6 @@ func selectLocalNative(plan *Plan, platform string) (*localNativeSelection, erro
 		return nil, e.New(e.CodeEngineCapability, "--native-only has no native producer for %s; source fetches and tool downloads alone are not a Run", platform)
 	}
 	return selection, nil
-}
-
-func admitNativePlanKinds(plan *Plan) error {
-	for _, output := range plan.LifecycleOutputs {
-		if output.Kind == authored.OutputDiskImage {
-			return e.New(e.CodeEngineCapability, "--native-only does not support disk outputs")
-		}
-	}
-	for _, build := range plan.Builds {
-		for _, instruction := range build.Graph.Nodes {
-			if instruction.BuilderType == ir.BuilderVMImage {
-				return e.New(e.CodeEngineCapability, "--native-only does not support VM builds")
-			}
-		}
-	}
-	return nil
 }
 
 func (selection *localNativeSelection) includes(id string) bool {
