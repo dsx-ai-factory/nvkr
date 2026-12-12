@@ -4,7 +4,6 @@
 package lifecycle
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,12 +17,13 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func TestNativePartialUsesOriginalFactoryOwner(t *testing.T) {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		t.Skip("native execution requires Linux")
 	}
 	// The runtime fixture executes utility operations in a child test process,
@@ -35,7 +35,8 @@ func TestNativePartialUsesOriginalFactoryOwner(t *testing.T) {
 	if runtime.GOARCH == foreign {
 		foreign = "arm64"
 	}
-	payload := []byte("#!/bin/sh\nprintf 'native fixture\\n'\n")
+	payload := []byte("#!/bin/sh\nprintf 'native " + runtime.GOARCH + " fixture\n'\n")
+	foreignPayload := []byte("#!/bin/sh\nprintf 'foreign " + foreign + " fixture\n'\n")
 	var nativeRequests, foreignRequests atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/"+runtime.GOARCH {
@@ -60,7 +61,7 @@ func TestNativePartialUsesOriginalFactoryOwner(t *testing.T) {
 		"agent": {Platforms: []string{"linux/amd64", "linux/arm64"}, OutputType: "raw", Tag: "v1.0.0",
 			ArtifactPath: "agent",
 			Prebuilt: &catalog.Prebuilt{URL: server.URL + "/{{.Arch}}",
-				Digests: map[string]string{"amd64": digest, "arm64": digest}, Evidence: &catalog.ExternalEvidence{None: true}}},
+				Digests: map[string]string{runtime.GOARCH: digest, foreign: pipeline.FileDigest(foreignPayload)}, Evidence: &catalog.ExternalEvidence{None: true}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +80,7 @@ func TestNativePartialUsesOriginalFactoryOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := PrepareRun(d, env, plan, "native-owner")
+	run, err := PrepareRun(d, env, plan, "factory")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,26 +117,13 @@ exit 91
 			t.Fatal(err)
 		}
 	}
-	// Keep the utility helper's compiled workspace convention, then relocate
-	// its bytes into the attempt before lifecycle observes the owner's names.
-	result, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{NativeOnly: true, AttemptsRoot: ".nvkr/runs"},
-		localExecutionDependencies{
-			admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
-			runFactory: func(ctx context.Context, full *factory.Plan, options factory.LocalRunOptions) (localExecutionResult, error) {
-				workspace := options.Workspace
-				options.Workspace, options.Runtime, options.Go, options.RunnerSource = ".nvkr/factory", filepath.Join(tools, "docker"), filepath.Join(tools, "go"), tools
-				owner, err := factory.RunLocal(ctx, full, options)
-				if err != nil {
-					return adaptLocalExecutionResult(owner, err)
-				}
-				if err := os.CopyFS(workspace, os.DirFS(options.Workspace)); err != nil {
-					_ = owner.Close()
-					return nil, err
-				}
-				return owner, nil
-			},
-			writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
-		})
+	// This fixture chooses the helper's compiled mount location as its public
+	// attempt directory. ExecuteLocal owns admission, workspace creation,
+	// factory execution and observation; no files are copied between workspaces.
+	result, err := ExecuteLocal(t.Context(), prepared, LocalOptions{
+		NativeOnly: true, AttemptsRoot: ".nvkr", RunnerSource: tools,
+		Runtime: filepath.Join(tools, "docker"), Go: filepath.Join(tools, "go"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,9 +136,20 @@ exit 91
 	if nativeRequests.Load() == 0 || foreignRequests.Load() != 0 {
 		t.Fatalf("acquisitions native=%d foreign=%d", nativeRequests.Load(), foreignRequests.Load())
 	}
-	directory := LocalAttemptDirectory(".nvkr/runs", run.Attempt)
+	directory := LocalAttemptDirectory(".nvkr", run.Attempt)
+	foreignMember := ""
+	for _, required := range run.Expected {
+		if required.Name == foreign {
+			foreignMember = required.MemberArtifactID
+		}
+	}
+	if foreignMember == "" {
+		t.Fatal("fixture has no foreign required output")
+	}
+	checkedForeign := 0
 	for _, artifact := range plan.Graph.Artifacts {
-		if artifact.BuildTarget == foreign {
+		if artifact.ID == foreignMember && artifact.Path != "" {
+			checkedForeign++
 			path, err := lifecycleArtifactPath(artifact.Path, directory)
 			if err != nil {
 				t.Fatal(err)
@@ -159,6 +158,24 @@ exit 91
 				t.Fatalf("foreign artifact %s retained: %v", artifact.ID, err)
 			}
 		}
+	}
+	if checkedForeign == 0 {
+		t.Fatal("fixture checked no foreign artifact paths")
+	}
+	expectedPayload := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(expectedPayload, payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := delivery.BuildBinaryBundle(t.Context(), filepath.Join(t.TempDir(), "bundle"), delivery.BinaryBundleRequest{
+		OS: "linux", Arch: runtime.GOARCH, Purpose: runtime.GOARCH,
+		Files: []delivery.BinaryFileInput{{Name: "agent", Path: expectedPayload, InstallPath: "/usr/local/bin/agent", Mode: 0o755}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := result.Observed[0]
+	if observed.Digest != expected.RootDigest || observed.Kind != OutputExecutable || !reflect.DeepEqual(observed.Components, []string{"agent"}) {
+		t.Fatalf("observed package does not contain the native fixture: %+v; expected %s", observed, expected.RootDigest)
 	}
 	view, err := InspectRun(t.Context(), filepath.Join(directory, "lifecycle.json"))
 	if err != nil || view.Status != RunPartial || !view.RecordAvailable {

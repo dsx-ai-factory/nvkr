@@ -185,12 +185,22 @@ func TestClassifyNativeValidatesSkippedBranches(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := cloneRuntimePlan(t, plan)
 			if tc.corrupt {
+				corrupted := false
 				for i := range p.Graph.Nodes {
 					if p.Graph.Nodes[i].Kind == NodeBuild {
-						p.Graph.Nodes[i].IRNode = "absent"
+						p.Graph.Nodes[i].Platform = "linux/arm64"
+						resolved, err := p.ExecutionFor(p.Graph.Nodes[i])
+						if err != nil || resolved.Platform == tc.host {
+							t.Fatalf("fixture must remain a resolvable foreign producer: %+v, %v", resolved, err)
+						}
+						corrupted = true
 						break
 					}
 				}
+				if !corrupted {
+					t.Fatal("fixture has no foreign build to corrupt")
+				}
+				assertFactoryErrorCode(t, p.Validate(), tc.code)
 			}
 			selection, err := ClassifyNativeOperations(p, tc.host)
 			assertFactoryErrorCode(t, err, tc.code)
