@@ -29,6 +29,9 @@ type Request struct {
 	Catalog         string
 	Selections      []string
 	TestEnvironment string
+	// Parameters supplies run-scoped values by name; each selected suite
+	// receives the names it declares.
+	Parameters []ParameterValue
 	// Run is an existing completed local attempt directory.
 	Run string
 	// Build compiles and builds a new local Run before binding it.
@@ -86,16 +89,18 @@ type ResultTestEnvironment struct {
 }
 
 // ResultSuite records one selected suite. DocumentDigest is the SHA-256 of its
-// registration file's exact bytes.
+// registration file's exact bytes. Parameters holds the values the suite
+// received, verbatim, and is omitted when it declares none.
 type ResultSuite struct {
-	ID             string           `json:"id"`
-	DocumentDigest string           `json:"documentDigest"`
-	Execution      ResultExecution  `json:"execution"`
-	Inputs         []ResultInput    `json:"inputs"`
-	TestOrigin     ResultTestOrigin `json:"testOrigin"`
-	ExecutionImage ResultImage      `json:"executionImage"`
-	Results        ResultVerdict    `json:"results"`
-	Cleanup        ResultCleanup    `json:"cleanup"`
+	ID             string            `json:"id"`
+	DocumentDigest string            `json:"documentDigest"`
+	Parameters     map[string]string `json:"parameters,omitempty"`
+	Execution      ResultExecution   `json:"execution"`
+	Inputs         []ResultInput     `json:"inputs"`
+	TestOrigin     ResultTestOrigin  `json:"testOrigin"`
+	ExecutionImage ResultImage       `json:"executionImage"`
+	Results        ResultVerdict     `json:"results"`
+	Cleanup        ResultCleanup     `json:"cleanup"`
 }
 
 // ResultExecution is how far a suite ran and how its command ended. Fields
@@ -196,7 +201,7 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if !pathText(request.WorkspaceRoot) {
 		return nil, usage("validation requires a workspace root")
 	}
-	prepared, err := Prepare(ctx, request.Catalog, request.Selections, request.TestEnvironment)
+	prepared, err := Prepare(ctx, request.Catalog, request.Selections, request.TestEnvironment, request.Parameters)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +283,7 @@ func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {
 }
 
 func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
-	record := ResultSuite{ID: suite.ID, DocumentDigest: "sha256:" + suite.DocumentSHA256,
+	record := ResultSuite{ID: suite.ID, DocumentDigest: "sha256:" + suite.DocumentSHA256, Parameters: maps.Clone(suite.ParameterValues),
 		Execution: ResultExecution{State: execution.State, ExitCode: execution.ExitCode,
 			StartedAt: timestamp(execution.StartedAt), FinishedAt: timestamp(execution.FinishedAt)},
 		TestOrigin:     ResultTestOrigin{Repository: suite.TestOrigin.Repository, Commit: suite.TestOrigin.Commit, Tree: suite.TestOrigin.Tree},

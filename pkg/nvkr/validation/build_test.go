@@ -187,7 +187,7 @@ func TestBuildRealPlanCheckRefusesBeforeBuilding(t *testing.T) {
 	root := registrationFixture(t)
 	raw := bytes.Replace(shippedContract(t), []byte("    output: nvkectl\n"), []byte("    output: missing-cli\n"), 1)
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

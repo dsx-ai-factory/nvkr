@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -72,6 +73,7 @@ func cmdValidatorsRun() *cli.Command {
 			&cli.StringFlag{Name: "environment", Usage: "build first: Environment YAML, repository-relative"},
 			&cli.StringFlag{Name: "attempt", Usage: "build first: new immutable attempt name"},
 			&cli.StringFlag{Name: "attempts-root", Usage: "build first: attempts root (default: .nvkr/runs)"},
+			&cli.GenericFlag{Name: "parameters", Value: &parameterValues{}, Usage: "run-scoped value as name=value for the selected suites that declare it (repeatable)"},
 			&cli.StringFlag{Name: "workspace-root", Usage: "parent directory for private suite workspaces (default: .nvkr/validations)"},
 		},
 		Action: func(c *cli.Context) error {
@@ -82,8 +84,12 @@ func cmdValidatorsRun() *cli.Command {
 			if !c.IsSet("workspace-root") {
 				workspace = ".nvkr/validations"
 			}
+			parameters, err := splitParameters(c.Generic("parameters").(*parameterValues).values)
+			if err != nil {
+				return err
+			}
 			request := client.ValidationRequest{Catalog: c.String("validator-catalog"), Selections: c.Args().Slice(), TestEnvironment: c.String("test-env"),
-				WorkspaceRoot: workspace, Stdout: c.App.ErrWriter, Stderr: c.App.ErrWriter}
+				Parameters: parameters, WorkspaceRoot: workspace, Stdout: c.App.ErrWriter, Stderr: c.App.ErrWriter}
 			building := c.IsSet("definition") || c.IsSet("environment") || c.IsSet("attempt") || c.IsSet("attempts-root")
 			switch {
 			case c.IsSet("run") && building:
@@ -111,6 +117,31 @@ func cmdValidatorsRun() *cli.Command {
 			}
 			return err
 		}}
+}
+
+// parameterValues collects each --parameters value whole: unlike a string
+// slice flag, it never splits a value at commas.
+type parameterValues struct{ values []string }
+
+func (p *parameterValues) Set(value string) error {
+	p.values = append(p.values, value)
+	return nil
+}
+
+func (p *parameterValues) String() string { return "" }
+
+// splitParameters splits each name=value at its first '=', so a value may hold
+// '=' and commas and may be empty. A refusal never repeats the value.
+func splitParameters(values []string) ([]client.ValidationParameter, error) {
+	parameters := make([]client.ValidationParameter, 0, len(values))
+	for _, value := range values {
+		name, text, ok := strings.Cut(value, "=")
+		if !ok {
+			return nil, e.New(e.CodeUsage, "--parameters requires name=value")
+		}
+		parameters = append(parameters, client.ValidationParameter{Name: name, Value: text})
+	}
+	return parameters, nil
 }
 
 func writeValidatorJSON(c *cli.Context, value any) error {
