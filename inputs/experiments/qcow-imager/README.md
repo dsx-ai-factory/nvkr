@@ -45,8 +45,9 @@ and signature cleanup; partition probing remains best effort. Its tests cover ev
 and the best-effort probe. The cleanup call remains immediately after `precheck_image_identifiers`,
 before writing the image. The upstream test's `stub_main_host_operations` additionally stubs cleanup,
 so its cloud-init and partition-table cases remain isolated from storage operations.
+A separate main-flow case requires cleanup failure to stop before the image write.
 The refreshed installer patch SHA-256 is
-`12917a9bad4145ecf04c5129e4e6bcd5d0860f6bae1c6a340548455e0f2bcfc1`.
+`8bc8c6eb1c8fc2c09acb46cf939bb33723203abbf05d86183f428d51a096c52e`.
 The mkosi patch still removes the same
 architecture-independent `grub-pc-bin` entry, now under
 `mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf`.
@@ -54,7 +55,8 @@ Their catalog digests therefore differ from the original patch digests above. Th
 to the independently acquired child before parent assembly. Upstream symlink text remains unchanged.
 
 For each patch, the original NVKE additions/deletion were relocated to these anchors and the renamed
-mkosi path in a zero-context reference patch, including the explicit host-operation test stub above.
+mkosi path in a zero-context reference patch, including the explicit host-operation test stub
+and main-flow failure case above.
 Applying that reference with `git apply --unidiff-zero`
 and the regenerated patch with ordinary `git apply` to separate copies produced byte-identical files.
 Both passed apply checks and reverse checks; reversing each restored every original file byte-for-byte.
@@ -64,7 +66,7 @@ The resulting SHA-256 values are:
 | Patched file | SHA-256 |
 |---|---|
 | `pxe/common_files/disk_imaging.sh` | `1c314e99766f33abeafee89f530c85f7936431531c1282b33381850076ddeccf` |
-| `pxe/common_files/disk_imaging_test.sh` | `3243deb257052740a91f648ef2857382740ecbce774e34c7434764e8712ceae3` |
+| `pxe/common_files/disk_imaging_test.sh` | `412b3a015d03d4c76a62f95e0f4cfafcce16f028a1b3f021713f9f9fd17a9e7b` |
 | mkosi tools `debian-kali-ubuntu/mkosi.conf` | `c7e5b23208b4c908ac448e74a9b58f0d94ce95584933a84871cd7216b0438533` |
 
 The patched upstream test script also passes through `run_partition_table_tests` with GNU Bash
@@ -81,7 +83,9 @@ The compatible profile remains part of [NVKE's imager contract](https://github.c
 Refresh the parent and all four children together: inspect the new parent tree and set each child pin
 to its exact gitlink commit. `catalog pin` does not check this relationship; mismatched children fail
 only when source acquisition authenticates the parent tree. Verify both patches against the new
-pinned trees as part of every refresh. Use the owning CLI, with flags before the source name:
+pinned trees as part of every refresh. Declare and pin new child sources one at a time:
+`catalog pin` refuses to write a lock while another declared source remains unpinned.
+Use the owning CLI, with flags before the source name:
 
 ```sh
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \

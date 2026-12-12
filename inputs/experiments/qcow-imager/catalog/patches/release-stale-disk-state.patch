@@ -136,3 +136,35 @@ diff --git a/pxe/common_files/disk_imaging_test.sh b/pxe/common_files/disk_imagi
  	curl_url() { :; }
  	sgdisk() { :; }
  	partprobe() { :; }
+@@ -718,8 +788,31 @@ stub_main_host_operations() {
+ 	umount() { printf '%s\n' "$*" >>"$temp_dir/unmounts"; }
+ 	add_testing_user() { touch "$temp_dir/provisioning-continued"; }
+ }
+
++echo "cleanup failure stops main before the image write"
++run_cleanup_failure_test() (
++	local calls="$temp_dir/main-cleanup-calls" status
++	stub_main_host_operations
++	read() {
++		kernel_arguments=(image_url=https://images.example/image.qcow2 image_disk=/dev/test
++			update_grub_template=no update_grub_cfg=no)
++	}
++	release_existing_disk_state() { echo release >>"$calls"; return 37; }
++	# Fail immediately if reached, so even a regressed main cannot run later host operations.
++	write_image_to_disk() { echo write >>"$calls"; return 1; }
++	image_sha=
++	image_auth_token=
++	distro_name=
++	cloud_init_url=
++	: >"$calls"
++	(main) >/dev/null 2>&1
++	status=$?
++	assert_eq "cleanup failure main status" 1 "$status"
++	assert_eq "cleanup failure stops before image write" release "$(cat "$calls")"
++)
++run_cleanup_failure_test || exit $?
++
+ # Exercise main's cloud-init failure branch with all disk operations replaced.
+ # Keep the real cloud-init downloader and its curl/tee status handling.
+ echo "required cloud-init failures stop provisioning; optional network-config failures are skipped"
+ run_cloud_init_failure_tests() (
