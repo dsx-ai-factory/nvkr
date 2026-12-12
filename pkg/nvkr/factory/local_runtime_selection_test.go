@@ -17,8 +17,8 @@ import (
 )
 
 func TestNativeLocalRuntimeAdmission(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native-only local admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native-only local admission requires linux/amd64 or linux/arm64")
 	}
 	host := "linux/" + runtime.GOARCH
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
@@ -241,8 +241,8 @@ func TestLocalPlanRuntimeCapabilities(t *testing.T) {
 }
 
 func TestNativeLocalPackageRuntimeDockerAdmission(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native-only local admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native-only local admission requires linux/amd64 or linux/arm64")
 	}
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
@@ -282,8 +282,8 @@ func TestNativeLocalPackageRuntimeDockerAdmission(t *testing.T) {
 }
 
 func TestLocalVMRuntimeAdmissionBeforeWorkspace(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("local VM runtime admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("local VM runtime admission requires linux/amd64 or linux/arm64")
 	}
 	host, foreign := "linux/"+runtime.GOARCH, "linux/amd64"
 	if host == foreign {
@@ -324,8 +324,8 @@ func TestLocalVMRuntimeAdmissionBeforeWorkspace(t *testing.T) {
 }
 
 func TestNativeLocalRuntimeConsumerAdmission(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native-only local admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native-only local admission requires linux/amd64 or linux/arm64")
 	}
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {

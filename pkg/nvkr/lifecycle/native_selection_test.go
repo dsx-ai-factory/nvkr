@@ -15,6 +15,9 @@ import (
 )
 
 func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("native selection fixture requires amd64 or arm64")
+	}
 	definition, environment := testDefinition(t), testEnvironment()
 	definition.Outputs[0].Platform = "linux/" + runtime.GOARCH
 	definition.Outputs[0].Components = []string{"containerd"}
@@ -67,8 +70,8 @@ func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
 }
 
 func TestNativeOnlyNoProducerDoesNotReserveAttempt(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native execution admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native execution admission requires linux/amd64 or linux/arm64")
 	}
 	definition, environment := testDefinition(t), testEnvironment()
 	foreign := "linux/amd64"
@@ -98,8 +101,8 @@ func TestNativeOnlyNoProducerDoesNotReserveAttempt(t *testing.T) {
 }
 
 func TestNativeOnlyContainerAdmissionWithoutUtilityHelpers(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native admission requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native admission requires linux/amd64 or linux/arm64")
 	}
 	definition, environment := testDefinition(t), testEnvironment()
 	definition.Outputs[0].Platform = "linux/" + runtime.GOARCH

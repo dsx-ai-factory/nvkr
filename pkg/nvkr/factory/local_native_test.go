@@ -164,8 +164,8 @@ func TestNativeSelectionSingleForeignUtilityPlatform(t *testing.T) {
 }
 
 func TestNativeLocalSchedulerRunsOnlySelection(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("native local execution requires Linux")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native local execution requires linux/amd64 or linux/arm64")
 	}
 	for _, tc := range []struct {
 		name string
