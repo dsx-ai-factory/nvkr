@@ -104,8 +104,8 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Only [nvke-os, nvke-spire-agent-source] may use the IMDS revision.
-			// Remove this exception once an NVKE rc includes
-			// https://github.com/dsx-ai-factory/nvke/pull/2419.
+			// Remove this exception; tracked in
+			// https://github.com/dsx-ai-factory/nvkr/issues/839.
 			exceptions := []string{"nvke-os", "nvke-spire-agent-source"}
 			releaseSource, err := cat.SourcePin("nvke-cni-calico-source")
 			if err != nil {

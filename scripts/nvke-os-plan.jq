@@ -50,8 +50,8 @@ def nvke_source_closure($pins):
     ascii_downcase | split("?")[0] | split("#")[0] |
     split(":") | join("/") | split("/") | map(select(length > 0)) |
     .[-2:] | . == ["dsx-ai-factory", "nvke"] or . == ["dsx-ai-factory", "nvke.git"];
-  # Remove this exact source-name exception once an NVKE rc includes
-  # https://github.com/dsx-ai-factory/nvke/pull/2419.
+  # Remove this exact source-name exception; tracked in
+  # https://github.com/dsx-ai-factory/nvkr/issues/839.
   # Membership comes from the candidate's loaded base catalog declarations.
   # Rebinding a fetch consumer to an admitted source intentionally changes its
   # membership; this is not a fixed component allowlist from the trusted checkout.

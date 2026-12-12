@@ -35,8 +35,8 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					// The workflow exception can retire after NVKE includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419; public projection
+					// The workflow exception is tracked for removal in
+					// https://github.com/dsx-ai-factory/nvkr/issues/839; public projection
 					// removal still follows ADR-17's compatibility window.
 					&cli.BoolFlag{Name: "components", Usage: "include source-built fetch consumers of this source in the base registry"},
 				},

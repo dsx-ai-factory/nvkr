@@ -216,8 +216,8 @@ func nvkeOSQueryPins(t *testing.T) string {
 		}
 		return raw
 	}
-	// Remove this exact source-name exception once an NVKE rc includes
-	// https://github.com/dsx-ai-factory/nvke/pull/2419.
+	// Remove this exact source-name exception; tracked in
+	// https://github.com/dsx-ai-factory/nvkr/issues/839.
 	exceptions := map[string]json.RawMessage{}
 	for _, name := range []string{"nvke-os", "nvke-spire-agent-source"} {
 		exceptions[name] = read(name)

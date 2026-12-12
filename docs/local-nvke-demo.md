@@ -940,19 +940,23 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 Every NVKE release-family product source, including the SPIRE package and the shared OS source, uses NVKE release
 candidate `v0.25.0-rc.4` at commit
 [`1dc843d2`](https://github.com/dsx-ai-factory/nvke/commit/1dc843d2da6e18a6357922cbc2d354f5852a2837)
-and tree `0257fa8a1663cf7c76bc5ae47578b43a80591645`. Two kinds of producer keep their recorded source revisions instead:
-explicitly frozen local/TCG overlay producers, and the `nightly-go` overlays that the default
-`amd64-nvidia-local-kvm.json` Definition also selects. Those overlays rebuild the controller, the CLI and the
-installer sources (`nvke-controller-native-site`, `nvkectl-native-site`, `nvke-installer-sources` and `nvkectl`)
-from `v0.24.1`, not from `v0.25.0-rc.4`, to keep their earlier Go compiler selection. The provisioned-provider chart
-source keeps its own commit pin, because `v0.25.0-rc.4` predates NVKE PR 2639; see the
-[catalog maintenance guide](catalog-maintenance.md).
+and tree `0257fa8a1663cf7c76bc5ae47578b43a80591645`. Three kinds of source keep their own revisions instead:
+
+1. Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+2. The `nightly-go` overlays that the default `amd64-nvidia-local-kvm.json` Definition also selects rebuild the
+   controller, the CLI and the installer sources (`nvke-controller-native-site`, `nvkectl-native-site`,
+   `nvke-installer-sources` and `nvkectl`) from `v0.24.1`, not from `v0.25.0-rc.4`, to keep their earlier Go compiler
+   selection.
+3. The `nvke-provisioned-provider` source, used by the provisioned-provider chart and by its packaging runtime, is
+   pinned to commit `b3a5d172`, because `v0.25.0-rc.4` predates NVKE PR 2639. See the
+   [catalog maintenance guide](catalog-maintenance.md).
+
 NVKR verifies each pinned commit and tree; NVIDIA OVN retains its separate pin.
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
 | Native host CLI, installer and NICoSim | `v0.25.0-rc.4` / `1dc843d2` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
-| Site CLI/controller/charts | `v0.25.0-rc.4` / `1dc843d2` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Site CLI/controller/other charts | `v0.25.0-rc.4` / `1dc843d2` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
 | Provisioned-provider chart and its packaging runtime | commit `b3a5d172`, no release tag | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
 | Shared OS, agent and image-input sources | `v0.25.0-rc.4` / `1dc843d2` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | Kubeadm and other NVKE package sources | `v0.25.0-rc.4` / `1dc843d2` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
