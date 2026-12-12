@@ -107,7 +107,7 @@ func (l Locator) Validate(request Request) error {
 		return err
 	}
 	if l.Metadata != nil || l.SchemaVersion == metadataSchema {
-		return l.validateMetadata(request)
+		return l.validateMetadata(request, MaxMetadataRecordBytes)
 	}
 	if l.SchemaVersion != SchemaVersion || l.Request != request {
 		return e.New(e.CodeVerifyFailed, "CI locator does not match the exact source request")

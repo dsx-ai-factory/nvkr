@@ -210,10 +210,10 @@ func validateGitHubMetadataFile(header *tar.Header, total int64) error {
 	switch {
 	case header.Size <= 0:
 		return e.New(e.CodeVerifyFailed, "metadata file must have a positive size")
-	case header.Size > 8<<20:
-		return e.New(e.CodeVerifyFailed, "metadata file exceeds the 8 MiB per-file limit")
+	case header.Size > cistore.MaxMetadataFileBytes:
+		return e.New(e.CodeVerifyFailed, "metadata file exceeds the %d MiB per-file limit", cistore.MaxMetadataFileBytes>>20)
 	case total+header.Size > cistore.MaxMetadataTextBytes:
-		return e.New(e.CodeVerifyFailed, "metadata carrier exceeds the 64 MiB total text limit")
+		return e.New(e.CodeVerifyFailed, "metadata carrier exceeds the %d MiB total text limit", cistore.MaxMetadataTextBytes>>20)
 	case header.Mode != 0o644 && header.Mode != 0o600:
 		return e.New(e.CodeVerifyFailed, "metadata file mode must be 0644 or 0600")
 	}

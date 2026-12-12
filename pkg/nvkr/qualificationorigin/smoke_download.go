@@ -135,12 +135,12 @@ func (g *GitHub) DownloadNativeSmoke(ctx context.Context, invocation *Invocation
 			return nil, e.New(e.CodeProvenanceMissing, "native smoke requires exactly one %s artifact for its latest worker attempt", platform)
 		}
 		artifact := listing.Artifacts[0]
-		if err := artifact.validate(name, worker); err != nil {
+		size, err := artifact.validate(name, worker, maxNativeSmokeArchiveBytes)
+		if err != nil {
 			return nil, err
 		}
-		size, err := strconv.ParseInt(string(artifact.Size), 10, 64)
-		if err != nil || size > maxNativeSmokeArchiveBytes || artifact.WorkflowRun.RepositoryID != repository.ID {
-			return nil, e.New(e.CodeVerifyFailed, "native smoke artifact repository or archive size does not match its admitted invocation")
+		if artifact.WorkflowRun.RepositoryID != repository.ID {
+			return nil, e.New(e.CodeVerifyFailed, "native smoke artifact repository does not match its admitted invocation")
 		}
 		archive, err := g.downloadArtifactArchive(ctx, require, origin.Repository, artifact.ID, maxNativeSmokeArchiveBytes)
 		if admission := require(); admission != nil {

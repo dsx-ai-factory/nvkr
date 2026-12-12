@@ -296,7 +296,8 @@ finalization uploads. The helper looks up exact selected names and fetches their
 with bounded, cancellable waits for GitHub rate limits. Exact-name discovery avoids truncating a growing
 inventory at a fixed page count. Each ZIP must match its provider digest and contain one bounded canonical
 record for the selected Run and attempt. Public metadata is limited to 4,096 entries, 8 MiB per file,
-64 MiB total text and 128 MiB encoded JSON; the complete downloaded index is capped at 256 MiB.
+64 MiB total text and 128 MiB encoded JSON. The serialized records extracted from all candidate ZIPs,
+including unselected retries, must total at most 256 MiB.
 Oversized or invalid metadata fails closed. Metadata-only transfers need no registry token or package API
 checks. Private payload restoration follows its existing checks. The
 generator rejects larger bundles before writing them; signed development retries require a fresh complete Run.

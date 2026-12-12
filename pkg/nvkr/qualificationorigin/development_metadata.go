@@ -52,7 +52,8 @@ func (g *GitHub) DownloadDevelopmentMetadata(ctx context.Context, source *Source
 	ids := make(map[string]bool, count)
 	var total int64
 	for _, artifact := range listing.Artifacts {
-		if err := artifact.validate(name, origin); err != nil {
+		size, err := artifact.validate(name, origin, cistore.MaxGitHubLocatorZIPBytes)
+		if err != nil {
 			return err
 		}
 		id := string(artifact.ID)
@@ -60,9 +61,8 @@ func (g *GitHub) DownloadDevelopmentMetadata(ctx context.Context, source *Source
 			return e.New(e.CodeVerifyFailed, "development carrier artifact ID is repeated")
 		}
 		ids[id] = true
-		size, _ := strconv.ParseInt(string(artifact.Size), 10, 64)
 		total += size
-		if total > 128<<20 {
+		if total > cistore.MaxGitHubIndexBytes {
 			return e.New(e.CodeVerifyFailed, "development carrier selection exceeds its aggregate bound")
 		}
 	}
@@ -101,7 +101,7 @@ func (g *GitHub) DownloadDevelopmentMetadata(ctx context.Context, source *Source
 
 // Every candidate is provider-authenticated before selecting its original attempt.
 func (g *GitHub) downloadDevelopmentLocator(ctx context.Context, source *SourceRun, origin Description, name string, artifact qualificationArtifact, decodedBytes *uint64) (cistore.Locator, error) {
-	archive, err := g.downloadArtifactArchive(ctx, source.Require, origin.Repository, artifact.ID, 40<<20)
+	archive, err := g.downloadArtifactArchive(ctx, source.Require, origin.Repository, artifact.ID, cistore.MaxGitHubLocatorZIPBytes)
 	if err != nil {
 		return cistore.Locator{}, err
 	}
@@ -119,7 +119,7 @@ func (g *GitHub) downloadDevelopmentLocator(ctx context.Context, source *SourceR
 		return cistore.Locator{}, e.New(e.CodeVerifyFailed, "development control archive requires one exact bounded metadata record")
 	}
 	// Count every candidate's decoded bytes, including candidates not selected.
-	if reader.File[0].UncompressedSize64 > (128<<20)-*decodedBytes {
+	if reader.File[0].UncompressedSize64 > cistore.MaxGitHubIndexBytes-*decodedBytes {
 		return cistore.Locator{}, e.New(e.CodeVerifyFailed, "development carrier selection exceeds its decoded aggregate bound")
 	}
 	*decodedBytes += reader.File[0].UncompressedSize64

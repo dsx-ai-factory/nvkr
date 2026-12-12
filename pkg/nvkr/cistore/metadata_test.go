@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -51,8 +52,25 @@ func TestPublicMetadataAdmission(t *testing.T) {
 }
 
 func TestPublicMetadataTransportBounds(t *testing.T) {
-	if MaxMetadataRecordBytes != 128<<20 || maxGitHubLocatorZIPBytes != 129<<20 || maxGitHubIndexBytes != 256<<20 {
-		t.Fatalf("ADR-18 byte limits: record=%d ZIP=%d index=%d", MaxMetadataRecordBytes, maxGitHubLocatorZIPBytes, maxGitHubIndexBytes)
+	if MaxMetadataRecordBytes != 128<<20 || MaxGitHubLocatorZIPBytes != 129<<20 || MaxGitHubIndexBytes != 256<<20 {
+		t.Fatalf("ADR-18 byte limits: record=%d ZIP=%d index=%d", MaxMetadataRecordBytes, MaxGitHubLocatorZIPBytes, MaxGitHubIndexBytes)
+	}
+}
+
+func TestPublicMetadataEncodedRecordBound(t *testing.T) {
+	l := publicMetadataFixture()
+	l.Metadata.Entries[0].Text = `"` + strings.Repeat(`\"`, 1024) + `"`
+	raw, err := canonical.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.validateMetadata(testRequest, len(raw)); err != nil {
+		t.Fatalf("exact encoded limit: %v", err)
+	}
+	err = l.validateMetadata(testRequest, len(raw)-1)
+	assertCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), "exceeds its record bound") {
+		t.Fatal(err)
 	}
 }
 

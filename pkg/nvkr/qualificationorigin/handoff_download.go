@@ -101,7 +101,8 @@ func (g *GitHub) DownloadQualificationHandoff(ctx context.Context, source *Sourc
 		return nil, e.New(e.CodeProvenanceMissing, "qualification requires exactly one handoff artifact for the selected attempt")
 	}
 	artifact := listing.Artifacts[0]
-	if err := artifact.validate(name, origin); err != nil {
+	size, err := artifact.validate(name, origin, maxQualificationArchiveBytes)
+	if err != nil {
 		return nil, err
 	}
 	archive, err := g.downloadQualificationArchive(ctx, source, origin.Repository, artifact.ID)
@@ -111,8 +112,7 @@ func (g *GitHub) DownloadQualificationHandoff(ctx context.Context, source *Sourc
 	// This digest is exact blob integrity of a provider-pinned archive, not a
 	// structured Run, policy, publication or qualification identity.
 	hash := sha256.Sum256(archive)
-	size, err := strconv.ParseInt(string(artifact.Size), 10, 64)
-	if err != nil || "sha256:"+hex.EncodeToString(hash[:]) != artifact.Digest || int64(len(archive)) != size {
+	if "sha256:"+hex.EncodeToString(hash[:]) != artifact.Digest || int64(len(archive)) != size {
 		return nil, e.New(e.CodeVerifyFailed, "qualification artifact archive differs from its provider digest or size")
 	}
 	members, private, err := g.resolvePrivateArtifact(ctx, source.Require, origin, name, archive, maxQualificationArchiveBytes, map[string]int64{"handoff.json": MaxQualificationHandoffBytes})
@@ -137,21 +137,21 @@ func (g *GitHub) DownloadQualificationHandoff(ctx context.Context, source *Sourc
 	return raw, nil
 }
 
-func (artifact qualificationArtifact) validate(name string, origin Description) error {
+func (artifact qualificationArtifact) validate(name string, origin Description, maxArchiveBytes int64) (int64, error) {
 	run := artifact.WorkflowRun
 	if !numberPattern.MatchString(string(artifact.ID)) || artifact.Name != name || artifact.Expired == nil || *artifact.Expired ||
 		string(run.ID) != origin.RunID || run.HeadSHA != origin.Commit || run.HeadBranch != origin.SourceBranch() ||
 		!numberPattern.MatchString(string(run.RepositoryID)) || run.RepositoryID != run.HeadRepositoryID {
-		return e.New(e.CodeVerifyFailed, "qualification artifact does not belong to the exact non-expired source handoff")
+		return 0, e.New(e.CodeVerifyFailed, "qualification artifact does not belong to the exact non-expired source handoff")
 	}
 	if !canonical.IsDigest(artifact.Digest) {
-		return e.New(e.CodeUnpinnedInput, "qualification artifact requires an exact provider archive digest")
+		return 0, e.New(e.CodeUnpinnedInput, "qualification artifact requires an exact provider archive digest")
 	}
 	size, err := strconv.ParseInt(string(artifact.Size), 10, 64)
-	if err != nil || size <= 0 || size > maxQualificationArchiveBytes {
-		return e.New(e.CodeVerifyFailed, "qualification artifact archive size is missing or exceeds its byte bound")
+	if err != nil || size <= 0 || size > maxArchiveBytes {
+		return 0, e.New(e.CodeVerifyFailed, "qualification artifact archive size is missing or exceeds its byte bound")
 	}
-	return nil
+	return size, nil
 }
 
 func (g *GitHub) downloadQualificationArchive(ctx context.Context, source *SourceRun, repository string, id json.Number) ([]byte, error) {

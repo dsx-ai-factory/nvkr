@@ -28,7 +28,7 @@ func (g *githubLocatorClient) downloadLocator(ctx context.Context, request Reque
 		if err != nil {
 			return nil, err
 		}
-		response, err = g.get(ctx, download, maxGitHubLocatorZIPBytes)
+		response, err = g.get(ctx, download, MaxGitHubLocatorZIPBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -80,23 +80,48 @@ func (g *githubLocatorClient) zipDownloadRequest(ctx context.Context, request Re
 	return download, nil
 }
 
+// archive/zip reads the directory before returning its member list. Charge
+// repeated footer and directory reads separately from the locator payload.
+type locatorZIPReader struct {
+	ctx       context.Context
+	reader    *bytes.Reader
+	remaining int64
+}
+
+func (r *locatorZIPReader) ReadAt(p []byte, off int64) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if int64(len(p)) > r.remaining {
+		return 0, e.New(e.CodeVerifyFailed, "CI locator ZIP directory exceeds its read bound")
+	}
+	r.remaining -= int64(len(p))
+	return r.reader.ReadAt(p, off)
+}
+
 func unpackGitHubLocator(ctx context.Context, raw []byte, request Request, allowEarlier bool) ([]byte, error) {
 	if ctx.Err() != nil {
 		return nil, safeIOError(ctx, e.CodeTimeout, "CI locator ZIP decoding canceled")
 	}
-	if len(raw) == 0 || len(raw) > maxGitHubLocatorZIPBytes {
+	if len(raw) == 0 || len(raw) > MaxGitHubLocatorZIPBytes {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP exceeds its byte bound")
 	}
-	// The entire ZIP, including the central directory, is bounded before the
-	// standard parser allocates entries. Only one regular member is admitted.
-	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil || len(archive.File) != 1 {
+	bounded := &locatorZIPReader{ctx: ctx, reader: bytes.NewReader(raw), remaining: 1 << 20}
+	archive, err := zip.NewReader(bounded, int64(len(raw)))
+	if ctx.Err() != nil {
+		return nil, safeIOError(ctx, e.CodeTimeout, "CI locator ZIP decoding canceled")
+	}
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding CI locator ZIP directory")
+	}
+	if len(archive.File) != 1 {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP must contain exactly one regular locator")
 	}
 	member := archive.File[0]
 	if member.Name != request.Name+locatorSuffix || !member.Mode().IsRegular() || member.UncompressedSize64 == 0 || member.UncompressedSize64 > MaxMetadataRecordBytes {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member has invalid name, type or size")
 	}
+	bounded.remaining = MaxGitHubLocatorZIPBytes
 	file, err := member.Open()
 	if err != nil {
 		return nil, e.New(e.CodeVerifyFailed, "opening CI locator ZIP member failed")
