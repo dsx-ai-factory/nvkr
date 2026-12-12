@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"sort"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // NativeOperationClass describes why an operation would run or be skipped.
@@ -34,6 +36,7 @@ type NativeOperation struct {
 // for a Linux host. It performs no I/O, changes no Plan bytes or identities, and
 // returns descriptions sorted by operation ID. ExecutionFor alone owns platform
 // projection, including producers that cross-compile for another target OS.
+// VM builds and disk outputs are not supported by native-only selection.
 func ClassifyNativeOperations(plan *Plan, hostPlatform string) ([]NativeOperation, error) {
 	if err := validateNativeHost(hostPlatform); err != nil {
 		return nil, err
@@ -42,6 +45,9 @@ func ClassifyNativeOperations(plan *Plan, hostPlatform string) ([]NativeOperatio
 		return nil, e.New(e.CodeUsage, "native selection requires a Plan")
 	}
 	if err := plan.Validate(); err != nil {
+		return nil, err
+	}
+	if err := admitNativePlanKinds(plan); err != nil {
 		return nil, err
 	}
 	producers := artifactProducers(plan.Graph.Artifacts)
@@ -82,6 +88,22 @@ func ClassifyNativeOperations(plan *Plan, hostPlatform string) ([]NativeOperatio
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	return result, nil
+}
+
+func admitNativePlanKinds(plan *Plan) error {
+	for _, output := range plan.LifecycleOutputs {
+		if output.Kind == authored.OutputDiskImage {
+			return e.New(e.CodeEngineCapability, "--native-only does not support disk outputs")
+		}
+	}
+	for _, build := range plan.Builds {
+		for _, instruction := range build.Graph.Nodes {
+			if instruction.BuilderType == ir.BuilderVMImage {
+				return e.New(e.CodeEngineCapability, "--native-only does not support VM builds")
+			}
+		}
+	}
+	return nil
 }
 
 // AdmitLocalSelection checks selection options before inputs or resources are

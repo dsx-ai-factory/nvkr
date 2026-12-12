@@ -5,24 +5,31 @@ package lifecycle
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("native selection fixture requires amd64 or arm64")
+	}
+	definition, environment := testDefinition(t), testEnvironment()
+	definition.Outputs[0].Platform = "linux/" + runtime.GOARCH
+	definition.Outputs[0].Components = []string{"containerd"}
+	environment.UtilityPlatform = definition.Outputs[0].Platform
+	plan, err := Compile(t.Context(), "definition.yaml", definition, "environment.yaml", environment, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(repo)
-	prepared, err := PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "native-test")
+	run, err := PrepareRun(definition, environment, plan, "native-test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepared := &PreparedRun{plan: plan, run: run}
 	before := prepared.Description()
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
@@ -33,7 +40,7 @@ func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := ExecuteLocal(t.Context(), prepared, LocalOptions{NativeOnly: true, DryRun: tc.dry, Publish: tc.publish})
-			if runtime.GOOS == "linux" && tc.dry && !tc.publish {
+			if runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") && tc.dry && !tc.publish {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -42,6 +49,9 @@ func TestNativeOnlyPreservesPreparedRun(t *testing.T) {
 				}
 			} else {
 				assertCode(t, err, e.CodeEngineCapability)
+				if !tc.dry && !strings.Contains(err.Error(), "--native-only currently requires --dry-run") {
+					t.Fatalf("execution reached a later capability refusal: %v", err)
+				}
 				if result != nil {
 					t.Fatal("refusal returned a Run")
 				}

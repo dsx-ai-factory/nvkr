@@ -15,6 +15,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func TestClassifyNativeOperations(t *testing.T) {
@@ -185,12 +187,22 @@ func TestClassifyNativeValidatesSkippedBranches(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := cloneRuntimePlan(t, plan)
 			if tc.corrupt {
+				corrupted := false
 				for i := range p.Graph.Nodes {
 					if p.Graph.Nodes[i].Kind == NodeBuild {
-						p.Graph.Nodes[i].IRNode = "absent"
+						p.Graph.Nodes[i].Platform = "linux/arm64"
+						resolved, err := p.ExecutionFor(p.Graph.Nodes[i])
+						if err != nil || resolved.Platform == tc.host {
+							t.Fatalf("fixture must remain a resolvable foreign producer: %+v, %v", resolved, err)
+						}
+						corrupted = true
 						break
 					}
 				}
+				if !corrupted {
+					t.Fatal("fixture has no foreign build to corrupt")
+				}
+				assertFactoryErrorCode(t, p.Validate(), tc.code)
 			}
 			selection, err := ClassifyNativeOperations(p, tc.host)
 			assertFactoryErrorCode(t, err, tc.code)
@@ -230,12 +242,63 @@ func TestNativeOnlyAdmission(t *testing.T) {
 	}
 }
 
+func TestNativeOnlyRejectsVMBeforeSelection(t *testing.T) {
+	for _, guest := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(guest, func(t *testing.T) {
+			definition, environment, stack := vmFactoryInputs(t, guest, execution.CapabilityPreferred)
+			// Preferred KVM permits a guest architecture different from the
+			// selected host. Do not present guest placement as native execution.
+			environment.ExecutionClasses = environment.ExecutionClasses[:1]
+			plan, err := Compile(t.Context(), definition, environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, build := range plan.Builds {
+				for _, instruction := range build.Graph.Nodes {
+					if instruction.BuilderType == ir.BuilderVMImage {
+						found = true
+						if instruction.Platform != guest || instruction.ToolchainPlatform != "linux/amd64" {
+							t.Fatalf("fixture lost guest/host placement: %+v", instruction)
+						}
+					}
+				}
+			}
+			if !found {
+				t.Fatal("fixture has no VM producer")
+			}
+			for _, host := range []string{"linux/amd64", "linux/arm64"} {
+				selection, err := ClassifyNativeOperations(plan, host)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if selection != nil || !strings.Contains(err.Error(), "does not support disk outputs") {
+					t.Fatalf("VM preview exposed a selection: %+v, %v", selection, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeOnlyVMExecutionRefusesBeforeWork(t *testing.T) {
+	plan, _ := compiledVMNode(t, execution.CapabilityPreferred)
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	result, err := RunLocal(t.Context(), plan, LocalRunOptions{NativeOnly: true, Stdout: &out})
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if result != nil || out.Len() != 0 || !strings.Contains(err.Error(), "--native-only currently requires --dry-run") {
+		t.Fatalf("VM route bypassed selection admission: %v, %v, %q", result, err, out.String())
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("refused VM execution wrote files: %v, %v", entries, err)
+	}
+}
+
 func TestNativeOnlyDryRunNoIO(t *testing.T) {
 	plan := githubTestPlan(t)
 	t.Chdir(t.TempDir())
 	var out bytes.Buffer
 	result, err := RunLocal(t.Context(), plan, LocalRunOptions{NativeOnly: true, DryRun: true, Stdout: &out, Runtime: "docker", Go: "missing-go"})
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 		if result != nil || out.Len() != 0 {
 			t.Fatal("unsupported host exposed output")
