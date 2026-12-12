@@ -32,9 +32,6 @@ func freezeSourceHeadWithLimit(ctx context.Context, repository, ref string, file
 	if err := admitSourceAcquisition(ctx); err != nil {
 		return SourceSelection{}, err
 	}
-	if err := pinContextError(ctx); err != nil {
-		return SourceSelection{}, err
-	}
 	if err := checkSourceRepoScheme("runtime-source", repository); err != nil {
 		return SourceSelection{}, err
 	}

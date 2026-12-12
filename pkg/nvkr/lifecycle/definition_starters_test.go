@@ -84,7 +84,7 @@ func TestDefinitionStarterFormatsCompileFromDestination(t *testing.T) {
 				t.Fatal("compiler changed starter")
 			}
 			if tc.format != definition.OutputDiskImage {
-				prepared, err := PrepareDefaultLocal(t.Context(), root, request.Destination, "test", "attempt")
+				prepared, err := PrepareDefaultLocal(t.Context(), root, request.Destination, "test", "attempt", PreparationOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -181,7 +181,7 @@ func TestDefaultLocalExecutionAdmissionAndDryRun(t *testing.T) {
 	root, _ := starterCatalog(t, "host-package", false)
 	d := Definition{APIVersion: DefinitionAPIVersion, Kind: DefinitionKind, Metadata: Metadata{Name: "default-test"}, Catalog: Catalog{Base: "catalog"}, Outputs: []DefinitionOutput{{Name: "output", Format: OutputExecutable, Platform: "linux/amd64", Components: []string{"artifact"}}}}
 	writeCanonicalTestFile(t, filepath.Join(root, "definition.json"), d)
-	prepared, err := PrepareDefaultLocal(t.Context(), root, "definition.json", "test", "attempt")
+	prepared, err := PrepareDefaultLocal(t.Context(), root, "definition.json", "test", "attempt", PreparationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

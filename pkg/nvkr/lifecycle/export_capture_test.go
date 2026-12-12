@@ -230,10 +230,10 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 			}
 			var prepared *PreparedRun
 			if tc.plain {
-				prepared, err = PrepareFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, "plain-exports")
+				prepared, err = PrepareFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, "plain-exports", PreparationOptions{})
 			} else {
 				t.Chdir(t.TempDir())
-				prepared, err = PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", plan.GeneratorVersion, "captured-exports")
+				prepared, err = PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", plan.GeneratorVersion, "captured-exports", PreparationOptions{})
 			}
 			if tc.code != "" {
 				assertCode(t, err, tc.code)

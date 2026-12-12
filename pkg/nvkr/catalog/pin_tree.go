@@ -116,9 +116,6 @@ func openPinnedTreeWithLimit(ctx context.Context, src Source, pin Pin, fileLimit
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return nil, e.New(e.CodeEngineCapability, "bounded pin-tree acquisition requires Linux or macOS")
 	}
-	if err := pinContextError(ctx); err != nil {
-		return nil, err
-	}
 	if strings.TrimSpace(src.Repo) == "" || !fullSHA.MatchString(pin.Commit) ||
 		!fullSHA.MatchString(pin.TreeHash) || pin.SourceDateEpoch <= 0 {
 		return nil, e.New(e.CodeInvalidCatalog, "pin-set tree requires a repository, full commit/tree hashes, and a positive sourceDateEpoch")
