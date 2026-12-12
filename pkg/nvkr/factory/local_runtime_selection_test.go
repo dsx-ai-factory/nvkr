@@ -151,17 +151,24 @@ func TestRuntimeImageAdmissionUsesEachProducer(t *testing.T) {
 	}
 	plan.Environment.Runtime.Runtime = "podman"
 	for _, tc := range []struct {
-		name  string
-		class NativeOperationClass
-		want  e.Code
+		name                          string
+		managementClass, runtimeClass NativeOperationClass
+		managementUsed                bool
+		want                          e.Code
 	}{
-		{name: "foreign Docker runtime", class: OperationForeign},
-		{name: "native Docker runtime", class: OperationNative, want: e.CodeEngineCapability},
+		{name: "foreign Docker runtime", managementClass: OperationNative, runtimeClass: OperationForeign},
+		{name: "native Docker runtime", managementClass: OperationNative, runtimeClass: OperationNative, want: e.CodeEngineCapability},
+		{name: "foreign management with native runtime", managementClass: OperationForeign, runtimeClass: OperationNative, want: e.CodeEngineCapability},
+		{name: "foreign used runtime before native used runtime", managementClass: OperationForeign, runtimeClass: OperationNative, managementUsed: true, want: e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			plan.Definition.Outputs[0].RuntimeTools = map[string]string{"disk": "runtime"}
+			if tc.managementUsed {
+				plan.Definition.Outputs[0].RuntimeTools["other"] = "management"
+			}
 			selection := &localNativeSelection{operations: map[string]NativeOperation{
-				"build-management": {Class: OperationNative},
-				"build-runtime":    {Class: tc.class},
+				"build-management": {Class: tc.managementClass},
+				"build-runtime":    {Class: tc.runtimeClass},
 			}}
 			if err := admitRuntimeImageRuntimeFor(plan, selection); factoryErrorCode(err) != tc.want {
 				t.Fatalf("per-producer runtime admission = %v; want %s", err, tc.want)

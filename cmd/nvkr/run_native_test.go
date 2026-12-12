@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -100,24 +101,42 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 		selection   *factory.NativeSelectionDescription
 		code        e.Code
 		unavailable bool
+		nativeOnly  bool
 	}{
 		{name: "recorded observation failure", selection: selection, code: e.CodeVerifyFailed},
 		{name: "selected operation failed before capture", code: e.CodeBuildFailed},
 		{name: "failed Run cannot be recorded", code: e.CodeImmutableViolation, unavailable: true},
+		{name: "native-only recorded observation failure", selection: selection, code: e.CodeVerifyFailed, nativeOnly: true},
+		{name: "native-only selected operation failed before capture", code: e.CodeBuildFailed, nativeOnly: true},
+		{name: "native-only failed Run cannot be recorded", code: e.CodeImmutableViolation, unavailable: true, nativeOnly: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.nativeOnly && runtime.GOOS != "linux" {
+				t.Skip("native-only command admission requires Linux")
+			}
 			var out bytes.Buffer
+			var expectedRequired []runResultOutput
 			cause := e.New(tc.code, "synthetic native failure")
-			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
+			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
+				if options.NativeOnly != tc.nativeOnly {
+					t.Fatalf("NativeOnly = %v; want %v", options.NativeOnly, tc.nativeOnly)
+				}
+				run := prepared.Description()
+				for _, output := range run.Expected {
+					expectedRequired = append(expectedRequired, runResultOutput{Name: output.Name, Kind: output.Kind})
+				}
+				sort.Slice(expectedRequired, func(i, j int) bool { return expectedRequired[i].Name < expectedRequired[j].Name })
 				if tc.unavailable {
 					return nil, cause
 				}
-				run := prepared.Description()
 				run.Status, run.Lane = lifecycle.RunFailed, factory.TierLocalExecution.String()
 				run.NativeSelection = tc.selection.Clone()
 				return &run, cause
 			}
 			args := nativePresentationArgs(t, "--format=json")
+			if tc.nativeOnly {
+				args = append(args, "--native-only")
+			}
 			err := localPresentationTestApp(execute, &out, defaultRunPresentationServices()).RunContext(t.Context(), args)
 			assertLifecycleCommandCode(t, err, tc.code)
 			var result localRunResult
@@ -129,11 +148,15 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				wantStatus = "unavailable"
 			}
 			if result.Status != wantStatus || result.FailureCode != string(tc.code) || result.ExitCode != e.ExitCode(cause) ||
-				result.RecordAvailable == tc.unavailable || len(result.RequiredOutputs) != 2 || len(result.ObservedOutputs) != 0 ||
+				result.RecordAvailable == tc.unavailable || !reflect.DeepEqual(result.RequiredOutputs, expectedRequired) || len(result.ObservedOutputs) != 0 ||
 				!reflect.DeepEqual(result.NativeSelection, tc.selection) {
 				t.Fatalf("failed JSON result lost selection or failure state: %+v", result)
 			}
-			if got := bytes.Contains(out.Bytes(), []byte(`"nativeSelection":`)); got != (tc.selection != nil) {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+				t.Fatal(err)
+			}
+			if _, got := fields["nativeSelection"]; got != (tc.selection != nil) {
 				t.Fatalf("nativeSelection field presence = %v; want %v", got, tc.selection != nil)
 			}
 		})
