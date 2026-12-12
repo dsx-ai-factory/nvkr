@@ -195,9 +195,10 @@ successful finalizer therefore consumed the disk job that was current through it
 check runs before the finalizer writes the Run record and before the provider marks it finished. The job history
 identifies the attempt only when no disk-job attempt was created between the finalizer's start time and its finish time,
 inclusive. The consumed attempt is then the newest one created before the finalizer started, and it must have finished
-successfully before that start. A missing or tied timestamp, or a disk-job attempt created inside that window, requires
-separate sanitized download evidence, and without it the attempt is reported as unproven. This rests on NVKR's own
-checks, not on a provider record of the download.
+successfully before that start. The collected outcome record must name that attempt's job ID before its producer-result
+record is used. A missing or tied timestamp, or a disk-job attempt created inside that window, requires separate
+sanitized download evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on
+a provider record of the download.
 
 Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
 remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep the
