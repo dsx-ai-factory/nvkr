@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,5 +164,66 @@ esac
 		}, nil)
 	if !called || !errors.Is(err, stop) {
 		t.Fatalf("factory did not hand off the admitted instruction: %v", err)
+	}
+}
+
+func TestNestedBuildPlanClientEntitlement(t *testing.T) {
+	for _, field := range []string{"buildCommand", "buildCommandByPlatform"} {
+		for _, allowed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/allowed=%t", field, allowed), func(t *testing.T) {
+				base, err := catalog.LoadContext(t.Context(), testCatalogProvider(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				const name = "qcow-imager-amd64"
+				producer := base.Components["kubectl"]
+				producer.BuilderType = catalog.BuilderBuildKit
+				producer.BuildKitProfile = execution.RootlessNestedBuildProfile
+				producer.Platforms = []string{"linux/amd64"}
+				producer.VendorCommand = nil
+				command := []string{"buildctl-daemonless.sh", "build", "--frontend", "dockerfile.v0", "--allow", "security.insecure"}
+				if field == "buildCommand" {
+					producer.BuildCommand = command
+				} else {
+					producer.BuildCommandByPlatform = map[string][]string{"linux/amd64": command}
+				}
+				base.Components[name] = producer
+				doc, environment := fixtureInputs("imager", name, "")
+				doc.Outputs[0].Components = []string{name}
+				if allowed {
+					environment.Runtime.BuildKitProfiles = []string{execution.RootlessNestedBuildProfile}
+				}
+				stack, err := catalog.ApplyStack(base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan, err := Compile(t.Context(), doc, environment, stack, "test")
+				if !allowed {
+					if factoryErrorCode(err) != e.CodeEngineCapability || plan != nil {
+						t.Fatalf("ungranted client entitlement: plan returned=%t err=%v", plan != nil, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := plan.Validate(); err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, node := range plan.Builds[0].Graph.Nodes {
+					if node.Kind != ir.KindBuild {
+						continue
+					}
+					found = true
+					if node.BuildKitProfile != execution.RootlessNestedBuildProfile || node.BuildKitProfileGrant != node.BuildKitProfile || !slices.Equal(node.Command, command) {
+						t.Fatalf("compiler lost client command or matching profile grant: %+v", node)
+					}
+				}
+				if !found {
+					t.Fatal("missing build node")
+				}
+			})
+		}
 	}
 }

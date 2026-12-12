@@ -29,7 +29,7 @@ import (
 // artifact producers (NVKR-FR-BLD-001, NVKR-FR-BLD-006). Tier-4 exclusions are never
 // emitted as build nodes (NVKR-FR-RC-026).
 func Compile(r *Resolved) (*ir.Graph, error) {
-	return compile(r, nil, nil, nil)
+	return compile(r, nil, nil, nil, BuildKitPolicy{})
 }
 
 // CompileForHostPlatforms lowers a resolved graph after the factory has selected
@@ -37,34 +37,42 @@ func Compile(r *Resolved) (*ir.Graph, error) {
 // which digest-pinned VM toolchain enters Build identity; the guest/output
 // platform remains Graph.Platform and node.Platform.
 func CompileForHostPlatforms(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
-	return compile(r, vmHosts, nil, nil)
+	return compile(r, vmHosts, nil, nil, BuildKitPolicy{})
 }
 
 // CompileWithRuntimeTools binds the selected in-Run producers before deriving
 // source, vendor and Build identities. Standalone compilation has no such authority.
 func CompileWithRuntimeTools(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
-	return compile(r, vmHosts, tools, nil)
+	return compile(r, vmHosts, tools, nil, BuildKitPolicy{})
 }
 
 // CompileForRuntimeProducers lowers compiler-selected internal runtime identities.
 // Missing selections fail before a partial graph can be returned.
 func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimes map[string]ir.RuntimeProducer) (*ir.Graph, error) {
-	return compile(r, vmHosts, nil, nil, runtimes)
+	return compile(r, vmHosts, nil, nil, BuildKitPolicy{}, runtimes)
 }
 
 // CompileWithInventories binds exact named package requirements selected by the Run.
 // Bindings are descriptions: the factory authenticates them against every output.
 func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
-	return compile(r, vmHosts, nil, inventories, runtimeSelections...)
+	return compile(r, vmHosts, nil, inventories, BuildKitPolicy{}, runtimeSelections...)
 }
 
-// CompileWithBindings combines the runtime and inventory selections for one output.
-// The factory authenticates both bindings against their exact named producers.
-func CompileWithBindings(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
-	return compile(r, vmHosts, tools, inventories, runtimeSelections...)
+// BuildKitPolicy describes the Environment's nested-build allowlist and runtime.
+// It grants no execution authority; runtime admission still requires a probe.
+type BuildKitPolicy struct {
+	Profiles []string
+	Runtime  string
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+// CompileWithBindings combines runtime, inventory and Environment profile selections
+// before validating one output's graph. The factory authenticates the selections
+// against the exact named producers and frozen Environment.
+func CompileWithBindings(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*inventoryidentity.ProducerBinding, buildKit BuildKitPolicy, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, tools, inventories, buildKit, runtimeSelections...)
+}
+
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*inventoryidentity.ProducerBinding, buildKit BuildKitPolicy, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}
@@ -448,11 +456,34 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 
 	sort.Strings(verifyNeeds)
 	g.Nodes = append(g.Nodes, ir.Node{ID: "verify", Kind: ir.KindVerify, Needs: verifyNeeds})
+	if err := bindBuildKitProfiles(g, buildKit.Profiles, buildKit.Runtime); err != nil {
+		return nil, err
+	}
 	g.Normalize()
 	if err := g.Validate(); err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "compiled build graph is invalid")
 	}
 	return g, nil
+}
+
+func bindBuildKitProfiles(graph *ir.Graph, allowed []string, runtime string) error {
+	if err := execution.ValidateBuildKitProfiles(allowed); err != nil {
+		return err
+	}
+	for i := range graph.Nodes {
+		node := &graph.Nodes[i]
+		if node.BuildKitProfile == "" {
+			continue
+		}
+		if runtime != "docker" {
+			return e.New(e.CodeEngineCapability, "nested BuildKit profile requires the Docker runtime")
+		}
+		if !slices.Contains(allowed, node.BuildKitProfile) {
+			return e.New(e.CodeEngineCapability, "Environment does not allow BuildKit profile %q for %s", node.BuildKitProfile, node.Component)
+		}
+		node.BuildKitProfileGrant = node.BuildKitProfile
+	}
+	return nil
 }
 
 // rejectUnsupportedMaterialTransports rejects producer transports that the material
