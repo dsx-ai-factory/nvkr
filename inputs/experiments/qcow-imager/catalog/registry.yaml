@@ -15,10 +15,14 @@ sources:
     repo: https://github.com/NVIDIA/infra-controller.git
     patches:
     - name: patches/release-stale-disk-state.patch
-      sha256: sha256:d9080f1e12874a11b179044c4053e99f6bc1db148f242933457ee29049e8ea86
+      sha256: sha256:12917a9bad4145ecf04c5129e4e6bcd5d0860f6bae1c6a340548455e0f2bcfc1
     submodules:
+      helm-prereqs/doca-platform: qcow-imager-doca-platform
+      helm-prereqs/nv-rms: qcow-imager-nv-rms
       pxe/ipxe/upstream: qcow-imager-ipxe
       pxe/mkosi: qcow-imager-mkosi
+  qcow-imager-doca-platform:
+    repo: https://github.com/NVIDIA/doca-platform.git
   qcow-imager-ipxe:
     repo: https://github.com/ipxe/ipxe.git
   qcow-imager-mkosi:
@@ -26,6 +30,8 @@ sources:
     patches:
     - name: patches/mkosi-grub-architecture.patch
       sha256: sha256:55d99a276d96720becbeb3bfd6e2acb48a37f659098c61d1fb79f1279c895b56
+  qcow-imager-nv-rms:
+    repo: https://github.com/dsx-ai-factory/nv-rms.git
 components:
   qcow-imager-amd64:
     fromSource: false

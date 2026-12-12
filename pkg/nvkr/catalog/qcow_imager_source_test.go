@@ -27,7 +27,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "changed parent patch", "changed child patch"} {
+	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "missing doca-platform pin", "missing nv-rms pin", "changed parent patch", "changed child patch"} {
 		t.Run(scenario, func(t *testing.T) {
 			candidate := clonePinLock(lock)
 			files := bytesProvider{}
@@ -45,6 +45,10 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 				delete(candidate.Pins, "qcow-imager-mkosi")
 			case "missing ipxe pin":
 				delete(candidate.Pins, "qcow-imager-ipxe")
+			case "missing doca-platform pin":
+				delete(candidate.Pins, "qcow-imager-doca-platform")
+			case "missing nv-rms pin":
+				delete(candidate.Pins, "qcow-imager-nv-rms")
 			case "changed parent patch":
 				name := sources["qcow-imager"].Patches[0].Name
 				files[name] = append(files[name], '\n')
@@ -62,7 +66,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(prepared.Patches) != 1 || len(prepared.Submodules) != 2 {
+			if len(prepared.Patches) != 1 || len(prepared.Submodules) != 4 {
 				t.Fatalf("incomplete source preparation: %+v", prepared)
 			}
 			for _, child := range prepared.Submodules {

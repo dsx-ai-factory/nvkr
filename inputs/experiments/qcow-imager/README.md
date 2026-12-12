@@ -16,29 +16,46 @@ still selected by [NVKE's imager build](https://github.com/dsx-ai-factory/nvke/b
 which pins `288755ffba508af7086af5463779f5ebf6e8ef8f`. This source comparison does not
 establish what bytes an existing deployed EFI contains.
 
-The catalog preserves the NVIDIA repository identity and independently pins the new parent's gitlinks:
-mkosi `84af20892b61c8e177e391f997ded8b4cb5514f2` and iPXE
-`bbd7821bd42da5456ee068a471ef73d525ea26a1`. The EFI tasks use mkosi; recording iPXE
-keeps the complete upstream source descriptor authenticated without recursive Git discovery.
+The catalog preserves the NVIDIA repository identity and independently pins all four parent gitlinks:
 
-Both integration patches retain the changes from the
-[NVKE wrapper at `28b9e338`](https://github.com/dsx-ai-factory/nvke/blob/28b9e338c1d08a4a0427b7c6d79c8174358ad991/os-image/efi/Makefile):
+| Parent path | Source | Commit |
+|---|---|---|
+| `pxe/mkosi` | systemd/mkosi | `84af20892b61c8e177e391f997ded8b4cb5514f2` |
+| `pxe/ipxe/upstream` | ipxe/ipxe | `bbd7821bd42da5456ee068a471ef73d525ea26a1` |
+| `helm-prereqs/doca-platform` | NVIDIA/doca-platform | `15f1775b1baa453fa8d7f53082ece17f8f2bf091` |
+| `helm-prereqs/nv-rms` | dsx-ai-factory/nv-rms | `5db9c6b3c3805a8549920111c097358d67b4c2c4` |
+
+The EFI tasks use mkosi. The two Helm children are declared only to satisfy NVKR's exact-gitlink
+rule; the EFI tasks do not use them. Source acquisition fetches every declared child, including these
+Helm sources, to authenticate the complete parent descriptor without recursive Git discovery.
+
+The installer patch carries
+[NVKE's cleanup failure-propagation fix](https://github.com/dsx-ai-factory/nvke/pull/2337)
+at `bcc4376f2cd39273eff49802f80c872c96bfc853`. The mkosi patch retains the change from
+the [NVKE wrapper at `28b9e338`](https://github.com/dsx-ai-factory/nvke/blob/28b9e338c1d08a4a0427b7c6d79c8174358ad991/os-image/efi/Makefile).
 
 | Catalog patch | NVKE source | Original SHA-256 |
 |---|---|---|
-| `release-stale-disk-state.patch` | `os-image/efi/patches/0001-release-stale-disk-state.patch` | `ba7d20f4b6a141e357cf254f2e4a2da093c348c6abdc08688daf1d42cf7772d5` |
+| `release-stale-disk-state.patch` | `os-image/efi/patches/0001-release-stale-disk-state.patch` | `c49ffbbb336776f316e28f89e7e20c9f296887e349d3951dd2d191c180a60156` |
 | `mkosi-grub-architecture.patch` | `os-image/efi/patches/mkosi/0001-scope-grub-pc-bin-to-x86-64.patch` | `613ea16353e88934905eb9f4d6e1430fb549e642ffd8d2a03e72ef60a99c26d9` |
 
 Both patches were re-derived with four lines of context against the selected trees.
-The installer helper and test additions are unchanged; the cleanup call remains immediately after
-`precheck_image_identifiers`, before writing the image. The mkosi patch still removes the same
+The installer helper uses subshell-local `pipefail` for required LVM deactivation, device settling
+and signature cleanup; partition probing remains best effort. Its tests cover every required failure
+and the best-effort probe. The cleanup call remains immediately after `precheck_image_identifiers`,
+before writing the image. The upstream test's `stub_main_host_operations` additionally stubs cleanup,
+so its cloud-init and partition-table cases remain isolated from storage operations.
+The refreshed installer patch SHA-256 is
+`12917a9bad4145ecf04c5129e4e6bcd5d0860f6bae1c6a340548455e0f2bcfc1`.
+The mkosi patch still removes the same
 architecture-independent `grub-pc-bin` entry, now under
 `mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf`.
 Their catalog digests therefore differ from the original patch digests above. The mkosi patch applies
 to the independently acquired child before parent assembly. Upstream symlink text remains unchanged.
 
 For each patch, the original NVKE additions/deletion were relocated to these anchors and the renamed
-mkosi path in a zero-context reference patch. Applying that reference with `git apply --unidiff-zero`
+mkosi path in a zero-context reference patch, including the explicit host-operation test stub above.
+Applying that reference with `git apply --unidiff-zero`
 and the regenerated patch with ordinary `git apply` to separate copies produced byte-identical files.
 Both passed apply checks and reverse checks; reversing each restored every original file byte-for-byte.
 These checks ran outside any enclosing Git repository so paths could not be silently skipped.
@@ -46,16 +63,22 @@ The resulting SHA-256 values are:
 
 | Patched file | SHA-256 |
 |---|---|
-| `pxe/common_files/disk_imaging.sh` | `e2a054b9ed0a4478c3f450e7954c724cd8d299dccaca2cd4d80cb0ed4e8ce3fc` |
-| `pxe/common_files/disk_imaging_test.sh` | `8bfd3a36b55fa97a9494f2d9d7d8e9d4f81f4d696abe3fc9b43a2602fa23d343` |
+| `pxe/common_files/disk_imaging.sh` | `1c314e99766f33abeafee89f530c85f7936431531c1282b33381850076ddeccf` |
+| `pxe/common_files/disk_imaging_test.sh` | `3243deb257052740a91f648ef2857382740ecbce774e34c7434764e8712ceae3` |
 | mkosi tools `debian-kali-ubuntu/mkosi.conf` | `c7e5b23208b4c908ac448e74a9b58f0d94ce95584933a84871cd7216b0438533` |
 
-This is source-transformation evidence, not execution of either imaging script or an EFI build.
-Repeat it when refreshing pins. The selected imager now preserves checksum-command failure with
+The patched upstream test script also passes through `run_partition_table_tests` with GNU Bash
+on macOS, including the cleanup failure cases. Only the scratch copy's `/proc/cmdline` read is
+redirected to `/dev/null`; the tests supply kernel arguments through their existing `read` stubs.
+The full patched test script also passes unchanged in a local, offline `ubuntu:24.04` container,
+including the Linux-dependent update-grub tests requiring util-linux `findmnt` and `dpkg-realpath`.
+These mocked control-flow checks establish neither native imaging nor an EFI build.
+Repeat the patch and focused test checks when refreshing pins.
+The selected imager now preserves checksum-command failure with
 `PIPESTATUS`; its parser still accepts `image_disk`, not NVKE's `disk_strategy` argument.
 The compatible profile remains part of [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365).
 
-Refresh the parent and both children together: inspect the new parent tree and set each child pin
+Refresh the parent and all four children together: inspect the new parent tree and set each child pin
 to its exact gitlink commit. `catalog pin` does not check this relationship; mismatched children fail
 only when source acquisition authenticates the parent tree. Verify both patches against the new
 pinned trees as part of every refresh. Use the owning CLI, with flags before the source name:
@@ -67,6 +90,10 @@ nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit bbd7821bd42da5456ee068a471ef73d525ea26a1 qcow-imager-ipxe
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit 84af20892b61c8e177e391f997ded8b4cb5514f2 qcow-imager-mkosi
+nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
+  --commit 15f1775b1baa453fa8d7f53082ece17f8f2bf091 qcow-imager-doca-platform
+nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
+  --commit 5db9c6b3c3805a8549920111c097358d67b4c2c4 qcow-imager-nv-rms
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --tag 0.37.24 cargo-make
 ```
