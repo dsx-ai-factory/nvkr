@@ -55,6 +55,7 @@ type LocalRunOptions struct {
 	Go            string
 	Publish       bool
 	DryRun        bool
+	NativeOnly    bool // Describe only host-native work; currently requires DryRun.
 	Verbose       bool // Include exact node IDs in human-readable output.
 	Stdout        io.Writer
 	Stderr        io.Writer
@@ -156,6 +157,9 @@ func RunLocal(ctx context.Context, plan *Plan, options LocalRunOptions) (*LocalR
 // filesystem mutation and does not build a runner.
 func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error {
 	options = withLocalDefaults(options)
+	if err := AdmitLocalSelection(options); err != nil {
+		return err
+	}
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
 		return err
 	}
@@ -252,6 +256,9 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	result *LocalRunResult,
 	returnErr error,
 ) {
+	if err := AdmitLocalSelection(options); err != nil {
+		return nil, err
+	}
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -333,6 +340,25 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		}
 	}()
 	if options.DryRun {
+		if options.NativeOnly {
+			selection, err := ClassifyNativeOperations(plan, runtime.GOOS+"/"+runtime.GOARCH)
+			if err != nil {
+				return nil, err
+			}
+			for _, operation := range selection {
+				status, action := "dry-run", "run"
+				if operation.Class != OperationNative {
+					status, action = "skipped", "skipped"
+					options.Progress.SetOperation(operation.ID, status, "")
+				}
+				result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: status})
+				if _, err := fmt.Fprintf(options.Stdout, "[%s] %s (%s): %s — %s\n", action, operation.ID, operation.Kind, operation.Class, operation.Reason); err != nil {
+					return nil, e.Wrap(e.CodeInternal, err, "writing native-only dry-run")
+				}
+			}
+			completed = true
+			return result, nil
+		}
 		for _, node := range ordered {
 			status := "dry-run"
 			if requiresPublication(node.Kind) && !options.Publish {
