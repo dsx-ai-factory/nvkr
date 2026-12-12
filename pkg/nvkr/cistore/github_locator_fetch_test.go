@@ -57,7 +57,7 @@ func TestGitHubLocatorSelectionAdmission(t *testing.T) {
 }
 
 func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
-	for _, scenario := range []string{"transient ZIP API", "transient ZIP storage", "storage retry after", "canceled ZIP storage wait", "invalid ZIP storage delay", "exhausted ZIP URL renewal", "exhausted ZIP storage", "success flat", "success subdirectories", "singleton subdirectory", "earlier attempt", "retry newest first", "retry oldest first", "retry tied", "retry future", "retry corrupt", "retry truncated", "retry repeated id", "retry exact", "partial nonmerged", "empty nonmerged", "missing pattern", "missing exact", "duplicate", "wrong head", "expired", "missing digest", "changed zip", "wrong attempt", "redirect", "secret failure", "occupied index"} {
+	for _, scenario := range []string{"transient ZIP API", "transient ZIP storage", "storage retry after", "canceled ZIP storage wait", "invalid ZIP storage delay", "exhausted ZIP URL renewal", "exhausted ZIP storage", "success flat", "success subdirectories", "singleton subdirectory", "earlier attempt", "retry newest first", "retry oldest first", "retry aggregate overflow", "retry tied", "retry future", "retry corrupt", "retry truncated", "retry repeated id", "retry exact", "partial nonmerged", "empty nonmerged", "missing pattern", "missing exact", "duplicate", "wrong head", "expired", "missing digest", "changed zip", "wrong attempt", "redirect", "secret failure", "occupied index"} {
 		t.Run(scenario, func(t *testing.T) {
 			index := t.TempDir()
 			request := testRequest
@@ -77,6 +77,7 @@ func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
 				Repository: githubLocatorRepository{ID: "1", FullName: request.Repository}, HeadRepository: githubLocatorRepository{ID: "1", FullName: request.Repository}}
 			bodies := make(map[string][]byte)
 			artifacts := make(map[string]githubLocatorArtifact)
+			selectedBytes, indexLimit := 0, MaxGitHubIndexBytes
 			for i, name := range []string{"nvkr-a", "nvkr-b"} {
 				selected := request
 				selected.Name = name
@@ -95,6 +96,7 @@ func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				selectedBytes += len(locator)
 				body := githubLocatorZIPFixture(t, name+locatorSuffix, locator, false)
 				id := strconv.Itoa(i + 1)
 				hash := sha256.Sum256(body)
@@ -136,6 +138,10 @@ func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
 				raw, marshalErr := canonical.Marshal(githubAdapterLocator(source))
 				if marshalErr != nil {
 					t.Fatal(marshalErr)
+				}
+				if scenario == "retry aggregate overflow" {
+					// Only the older, unselected attempt puts us one byte over.
+					indexLimit = selectedBytes + len(raw) - 1
 				}
 				body := githubLocatorZIPFixture(t, source.Name+locatorSuffix, raw, false)
 				hash := sha256.Sum256(body)
@@ -244,7 +250,7 @@ func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
 				t.Fatal("unexpected request")
 				return nil, nil
 			})
-			err := g.fetch(ctx, request, index, selection)
+			err := g.fetch(ctx, request, index, selection, indexLimit)
 			if scenario == "partial nonmerged" || scenario == "empty nonmerged" {
 				if err != nil {
 					t.Fatal(err)
@@ -343,6 +349,11 @@ func TestGitHubLocatorAcquisitionAuthenticatesBeforeWriting(t *testing.T) {
 				return
 			case "missing exact":
 				assertCode(t, err, e.CodeReleaseIncomplete)
+			case "retry aggregate overflow":
+				assertCode(t, err, e.CodeVerifyFailed)
+				if archives != 3 || !strings.Contains(err.Error(), "index exceeds its aggregate bound") {
+					t.Fatalf("expected aggregate refusal after all three candidates, got %d downloads: %v", archives, err)
+				}
 			case "missing digest":
 				assertCode(t, err, e.CodeUnpinnedInput)
 			case "redirect":
@@ -432,12 +443,66 @@ func TestGitHubLocatorZIPRejectsUnexpectedMembersAndBounds(t *testing.T) {
 		{"extra member", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, raw, true)},
 		{"wrong path", githubLocatorZIPFixture(t, "../"+testRequest.Name+locatorSuffix, raw, false)},
 		{"large member", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, bytes.Repeat([]byte("a"), MaxLocatorBytes+1), false)},
-		{"large archive", make([]byte, maxGitHubLocatorZIPBytes+1)},
+		{"empty archive", nil},
 		{"noncanonical", githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, append(raw, '\n'), false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := unpackGitHubLocator(t.Context(), tc.archive, testRequest, false)
 			assertCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestGitHubLocatorZIPDirectoryBound(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for i := range 20 {
+		if _, err := w.CreateHeader(&zip.FileHeader{Name: strconv.Itoa(i), Comment: strings.Repeat("x", 60<<10)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := unpackGitHubLocator(t.Context(), buf.Bytes(), testRequest, false)
+	assertCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), "decoding CI locator ZIP directory") || !strings.Contains(err.Error(), "exceeds its read bound") {
+		t.Fatalf("expected bounded directory refusal before member selection, got %v", err)
+	}
+}
+
+func TestGitHubLocatorZIPDownloadBound(t *testing.T) {
+	raw, err := canonical.Marshal(githubAdapterLocator(testRequest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, raw, false)
+	// Exercise the real declared limit and a one-byte overflow on a small
+	// unknown-length stream without allocating a maximum-size archive.
+	for _, tc := range []struct {
+		name          string
+		length, limit int64
+		want          string
+	}{
+		{"declared", MaxGitHubLocatorZIPBytes + 1, MaxGitHubLocatorZIPBytes, "CI locator HTTP response exceeds its byte bound"},
+		{"streamed", -1, int64(len(archive) - 1), "CI locator HTTP response size is invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGitHubLocatorClient("test-repository-token")
+			g.client.Transport = chunkRoundTripper(func(*http.Request) (*http.Response, error) {
+				response := githubLocatorHTTPFixture(http.StatusOK, archive, nil)
+				response.ContentLength = tc.length
+				return response, nil
+			})
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/locator.zip", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = g.get(t.Context(), request, tc.limit)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
 		})
 	}
 }

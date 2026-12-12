@@ -514,8 +514,8 @@ private snapshot that must be cleaned up before export. Single-record and SBOM-s
 Only validated text bytes, paths and modes enter the record; TAR headers, padding and opaque archives do not.
 
 Metadata records retain exact file bytes (including signed predicate terminators), one factory carrier
-member and its exact inner root. A record permits at most 4,096 entries, 8 MiB per file, 16 MiB total text
-and 32 MiB serialized JSON. Larger metadata is refused, not truncated or silently sent through another lane.
+member and its exact inner root. A record permits at most 4,096 entries, 8 MiB per file, 64 MiB total text
+and 128 MiB serialized JSON. Larger metadata is refused, not truncated or silently sent through another lane.
 Metadata and staged payloads confer no release or qualification authority. Signer separation, consumer signatures,
 exact artifact digests, source closure checks and finalizer completeness remain mandatory.
 
@@ -539,7 +539,11 @@ bounded retained metadata candidates from the same successful source run before 
 original attempt per control name.
 Consumer Plan, invocation, signature and completeness checks still own acceptance under ADR-20.
 Private locators retain their 32 KiB decoded limit;
-public metadata uses the bounds above. ZIPs are bounded to 33 MiB and the aggregate decoded candidate bytes to 128 MiB, including unselected candidates.
+public metadata uses the bounds above. Each ZIP is limited to 129 MiB, with a separate 1 MiB read
+budget for its footer and directory. Actions acquisition limits the serialized records extracted from
+all candidate ZIPs to 256 MiB per selection, including unselected retries. For each control name,
+development qualification separately limits the combined ZIP sizes and the combined extracted
+record sizes to 256 MiB each, including unselected retries.
 Provider digests and all selected records are checked before publishing the fresh index. Actions acquisition
 uses the repository workflow token; metadata-only restoration needs no registry credential or package API
 request. Mixed stage batches admit their complete selection and private credentials before transfer. Private

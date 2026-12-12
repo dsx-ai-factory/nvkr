@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"os"
@@ -52,6 +53,36 @@ func TestGitHubMetadataRejectsPayloadsAndUnknownFields(t *testing.T) {
 				}
 			} else if err != nil || receipt == nil {
 				t.Fatalf("metadata rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitHubMetadataFileBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		size, mode, total int64
+		want              string
+	}{
+		{"empty", 0, 0o644, 0, "metadata file must have a positive size"},
+		{"negative", -1, 0o644, 0, "metadata file must have a positive size"},
+		{"oversized file", (8 << 20) + 1, 0o644, 0, "metadata file exceeds the 8 MiB per-file limit"},
+		{"oversized carrier", 1, 0o644, 64 << 20, "metadata carrier exceeds the 64 MiB total text limit"},
+		{"unsupported mode", 1, 0o664, 0, "metadata file mode must be 0644 or 0600"},
+		{"release with guest SBOMs", 2 << 20, 0o644, 20 << 20, ""},
+		{"exact file and carrier limits", 8 << 20, 0o600, 56 << 20, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateGitHubMetadataFile(&tar.Header{Size: tc.size, Mode: tc.mode}, tc.total)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || e.ExitCode(err) != 22 || coded.Msg != tc.want {
+				t.Fatalf("want verify-failed (exit 22) with %q, got %v", tc.want, err)
 			}
 		})
 	}
