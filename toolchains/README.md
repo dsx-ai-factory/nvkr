@@ -5,17 +5,13 @@ pinned utility images. The old worker-specific Go/CGO builders, image lock, and 
 have been removed; the NVKE OS-image build owns Kubernetes, containerd, runc and crictl.
 
 `nvkr-packer/` owns the source and acquisition lock for the multi-architecture
-Packer/QEMU toolchain used by the local direct-Packer executor. Its image is not
-catalog-eligible until both platform variants are published and pinned by their
-immutable repository digests.
+Packer/QEMU runtime. Each maintained disk job builds it with rootless BuildKit,
+loads the resulting archive into its Docker daemon, and admits the computed image
+identity for that job. Local diagnostic preparation can build the same source
+before a Run. Neither route requires a separately published runtime image.
 
-`nvkr-disk-inspect/` supplies the staged installed-package diagnostic API's
-libguestfs runtime. Repository tests compare declared pin and architecture-mapping
-strings, not the Dockerfile's complete grammar or runtime closure. The image is
-unpublished, unqualified, and not a maintained lifecycle toolchain. See its README
-for the mandatory non-root, credential-free and network-less execution boundary.
-
-Use `inputs/` and the demo index for current workflows. Generated hosted OS-image integration remains deferred.
+Use `inputs/` and the demo index for current workflows. Hosted disk execution uses
+the native ARC/KVM route; reconciliation records its external acceptance limits.
 
 `nvsentinel-debian/` owns the candidate Ubuntu 24.04/26.04 Go and dpkg build images for the NVSentinel catalog. Its lock records both architectures and local image IDs; these are not published hosted pins. See its README for exact inputs and reconstruction.
 
@@ -30,13 +26,13 @@ verification steps; this runtime is never published.
 
 ## Ubuntu sources for native toolchains
 
-Packer and disk inspection default to `https://snapshot.ubuntu.com/ubuntu`.
-Each timestamp comes from that image's `toolchain.lock.json`.
-Set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` to use a reachable mirror of the same snapshot.
-Both build scripts and `scripts/prepare-native-toolchains.sh` pass it as the
+Packer defaults to `https://snapshot.ubuntu.com/ubuntu`.
+The timestamp comes from its `toolchain.lock.json`.
+For local builds, set `NVKR_UBUNTU_SNAPSHOT_BASE_URL` to use a reachable mirror of the same snapshot.
+`nvkr-packer/build.sh` passes it as the
 `nvkr_ubuntu_snapshot_base` BuildKit secret, mounted read-only (mode `0444`), like the CA bundle.
-The URL never becomes a build argument or label, so setting a mirror does not change the
-committed inputs compared by toolchain maintenance. Dockerfile changes still require fresh image measurements.
+The URL never becomes a build argument or label. Dockerfile changes require a new
+`nvkr-runtime` source pin and regenerated Plans.
 A different mirror must serve the same signed snapshot. Whether it produces identical image bytes
 needs separate measurement.
 An internal mirror requires a runner that can reach it.
@@ -45,7 +41,13 @@ The URL must use HTTPS and be at most 2048 ASCII characters.
 Credentials, whitespace, quotes, escapes, queries and fragments are refused.
 Only letters, digits and `._~:/-` are allowed.
 APT still parses the URL and checks Ubuntu signatures.
-APT output is suppressed because it can expose the mirror URL passed through the BuildKit secret. Failures return a generic error.
+APT output is visible for public snapshot and archive sources. With a mounted mirror secret,
+APT output is suppressed because it can expose the URL; failures return a generic message
+and preserve the APT exit status. A URL-free `snapshot mirror override in use` notice appears
+in local build-script output, including on cache hits, and during uncached acquisition steps.
+Ubuntu signature checks
+do not establish that a mirror served the locked snapshot; the mirror operator must ensure that.
+The acquisition steps omit shell command tracing to keep mirror paths out of logs.
 Source files, APT indexes and the temporary log are removed in the acquisition step.
 There is no automatic fallback to a live archive.
 
@@ -63,8 +65,4 @@ These builds are non-reproducible diagnostics. They carry
 This label is not a secret, and it changes image configuration identity.
 Archive mode refuses a snapshot mirror override.
 In archive mode, `nvkr-packer` requires `--diagnostic-local` and refuses `--nightly`.
-Native preparation refuses archive mode before any build.
-Candidate description and publication reject images whose `dev.nvkr.toolchain.ubuntu-source` label is `archive` or any unrecognized non-empty value.
-Older images without the label keep their existing admission checks.
 Do not select archive images for a release or production run.
-Only native toolchain maintenance enforces this label; enforcement in other release consumers is left to maintainers.

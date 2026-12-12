@@ -45,6 +45,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nico"</code> | <code>"nico-flow-image"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-prereqs-chart"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"dsx-imds-node-attestor-agent"</code> | <code>"source"</code> |
+| <code>"node-images"</code> | <code>"guest-syft"</code> | <code>"acquired"</code> |
 | <code>"node-images"</code> | <code>"nvke-agent"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-agent-diagnostic"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-cni-calico"</code> | <code>"source"</code> |
@@ -84,6 +85,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"cert-manager-startupapicheck-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"cert-manager-webhook-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"cluster-api-provider-provisioned"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"cluster-api-provider-provisioned-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"cluster-api-provider-provisioned-native-site"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"management-nktp-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"management-nktp-collector-image"</code> | <code>"acquired"</code> |
@@ -94,19 +96,8 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"management-nktp-node-exporter-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"management-nktp-operator-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"management-nktp-target-allocator-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-chart"</code> | <code>"source"</code> |
-| <code>"nvke"</code> | <code>"nktp-chart-native-site"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nktp-chart-ngc"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"nktp-chart-ngc-native-site"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-chart-release"</code> | <code>"source"</code> |
-| <code>"nvke"</code> | <code>"nktp-collector-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-kube-state-metrics-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-kubectl-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-lgtm-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-metrics-server-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-node-exporter-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-operator-image"</code> | <code>"acquired"</code> |
-| <code>"nvke"</code> | <code>"nktp-target-allocator-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"nvke-controller"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvke-controller-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvke-controller-chart-local-site"</code> | <code>"source"</code> |
@@ -127,6 +118,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"nvkectl-native-site"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"postgresql-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"postgresql-chart-native-site"</code> | <code>"acquired"</code> |
+| <code>"nvke"</code> | <code>"provisioned-provider-chart-runtime"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"spire-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-chart-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-crds-chart"</code> | <code>"acquired"</code> |
@@ -235,4 +227,5 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"tools"</code> | <code>"syft"</code> | <code>"acquired"</code> |
 | <code>"tools"</code> | <code>"vmnet-client"</code> | <code>"acquired"</code> |
 | <code>"tools"</code> | <code>"vmnet-helper"</code> | <code>"acquired"</code> |
-| <code>"tools/disk-inspector"</code> | <code>"nvkr-disk-inspect"</code> | <code>"source"</code> |
+| <code>"tools/packer-runtime"</code> | <code>"nvkr-packer-runtime"</code> | <code>"source"</code> |
+| <code>"tools/packer-runtime"</code> | <code>"nvkr-packer-runtime-nightly"</code> | <code>"source"</code> |

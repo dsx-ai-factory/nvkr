@@ -14,11 +14,16 @@ import (
 
 func ubuntuHelper(t *testing.T, secret *string) string {
 	t.Helper()
-	dir := t.TempDir()
 	raw, err := os.ReadFile("ubuntu-sources.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ubuntuHelperFrom(t, raw, secret)
+}
+
+func ubuntuHelperFrom(t *testing.T, raw []byte, secret *string) string {
+	t.Helper()
+	dir := t.TempDir()
 	secretPath := filepath.Join(dir, "secret")
 	if secret != nil {
 		if err := os.WriteFile(secretPath, []byte(*secret), 0600); err != nil {
@@ -48,6 +53,9 @@ func TestUbuntuSnapshotBaseAdmission(t *testing.T) {
 		{"mirror", "https://mirror.example:443/ubuntu/", true},
 		{"length boundary", "https://mirror.example/" + strings.Repeat("a", 2025), true},
 		{"too long", "https://mirror.example/" + strings.Repeat("a", 2026), false},
+		{"accented host", "https://hé/x", false},
+		{"accented path", "https://h/é", false},
+		{"full width path", "https://h/ａ", false},
 		{"empty", "", false}, {"http", "http://mirror.example/ubuntu", false},
 		{"missing host", "https:///ubuntu", false},
 		{"credentials", "https://user:synthetic@mirror.example/ubuntu", false},
@@ -62,10 +70,13 @@ func TestUbuntuSnapshotBaseAdmission(t *testing.T) {
 		{"backslash", "https://mirror.example/a\\b", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; nvkr_validate_ubuntu_snapshot_base "$2"`, "test", ubuntuHelper(t, nil), tc.value)
-			out, err := cmd.CombinedOutput()
-			if (err == nil) != tc.valid || (len(tc.value) > 0 && strings.Contains(string(out), tc.value)) {
-				t.Fatalf("admission valid=%t, error=%v, output=%s", tc.valid, err, out)
+			for _, shell := range []string{"sh", "/bin/bash"} {
+				cmd := exec.CommandContext(t.Context(), shell, "-ec", `. "$1"; nvkr_validate_ubuntu_snapshot_base "$2"`, "test", ubuntuHelper(t, nil), tc.value)
+				cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
+				out, err := cmd.CombinedOutput()
+				if (err == nil) != tc.valid || (len(tc.value) > 0 && strings.Contains(string(out), tc.value)) {
+					t.Fatalf("shell=%s admission valid=%t, error=%v, output=%s", shell, tc.valid, err, out)
+				}
 			}
 		})
 	}
@@ -112,6 +123,8 @@ func TestUbuntuSources(t *testing.T) {
 		{"unknown arch", "archive", "riscv64", "noble", "", nil, nil, true},
 		{"unknown suite", "archive", "amd64", "unknown", "", nil, nil, true},
 		{"missing timestamp", "snapshot", "amd64", "noble", "", nil, nil, true},
+		{"prefixed timestamp", "snapshot", "amd64", "noble", "x20261109T000000Z", nil, nil, true},
+		{"short timestamp", "snapshot", "amd64", "noble", "2026110T000000Z", nil, nil, true},
 		{"invalid timestamp", "snapshot", "amd64", "noble", "latest", nil, nil, true},
 		{"empty secret", "snapshot", "amd64", "noble", "20261109T000000Z", &empty, nil, true},
 		{"invalid secret", "snapshot", "amd64", "noble", "20261109T000000Z", &bad, nil, true},
@@ -139,168 +152,171 @@ func TestUbuntuSources(t *testing.T) {
 	}
 }
 
-func TestUbuntuAPTDoesNotDiscloseMirror(t *testing.T) {
-	for _, status := range []string{"0", "42"} {
-		t.Run(status, func(t *testing.T) {
-			helper := ubuntuHelper(t, nil)
-			stub := filepath.Join(filepath.Dir(helper), "apt-get")
-			if err := os.WriteFile(stub, []byte("#!/bin/sh\necho https://mirror.example/synthetic-token >&2\nexit "+status+"\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; apt_get() { apt-get "$@"; }; nvkr_ubuntu_apt update`, "test", helper)
-			cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(helper)+":"+os.Getenv("PATH"))
-			out, err := cmd.CombinedOutput()
-			if (err != nil) != (status != "0") || strings.Contains(string(out), "synthetic-token") {
-				t.Fatalf("APT status=%s error=%v output=%s", status, err, out)
-			}
-			if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
-				t.Fatalf("APT log retained: %v", err)
-			}
-		})
+func TestUbuntuAPTDiagnostics(t *testing.T) {
+	mirror := "https://mirror.example/synthetic-token"
+	for _, secret := range []*string{nil, &mirror} {
+		for _, status := range []int{0, 42} {
+			t.Run(strconv.FormatBool(secret != nil)+"/"+strconv.Itoa(status), func(t *testing.T) {
+				helper := ubuntuHelper(t, secret)
+				cmd := exec.CommandContext(t.Context(), "sh", "-ec", `. "$1"; apt_get() { echo 'APT stdout'; echo 'APT stderr' >&2; return "$2"; }; nvkr_ubuntu_apt update "$2"`, "test", helper, strconv.Itoa(status))
+				out, err := cmd.CombinedOutput()
+				got := 0
+				if err != nil {
+					exit, ok := err.(*exec.ExitError)
+					if !ok {
+						t.Fatal(err)
+					}
+					got = exit.ExitCode()
+				}
+				if got != status {
+					t.Fatalf("status=%d want=%d: %s", got, status, out)
+				}
+				for _, stream := range []string{"APT stdout", "APT stderr"} {
+					if strings.Contains(string(out), stream) != (secret == nil) {
+						t.Fatalf("secret=%t output=%s", secret != nil, out)
+					}
+				}
+				if secret != nil && status != 0 && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
+					t.Fatalf("missing redacted error: %s", out)
+				}
+				if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
+					t.Fatalf("APT log retained: %v", err)
+				}
+			})
+		}
 	}
 }
 
 func TestUbuntuDockerfileAcquisition(t *testing.T) {
-	for _, image := range []string{"nvkr-packer", "nvkr-disk-inspect"} {
-		raw, err := os.ReadFile(filepath.Join("..", image, "Dockerfile"))
-		if err != nil {
-			t.Fatal(err)
+	raw, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "ARG UBUNTU_SOURCE=snapshot\n") || !strings.Contains(string(raw), "LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}") {
+		t.Fatal("missing default or image source marker")
+	}
+	stages := 0
+	for _, block := range strings.Split(string(raw), "\n\n") {
+		if !strings.Contains(block, "nvkr_ubuntu_snapshot_base,mode=0444") {
+			continue
 		}
-		if !strings.Contains(string(raw), "ARG UBUNTU_SOURCE=snapshot\n") || !strings.Contains(string(raw), "LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}") {
-			t.Fatal("missing default or image source marker", image)
-		}
-		stages := 0
-		for _, block := range strings.Split(string(raw), "\n\n") {
-			if !strings.Contains(block, "nvkr_ubuntu_snapshot_base,mode=0444") {
-				continue
-			}
-			stages++
-			for _, tc := range []struct {
-				name, mode, arch, failure string
-				failures                  int
-			}{
-				{"snapshot AMD", "snapshot", "amd64", "", 0}, {"snapshot ARM", "snapshot", "arm64", "", 0},
-				{"archive AMD", "archive", "amd64", "", 0}, {"archive ARM", "archive", "arm64", "", 0},
-				{"update exhausted", "snapshot", "amd64", "update", 3}, {"install exhausted", "snapshot", "arm64", "install", 3},
-				{"update recovered", "snapshot", "amd64", "update", 2}, {"install recovered", "snapshot", "arm64", "install", 2},
-				{"archive update recovered", "archive", "arm64", "update", 2}, {"archive install exhausted", "archive", "amd64", "install", 3},
-				{"unknown mode", "unknown", "amd64", "", 0},
-			} {
-				t.Run(image+"/"+string(rune('0'+stages))+"/"+tc.name, func(t *testing.T) {
-					// Exercise overlapping prefixes and spaces even with a plain /tmp root.
-					dir := filepath.Join(t.TempDir(), "var", "folders", "with spaces")
-					for _, path := range []string{"etc/apt/apt.conf.d", "etc/apt/sources.list.d"} {
-						if err := os.MkdirAll(filepath.Join(dir, path), 0700); err != nil {
-							t.Fatal(err)
-						}
+		stages++
+		for _, tc := range []struct {
+			name, mode, arch, failure string
+			failures                  int
+		}{
+			{"snapshot AMD", "snapshot", "amd64", "", 0}, {"snapshot ARM", "snapshot", "arm64", "", 0},
+			{"archive AMD", "archive", "amd64", "", 0}, {"archive ARM", "archive", "arm64", "", 0},
+			{"update exhausted", "snapshot", "amd64", "update", 3}, {"install exhausted", "snapshot", "arm64", "install", 3},
+			{"update recovered", "snapshot", "amd64", "update", 2}, {"install recovered", "snapshot", "arm64", "install", 2},
+			{"archive update recovered", "archive", "arm64", "update", 2}, {"archive install exhausted", "archive", "amd64", "install", 3},
+			{"unknown mode", "unknown", "amd64", "", 0},
+		} {
+			t.Run("nvkr-packer/"+strconv.Itoa(stages)+"/"+tc.name, func(t *testing.T) {
+				// Exercise overlapping prefixes and spaces even with a plain /tmp root.
+				dir := filepath.Join(t.TempDir(), "var", "folders", "with spaces")
+				for _, path := range []string{"etc/apt/apt.conf.d", "etc/apt/sources.list.d"} {
+					if err := os.MkdirAll(filepath.Join(dir, path), 0700); err != nil {
+						t.Fatal(err)
 					}
-					mirror := "https://mirror.example/synthetic-token"
-					var secret *string
-					if tc.mode == "snapshot" {
-						secret = &mirror
-					}
-					body := block[strings.Index(block, " set -eu;")+1:]
-					body = strings.ReplaceAll(body, ". /tmp/nvkr-ubuntu-sources.sh", `. "$TEST_HELPER"`)
-					// Replace once, and let the shell expand the quoted root as data.
-					// Later replacements must not rewrite an already inserted root.
-					body = strings.NewReplacer(
-						"/usr/bin/apt-get", `"$TEST_ROOT"/apt-get`,
-						"/etc/", `"$TEST_ROOT"/etc/`,
-						"/var/", `"$TEST_ROOT"/var/`,
-						"/usr/", `"$TEST_ROOT"/usr/`,
-						"/boot/", `"$TEST_ROOT"/boot/`,
-					).Replace(body)
-					aptStub := `#!/bin/sh
+				}
+				mirror := "https://mirror.example/synthetic-token"
+				var secret *string
+				if tc.mode == "snapshot" {
+					secret = &mirror
+				}
+				body := block[strings.Index(block, " set -eu;")+1:]
+				body = strings.ReplaceAll(body, ". /tmp/nvkr-ubuntu-sources.sh", `. "$TEST_HELPER"`)
+				// Replace once, and let the shell expand the quoted root as data.
+				// Later replacements must not rewrite an already inserted root.
+				body = strings.NewReplacer(
+					"/usr/bin/apt-get", `"$TEST_ROOT"/apt-get`,
+					"/etc/", `"$TEST_ROOT"/etc/`,
+					"/var/", `"$TEST_ROOT"/var/`,
+					"/usr/", `"$TEST_ROOT"/usr/`,
+				).Replace(body)
+				aptStub := `#!/bin/sh
 [ "$DEBIAN_FRONTEND" = noninteractive ] || exit 90
 [ "$1 $2 $3 $4 $5 $6" = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30' ] || exit 91
 shift 6
 printf '%s\n' "$*" >>"$TEST_ROOT/calls"
 cat "$TEST_ROOT/etc/apt/sources.list.d/ubuntu.sources" >>"$TEST_ROOT/sources"
-echo https://mirror.example/synthetic-token
-echo https://mirror.example/synthetic-token >&2
+echo "$TEST_DIAGNOSTIC"
+echo "$TEST_DIAGNOSTIC" >&2
 n=$(cat "$TEST_ROOT/$1.count" 2>/dev/null || echo 0)
 n=$((n+1)); printf '%s\n' "$n" >"$TEST_ROOT/$1.count"
 if [ "$1" = "$TEST_FAILURE" ] && [ "$n" -le "$TEST_FAILURES" ]; then exit 100; fi
 `
-					for name, source := range map[string]string{"apt-get": aptStub, "dpkg-query": "#!/bin/sh\nexit 0\n"} {
-						if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0700); err != nil {
-							t.Fatal(err)
-						}
-					}
-					prelude := `dpkg() { echo "$TARGETARCH"; }
-chmod() { :; }
-sha256sum() { :; }
+				if err := os.WriteFile(filepath.Join(dir, "apt-get"), []byte(aptStub), 0700); err != nil {
+					t.Fatal(err)
+				}
+				prelude := `dpkg() { echo "$TARGETARCH"; }
 sleep() { :; }
 `
 
-					helper := ubuntuHelper(t, secret)
-					cmd := exec.CommandContext(t.Context(), "sh", "-ec", prelude+body)
-					cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "UBUNTU_SOURCE="+tc.mode, "TARGETARCH="+tc.arch,
-						"UBUNTU_SNAPSHOT=20261201T000000Z", "TEST_ROOT="+dir, "TEST_HELPER="+helper, "TEST_FAILURE="+tc.failure,
-						"TEST_FAILURES="+strconv.Itoa(tc.failures))
-					out, err := cmd.CombinedOutput()
-					exhausted := tc.failure != "" && tc.failures == 3
-					if (err != nil) != (exhausted || tc.mode == "unknown") || strings.Contains(string(out), "synthetic-token") {
-						t.Fatalf("error=%v, output=%s", err, out)
+				helper := ubuntuHelper(t, secret)
+				cmd := exec.CommandContext(t.Context(), "sh", "-ec", prelude+body)
+				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "UBUNTU_SOURCE="+tc.mode, "TARGETARCH="+tc.arch,
+					"UBUNTU_SNAPSHOT=20261201T000000Z", "TEST_ROOT="+dir, "TEST_HELPER="+helper, "TEST_FAILURE="+tc.failure,
+					"TEST_FAILURES="+strconv.Itoa(tc.failures), "TEST_DIAGNOSTIC="+map[bool]string{true: mirror, false: "public APT diagnostic"}[secret != nil])
+				out, err := cmd.CombinedOutput()
+				exhausted := tc.failure != "" && tc.failures == 3
+				if (err != nil) != (exhausted || tc.mode == "unknown") || strings.Contains(string(out), "synthetic-token") {
+					t.Fatalf("error=%v, output=%s", err, out)
+				}
+				if strings.Contains(string(out), "snapshot mirror override in use") != (secret != nil) {
+					t.Fatalf("mirror notice mismatch: %s", out)
+				}
+				if tc.mode == "archive" && !strings.Contains(string(out), "public APT diagnostic") {
+					t.Fatalf("missing public diagnostics: %s", out)
+				}
+				if exhausted && secret != nil && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
+					t.Fatalf("missing redacted failure: %s", out)
+				}
+				if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
+					t.Fatalf("APT log retained: %v", err)
+				}
+				calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+				sources, _ := os.ReadFile(filepath.Join(dir, "sources"))
+				if tc.mode == "unknown" {
+					if len(calls) != 0 {
+						t.Fatal("unsupported mode reached APT")
 					}
-					if exhausted && !strings.Contains(string(out), "Ubuntu package acquisition failed") {
-						t.Fatalf("missing redacted failure: %s", out)
+					return
+				}
+				if !strings.HasPrefix(string(calls), "update --error-on=any\n") {
+					t.Fatal("update lost strict fetch admission", string(calls))
+				}
+				for _, command := range []string{"update", "install"} {
+					want := 1
+					if command == tc.failure {
+						want = min(tc.failures+1, 3)
 					}
-					if _, err := os.Stat(filepath.Join(filepath.Dir(helper), "apt.log")); !os.IsNotExist(err) {
-						t.Fatalf("APT log retained: %v", err)
-					}
-					calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-					sources, _ := os.ReadFile(filepath.Join(dir, "sources"))
-					if tc.mode == "unknown" {
-						if len(calls) != 0 {
-							t.Fatal("unsupported mode reached APT")
-						}
-						return
-					}
-					if !strings.HasPrefix(string(calls), "update --error-on=any\n") {
-						t.Fatal("update lost strict fetch admission", string(calls))
-					}
-					for _, command := range []string{"update", "install"} {
-						want := 1
-						if command == tc.failure {
-							want = min(tc.failures+1, 3)
-						}
-						if command == "install" && exhausted && tc.failure == "update" {
-							want = 0
-							if strings.Contains(string(calls), "install") {
-								t.Fatal("install continued after failed update")
-							}
-						}
-						if got := strings.Count(string(calls), command+" "); got != want {
-							t.Fatalf("%s attempts=%d want=%d: %s", command, got, want, calls)
-						}
-					}
-					if tc.mode == "snapshot" && !strings.Contains(string(sources), mirror+"/20261201T000000Z") {
-						t.Fatal("stage lost mirror or timestamp", string(sources))
-					}
-					if tc.mode == "archive" && (strings.Contains(string(sources), "snapshot.ubuntu.com") || strings.Contains(string(sources), "20261201")) {
-						t.Fatal("archive stage retained snapshot sources", string(sources))
-					}
-					if image == "nvkr-disk-inspect" && !(exhausted && tc.failure == "update") {
-						pinned := strings.Contains(string(calls), "guestfs-tools=1.52.0-2ubuntu5")
-						if pinned != (tc.mode == "snapshot") || !strings.Contains(string(calls), "qemu-system-") {
-							t.Fatal("package pin mode or architecture selection lost", string(calls))
+					if command == "install" && exhausted && tc.failure == "update" {
+						want = 0
+						if strings.Contains(string(calls), "install") {
+							t.Fatal("install continued after failed update")
 						}
 					}
-					if !exhausted {
-						if _, err := os.Stat(filepath.Join(dir, "etc/apt/sources.list.d/ubuntu.sources")); !os.IsNotExist(err) {
-							t.Fatal("mirror source persisted in successful layer", err)
-						}
+					if got := strings.Count(string(calls), command+" "); got != want {
+						t.Fatalf("%s attempts=%d want=%d: %s", command, got, want, calls)
 					}
-				})
-			}
+				}
+				if tc.mode == "snapshot" && !strings.Contains(string(sources), mirror+"/20261201T000000Z") {
+					t.Fatal("stage lost mirror or timestamp", string(sources))
+				}
+				if tc.mode == "archive" && (strings.Contains(string(sources), "snapshot.ubuntu.com") || strings.Contains(string(sources), "20261201")) {
+					t.Fatal("archive stage retained snapshot sources", string(sources))
+				}
+				if !exhausted {
+					if _, err := os.Stat(filepath.Join(dir, "etc/apt/sources.list.d/ubuntu.sources")); !os.IsNotExist(err) {
+						t.Fatal("mirror source persisted in successful layer", err)
+					}
+				}
+			})
 		}
-		want := 1
-		if image == "nvkr-packer" {
-			want = 2
-		}
-		if stages != want {
-			t.Fatalf("%s secret-mounted APT stages=%d, want %d", image, stages, want)
-		}
+	}
+	if stages != 2 {
+		t.Fatalf("secret-mounted APT stages=%d, want 2", stages)
 	}
 }

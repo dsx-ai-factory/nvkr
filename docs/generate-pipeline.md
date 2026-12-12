@@ -41,11 +41,57 @@ bin/nvkr run graph --plan "$NVKR_PIPELINE_DIR/plan.json" \
 Open the `.mmd` file in a Mermaid-compatible viewer. A planned signing or verification step describes
 intended work; it does not establish that the step succeeded.
 
+## Declare execution image access
+
+Each GitHub Environment declares image access independently of its publication prefix:
+
+```yaml
+toolchainAccess:
+  privateRoots:
+    - ghcr.io/example/private-build-tools
+  publicRoots:
+    - docker.io/library/golang
+    - docker.io/moby/buildkit
+  reader:
+    credentialRef: github:NVKR_REGISTRY_READ
+    usernameRef: github:NVKR_REGISTRY_READ_USER
+```
+
+These example roots must be replaced or extended for the Plan's selected images. Roots are sorted,
+unique registry/repository paths without trailing slashes; each covers the repository and descendants
+at a slash boundary. Roots cannot overlap, including across classes, and at most 128 are admitted.
+Every selected registry execution image (producer, vendor, utility, startup container or service)
+must be digest-pinned and classified. Public roots select anonymous pulls; they do not prove visibility.
+Private roots currently support GHCR with `native-kvm-v1`; private ordinary-hosted and startup routes
+remain unavailable. Missing classification or a required reader fails before bundle output.
+
+The reader secret and username variable are confined to manifest preflight and per-job image preparation.
+They must not reuse publication credentials or the fixed production/development writer references;
+comparison is case-insensitive. There is no repository-token fallback for this reader. Operators own
+actual account grants: a root declaration does not constrain the token's provider permissions.
+Preflight checks manifests and configs without layers; it does not replace fresh runtime verification.
+
+Replace the former `runtime.toolchainRegistry` with explicit source-to-destination bindings when needed:
+
+```yaml
+runtime:
+  imageLocations:
+    mirror.invalid/compiler: ghcr.io/example/build-tools/compiler
+```
+
+The catalog pins the source key with its exact digest; compilation preserves that digest at the destination.
+Declare access for the destination separately. Direct public references need no relocation. Measured
+local image IDs, in-Run produced images and native bundle digests are not registry references and are
+never relocated. Location changes preserve logical Build identity but change the complete Plan.
+Access changes alter Environment and Plan digests. Regenerate maintained bundles with
+`make workflows-generate` and check them with `make workflows-check`.
+
 ## Generate and check the bundle
 
-Before generation, [declare consumer image access](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/toolchain-maintenance.md#declare-consumer-access)
-for every selected producer, vendor, utility, inspector and startup image. Ordinary hosted Environments
-require explicit public roots too. Private ordinary-hosted and startup routes are refused.
+Before generation, declare `toolchainAccess.publicRoots` for selected producer, vendor,
+utility and startup images. A private image route also requires its explicit private root
+and scoped reader; private ordinary-hosted and startup routes are refused. Packer
+runtime images are built and admitted inside each disk job and need no private registry reader.
 
 For one Definition whose generated workflow is too large, the Environment can permit a fallback with
 `githubExecutionPartitions: true`. Generation renders the flat workflow first. Only when that workflow
@@ -132,7 +178,7 @@ Generated GitHub transfers keep validated metadata in Actions artifacts using th
 Provenance, SBOMs, signing/verification records and control layouts must pass their exact schemas and
 complete file inventories; metadata layouts cannot contain output payload blobs. Their exact bytes and
 Run bindings remain verified. Binaries, tools, source archives, unknown/mixed contents and raw diagnostics
-use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. Configure separate repository secrets
+use private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` storage. By default, configure separate repository secrets
 `NVKR_CI_STORAGE_READ_TOKEN` and `NVKR_CI_STORAGE_WRITE_TOKEN` with access only to that private/internal
 storage package, plus repository variables `NVKR_CI_STORAGE_READ_USER` and `NVKR_CI_STORAGE_WRITE_USER`
 for the corresponding token owners. The package must have no linked repository; public, unknown, inaccessible or linked
@@ -140,6 +186,41 @@ policy fails closed. A missing package can receive a metadata-only seed before t
 There is no repository-token or public Actions payload fallback. The repository token separately authenticates
 repository metadata; storage credentials belong only to transfer operations and do not add package permissions
 to build jobs. Producer commands do not receive them.
+
+To opt into job-token carrier access, set `githubCarrier: platform-token-v1` in the GitHub Environment.
+Hosted support is unproven; the contract requires a private/internal publishing repository (the repository
+that runs the workflow) and the exact private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` package
+linked to it. Uploads can initialize this package with fixed metadata alone, then confirm package identity,
+private/internal visibility and exact repository linkage before accessing payloads. Downloads never
+initialize a package. See [platform-token destination setup](#platform-token-destination-setup) for the
+verification sequence. ADR-20 proposes accepting package-admin authority for private/internal publishing
+repositories. NVKR does not require inheritance changes or a Write-only Actions role for those repositories.
+
+This opt-in emits no `NVKR_CI_STORAGE_*` secrets or variables. Upload jobs receive `packages: write` and
+download-only jobs receive `packages: read` unless another admitted operation requires write. The token
+is passed only to transfer steps, but its package grant lasts for the whole job and includes every package
+that grants the repository access. Repository package readers can read carrier payloads. Public publishing
+repositories are refused even when publication permits public destinations. Use this profile without
+publication or with `publication.credentialRef: github:GITHUB_TOKEN`; independent publication credentials
+and non-GitHub engines are refused. Qualification generation is unsupported with this carrier profile
+and fails admission before output because its reader requires the dedicated unlinked carrier.
+Destination staging remains a separate migration.
+
+Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package and require opposite
+linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
+carrier, first inventory the workflows. Signed development requires an independent publication writer and
+cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
+development builds. Also retire or convert other workflows that require independent publication
+credentials. If any must remain, keep the dedicated carrier and do not link the package. Retire
+qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
+
+Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
+the repository's package readers gain access to those payloads too. Follow the
+[package setup](#platform-token-destination-setup) to link the existing carrier and grant workflow
+access. ADR-20 proposes accepting inherited access and package-admin workflow authority for this profile.
+Set `githubCarrier: platform-token-v1` in each remaining authored
+Environment using that carrier, including unsigned development Environments, then regenerate each
+workflow bundle. Each Environment must satisfy the publication restrictions above.
 
 The Go transport stores ordered chunks no larger than 1 GiB. Single-file uploads stream deterministic archive
 framing around the held carrier, without another full archive on disk. Downloads extract directly from the
@@ -157,27 +238,29 @@ destination replacement are outside the retry boundary. Error reports include on
 chunk number and byte counts, keeping provider URLs and response bodies out of logs.
 
 The maintained independent-credential publication profile uses registry credentials separate from CI storage. Configure repository secret
-`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering release,
-toolchain and smoke-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
+`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering private release,
+smoke-image and other selected private execution-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
 `NVKR_REGISTRY_WRITE_USER` in the protected `nvkr-release` environment for publication, signing and
 qualification. Use separate accounts and tokens with read-only versus write package scopes; copying a
 write-capable PAT into the reader secret does not narrow its authority. The existing CI storage secrets
-remain unchanged. Native image access scopes its reader to manifest preflight and per-job preparation.
+remain unchanged. Private execution-image access scopes its reader to manifest preflight and per-job preparation.
 
 The repository-level `NVKR_REGISTRY_READ` secret and `NVKR_REGISTRY_READ_USER` variable are also
-required for private native toolchain and smoke-image pulls in development and
+required for private smoke-image and other selected private execution-image pulls in development and
 `github:GITHUB_TOKEN` output-publication profiles. Development output credentials do not replace this
-shared image reader. A missing reader refuses the pull; there is no workflow-token fallback.
+shared image reader. Packer runtimes built inside disk jobs need no private runtime-package reader.
+A missing reader refuses a selected private pull; there is no workflow-token fallback.
 The entry workflow passes both reader values explicitly into composite actions, scoped to preflight
 and preparation. After final Plan validation or refresh, separate jobs check exact manifests and image
 configs on each selected runner placement before producers can start. These point-in-time observations
 download no layers and do not replace per-job pulls or runtime byte/platform checks. A failed reader
 check stops producer fan-out; source and publication credentials are never fallback readers.
 
-The following checklist applies to private CI-storage, toolchain and smoke-image packages, and to release
-destinations using the independent-credential publication profile. For `github:GITHUB_TOKEN` release
-destinations, follow [platform-token destination setup](#platform-token-destination-setup) instead:
-that profile requires the publishing-repository connection and a **Write** Actions grant.
+The following checklist applies to the default dedicated-credential CI-storage package, private execution-image
+and smoke-image packages, and release destinations using the independent-credential publication profile.
+For a `githubCarrier: platform-token-v1` carrier or `github:GITHUB_TOKEN` release destinations, follow
+[platform-token destination setup](#platform-token-destination-setup) instead: those profiles require the
+publishing-repository connection and workflow access.
 
 For each package covered by this checklist, an administrator must:
 
@@ -353,11 +436,11 @@ worker and selected-platform matrix (ADR-21).
 
 The accepted [destination-staging decision](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#destination-staging-and-release-by-reference)
 defines the adopter default using the publishing repository's GHCR namespace and job tokens, with no configured
-publication secrets. Private native toolchain and smoke-image pulls still require the independent image reader
+publication secrets. Private smoke-image and other selected private execution-image pulls still require the independent image reader
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
-producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup.
+producer destination staging remains a separate migration. Choose either carrier profile described above.
 Maintained lanes retain their explicit independent credentials.
 Destinations default to internal/private visibility; an unexpected public package must stop publication.
 The Environment field `publication.allowPublicPackages: true` is the explicit public-visibility opt-in;
@@ -366,38 +449,65 @@ and checked for every output, evidence and release destination before payload wr
 package visibility. This opt-in is supported only for the GitHub platform-token GHCR profile;
 independent credentials continue to require private/internal packages.
 
-Before using the platform-token profile, a human package administrator must perform this one-time setup
-for each fixed destination package, including output, evidence and release packages:
+For a private/internal publishing repository, missing output, evidence, release, export and
+`githubCarrier: platform-token-v1` carrier packages no longer need manual initialization. The carrier
+also supports this setup without publication. The workflow token needs permission to create packages;
+organization policy may deny that operation.
 
-1. Create or initialize a missing package outside the generated workflow, using the human administrator's
-   access. Do not rely on the producer workflow to create an already-admitted package.
-2. On the package landing page, use **Connect repository**, select the publishing repository, and confirm
-   the connection. This is the [package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package)
-   admitted by ADR-20; it establishes repository association separately from the Actions access grant.
-3. Open **Package settings** and disable **Inherit access from repository** so package-level roles apply.
-4. Under **Manage Actions access**, add or select the publishing repository and set its role to **Write**,
-   not **Admin**.
-5. Remove or reduce any other grant giving that repository Admin access. Keep package administration with
-   a human administrator and outside workflow credentials.
+NVKR authenticates the private/internal publishing repository. Each admission call checks its complete package set
+before seeding. The publisher admits the release target separately first, so its metadata seed may
+precede inspection of output and evidence destinations.
+It pushes the existing empty-image seed at `privacy-probe-v1`, containing fixed metadata with no payload
+layers, source labels or Run data. GitHub documents that a
+[first workflow push creates a private package and automatically links the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images).
+NVKR then reads the Packages API and requires the exact package name, type and owner, private/internal
+visibility, and a private/internal repository link matching the publishing repository's initial ID and full name.
+After confirmation succeeds, NVKR checks again before admission returns. Each check refreshes the
+publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
+Public or unknown visibility, an absent or different link, and inaccessible metadata stop the operation.
+Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.
+Confirmation never repeats the seed or uploads payloads.
+
+This ordering permits only fixed seed metadata before visibility is known. Product bytes wait for
+API confirmation. NVKR cannot lock future GitHub visibility changes. During the admission call that
+seeds a destination, public visibility is refused even with `publication.allowPublicPackages`.
+Later admissions treat that package as existing and apply the configured visibility policy.
+The carrier always refuses public visibility.
+
+Private/internal repositories may keep workflow-created package settings. Repository administrators
+become package administrators through inherited access; the publishing repository also receives
+package-admin workflow access. A job token with that access may delete or restore package versions.
+ADR-20 proposes accepting this shared administration for private/internal repositories. NVKR does not require
+disabled inheritance or Write-without-Admin access, and does not claim to verify those settings.
+
+Existing packages still need the correct link and workflow access. If admission refuses one, a package
+administrator must use **Connect repository** to select the publishing repository. For private/internal
+publishing repositories, grant **Write** or **Admin** under **Manage Actions access**, or enable inherited
+repository access where organization policy permits it. This also applies when migrating an existing
+dedicated carrier whose setup removed the repository's Actions access. See
+[GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
+NVKR does not change package visibility, links or access settings. Reserve `privacy-probe-v1` for NVKR's
+fixed seed. A Packages API 404 does not atomically reserve the package: another writer may create it
+before the seed push, which can move that tag. Subsequent admission still checks identity, visibility
+and linkage before any payload write.
+
+Public publishing repositories cannot seed missing packages. Before dispatch, their administrators
+must initialize each destination, connect the publishing repository, disable **Inherit access from
+repository**, and grant that repository **Write**, not **Admin**, under **Manage Actions access**.
+Remove other grants of Admin access and retain administration outside workflow credentials.
+These existing public-repository obligations are not machine-verified.
 
 Granting a public publishing repository access to a private package can expose that package to forks of
-the repository. The platform-token profile accepts this exposure; see
+the repository. The platform-token publication profile accepts this exposure; the job-token carrier
+requires a private/internal publishing repository. See
 [ADR-20's adopter-default policy](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#adopter-default-and-independent-credentials).
-
-Write-only Actions access and disabled inheritance are the operator's responsibility. The workflow's
-`packages: write` permission does not prove them. Granting Admin or leaving inheritance enabled may allow
-the job token to delete or restore released versions; that misconfiguration is the operator's risk.
-NVKR does not verify these settings, request an operator attestation, or create canary packages to probe
-permissions. It admits the profile without a role check. Its provider-authenticated package identity,
-publishing-repository association and visibility checks still fail closed. Missing packages fail without
-seeding; initialize and configure each fixed package before dispatch. Avoiding configured publication secrets
-still requires this package setup and does not replace private-image reader credentials; these instructions change no live setting.
 
 GitHub's [package REST schema](https://docs.github.com/en/rest/packages/packages#get-a-package-for-an-organization)
 does not expose Actions roles or inheritance. Its [Packages GraphQL API](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package#packages-api-support)
-does not support registries with granular permissions such as GHCR. Signed development
-uses the dedicated credential profile: its run/attempt-derived package names cannot be prepared before
-dispatch. Platform-token development remains deferred until per-attempt package setup is specified and implemented.
+does not support registries with granular permissions such as GHCR. NVKR neither probes deletion/restoration
+nor requires an operator attestation. Signed development publication still uses dedicated credentials;
+platform-token development publication remains deferred. This setup does not replace private-image
+reader credentials or establish hosted acceptance of the seed path.
 
 ## Tekton cluster execution
 
@@ -435,7 +545,7 @@ external directory to retain public reports; keys and kubeconfig stay in disposa
 
 ## Native GitLab execution
 
-The GitLab extension is proposed for maintainer review; it does not inherit acceptance from the existing ADR headers.
+njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09. ADR-20's unsigned GitLab publication extension remains proposed.
 Select `--engine gitlab` with the intended Definition and an Environment that explicitly declares `gitlab`.
 Repeat generation with the same inputs, generator identity and `--check` to check the complete bundle.
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
@@ -478,7 +588,7 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
-The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+The `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
 sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
 of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
 QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
@@ -495,7 +605,7 @@ kernel through the host daemon socket. Whenever the selected execution binding e
 job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
-non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+non-character, unreadable or unwritable device; the route reuses the existing same-kernel guard, which fails
 closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
 path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
 mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
@@ -507,7 +617,7 @@ that the job cannot observe, so it is an operator prerequisite, like the tags. T
 isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
 `engine-capability` and no partial output.
 
-The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+The following refusals describe the accepted contract and are not external evidence. They produce no partial
 output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
@@ -516,7 +626,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
@@ -530,7 +640,7 @@ Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that 
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 
-In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+The disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
 same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
 `access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
 the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
@@ -545,8 +655,17 @@ integrity only.
 
 This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
 byte-for-byte.
-The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
-evidence is required before any claim that this route works on GitLab.
+The disk route is implemented, with synthetic tests for generation, admission and the workspace probe. Real GitLab
+KVM runner evidence is required before any claim that this route works on GitLab. That evidence must include an
+end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
+producer-result carrier. The evidence case uses a `required` KVM build, so it selects a KVM-enabled execution binding
+and exercises the route's device check; a `preferred` build can select a class without KVM, build under emulation and
+still finalize successfully. Record the original disk job, the successful finalizer, and the completed Run's named disk
+output and payload digest. The named output must be the output the original job was planned to build, and the payload
+digest must equal the digest in the original job's producer-result record, which covers the raw QCOW2 payload and not
+its carrier archive. The finalizer and its artifact upload also run on failure, so an uploaded Run record alone does not
+establish a successful handoff. A successful build alone does not exercise the finalizer's provider authentication and
+restoration.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
@@ -554,7 +673,7 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+`.gitlab/nvkr-run/manifest.json`. Keep the root CI file operator-owned. Select
 its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
 and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
@@ -645,7 +764,7 @@ record proves neither success nor absence of remote effects. The recorded comple
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
 
-The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+The source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
 and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, while producer identities and Build Digests remain unchanged.
@@ -662,7 +781,7 @@ variables/services, storage extensions, object-store copying and user-selected i
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
 
-Disk outputs are limited to the proposed route described above.
+Disk outputs are limited to the route described above.
 
 ## Diagnostic projection pilot
 

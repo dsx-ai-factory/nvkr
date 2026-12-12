@@ -4,6 +4,16 @@
 apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../catalogs/node-images
+internalTools:
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
 kind: Definition
 metadata:
   description: Build the AMD64 non-FDE NVKE node QCOW2 on a native KVM host.
@@ -26,3 +36,14 @@ outputs:
   format: disk-image
   name: nvke-node-image-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-agent-diagnostic: nvke-node-image-amd64-runtime
+    nvke-cni-calico-diagnostic: nvke-node-image-amd64-runtime
+    nvke-cni-ovn-diagnostic: nvke-node-image-amd64-runtime
+    nvke-doca-ovs: nvke-node-image-amd64-runtime
+    nvke-image-inputs-diagnostic: nvke-node-image-amd64-runtime
+    nvke-kubeadm-distro-diagnostic: nvke-node-image-amd64-runtime
+    nvke-node-image-amd64-diagnostic: nvke-node-image-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
+    nvke-spire-agent: nvke-node-image-amd64-runtime
+    ovn-kubernetes-chart-diagnostic: nvke-node-image-amd64-runtime

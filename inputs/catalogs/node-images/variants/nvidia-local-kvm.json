@@ -2,10 +2,11 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-arm64-nvidia-local-kvm",
-  "requiresCatalogDigest": "sha256:3182817cda9fb94609b306782cc71776b7752c8872b7ad10b9e00dd6677d83eb",
+  "requiresCatalogDigest": "sha256:ff3c5afb6ff883ad1f40910e55ebd8de5156da7a4e3c767b019cea77f78f3e89",
   "components": {
     "nvke-node-image": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/arm64"
         ],
@@ -40,10 +41,6 @@
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",

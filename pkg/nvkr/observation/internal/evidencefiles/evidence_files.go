@@ -47,14 +47,13 @@ func OpenEvidenceFiles(ctx context.Context, root string, maxPayloadBytes int64) 
 	if err := ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "opening evidence files")
 	}
-	if !safetext.Valid(root, 4096, false) || strings.TrimSpace(root) != root || filepath.Clean(root) != root ||
-		!filepath.IsAbs(root) || filepath.Dir(root) == root {
-		return nil, e.New(e.CodeUsage, "evidence output requires a canonical absolute path to a new directory")
+	if err := validOutputRoot(root); err != nil {
+		return nil, err
 	}
 	if maxPayloadBytes <= 0 {
 		return nil, e.New(e.CodeUsage, "evidence payloads require a positive byte bound")
 	}
-	parent, err := openEvidenceParent(ctx, filepath.Dir(root))
+	parent, err := openEvidenceParent(ctx, filepath.Dir(root), true)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctxErr, "opening evidence parent directory")
@@ -105,6 +104,50 @@ func OpenEvidenceFiles(ctx context.Context, root string, maxPayloadBytes int64) 
 	return &EvidenceFiles{root: root, maxPayloadBytes: maxPayloadBytes, directory: directory}, nil
 }
 
+func validOutputRoot(root string) error {
+	if !safetext.Valid(root, 4096, false) || strings.TrimSpace(root) != root || filepath.Clean(root) != root ||
+		!filepath.IsAbs(root) || filepath.Dir(root) == root {
+		return e.New(e.CodeUsage, "evidence output requires a canonical absolute path to a new directory")
+	}
+	return nil
+}
+
+// CheckOutputDir checks the destination without creating it or missing parents.
+// OpenEvidenceFiles repeats all checks at creation to reject later path changes.
+func CheckOutputDir(ctx context.Context, root string) error {
+	if ctx == nil {
+		return e.New(e.CodeUsage, "checking evidence output requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "checking evidence output")
+	}
+	if err := validOutputRoot(root); err != nil {
+		return err
+	}
+	parent, err := openEvidenceParent(ctx, filepath.Dir(root), false)
+	if err != nil {
+		var coded *e.Error
+		if errors.As(err, &coded) {
+			return err
+		}
+		return e.Wrap(e.CodeImmutableViolation, err, "checking evidence parent directory")
+	}
+	if parent == nil { // Missing parents can later be created privately.
+		return nil
+	}
+	defer func() { _ = parent.Close() }()
+	if err := checkEvidenceParent(parent); err != nil {
+		return e.Wrap(e.CodeImmutableViolation, err, "checking evidence parent directory")
+	}
+	if _, err := parent.Lstat(filepath.Base(root)); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			return e.New(e.CodeWriteConflict, "evidence directory already exists")
+		}
+		return e.Wrap(e.CodeImmutableViolation, err, "checking evidence destination")
+	}
+	return nil
+}
+
 func checkEvidenceParent(parent *os.Root) error {
 	info, err := parent.Stat(".")
 	if err != nil {
@@ -123,7 +166,7 @@ func ownedEvidenceDirectory(info os.FileInfo, allowRoot bool) bool {
 
 // openEvidenceParent walks real directories from the filesystem root. Existing
 // aliases must be resolved by the caller before selecting an output path.
-func openEvidenceParent(ctx context.Context, absolute string) (*os.Root, error) {
+func openEvidenceParent(ctx context.Context, absolute string, create bool) (*os.Root, error) {
 	base := filepath.VolumeName(absolute) + string(filepath.Separator)
 	current, err := os.OpenRoot(base)
 	if err != nil {
@@ -133,17 +176,17 @@ func openEvidenceParent(ctx context.Context, absolute string) (*os.Root, error) 
 		if part == "" {
 			continue
 		}
-		next, err := openEvidenceDirectory(ctx, current, part)
+		next, err := openEvidenceDirectory(ctx, current, part, create)
 		_ = current.Close()
-		if err != nil {
-			return nil, err
+		if err != nil || next == nil {
+			return next, err
 		}
 		current = next
 	}
 	return current, nil
 }
 
-func openEvidenceDirectory(ctx context.Context, parent *os.Root, name string) (*os.Root, error) {
+func openEvidenceDirectory(ctx context.Context, parent *os.Root, name string, create bool) (*os.Root, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "opening evidence directory")
 	}
@@ -151,6 +194,9 @@ func openEvidenceDirectory(ctx context.Context, parent *os.Root, name string) (*
 	if errors.Is(err, os.ErrNotExist) {
 		if err := checkEvidenceParent(parent); err != nil {
 			return nil, err
+		}
+		if !create {
+			return nil, nil
 		}
 		if err := parent.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return nil, err
