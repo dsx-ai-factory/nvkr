@@ -193,11 +193,10 @@ bin/nvkr run local \
   --attempt review-001 --dry-run
 ```
 
-Dry-run reads local inputs and refuses with `NVKR-E-ENGINE-CAPABILITY` if preparation requires source
-acquisition, including authentication of source-derived catalog pins. It creates no temporary Git store and
-does not fetch sources. This also applies to captured inputs, composite Definitions and the built-in local
-Environment; saved pin metadata alone does not replace source authentication.
-A successful preview remains pending with no observed outputs. Actual execution uses an explicit attempt name under the
+Input preparation still authenticates catalog pin sets and may fetch sources and create temporary Git stores.
+[Offline preparation](https://github.com/dsx-ai-factory/nvkr/issues/841) is deferred; saved pin metadata alone
+does not replace source authentication. The preview remains pending with no observed outputs.
+Actual execution uses an explicit attempt name under the
 selected attempts root; the default root is `.nvkr/runs`. The attempts root must be a clean repository-relative
 path under `.nvkr`. Publication is a separately enabled operation.
 
@@ -237,8 +236,7 @@ host's execution platform or require none. Foreign operations name their require
 name a skipped dependency. Publication operations are always skipped. Dry-run creates no attempt and leaves
 the descriptive status `pending`; it proves neither runtime availability nor successful production.
 
-Repeat the preview after changing the Definition or Environment, including utility routing. The source
-authentication refusal above also applies to native-only previews.
+Repeat the preview after changing the Definition or Environment, including utility routing.
 
 After reviewing the preview, execute with a fresh attempt name and the ordinary local prerequisites.
 A CGO-enabled CLI compiles an execution helper for selected native utility operations. From a separate input

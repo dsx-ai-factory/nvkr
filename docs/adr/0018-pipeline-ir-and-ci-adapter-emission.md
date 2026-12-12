@@ -1520,12 +1520,6 @@ alone do not count as a producer. Dry-run applies these selection refusals too, 
 run or skipped with its reason without execution or attempt storage. The local summary reports the host,
 counts by class and unobserved outputs; ADR-17 §6 owns the partial record and its authority limits.
 
-Dry-run preparation permits local input reads but refuses required source acquisition with
-`engine-capability`, before a temporary Git store or Git subprocess is created. The restriction applies to
-explicit and built-in Environments, captured inputs and composite Definitions. Catalog source owners enforce
-it when authenticating pin sets, exact revisions, source-head selections or ref membership. Saved metadata
-does not substitute for that authentication; live preparation retains the existing acquisition behavior.
-
 Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
 another host can execute a producer while its observation, SBOM or packaging stays foreign. Such an output is
 not observed. An aggregate that requires a missing child and any dependent package cannot complete. A foreign
