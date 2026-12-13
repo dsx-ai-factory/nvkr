@@ -94,7 +94,7 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 		if err != nil {
 			return err
 		}
-		if source.ID == 0 || current.ID != source.ID {
+		if current.ID != source.ID {
 			return e.New(e.CodeTrustPolicyMissing, "platform-token publishing repository identity changed during admission")
 		}
 		source = current

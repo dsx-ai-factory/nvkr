@@ -195,8 +195,8 @@ readable by its job token under the [platform-token destination policy](#platfor
 packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null`
 `repository` link fields and valid links to any private/internal repository stay admitted, while any
 malformed, invalid-identity, or non-private present link fails closed).
-Generated workflows pass `${{ github.token }}` to the reusable transfer workflow as its credential input, which the
-transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN` to the step's own
+Generated workflows pass `${{ github.token }}` to the generated composite transfer action as its credential input,
+which the transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN` to the step's own
 `${{ github.token }}`. NVKR refuses missing or unequal values (which relies on the caller-supplied and step
 `github.token` values being identical). See ADR-18 for what NVKR does and does not verify about that token.
 Uploads can initialize this package with fixed metadata alone, then confirm package identity, private/internal
@@ -490,8 +490,9 @@ admitted); any other present link fails closed. Destination packages with `publi
 under `publication.allowPublicPackages: true`) and every destination of a public publishing repository still
 verify exact `repository` linkage in package metadata; the opt-in does not change admission of `private` or
 `internal` packages.
-After confirmation succeeds, NVKR checks again before admission returns. Each seed check refreshes the
-publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
+After confirmation succeeds, NVKR checks again before admission returns. Each seed check and final recheck
+refreshes the publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately
+before upload.
 Public or unknown visibility, invalid or non-private present link metadata, wrong package identity and
 inaccessible metadata stop the operation.
 Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.

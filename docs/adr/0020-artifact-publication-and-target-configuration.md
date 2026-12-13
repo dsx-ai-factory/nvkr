@@ -980,7 +980,7 @@ closed). Destination packages with `public` visibility (admitted under `publicat
 and every destination of a public publishing repository continue to verify exact `repository` linkage in
 package metadata. Confirmation
 must succeed before the final check that
-allows admission to return. Every seed check refreshes the publishing repository's visibility while retaining
+allows admission to return. Every seed check and final recheck refreshes the publishing repository's visibility while retaining
 its initial ID; a changed ID is refused. Public or unknown visibility, invalid or non-private present link
 metadata, wrong package identity, inaccessible metadata and exhausted confirmation fail closed before payload
 access.
@@ -1010,8 +1010,8 @@ the generated workflow, and include a grant-isolation control against the same p
 REST endpoint confirming success with a granted repository's job token and denial with an ungranted
 repository's job token from the same organization with the same package read permission (`packages: read`),
 so the denial reflects the grant and is distinguishable from a permission, organization, or provider failure.
-The proof must also record that the carrier credential passed to the reusable transfer workflow equals the
-step's own `github.token`, because carrier admission refuses unequal tokens. A precreated package does not
+The proof must also record that the carrier credential passed to the generated composite transfer action equals
+the step's own `github.token`, because carrier admission refuses unequal tokens. A precreated package does not
 cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external

@@ -672,13 +672,14 @@ Limits: a `private` package granted to several repositories is readable from eac
 "granted to this repository", not "owned by it", and shows read access only, not a write role (a read-only
 grant is not detected by admission); `internal` packages are readable enterprise-wide and carry
 no repository-grant claim. `NVKR_CI_CARRIER_TOKEN` must be the workflow job token (`GITHUB_TOKEN`): generated
-workflows pass `${{ github.token }}` from the calling job to the reusable transfer workflow as its credential
-input, which the transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN` to the
-step's own `${{ github.token }}`. NVKR refuses missing or unequal values before contacting GitHub (relying on
-the caller-supplied and step `github.token` values being identical; hosted equality is unproven). NVKR does
-not verify the token's type, issuer, claims, or scopes with GitHub, and cannot prove that an operator or
-modified workflow did not supply a broader credential (such as a personal access token) in both bindings. Public, unknown, wrong-identity or
-inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before payload access.
+workflows pass `${{ github.token }}` from the calling job to the generated composite transfer action as its
+credential input, which the transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN`
+to the step's own `${{ github.token }}`. NVKR refuses missing or unequal values before contacting GitHub
+(relying on the caller-supplied and step `github.token` values being identical; hosted equality is unproven).
+NVKR does not verify the token's type, issuer, claims, or scopes with GitHub, and cannot prove that an operator
+or modified workflow did not supply a broader credential (such as a personal access token) in both bindings.
+Public, unknown, wrong-identity or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before
+payload access.
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
@@ -740,8 +741,9 @@ The shared metadata error mapper applies the TLS-alert mapping to direct metadat
 platform-token seed-write errors; the platform-token policy caller applies the separate wrapper
 described below. Dedicated-credential storage and direct GHCR publication metadata lookups return
 the mapped errors unchanged.
-Under the platform token, direct lookups are the initial source and package lookups and the final
-recheck of a destination that existed at entry.
+Under the platform token, direct lookups are the initial source and package lookups, the publishing-repository
+refresh before the final recheck of destinations that existed at entry, and the final package recheck of each
+such destination.
 Platform-token carrier admission and every platform-token publication seed-policy check wrap
 non-retryable lookup errors, such as `NVKR-E-FETCH-FAILED`, as `NVKR-E-TRUST-POLICY-MISSING`
 only while the operation context is live. Once it is canceled or expired, lookup errors return
