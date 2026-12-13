@@ -1,261 +1,234 @@
-# ADR-31 — Qualification results index
+# ADR-31: Validation proof index and dashboard
 
-- **Decision status:** Proposed revision (pending njhensley)
-- **Implementation maturity:** The qualification outcome writer (`qualificationoutcome`) and the standalone
-  publisher (`pkg/nvkr/resultspublish`, `cmd/nvkr-results-publish`) exist and are contract-tested. Signed OCI
-  evidence bundles and the verify-then-publish workflow do not exist yet, and nothing has published.
-- **Acceptance-test maturity:** None.
+- **Decision status:** Proposed revision (pending njhensley). On acceptance it replaces the ADR-31 text accepted
+  on 2026-11-14. Until then, the accepted text stays the contract for the code it describes.
+- **Implementation maturity:** Not implemented. The proof format, the `nvkr validation` commands, the proof list,
+  the verify job and the Pages site do not exist. The superseded outcome writer (`qualificationoutcome`) and
+  TestGrid publisher (`pkg/nvkr/resultspublish`, `cmd/nvkr-results-publish`) exist and are contract-tested.
+- **Acceptance-test maturity:** None. See [Acceptance evidence](#acceptance-evidence).
 - **Deciders:** njhensley
 - **Index:** ADR-31 in the consolidated NVKR ADR set. It is tracked in #279.
-- **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors and exit codes), ADR-04 §5 (keyless signing),
-  ADR-16 §5 (the qualification evidence and release manifest an outcome points at), ADR-17 §4 (package
-  ownership), ADR-18 (generated jobs), ADR-20 §6 (pipeline-attested publication, which this is not), ADR-21
-  (regeneration).
-- **Scope:** Production qualification by the generated release qualifier. Development qualification,
-  Definitions without a release qualifier, back-filling earlier Runs and a cross-Definition matrix are excluded.
+- **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-04 §5 (keyless signing), ADR-16 §5
+  (qualification evidence and release manifest, which keep all release authority), ADR-17 §4 (package
+  ownership), ADR-20 (publication root), ADR-24 and ADR-32 (validator suites and plans), ADR-33 (release export
+  referrers).
+- **Scope:** Validation proofs that name an NVKR release root, a target and a suite, from any producer whose
+  signer is allowlisted. Release qualification, clearance and the AICR site at validation.aicr.run are out of
+  scope.
 
 ## Context
 
-Release qualification leaves signed per-output attestations and a signed release manifest (ADR-16 §5), but it
-leaves no record across Runs and no trace of failed runs. A failed release build leaves nothing behind, and a
-Definition's qualification history can only be read one Run log at a time.
+NVKR publishes signed release roots (ADR-20), but there is no shared place to see which releases were validated,
+on which targets, by which suites, and with what result. The accepted ADR-31 publishes unsigned qualification
+outcomes to a TestGrid bucket. Its own text calls those outcomes unsigned descriptions, so nothing on the
+dashboard is tied to an authenticated run.
 
-Publishing those results to a TestGrid dashboard solves the visibility problem, but writing unsigned workflow
-files straight into a shared bucket gives the dashboard no cryptographic tie to an authenticated qualifier Run.
-AICR, a sibling NVIDIA project, publishes TestGrid views only from signed, digest-pinned OCI evidence bundles
-through a verify-then-publish pipeline. NVKR adopts that model so every dashboard entry comes from verified
-proof while still recording failures and errored runs.
+AICR already signs validation evidence: an OCI bundle with per-phase CTRF reports, an inventory and an in-toto
+statement whose signature is attached as an OCI referrer. AICR renders validation.aicr.run from it. That site is
+being kept NVIDIA-agnostic for the CNCF donation, so NVKR must not change it or depend on it. AICR's generator is
+also built around recipe coordinates (service, accelerator, OS, intent), not releases, targets and suites.
+
+The architect's direction is to build NVKR's own dashboard, share AICR's validation output format where it helps
+portability, push proofs to OCI and link them to the release root.
 
 ## Decision
 
-### 1. Signed OCI qualification evidence bundle
+### 1. One signed NVKR proof per validation attempt
 
-Each recorded qualification attempt produces a digest-pinned OCI evidence bundle pushed to the OCI registry and
-signed keyless with the workflow's OIDC identity, matching other NVKR evidence (ADR-04 §5).
+NVKR defines its own proof format. A proof is one OCI artifact, signed as a whole, that states what one attempt
+observed about one release root, on one target, with one suite. It holds:
 
-The bundle contains:
+- **`proof.json`**, encoded with the canonical codec (ADR-01). It carries the schema version; the release root
+  as `repository@sha256:<index digest>`; the target identity; the suite identity and the digest of its input
+  set; the run provenance (repository, workflow ref, run ID, run attempt and source commit); the result (status,
+  failure stage if any, and pass, fail and skip counts); and the list of parts.
+- **Parts**, each listed in `proof.json` with name, kind, media type, size and digest. Kinds are:
+  - `aicr-bundle`: an AICR evidence bundle, embedded unchanged, including its statement and signature bytes.
+  - `ctrf`: a CTRF report from any producer, such as an NVKR validator suite.
+  - `junit`: a JUnit report from any producer.
 
-- the canonical qualification outcome (`qualificationoutcome`),
-- the typed check results (never opaque diagnostics for dashboard rows), and
-- digest-pinned references to the per-output attestations and the signed release manifest (ADR-16 §5) when the
-  attempt produced them.
+AICR evidence is optional. A proof from an NVKR suite can carry only CTRF or JUnit. A proof for an attempt that
+produced no report carries an `errored` status, its failure stage and no parts.
 
-Failures and errored runs are still recorded:
+The proof is signed keyless (ADR-04 §5) by the attempt it describes. The signature is an in-toto statement whose
+subject is the proof's own manifest digest, under an NVKR-owned predicate type. It is attached as a Sigstore
+bundle referrer of the proof, as AICR does for its own bundles.
 
-- When checks or manifest assembly fail, the qualify job still packages, pushes, and signs the bundle.
-- When a producer Run fails, times out, or fails to start, or when the qualify job fails without writing a
-  bundle, a signing step without bucket credentials builds an errored outcome from the triggering event or job
-  result, packages it into an OCI bundle, and signs it keyless. A producer-failure outcome is marked as
-  unauthenticated and carries no attestation or manifest references.
-- A canceled or skipped qualify job, and canceled, skipped, or other non-failure producer conclusions, publish
-  nothing.
-- The bundle of a passed attempt, or of an attempt that reports writing one, is a required record. If its
-  digest cannot be found, publishing fails closed; nothing is fabricated in its place.
+The proof manifest names the release root index as its OCI `subject`, so the root's referrers lead to its proofs
+without changing the root's bytes. `delivery.PushDocumentArtifactWithSubject` admits only image-manifest subjects
+today, not an index. This decision needs a small extension that admits the publication root index as a subject.
+A referrer is a discovery hint only; it proves nothing until the proof is verified. The exact predicate type
+name, media types and part paths are fixed by the implementing change and listed here before acceptance.
 
-The bundle aligns with AICR's evidence bundle format where practical so one verifier and publisher can handle
-both projects. Several format details remain open and must be settled before implementation:
+### 2. Lane: signed observation, no authority
 
-- the exact OCI artifact media type and layer media types,
-- the exact file and directory layout inside the bundle,
-- the OCI repository path convention and retention policy for qualification bundles, and
-- how an errored bundle without per-output attestations represents absent references in the shared schema.
+A proof is signed evidence of an observation. It is not unsigned, and it is not pipeline-attested publication
+under ADR-20 §6. Its signature proves who produced the bytes and which attempt they came from. It grants no
+qualification, release, manifest or clearance authority.
 
-### 2. Verify-then-publish pipeline
+Release authority stays with ADR-16 §5: signed per-output attestations and a signed release manifest on the
+root. Nothing in NVKR reads a proof, the proof list or the dashboard as input to a release decision. A proof
+with a passing result does not mean the release is qualified.
 
-Publishing splits into two separate jobs with disjoint credentials:
+### 3. The proof list is the source of truth
 
-1. **Verify job (no bucket credentials):** accepts the digest-pinned OCI bundle reference, pulls the bundle,
-   verifies its keyless signature against a checked-in signer trust policy, and validates the outcome against
-   the triggering Run, producer attempt, commit, and qualifier attempt.
-2. **Publish job (bucket-write credentials only):** runs only after the verify job passes on the canonical
-   repository (never a fork), pulls the same immutable digest-pinned bundle, and writes the derived TestGrid
-   files using short-lived OIDC credentials scoped to create-only writes on the target prefix.
+A checked-in proof list in the NVKR repository holds one entry per admitted proof:
 
-Neither job holds the registry push credential used by the producer or qualifier. Every outcome of the Run is
-published in ascending attempt order so a partly published earlier attempt completes. An invalid bundle, a
-signature or signer-policy mismatch, a foreign Run, attempt, or commit, or a stage contradicted by the
-producer's conclusion fails closed. A publish failure never changes the qualification verdict.
+- the proof's OCI reference and manifest digest,
+- the release root it claims,
+- the target and suite it claims.
 
-### 3. Reuse AICR's TestGrid publisher (recommended)
+Entries are sorted and never edited in place. Git history is the audit trail. There is no bucket, database or
+server. The OCI registry holds the proof bytes; the list holds the admitted pointers.
 
-The recommended deployment reuses AICR's TestGrid publisher, its public bucket (`gs://nv-aicr-testgrid`), and
-its checked-in signer trust policy rather than operating a separate NVKR bucket and publisher. NVKR's verify
-job checks the bundle and dispatches AICR's TestGrid publish workflow with the digest-pinned bundle reference.
-AICR's pipeline verifies the bundle against its trust policy and writes the derived TestGrid build under the
-`groups/` prefix of `gs://nv-aicr-testgrid`.
+### 4. Submit, verify, merge
 
-Adopting AICR's publisher requires AICR's owners to grant four things:
+Anyone can submit a proof by pull request. `nvkr validation submit <ref>@<digest>` resolves the proof, reads its
+signed release, target and suite, and writes a sorted entry into the proof list. It does not sign or push.
 
-1. Admit NVKR's keyless signer identity (workflow repository, OIDC issuer, and ref constraints) in AICR's
-   checked-in signer trust policy.
-2. Admit NVKR's TestGrid path prefix (`groups/nvkr/<group>/<definition>/`) and dashboard configuration.
-3. Permit NVKR's workflow to dispatch AICR's TestGrid publish workflow with a digest-pinned bundle reference,
-   and agree on the dispatch credential mechanism.
-4. Confirm bundle schema compatibility (media types, layout, and typed-check mapping to JUnit and TestGrid
-   headers) between AICR's publisher and NVKR's bundle.
+CI runs `nvkr validation verify` on every new or changed entry. The verify job holds no write credentials and
+reads the registry only. It checks, and fails closed on the first error:
 
-**Alternative — keep NVKR's own publisher:** If AICR's owners cannot admit NVKR or the bundle layouts cannot be
-aligned, NVKR operates its own bucket, checked-in signer trust policy, and verify-then-publish jobs using
-`pkg/nvkr/resultspublish` and `cmd/nvkr-results-publish`. That option gives NVKR unilateral control over the
-bucket and a `results/` mirror, at the cost of owning and operating duplicate GCP identity, bucket, and
-TestGrid infrastructure.
+1. **Signature and signer.** The Sigstore bundle verifies against the proof's manifest digest, and the
+   certificate identity and issuer match an entry in the checked-in signer allowlist.
+2. **Certificate to attempt binding.** The certificate's own claims (repository, workflow ref, run invocation
+   URI, which gives the run ID and attempt, and source commit) must equal the run provenance in `proof.json`.
+   A workflow identity alone is not enough, because every job of a workflow shares it. A proof signed by any
+   other run or attempt, including a later cleanup job writing an errored proof, is rejected.
+3. **Proof integrity.** Every part listed in `proof.json` exists with the stated size and digest, and no
+   unlisted part is present.
+4. **Embedded AICR integrity.** For each `aicr-bundle` part, the bundle's inventory digest and per-phase CTRF
+   digests match its own signed statement. When the part carries AICR's signature, that signature verifies
+   against the AICR statement. A failed AICR check fails the whole proof.
+5. **Report shape.** Each CTRF part parses as CTRF, and each JUnit part parses as JUnit, within size bounds.
+6. **Release root binding.** The release root in `proof.json` resolves to an OCI index with that digest, the
+   proof's OCI subject names the same index, and the list entry's release, target and suite equal the signed
+   values.
 
-### 4. The dashboard is only a view, never authority
+A proof that records failed checks is valid and admitted. Its failures show on the dashboard. Only invalid
+proofs are rejected.
 
-The TestGrid dashboard, its build files, and any mirrored `outcome.json` records are read-only views for human
-inspection. They grant no qualification, manifest, release, or clearance authority, and nothing in NVKR reads
-them back as input.
+Merging the pull request admits the proof. There is no other admission path.
 
-The signed OCI bundle proves what a qualification attempt observed, and a failed attempt may have attached
-per-output attestations to no member or to only some. Any consumer enforcing release policy verifies the signed
-per-output attestations and signed release manifest (ADR-16 §5), never the dashboard.
+### 5. Render and publish
 
-### 5. Results layout, naming, and create-only writes
+On merge to `main` of the canonical repository, a workflow runs `nvkr validation verify` over the whole list,
+then `nvkr validation dashboard`. The dashboard command renders a static site and status badges from verified
+proofs only. Output is sorted and byte-for-byte deterministic for the same list and proof bytes. A separate
+deploy job holds the GitHub Pages write permission; the render job does not.
 
-The existing layout, naming, and write rules remain in force:
+The generator is NVKR code under NVKR ownership. It is not a copy of, derived from, or pinned to AICR's
+corroborate. Its coordinates are release, target and suite. validation.aicr.run is not touched.
 
-- **Group and definition naming:** `<group>` is the Definition's top-level directory under
-  `inputs/definitions/`, and `<definition>` is its name. Each must be a valid Definition path segment
-  (lowercase letters, digits, `.`, `_`, and `-`, alphanumeric at both ends) of at most 128 characters.
-- **TestGrid build layout:** Each build lives under `groups/nvkr/<group>/<definition>/<build>/` and holds
-  `started.json`, `artifacts/junit.xml`, and `finished.json`. Build rows come from the outcome's typed checks,
-  never from opaque diagnostics.
-- **Canonical record layout:** Under the recommended AICR-publisher path, the signed OCI bundle in the registry
-  is the durable record and only `groups/` is written to `gs://nv-aicr-testgrid`. Under the standalone NVKR
-  alternative, the canonical outcome record is also mirrored at
-  `results/<group>/<definition>/<source run>-<attempt>/<qualifier run>-<attempt>/outcome.json`.
-- **Build naming and times:** TestGrid reads builds in lexical name order and skips names below the newest it
-  has read, so `<build>` starts with the outcome's finish time in zero-padded nanoseconds. `started.json` uses
-  the outcome's start time in seconds, and every header value in `finished.json` is a string. Publishing
-  observes no host clock; times come from the qualifier's clock or the triggering event's Run times. An errored
-  outcome built after a qualify crash uses the builder's clock so it sorts after builds already read.
-- **Create-only and resumable writes:** Every object is derived deterministically from the verified bundle and
-  encoded canonically. Writes are create-only. An existing object must read back byte-equal within the size
-  bound or publishing fails with `CodeImmutableViolation`; a second or resumed pass writes only what is
-  missing. An object larger than the read-back bound is refused before any write. Fixed write order (the
-  optional `results/` record, then `started.json`, `artifacts/junit.xml`, and `finished.json`) ensures a
-  TestGrid build is complete only when `finished.json` exists. Publishing stops at the first error.
+The site and badges are a view. They carry no authority (§2).
 
-### 6. SDK boundary and error codes
+### 6. Accepted AICR evidence versions
 
-`qualificationoutcome` and `pkg/nvkr/resultspublish` stay SDK-free and hold no credentials. Any cloud
-object-store SDK stays isolated in `cmd/nvkr-results-publish`, never linked into `cmd/nvkr`. A dependency
-boundary test keeps the SDK, its client libraries, and gRPC out of `cmd/nvkr` and both packages.
+AICR is pinned like every other NVKR dependency: through the normal catalog pin and lock, and bumped through
+regular dependency maintenance. There is no special case. The verifier accepts the AICR evidence versions that
+the pinned AICR reads. For example, AICR v1.4.0 emits recipe-evidence v3, and AICR `main` emits v4, which
+readers older than v4 reject. Evidence that the pinned AICR cannot read fails closed with `CodeVerifyFailed`.
 
-ADR-29 permits client-go `rest` in the release CLI for bounded observation reads. The cloud SDK
-remains excluded. `golang.org/x/oauth2` is allowed only through client-go and its own internal imports;
-other release dependencies must not import it directly.
+### 7. AICR-only courtesy subcommand
 
-Errors identify nothing internal. Bucket names and identity pools come from workflow or Environment
-configuration and never appear in error text. Store client error messages are never wrapped; failed token
-exchanges are classified by HTTP status rather than response text. Every error is coded, names at most a
-relative object path or digest reference, and ends by saying the qualification verdict is unaffected.
+`nvkr validation aicr verify` and `nvkr validation aicr export` work on an embedded `aicr-bundle` part alone.
+`verify` checks that bundle with AICR's own rules, using the pinned AICR. `export` writes the bundle out
+byte-for-byte unchanged, so the same evidence can be submitted to AICR's own evidence pipeline.
+
+This exists only as a courtesy to AICR. It is secondary to the NVKR flow, and NVKR never depends on it: the
+proof list, `nvkr validation verify` and the dashboard do not call it or read its output.
+
+### 8. Module ownership and errors
+
+A new deep module under `pkg/nvkr` owns the proof schema, the verifier and the renderer input. `cmd/nvkr` maps
+the `nvkr validation` commands' flags and errors. The verifier issues an opaque receipt bound to the proof digest; the
+renderer accepts only receipts.
 
 | Condition | Code (exit status) |
 |---|---|
-| Missing or refused credentials, a bucket that does not exist, a missing trust policy, or an event from outside the admitted producer | `CodeTrustPolicyMissing` (25) |
-| A disallowed signer | `CodeUntrustedSigner` (24) |
-| An existing object differs or exceeds the read-back bound | `CodeImmutableViolation` (47) |
-| A 408, 429, or 5xx response, or none, from the store, registry, or token exchange after four attempts; any other store failure | `CodeUnavailable` (30) |
+| Missing or unreadable signer allowlist | `CodeTrustPolicyMissing` (25) |
+| Signer not in the allowlist | `CodeUntrustedSigner` (24) |
+| Signature, or embedded AICR signature, does not verify | `CodeSignatureInvalid` (19) |
+| Certificate claims missing from the certificate | `CodeProvenanceMissing` (45) |
+| Certificate claims differ from the proof's run provenance; a digest, part, report, root or entry mismatch | `CodeVerifyFailed` (22) |
+| Registry unavailable after bounded retries | `CodeUnavailable` (30) |
 | Deadline or cancellation | `CodeTimeout` (31) |
-| Failed signature verification | `CodeSignatureInvalid` (19) |
-| Invalid bundle, invalid, foreign, or lost outcome, or a projected object too large to read back | `CodeVerifyFailed` (22) |
-| No job environment or event | `CodeProvenanceMissing` (45) |
-| Invalid invocation, including an unset bucket or non-digest bundle reference | `CodeUsage` (2) |
-| Writing a local file failed | `CodeInternal` (1) |
+| Invalid invocation, including a reference without a digest | `CodeUsage` (2) |
 
-### 7. Impact on existing code and the open publish-job PR
+Errors name at most a list entry and a digest reference.
 
-- **`qualificationoutcome` (reused and extended):** Kept as the canonical outcome schema, attempt selector, and
-  errored-run builder. Extended to emit the outcome into the OCI evidence bundle alongside digest-pinned
-  attestation and manifest references.
-- **`pkg/nvkr/resultspublish` (reused as reference or fallback):** Its group and definition rules, TestGrid
-  projection, canonical encoding, build naming, create-only protocol, and error classification remain valid.
-  Under the standalone alternative, its input adapter reads a verified OCI bundle instead of an unsigned local
-  artifact directory. Under the recommended AICR-publisher path, its projection rules serve as the alignment
-  contract with AICR's publisher, and the package stays only while a standalone fallback is needed.
-- **`cmd/nvkr-results-publish` (replaced under recommended path):** Replaced by AICR's TestGrid publisher once
-  NVKR is onboarded, at which point the helper and its cloud SDK dependencies can be removed. Under the
-  standalone alternative, it stays as the credentialed writer, updated to pull the verified digest-pinned OCI
-  bundle instead of reading workflow artifacts.
-- **Draft publish job in the open PR (replaced):** Its single-job write from unsigned `outcome.json` artifacts
-  is replaced by the verify-then-publish split (verify job with no bucket credentials, then credentialed
-  publish job or AICR dispatch). Its Environment declaration outside `publication` (ADR-20), trigger admission
-  rules, and guarantee that a publish failure never changes the qualification verdict are reused.
+The module and `cmd/nvkr` need no cloud SDK and hold no cloud credentials. ADR-29 permits client-go `rest` in the
+release CLI for bounded observation reads; `golang.org/x/oauth2` is allowed only through client-go and its own
+internal imports, and other release dependencies must not import it directly. The existing dependency boundary
+test keeps enforcing this.
 
-## Comparison with AICR
+## Open decisions
 
-| Dimension | NVKR (this decision) | AICR |
-|---|---|---|
-| Proof artifact | Signed, digest-pinned OCI qualification evidence bundle | Signed, digest-pinned OCI evidence bundle |
-| Signing | Keyless OIDC (ADR-04 §5) | Keyless OIDC |
-| Verification | Uncredentialed verify job checks signature and checked-in signer policy | Uncredentialed verify job checks signature and checked-in signer policy |
-| Credential boundary | Verify job has no bucket credentials; publish job gets create-only bucket access | Verify job has no bucket credentials; publish job gets create-only access on `groups/` |
-| Failures and errored runs | Recorded as signed bundles (qualify failures, qualify crashes, failed producers) | Ingests signed bundles from first-party and allowlisted runs |
-| Publisher and bucket | Recommended: AICR publisher and `gs://nv-aicr-testgrid` (fallback: NVKR helper and bucket) | AICR TestGrid publisher and `gs://nv-aicr-testgrid` |
-| Dashboard authority | View only, never authority | View only, never authority |
+1. **Who maintains the signer allowlist.** Options: (a) NVKR maintainers through CODEOWNERS on the allowlist file;
+   (b) each producing team owns its own entries, with NVKR maintainer approval; (c) a named release owner.
+2. **How proofs are produced.** `nvkr observe`, the ADR-24 imported suites, the ADR-32 plans and the validator
+   work in #828 (proposed ADR-35) do not produce proofs. Options: (a) each writes a proof directly at the end of
+   its run; (b) they keep their current descriptive outputs and a shared NVKR step packages and signs them as a
+   proof in the same job; (c) post-management-cluster suites move behind `aicr validate`, and NVKR wraps its
+   bundle as an `aicr-bundle` part. Install-time checks that run before a cluster exists need (a) or (b).
 
-## Onboarding
+## Acceptance evidence
 
-A Definition is indexed once it has a generated release qualifier and its Environment declares the results
-target. A new group also needs the TestGrid and bucket owners (AICR's owners under the recommended path) to
-admit its path prefix, dashboard configuration, and signer policy entry. To add one, or to report a problem
-with the index, open an issue in this repository.
+Not implemented. These contract tests must exist and pass before acceptance:
 
-## Known gaps
+- A proof round-trips through the canonical codec to the same bytes, and parts are sorted.
+- Verify rejects each case with its coded error: unknown signer, bad signature, certificate run, attempt, commit
+  or workflow that differs from `proof.json`, missing part, extra part, digest mismatch, entry that differs from
+  the signed release, target or suite, and a root digest that is not an OCI index.
+- Verify rejects an embedded AICR bundle whose inventory or CTRF digest does not match its statement.
+- Verify admits a valid proof that records failed checks, and an errored proof with no parts.
+- `nvkr validation aicr export` writes an embedded AICR bundle whose bytes equal the embedded part, and
+  `nvkr validation aicr verify` rejects a tampered bundle. The main verify path does not import or call either.
+- Verify rejects AICR evidence of a version the pinned AICR cannot read.
+- The publication root admits a proof as an index-subject referrer, and the existing image-manifest rule still
+  holds for every other document.
+- The dashboard renders the same bytes twice from the same list and proofs, and refuses input without a receipt.
+- The verify job holds no write credentials, and only the deploy job holds Pages write.
 
-- A build without `finished.json` shows as running for 24 hours, then freezes as failed. Re-running the failed
-  jobs within 24 hours completes a partial publish.
-- A build published after TestGrid has read a newer one can stay hidden.
-- A Definition with no qualification for longer than the dashboard's tab age drops off the dashboard until its
-  next Run; its signed OCI bundles remain in the registry.
-- Re-running only failed jobs cannot recover a lost qualify bundle, because a successful qualify job is not
-  re-run; publishing fails closed until the qualify job itself runs again.
-- An errored bundle built after a qualify crash covers only the qualify job's latest attempt. An earlier failed
-  attempt that wrote no bundle is not indexed.
-- Under the standalone fallback, the object-store SDK reopens a read whose response body breaks off without
-  backoff inside one store attempt; only that attempt's timeout bounds it.
-- Nothing alerts on a publish that never runs; the dashboard's staleness marker is the only signal.
+No hosted run, registry push or Pages deployment is claimed by this ADR.
 
 ## Consequences
 
-- A Definition's qualification history, failures and errored runs included, is visible without reading Run logs.
-- Nothing enters the TestGrid bucket without passing signature and signer-policy verification in a job that
-  holds no bucket credentials.
-- Reusing AICR's publisher and `gs://nv-aicr-testgrid` avoids duplicate GCP identity, bucket, and TestGrid
-  operations, at the cost of coordinating trust policy and bundle schema changes with AICR's owners.
-- Removing `cmd/nvkr-results-publish` after AICR adoption removes cloud SDK dependencies from the root module
-  graph; keeping the standalone fallback retains them in CI bootstrap while keeping `cmd/nvkr` clean.
-- The group and definition naming and TestGrid header keys are a public contract: renaming a group, a
-  Definition, or its input directory moves its index.
-- Re-running failed jobs recovers from transient publish failures.
+- Release, target and suite results become visible in one public view, failures included, each tied to a
+  signed attempt.
+- Anyone can contribute a proof, but only allowlisted signers are admitted, and merging is the admission.
+- No bucket, cloud identity or cloud SDK is needed for results. The record is the registry plus Git history.
+- Proof retention depends on the registry. A deleted proof fails the next full verify, and the dashboard build
+  fails until its entry is removed by pull request.
+- **Superseded:** the `qualificationoutcome` to `resultspublish` TestGrid path, `cmd/nvkr-results-publish`, the
+  `results/` and `groups/nvkr/` layouts, and the open bucket publish-job PR #815. They are retired after this
+  decision is accepted and the new path is implemented. The proposed TestGrid route in #828 (ADR-35) must be
+  reconciled with this decision instead of publishing to a bucket.
+
+### Required updates
+
+Made in the same change as acceptance, or tracked as required follow-ups before implementation lands:
+
+- ADR-16 §5 (the passage on "an unsigned outcome"): point to signed proofs and restate that proofs carry no
+  authority.
+- ADR-17 §4 (lane **none (descriptive)**): record the new module, its lane (signed observation, no authority)
+  and the retired packages.
+- ADR-20: replace "unsigned descriptions ... never artifact bytes" for this index, and add the index-subject
+  extension to document attachment.
+- ADR-24, ADR-32 and proposed ADR-35: say how their results reach a proof (open decision 2).
+- `CONTEXT.md`, `docs/sadd.md`, `AGENTS.md` and the `qualificationoutcome` package doc, where they describe
+  ADR-31 as unsigned and descriptive.
+- ADR-31 reconciliation status: current support, disabled paths and the superseded publisher.
 
 ## Alternatives considered
 
-- **Keep NVKR's own publisher and bucket.** Gives NVKR unilateral control over a `results/` mirror and release
-  cadence, but duplicates AICR's publisher, cloud identity setup, bucket, and TestGrid configuration. Kept as
-  the fallback if AICR onboarding is blocked.
-- **Publish unsigned `outcome.json` files straight from workflow artifacts.** Leaves no cryptographic proof
-  tying dashboard entries to an authenticated qualifier Run and places artifact validation inside the
-  credentialed publish job. Rejected.
-- **A hidden `nvkr` subcommand for bucket writes.** Cloud SDKs require gRPC, which the release CLI excludes.
-  Rejected.
-- **Calling the object-store JSON API directly.** Avoids the SDK but reimplements retries and credential
-  handling. Not chosen.
-- **Publishing from the qualify job.** That job holds the registry push credential. Rejected.
-- **Passing outcomes through job outputs.** Job outputs are capped at 1 MB, and a real outcome is about
-  435 KiB. Rejected.
-- **Fabricating an outcome when a bundle is invalid or lost.** Publishes a permanent wrong result. Rejected.
-- **Declaring the target in the qualification policy or in `publication`.** The first changes the policy digest;
-  the second is artifact delivery configuration (ADR-20). Rejected.
-
-## Follow-ups
-
-- Finalize the OCI evidence bundle media types, layout, and repository convention with AICR's owners.
-- Request AICR onboarding: signer trust policy admission, `groups/nvkr/` prefix and dashboard configuration,
-  and workflow dispatch permissions.
-- Implement OCI bundle packaging and keyless signing in the qualify job and in the errored-run builder.
-- Implement the verify-then-publish generated workflow jobs and Environment declaration (#279).
-- Retire `cmd/nvkr-results-publish` once AICR publishing is live, or update it to consume verified OCI bundles
-  if the standalone fallback is chosen.
-- Add a monitor for publishes that never run and evaluate a cross-Definition qualification matrix.
+- **Reuse AICR's TestGrid publisher and bucket (previous revision).** Needs code changes in AICR for non-recipe
+  paths, signer admission and the trusted registry, and ties NVKR to AICR's infrastructure. Rejected.
+- **Compile or fork AICR's corroborate.** Its coordinates are recipe-specific, and the CNCF donation argues for a
+  separate tool. Rejected.
+- **An AICR bundle plus a separate signed NVKR side document.** Two signed objects must be found and joined, and
+  non-AICR producers would still need another format. Rejected in favor of one NVKR proof that embeds AICR.
+- **An NVKR-owned results bucket, or unsigned outcomes as in the accepted text.** A bucket adds cloud identity
+  and a second store without adding trust; unsigned outcomes tie no entry to an authenticated run. Rejected.
+- **Discover proofs by scanning the registry.** No authoritative listing exists, and admission would have no
+  review. Rejected in favor of the reviewed proof list.
