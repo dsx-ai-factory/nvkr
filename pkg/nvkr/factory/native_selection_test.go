@@ -304,6 +304,24 @@ func TestNativePlanKindsRejectsVMProducerWithoutDiskOutput(t *testing.T) {
 	}
 }
 
+func TestNativeOnlyDiskDryRunRefusesBeforeWork(t *testing.T) {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native-only dry-run requires linux/amd64 or linux/arm64")
+	}
+	plan, _ := compiledVMNode(t, execution.CapabilityPreferred)
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	result, err := RunLocal(t.Context(), plan, LocalRunOptions{NativeOnly: true, DryRun: true, Stdout: &out})
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if result != nil || out.Len() != 0 || !strings.Contains(err.Error(), "does not support disk outputs") {
+		t.Fatalf("dry-run bypassed disk admission: %v, %v, %q", result, err, out.String())
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("refused disk preview wrote files: %v, %v", entries, err)
+	}
+}
+
 func TestNativeOnlyDryRunNoIO(t *testing.T) {
 	plan := githubTestPlan(t)
 	t.Chdir(t.TempDir())
