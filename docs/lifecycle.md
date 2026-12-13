@@ -193,7 +193,7 @@ bin/nvkr run local \
   --attempt review-001 --dry-run
 ```
 
-Input preparation still authenticates catalog pin sets and may fetch sources and create temporary Git stores.
+Input preparation authenticates catalog pin sets and may fetch sources and create temporary Git stores.
 [Offline preparation](https://github.com/dsx-ai-factory/nvkr/issues/841) is deferred; saved pin metadata alone
 does not replace source authentication. The preview remains pending with no observed outputs.
 Actual execution uses an explicit attempt name under the
