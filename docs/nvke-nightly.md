@@ -155,12 +155,12 @@ releases already published remain unchanged.
 
 The retained [site Go overlay](../inputs/catalogs/nvke/variants/nightly-go.json)
 and [tools Go overlay](../inputs/catalogs/tools/variants/nightly-go.json) select
-the earlier Go 1.27.4 image at `sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c`
-for their named components. The base catalogs now select a different Go 1.27.4
-index at `sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5`.
-The security refresh retains those explicit nightly selections; equal compiler
-versions do not make their image bytes or build identities equal. A passing
-nightly for an overlaid component does not validate the refreshed base image.
+the Go 1.27.5 multi-architecture index at
+`sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4`
+for their named components, matching the base catalogs (except
+`nvkr-site-identity`, which retains Go 1.27.4 until its source pin advances).
+The overlays remain in place to carry the source-version stamp templates used
+when the nightly freezes NVKE `main`.
 
 After maintainer configuration and merge to main, dispatch the generated producer:
 

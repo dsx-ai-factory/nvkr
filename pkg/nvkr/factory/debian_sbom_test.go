@@ -16,11 +16,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
 )
 
 func persistDebianSBOMFixture(t *testing.T, plan *Plan, artifacts map[string]Artifact, subject string, bom *sbom.BOM) {
@@ -43,6 +48,222 @@ func persistDebianSBOMFixture(t *testing.T, plan *Plan, artifacts map[string]Art
 		if err := writeFactoryFile(t.Context(), filepath.Join(artifacts["sbom/agent"].Path, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
+}
+
+// These descriptions exercise publication joins; they do not simulate live
+// image production or grant an execution capability.
+func persistPackageRuntimeDescriptionFixture(t *testing.T, plan *Plan, artifacts map[string]Artifact) packageRuntimeUse {
+	t.Helper()
+	node := planNode(plan, "agent/sbom")
+	tool, ok := plan.runtimeToolForNode(node)
+	if !ok {
+		t.Fatal("fixture lacks package runtime")
+	}
+	write := func(path string, value any) {
+		t.Helper()
+		raw, err := canonical.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeFactoryFile(t.Context(), path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	image, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: strings.TrimPrefix(tool.Platform, "linux/")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := image.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := image.ConfigName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	lp, err := layout.Write(root, empty.Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lp.AppendImage(image); err != nil {
+		t.Fatal(err)
+	}
+	archive := artifacts[tool.ArtifactID].Path
+	if err := os.MkdirAll(filepath.Dir(archive), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	packed := filepath.Join(root, "runtime.tar")
+	if err := transportarchive.Pack(t.Context(), packed, root, []string{"oci-layout", "index.json", "blobs"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFactoryFile(t.Context(), archive, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binding := pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest, Component: tool.Component, Platform: tool.Platform,
+		ArchiveDigest: pipeline.FileDigest(raw), ManifestDigest: manifest.String(), ConfigDigest: config.String(), LocalImageDigest: config.String()}
+	write(artifacts[tool.ResultArtifactID].Path, pipeline.ArtifactResult{Component: tool.Component, SHA256: binding.ArchiveDigest, Size: int64(len(raw))})
+	verifyNode := planNode(plan, artifacts[tool.ObservationArtifactID].Producer)
+	observation := factoryObservation{SchemaVersion: "nvkr.dev/factory-observation/v2", Qualification: TierStaticUnqualified, BuildDigest: tool.BuildDigest, BuildTarget: tool.BuildTarget}
+	for _, id := range verifyNode.Inputs {
+		input := artifacts[id]
+		digest, err := digestFactoryPath(t.Context(), input.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observation.Inputs = append(observation.Inputs, factoryObservedInput{ArtifactID: id, Kind: input.Kind, Digest: digest})
+	}
+	write(artifacts[tool.ObservationArtifactID].Path, observation)
+	runtimeBOM, err := sbom.NewSubject(tool.BuildDigest, tool.Component, binding.ArchiveDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sbomNode := planNode(plan, artifacts[tool.SBOMArtifactID].Producer)
+	runtimeBOM, err = sbom.WithDependencies(runtimeBOM, []sbom.Component{{Type: "library", Name: "runtime-package", Version: "1"}}, "syft-cyclonedx/v1", toolExecutableDigest(plan, sbomToolName(plan, sbomNode)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bomDigest, err := runtimeBOM.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, tool.Component+".cdx.json"), runtimeBOM)
+	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, "index.json"), sbom.Index{SchemaVersion: sbom.IndexSchemaVersion, BuildDigest: tool.BuildDigest,
+		Entries: []sbom.IndexEntry{{Artifact: tool.Component, ArtifactSHA: binding.ArchiveDigest, SBOMDigest: bomDigest}}})
+	record, directory, err := expectedPackageRuntimeUse(t.Context(), plan, node, func(path string) (string, error) { return path, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Binding = binding
+	write(filepath.Join(directory, internalToolUseFile), record)
+	return record
+}
+
+func TestPackageRuntimeUseRejectsMutation(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutation := range []string{"exact", "missing", "schema", "Plan", "consumer", "tool", "subject", "size", "observation", "SBOM", "consumer index", "runtime Build", "runtime component", "runtime platform", "archive", "manifest", "config", "local ID", "missing local ID", "runtime result size only", "missing runtime SBOM document", "invalid typed observation", "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index"} {
+		t.Run(mutation, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			_, artifacts := planIndex(plan)
+			root := artifacts[plan.LifecycleOutputs[0].ArtifactID]
+			if err := writeFactoryFile(t.Context(), root.Path, []byte("original package subject"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			writeProducerRecordFixture(t, plan, root, artifacts["result/agent/agent"].Path)
+			directory := artifacts["sbom/agent"].Path
+			if err := writeFactoryFile(t.Context(), filepath.Join(directory, "index.json"), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			record := persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
+			node := planNode(plan, "agent/sbom")
+			tool, _ := plan.runtimeToolForNode(node)
+			foreign := "sha256:" + strings.Repeat("f", 64)
+			switch mutation {
+			case "schema":
+				record.SchemaVersion = "unknown"
+			case "Plan":
+				record.PlanDigest = foreign
+			case "consumer":
+				record.Consumer += "-sibling"
+			case "tool":
+				record.Tool += "-sibling"
+			case "subject":
+				record.SubjectDigest = foreign
+			case "size":
+				record.SubjectSize++
+			case "observation":
+				record.Observation = foreign
+			case "SBOM":
+				record.SBOM = foreign
+			case "consumer index":
+				record.ConsumerIndex = foreign
+			case "runtime Build":
+				record.Binding.BuildDigest = foreign
+			case "runtime component":
+				record.Binding.Component += "-sibling"
+			case "runtime platform":
+				record.Binding.Platform = "linux/s390x"
+			case "archive":
+				record.Binding.ArchiveDigest = foreign
+			case "manifest":
+				record.Binding.ManifestDigest = foreign
+			case "config":
+				record.Binding.ConfigDigest = foreign
+			case "local ID":
+				record.Binding.LocalImageDigest = foreign
+			case "missing local ID":
+				record.Binding.LocalImageDigest = ""
+			case "runtime result size only":
+				path := artifacts[tool.ResultArtifactID].Path
+				result, err := readProducerResult(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result.Size++
+				writeRawResult(t, path, result)
+			case "missing runtime SBOM document":
+				if err := os.Remove(filepath.Join(artifacts[tool.SBOMArtifactID].Path, tool.Component+".cdx.json")); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid typed observation":
+				path := artifacts[tool.ObservationArtifactID].Path
+				if err := writeFactoryFile(t.Context(), path, []byte(`{}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				record.Observation, err = digestFactoryPath(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index":
+				path := map[string]string{"changed runtime bytes": artifacts[tool.ArtifactID].Path, "changed runtime result": artifacts[tool.ResultArtifactID].Path, "changed observation bytes": artifacts[tool.ObservationArtifactID].Path, "changed consumer index": filepath.Join(directory, "index.json")}[mutation]
+				raw := []byte(`{"changed":true}`)
+				if mutation == "changed runtime result" {
+					raw, err = canonical.Marshal(pipeline.ArtifactResult{Component: tool.Component, SHA256: foreign, Size: 1})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := writeFactoryFile(t.Context(), path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(directory, internalToolUseFile)
+			if mutation == "missing" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				raw, err := canonical.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeFactoryFile(t.Context(), path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := validatePackageRuntimeUse(t.Context(), plan, node, directory, func(path string) (string, error) { return path, nil })
+			if mutation == "exact" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := e.CodeVerifyFailed
+			if mutation == "missing" || mutation == "missing runtime SBOM document" {
+				want = e.CodeProvenanceMissing
+			}
+			assertFactoryErrorCode(t, err, want)
+		})
 	}
 }
 
@@ -67,7 +288,7 @@ func TestDebianPublicationSBOMRequiresOriginalAuthorityBindings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+			profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
 			bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "payload", Version: "1", PURL: "pkg:generic/payload@1"}}, "syft-cyclonedx/v1", profile.ScannerDigest)
 			if err != nil {
 				t.Fatal(err)
@@ -134,9 +355,9 @@ func TestDebianProducerSBOMExecutesPinnedPackageAndPayloadOwners(t *testing.T) {
 	pin := source.Tools[d.SBOMTool]
 	pin.ArchiveDigest, pin.ExecutableDigest = pipeline.FileDigest(script), pipeline.FileDigest(script)
 	source.Tools[d.SBOMTool] = pin
-	profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+	profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
 	profile.ScannerDigest, profile.PackageReaderDigest, profile.MaxFilesystemBytes = pin.ExecutableDigest, pipeline.FileDigest(readerBytes), 1<<20
-	environment.DiskInspectionProfiles[environment.UtilityPlatform] = profile
+	environment.PackageInspectionProfiles[environment.UtilityPlatform] = profile
 	stack, err := catalog.ApplyStack(&source)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +405,7 @@ func TestDebianProducerSBOMExecutesPinnedPackageAndPayloadOwners(t *testing.T) {
 	if err := executeSBOM(ctx, plan, nodes["agent/sbom"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
 	objects, err := sbomPublicationObjects(ctx, plan, artifacts["sbom/agent"], artifacts, func(path string) (string, error) { return path, nil })
 	if err != nil || len(objects) != 2 {
 		t.Fatalf("executed Debian evidence failed publication admission: %v", err)

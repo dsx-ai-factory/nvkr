@@ -142,6 +142,10 @@ The existing layout, naming, and write rules remain in force:
 object-store SDK stays isolated in `cmd/nvkr-results-publish`, never linked into `cmd/nvkr`. A dependency
 boundary test keeps the SDK, its client libraries, and gRPC out of `cmd/nvkr` and both packages.
 
+ADR-29 permits client-go `rest` in the release CLI for bounded observation reads. The cloud SDK
+remains excluded. `golang.org/x/oauth2` is allowed only through client-go and its own internal imports;
+other release dependencies must not import it directly.
+
 Errors identify nothing internal. Bucket names and identity pools come from workflow or Environment
 configuration and never appear in error text. Store client error messages are never wrapped; failed token
 exchanges are classified by HTTP status rather than response text. Every error is coded, names at most a

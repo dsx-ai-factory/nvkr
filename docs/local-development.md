@@ -74,7 +74,7 @@ parallel producer jobs, and selection:
 | `components` | 22 outputs: CLI/controller/chart, providers and acquired dependencies/tools; no disk |
 | `os` | Plain ARM64 QCOW2 and its material closure |
 | `all` | Combined demo artifact set: OS, components, site, tools, profiles and simulator |
-| `site` | Installer-aligned CLI, controller image/chart and NKTP chart |
+| `site` | Installer-aligned CLI, controller image, controller chart and diagnostic profiles image, plus the acquired NGC NKTP chart |
 | `tools` | Source-built native installer-tools bundle |
 | `profiles` | Native OCI controller profiles image with configuration and runbooks |
 | `simulator` | NICoSim server, CLI and runtime-assets bundle |

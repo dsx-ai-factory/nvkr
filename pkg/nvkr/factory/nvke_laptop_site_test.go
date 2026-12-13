@@ -4,123 +4,15 @@
 package factory
 
 import (
-	"context"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
-
-// The negative cases run the actual compiled preparation command with Helm
-// mocked, but real archive checks. An explicit local archive fixture adds a
-// positive byte-check probe; neither mode proves upstream signature trust.
-func TestLaptopNKTPDependencyArchiveChecks(t *testing.T) {
-	if _, err := exec.LookPath("sha256sum"); err != nil {
-		t.Skip("archive-byte contracts require sha256sum")
-	}
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
-	definitionPath := filepath.Join("inputs", "definitions", "diagnostics", "demo-arm64", "site.json")
-	environmentPath := "inputs/environments/local-arm64-tcg.json"
-	doc, err := definition.LoadDefinition(t.Context(), definitionPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := definition.LoadEnvironment(t.Context(), environmentPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := CompileDocuments(t.Context(), definitionPath, doc, environmentPath, env, "contract-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var command []string
-	for _, build := range plan.Builds {
-		if build.Name == "nktp" {
-			for _, node := range build.Graph.Nodes {
-				if node.Kind == ir.KindFetch {
-					command = node.VendorCmd
-				}
-			}
-		}
-	}
-	if len(command) == 0 {
-		t.Fatal("missing compiled NKTP preparation command")
-	}
-	archives := []string{"metrics-server-3.13.1.tgz", "opentelemetry-kube-stack-0.25.1.tgz", "prometheus-node-exporter-4.56.1.tgz"}
-	for _, tc := range []struct {
-		name, message string
-		count         int
-		fixture       bool
-	}{
-		{"republished archives fail hashes", "FAILED", 3, false},
-		{"missing archive fails count", "Expected exactly three", 2, false},
-		{"additional archive fails count", "Expected exactly three", 4, false},
-		{"held acquired archive bytes pass", "", 3, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fixture := os.Getenv("NVKR_TEST_NKTP_CHART_ARCHIVES")
-			if tc.fixture && fixture == "" {
-				t.Skip("positive byte probe requires explicit NVKR_TEST_NKTP_CHART_ARCHIVES")
-			}
-			dir := t.TempDir()
-			chart := filepath.Join(dir, "nktp")
-			tools := filepath.Join(dir, "tools")
-			for _, path := range []string{filepath.Join(chart, "charts"), tools} {
-				if err := os.MkdirAll(path, 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, name := range []string{"Chart.yaml", "Chart.lock"} {
-				if err := os.WriteFile(filepath.Join(chart, name), []byte("unchanged source fixture\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for i := range tc.count {
-				name := "additional.tgz"
-				if i < len(archives) {
-					name = archives[i]
-				}
-				data := []byte("republished archive\n")
-				if tc.fixture {
-					data, err = os.ReadFile(filepath.Join(fixture, name))
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
-				if err := os.WriteFile(filepath.Join(chart, "charts", name), data, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.WriteFile(filepath.Join(tools, "helm"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-			out, err := cmd.CombinedOutput()
-			if tc.fixture {
-				if err != nil || strings.Count(string(out), ".tgz: OK") != 3 {
-					t.Fatalf("held archive checks failed: %v: %s", err, out)
-				}
-			} else if err == nil || !strings.Contains(string(out), tc.message) {
-				t.Fatalf("preparation error=%v output=%s; want failure %q", err, out, tc.message)
-			}
-		})
-	}
-}
 
 // These are compiler contracts, not a five-output build or installation test.
 func TestLaptopSiteArtifactContract(t *testing.T) {
@@ -176,12 +68,6 @@ func TestLaptopSiteArtifactContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			installerSource := plan.CatalogSnapshot.Sources["nvke-cli-local-site"]
-			// NKTP is released from its own repository, so its chart has its own source.
-			nktpPin, err := plan.CatalogSnapshot.SourcePin("nvke-nktp-helm")
-			if err != nil {
-				t.Fatal(err)
-			}
-			nktpSource := plan.CatalogSnapshot.Sources["nvke-nktp-helm"]
 			compiler := installerSource.ToolchainImage
 			var names []string
 			for _, output := range plan.LifecycleOutputs {
@@ -194,6 +80,26 @@ func TestLaptopSiteArtifactContract(t *testing.T) {
 				if build.Platform != "linux/arm64" || len(build.Components) != 1 {
 					t.Fatalf("unexpected source target: %+v", build)
 				}
+				if build.Name == "nktp" {
+					// The selected NVKE release installs NKTP from NGC, so the site
+					// acquires that pinned chart instead of building one from source.
+					if !slices.Equal(build.Components, []string{"nktp-chart-ngc"}) {
+						t.Fatalf("NKTP must select the NGC chart its NVKE release installs: %v", build.Components)
+					}
+					pulls := 0
+					for _, node := range build.Graph.Nodes {
+						switch node.Kind {
+						case ir.KindFetch, ir.KindBuild:
+							t.Fatal("NKTP must not be built from source")
+						case ir.KindPull:
+							pulls++
+						}
+					}
+					if pulls != 1 {
+						t.Fatalf("NKTP pulls=%d want 1", pulls)
+					}
+					continue
+				}
 				fetches, producers := 0, 0
 				for _, node := range build.Graph.Nodes {
 					switch node.Kind {
@@ -201,24 +107,8 @@ func TestLaptopSiteArtifactContract(t *testing.T) {
 						t.Fatal("site applications/charts must not fall back to acquired releases")
 					case ir.KindFetch:
 						fetches++
-						wantSource, wantPin := installerSource, installerPin
-						if build.Name == "nktp" {
-							wantSource, wantPin = nktpSource, nktpPin
-						}
-						if node.Repo != wantSource.Repo || node.Commit != wantPin.Commit || node.TreeHash != wantPin.TreeHash {
-							t.Fatal("CLI, controller and controller chart must share the selected installer source, and NKTP its own")
-						}
-						if build.Name == "nktp" {
-							command := strings.Join(node.VendorCmd, " ")
-							for _, required := range []string{"sh -euc", "HELM_REPOSITORY_CONFIG=/tmp/", "HELM_REPOSITORY_CACHE=/tmp/", "helm repo add nktp-otel https://open-telemetry.github.io/opentelemetry-helm-charts", "helm repo add nktp-prometheus https://prometheus-community.github.io/helm-charts", "helm repo add nktp-metrics https://kubernetes-sigs.github.io/metrics-server/", "helm dependency build nktp --skip-refresh", "sha256sum -c -",
-								"084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  nktp/charts/metrics-server-3.13.1.tgz",
-								"e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda  nktp/charts/opentelemetry-kube-stack-0.25.1.tgz",
-								"70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz",
-								`[ "$#" -ne 3 ]`} {
-								if !strings.Contains(command, required) {
-									t.Fatalf("NKTP dependency preparation lacks %q", required)
-								}
-							}
+						if node.Repo != installerSource.Repo || node.Commit != installerPin.Commit || node.TreeHash != installerPin.TreeHash {
+							t.Fatal("CLI, controller and controller chart must share the selected installer source")
 						}
 						if build.Name == "nvkectl" {
 							command := strings.Join(node.VendorCmd, " ")

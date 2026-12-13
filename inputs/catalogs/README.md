@@ -47,8 +47,8 @@ explicit names and pins. Renaming a producer changes its Build Digest; it does n
 source revision, build command, native toolchain or acquired bytes.
 
 [`node-images/variants/`](node-images/variants/) contains predecessor-bound producer replacements and
-toolchain substitutions, not catalog entrypoints. The Ubuntu 24 overlay applies after the native-toolchain
-overlay. NVIDIA OVN producer copies are generated through `inputs/policies/ovn-producer-overlays.json`;
+runtime selections, not catalog entrypoints. The Ubuntu 24 overlay applies directly to the node-images
+catalog. NVIDIA OVN producer copies are generated through `inputs/policies/ovn-producer-overlays.json`;
 regenerate those copies and their predecessor bindings after editing their owner.
 
 ## Management-cluster ownership

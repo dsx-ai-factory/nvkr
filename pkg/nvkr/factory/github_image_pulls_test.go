@@ -109,11 +109,11 @@ func TestPrivateToolchainPublicationBoundary(t *testing.T) {
 			name, repository string
 			want             bool
 		}{
-			{"declared root", "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer", true},
+			{"declared root", "ghcr.io/example/runtime-tools/packer", true},
 			{"foreign owner", "ghcr.io/other/nvkr/m2-candidate/toolchains/packer", false},
 			{"owner lookalike", "ghcr.io/dsx-ai-factory-mirror/nvkr/m2-candidate/toolchains/packer", false},
 			{"repository lookalike", "ghcr.io/dsx-ai-factory/nvkr-mirror/m2-candidate/toolchains/packer", false},
-			{"root lookalike", "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains-mirror/packer", false},
+			{"root lookalike", "ghcr.io/example/runtime-tools-mirror/packer", false},
 			{"undeclared sibling", "ghcr.io/dsx-ai-factory/nvkr/candidate/other/packer", false},
 		} {
 			t.Run(publication+"/"+test.name, func(t *testing.T) {
@@ -128,7 +128,7 @@ func TestPrivateToolchainPublicationBoundary(t *testing.T) {
 		}
 	}
 	plan.Environment.ToolchainAccess.Reader = nil
-	if !githubPrivateToolchain(plan, "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer@sha256:"+strings.Repeat("a", 64)) || githubImageEnvironment(plan)[githubImageToken] != "" {
+	if !githubPrivateToolchain(plan, "ghcr.io/example/runtime-tools/packer@sha256:"+strings.Repeat("a", 64)) || githubImageEnvironment(plan)[githubImageToken] != "" {
 		t.Fatal("missing reader changed image classification or synthesized a credential")
 	}
 }
@@ -251,7 +251,30 @@ func TestMaintainedPrivateToolchainPreparation(t *testing.T) {
 // workflow contract. Negative mutations use the focused fixture below.
 func assertGitHubPrivateImageCredentialBoundary(t *testing.T, plan *Plan, bundle *GeneratedBundle, wantDisks int) {
 	t.Helper()
+	if plan.Environment.ToolchainAccess == nil || len(plan.Environment.ToolchainAccess.PrivateRoots) == 0 {
+		assertNoPrivateToolchainPreparation(t, bundle)
+		assertGitHubProducedDiskJobs(t, decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs, wantDisks)
+		return
+	}
 	assertGitHubPrivateImageJobs(t, decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs, wantDisks)
+}
+
+func assertGitHubProducedDiskJobs(t *testing.T, jobs map[string]githubJob, wantDisks int) {
+	t.Helper()
+	disks := 0
+	for _, job := range jobs {
+		for _, step := range job.Steps {
+			if step.Env[githubImageToken] != "" || step.Env[githubImageUser] != "" || strings.Contains(step.Run, "factory github prepare-images ") {
+				t.Fatal("in-Run disk runtime retained private toolchain preparation")
+			}
+			if strings.Contains(step.Run, "factory github run-disk ") {
+				disks++
+			}
+		}
+	}
+	if disks != wantDisks {
+		t.Fatalf("native disk executions = %d, want %d", disks, wantDisks)
+	}
 }
 
 // assertGitHubPrivateImageJobs checks each expanded job keeps the read-only
@@ -402,7 +425,7 @@ func TestPrivateImageActiveInterruption(t *testing.T) {
 
 func TestGitHubStageExecutionRejectsPrivateImageOrdering(t *testing.T) {
 	plan := arcTestPlan(t, "linux/amd64")
-	plan.Environment.DiskInspectionProfiles = nil
+
 	plan.Environment.DiskEvidence = "build-provenance-v1"
 	stage := githubStage{ID: "disk-stage", DiskOutput: "image", Nodes: []Node{{Container: plan.Environment.ToolchainAccess.PrivateRoots[0] + "/packer@sha256:" + strings.Repeat("a", 64)}}}
 	stage.diskExecutionBudget = time.Minute

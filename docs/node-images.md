@@ -20,6 +20,16 @@ catalog:
   base: ../../catalogs/node-images
   overlays:
     - ../../catalogs/node-images/variants/diagnostic-arm64-kvm.yaml
+internalTools:
+  - name: nvke-node-image-arm64-runtime
+    catalog:
+      base: ../../catalogs/tools/packer-runtime
+    components:
+      - nvkr-packer-runtime
+    format: oci
+    platform: linux/arm64
+    result: nvkr-packer-runtime
+    sbomTool: syft-arm64
 outputs:
   - name: nvke-node-image-arm64
     platform: linux/arm64
@@ -38,6 +48,17 @@ outputs:
       - ovn-kube-ubuntu-diagnostic
       - ovn-kubernetes-chart-diagnostic
       - ubuntu-installer-iso
+    runtimeTools:
+      nvke-agent-diagnostic: nvke-node-image-arm64-runtime
+      nvke-cni-calico-diagnostic: nvke-node-image-arm64-runtime
+      nvke-cni-ovn-diagnostic: nvke-node-image-arm64-runtime
+      nvke-doca-ovs: nvke-node-image-arm64-runtime
+      nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
+      nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
+      nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
+      nvke-patched-installer-iso: nvke-node-image-arm64-runtime
+      nvke-spire-agent: nvke-node-image-arm64-runtime
+      ovn-kubernetes-chart-diagnostic: nvke-node-image-arm64-runtime
 ```
 
 `nvke-node-image-diagnostic` is the disk-producing root. NVKR requires exactly that root and all its direct and
@@ -94,10 +115,9 @@ bin/nvkr run local \
 Expect `pending`, `static-unqualified` and zero observed outputs. No attempt workspace or QCOW2 is created.
 The Mermaid file describes dependencies; see [user concepts](user-concepts.md) for the identity distinctions.
 
-The unfrozen ARM64 inputs are refused by `run local`, even with `--dry-run`, with
-`NVKR-E-ENGINE-CAPABILITY`: their private Packer image has no declared `toolchainAccess` root.
-Adding a root does not admit private images on the local route. For ARM64 execution, use the
-maintained wrapper linked below, which substitutes an observed local Packer image before compiling the Plan.
+In-Run runtime production requires native Linux and Docker on the selected architecture.
+A static preview does not establish that those execution capabilities are available.
+The maintained wrapper linked below also supports the explicit local diagnostic bootstrap route.
 
 ## Execute with the matching runtime
 
@@ -114,4 +134,63 @@ complete customer setup/runtime acceptance.
 
 A successful local Run retains its disk and record under `.nvkr/runs/<attempt>/`; it remains unqualified.
 Material tracing and published `build-provenance-v1` evidence do not establish a complete installed-software
-inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply their own scopes.
+inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply
+their own scopes; native evidence limits are recorded in the [live evidence reference](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/nvke-os-live-inspection.md#validation-boundary).
+
+## Migrate from published native toolchains and out-of-band disk inspection
+
+This is a breaking input and evidence change. Migrate the producing Definition,
+Environment and consuming Verification Policy together, then regenerate their
+bundles with the new CLI. Existing frozen Plans and signed releases retain their
+original identities; editing a description does not upgrade their evidence.
+
+1. Replace `packer-native` toolchain pins and the `native-toolchains` overlay with
+   the maintained catalog's in-Run Packer runtime producer. Each native disk job
+   builds that producer with rootless BuildKit, then admits its image in the job's
+   Docker daemon. Stop scheduling the retired native-toolchain maintenance workflow
+   and remove its policy and command invocations. No separately published runtime
+   image is required.
+2. Remove `diskInspectionProfiles`, inspector-native pins and references to
+   `nvkr-disk-inspect`. Remove the private `m2-candidate/toolchains` reader root and
+   its credential reference only where that credential served the retired runtime
+   repository. Retain credentials used by other source or publication routes.
+3. Select the pinned native `guest-syft` material with each disk root and use the
+   maintained Packer template patch. It scans the plain or FDE guest offline after
+   provisioning, downloads the report, and removes the scanner and report before
+   shutdown. The report is bound to that attempt's final QCOW2 digest.
+4. Replace retired disk evidence modes with `diskEvidence: guest-inventory-v1` to
+   require guest inventory, or explicitly choose `build-provenance-v1` for the
+   producer-only evidence contract. The previous omitted default selected strict
+   out-of-band evidence; omission now selects producer-only evidence. Audit every
+   Environment and per-output override before regenerating. An explicitly empty
+   per-output override also selects producer-only evidence, even when the
+   Environment-wide mode requires guest inventory.
+   The maintained template still collects a guest report in either mode: this
+   fallback is an evidence selection, not a workaround for a failed provisioner.
+   A failed scan, oversized report or cleanup failure does not downgrade evidence.
+5. Replace consumer `minimumDiskEvidence: packages` or pipeline-attested `strict`
+   with `guest-inventory-v1` when every selected disk must carry guest inventory.
+   `build-provenance-v1` accepts either current mode and does not require an
+   installed package inventory. Guest inventory is producer evidence before
+   shutdown; it does not provide the retired independent reconciliation claim.
+   If independent reconciliation is required, neither current mode satisfies it.
+6. Follow the [maintained generation procedure](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#generate-and-check-the-maintained-workflow)
+   to refresh member pins and generate/check the complete bundle set. Review the
+   changed Plan and Build identities and start a fresh Run. Do not edit generated
+   workflows, Plan stores or lock files to preserve their old identities.
+
+SDK callers must remove `LocalRunOptions.DiskInspection` and calls to
+`Run.InstalledDiskInventories()`; the separate `sbom.DiskInspectionRuntime` is removed.
+The original Run collects guest inventory during Packer execution without a separately owned inspector.
+`DiskEvidenceStrict` and `DiskEvidencePackages` remain exported for compatibility with descriptions,
+but pipeline-attested verification rejects them. Select `DiskEvidenceGuestInventory` or
+`DiskEvidenceBuildProvenance` according to the consumer requirement.
+
+Keep historical signed documents unchanged. Current published-Release verification rejects missing
+or retired `installed-packages-v1`/strict evidence modes. They are not silently
+reinterpreted by the new verifier; use the verifier and policy appropriate to the
+historical release, or rebuild and publish under the new contract. Before accepting
+new disk releases, inspect evidence from native Runs on both architectures. Unit
+tests and successful runtime-container SBOM scans do not establish that the guest
+scan ran. The [live evidence reference](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/nvke-os-live-inspection.md#validation-boundary) records the current
+external acceptance limits.

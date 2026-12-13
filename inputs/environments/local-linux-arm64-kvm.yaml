@@ -6,7 +6,7 @@ kind: Environment
 metadata:
   name: nvke-os-arm64-kvm-local-linux-arm64-docker
   description: Docker and KVM on a local Linux ARM64 development host; not a production runner profile.
-utilityContainer: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+utilityContainer: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 utilityPlatform: linux/arm64
 executionClasses:
   - name: linux-arm64-kvm-local-docker

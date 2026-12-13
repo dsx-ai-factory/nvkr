@@ -73,14 +73,14 @@ func runToolSmokeContainer(ctx context.Context, runtime packerContainerRuntime, 
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
-	var created, diagnostic diskInspectionBuffer
+	var created, diagnostic boundedCommandOutput
 	created.limit, diagnostic.limit = toolSmokeControlBytes, toolSmokeControlBytes
 	if err := runtime.Run(ctx, nil, &created, &diagnostic, toolSmokeCreateArgs(selection, selection.Image, attempt, subject, profile)...); err != nil {
-		return nil, nil, runtimeCommandError(ctx, err, diskInspectionDiagnostic(diagnostic.Bytes()), e.CodeEngineCapability, "creating tool smoke container")
+		return nil, nil, runtimeCommandError(ctx, err, commandDiagnostic(diagnostic.Bytes()), e.CodeEngineCapability, "creating tool smoke container")
 	}
 	creationUncertain = false
 	if diagnostic.Len() != 0 {
-		return nil, nil, e.New(e.CodeEngineCapability, "tool smoke creation returned diagnostics: %s", diskInspectionDiagnostic(diagnostic.Bytes()))
+		return nil, nil, e.New(e.CodeEngineCapability, "tool smoke creation returned diagnostics: %s", commandDiagnostic(diagnostic.Bytes()))
 	}
 	ids := strings.Fields(created.String())
 	if len(ids) != 1 || !canonical.IsDigest("sha256:"+ids[0]) {
@@ -89,7 +89,7 @@ func runToolSmokeContainer(ctx context.Context, runtime packerContainerRuntime, 
 	if err := observeToolSmokeContainer(ctx, runtime, selection, ids[0], image, attempt, subject, profile, false); err != nil {
 		return nil, nil, err
 	}
-	var output, errorOutput diskInspectionBuffer
+	var output, errorOutput boundedCommandOutput
 	output.limit, errorOutput.limit = MaxToolSmokeOutputBytes, MaxToolSmokeOutputBytes
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
@@ -105,7 +105,7 @@ func runToolSmokeContainer(ctx context.Context, runtime packerContainerRuntime, 
 	_ = reader.Close()
 	copyErr := <-done
 	if err := errors.Join(runErr, copyErr); err != nil {
-		return nil, nil, runtimeCommandError(ctx, err, diskInspectionDiagnostic(errorOutput.Bytes()), e.CodeVerifyFailed, "executing delivered tool smoke")
+		return nil, nil, runtimeCommandError(ctx, err, commandDiagnostic(errorOutput.Bytes()), e.CodeVerifyFailed, "executing delivered tool smoke")
 	}
 	if err := observeToolSmokeContainer(ctx, runtime, selection, ids[0], image, attempt, subject, profile, true); err != nil {
 		return nil, nil, err
@@ -170,10 +170,10 @@ type toolSmokeInspection struct {
 }
 
 func observeToolSmokeContainer(ctx context.Context, runtime packerContainerRuntime, selection ToolSmokeSelection, id, image, attempt string, subject *heldfile.File, profile ToolSmokeProfile, exited bool) error {
-	var output, diagnostic diskInspectionBuffer
+	var output, diagnostic boundedCommandOutput
 	output.limit, diagnostic.limit = toolSmokeControlBytes, toolSmokeControlBytes
 	if err := runtime.Run(ctx, nil, &output, &diagnostic, "container", "inspect", "--format", "{{json .}}", id); err != nil {
-		return runtimeCommandError(ctx, err, diskInspectionDiagnostic(diagnostic.Bytes()), e.CodeEngineCapability, "observing tool smoke container")
+		return runtimeCommandError(ctx, err, commandDiagnostic(diagnostic.Bytes()), e.CodeEngineCapability, "observing tool smoke container")
 	}
 	if diagnostic.Len() != 0 {
 		return e.New(e.CodeEngineCapability, "tool smoke inspection returned diagnostics")
@@ -277,7 +277,7 @@ func toolSmokeSameStrings(actual, expected []string) bool {
 // unique attempt label until discovered or the independent cleanup budget ends;
 // an empty lookup is not proof that a failed create had no side effects.
 func removeToolSmokeContainer(ctx context.Context, runtime packerContainerRuntime, attempt string, uncertain bool) error {
-	var output, diagnostic diskInspectionBuffer
+	var output, diagnostic boundedCommandOutput
 	output.limit, diagnostic.limit = toolSmokeControlBytes, toolSmokeControlBytes
 	var warning error
 	for {

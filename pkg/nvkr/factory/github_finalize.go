@@ -23,19 +23,31 @@ const githubReleaseFinalizerTimeoutMinutes = 120
 // Keep its storage on the one disk output's explicitly selected ARC pool. A
 // mixed-output closure has no admitted aggregate scratch-capacity contract.
 func githubDiskBuildFinalizerRunner(plan *Plan) (string, error) {
-	if !GitHubDiskBuildOnly(plan) || len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Kind != PackageDiskImage || len(plan.Builds) != 1 {
+	if !GitHubDiskBuildOnly(plan) || len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Kind != PackageDiskImage || len(plan.Builds) != 1+len(plan.InternalTools) {
 		return "", e.New(e.CodeEngineCapability, "GitHub build-only disk finalization requires exactly one disk output")
 	}
 	var runner string
-	for _, node := range plan.Builds[0].Graph.Nodes {
-		if node.BuilderType != ir.BuilderVMImage || node.ExecutionBinding == nil {
+	for _, build := range plan.Builds {
+		if tool, internal := plan.internalToolForTarget(build.Name); internal {
+			output, err := internalToolOutput(plan, tool)
+			if err != nil || output != plan.LifecycleOutputs[0].Name {
+				return "", e.New(e.CodeEngineCapability, "build-only runtime has no exact disk consumer")
+			}
 			continue
 		}
-		binding := node.ExecutionBinding
-		if runner != "" || binding.Class.RunsOn == "" || binding.Class.RunsOn != githubARCRunner(string(binding.Class.HostPlatform)) {
-			return "", e.New(e.CodeEngineCapability, "GitHub build-only disk finalization requires one admitted native ARC root")
+		if build.Name != plan.LifecycleOutputs[0].Name {
+			return "", e.New(e.CodeEngineCapability, "build-only finalization contains an undeclared public Build")
 		}
-		runner = binding.Class.RunsOn
+		for _, node := range build.Graph.Nodes {
+			if node.BuilderType != ir.BuilderVMImage || node.ExecutionBinding == nil {
+				continue
+			}
+			binding := node.ExecutionBinding
+			if runner != "" || binding.Class.RunsOn == "" || binding.Class.RunsOn != githubARCRunner(string(binding.Class.HostPlatform)) {
+				return "", e.New(e.CodeEngineCapability, "GitHub build-only disk finalization requires one admitted native ARC root")
+			}
+			runner = binding.Class.RunsOn
+		}
 	}
 	if runner == "" {
 		return "", e.New(e.CodeEngineCapability, "GitHub build-only disk finalization has no admitted native ARC root")

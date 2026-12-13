@@ -570,7 +570,7 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	}
 	inputs := maintained.Definition.Clone()
 	// This synthetic fixture acquires operator tools from one captured stack.
-	// It has no consumers of the maintained chart runtime.
+	// It has no consumers of the maintained chart or disk runtimes.
 	inputs.InternalTools = nil
 	inputs.Catalogs = nil
 	for _, output := range inputs.Outputs {
@@ -759,7 +759,7 @@ func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory
 		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: memberDigest}},
 		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}})
 	environment.GitHubBundle, environment.GitHubARC, environment.DiskEvidence = "", "", ""
-	environment.ExecutionClasses, environment.DiskInspectionProfiles, environment.SourceAccess = nil, nil, nil
+	environment.ExecutionClasses, environment.SourceAccess = nil, nil
 	environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
 	write("environment.json", environment)
 	policy := workerPolicyFixture()

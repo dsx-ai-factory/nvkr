@@ -1,6 +1,6 @@
 module github.com/dsx-ai-factory/nvkr/toolchains/actionlint
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/rhysd/actionlint/cmd/actionlint
 

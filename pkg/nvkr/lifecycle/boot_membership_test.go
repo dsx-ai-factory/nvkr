@@ -267,9 +267,6 @@ func compiledBootMembershipPlan(t *testing.T, selection definition.BootSelection
 		{Name: "imager", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
 		{Name: "unused", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
 	}
-	if profile, ok := environment.DiskInspectionProfiles["linux/amd64"]; ok {
-		environment.DiskInspectionProfiles[platform] = profile
-	}
 	environment.APIVersion, environment.GitHubARC = definition.EnvironmentBootAPIVersion, "native-kvm-v1"
 	environment.Runtime.Runtime = "docker"
 	if platform == "linux/arm64" {
@@ -330,16 +327,20 @@ func (f *bootMembershipFixture) read(t *testing.T) bootMetadataReader {
 }
 
 func TestBootMembershipAuthenticatesOnlySelectedOriginalProofs(t *testing.T) {
-	f := newBootMembershipFixture(t)
-	got, err := authenticateBootMembership(t.Context(), f.expected, f.expectation, f.policy, f.verifier, f.read(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.uses) != 2 || len(got.proofs) != 5 || len(got.publications) != 3 || len(f.reads) != 3 || len(f.verifier.seen) != 5 {
-		t.Fatal("selected closure expanded or omitted originals")
-	}
-	if got.uses[0].Binding.Output != "disk" || got.uses[1].Binding.Member != "kubectl" || got.uses[1].SignedInvocation != objectOriginInvocation("2") {
-		t.Fatal("raw member or retained invocation lost")
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			f := newBootMembershipFixture(t, bootFixtureOn(platform))
+			got, err := authenticateBootMembership(t.Context(), f.expected, f.expectation, f.policy, f.verifier, f.read(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.uses) != 2 || len(got.proofs) != 5 || len(got.publications) != 3 || len(f.reads) != 3 || len(f.verifier.seen) != 5 {
+				t.Fatal("selected closure expanded or omitted originals")
+			}
+			if got.uses[0].Binding.Output != "disk" || got.uses[1].Binding.Member != "kubectl" || got.uses[1].SignedInvocation != objectOriginInvocation("2") {
+				t.Fatal("raw member or retained invocation lost")
+			}
+		})
 	}
 }
 
@@ -373,7 +374,7 @@ func TestBootMembershipRejectsChangedExpectationsAndMissingOriginals(t *testing.
 				}
 			}
 		}, e.CodeProvenanceMissing},
-		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceStrict }, e.CodeGateUnmet},
+		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceGuestInventory }, e.CodeGateUnmet},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := *base

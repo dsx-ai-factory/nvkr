@@ -122,7 +122,7 @@ func requireCode(t *testing.T, err error, code e.Code) {
 }
 
 func TestQualificationEvidenceRetainsDiskScope(t *testing.T) {
-	for _, scope := range []string{lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionPackages, lifecycle.DiskEvidenceDescriptionStrict} {
+	for _, scope := range []string{lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionGuestInventory} {
 		t.Run(scope, func(t *testing.T) {
 			v := evidenceFixture()
 			output := &v.ArtifactChecks.Outputs[1]
