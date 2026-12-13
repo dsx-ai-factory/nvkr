@@ -172,6 +172,19 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			root := ".nvkr/native-only-dry-run"
 			var out bytes.Buffer
+			foreign := "linux/amd64"
+			if runtime.GOARCH == "amd64" {
+				foreign = "linux/arm64"
+			}
+			assertForeignReason := func() {
+				t.Helper()
+				for _, line := range strings.Split(out.String(), "\n") {
+					if strings.Contains(line, "[skipped]") && strings.Contains(line, "requires "+foreign+"; host is linux/"+runtime.GOARCH) {
+						return
+					}
+				}
+				t.Fatalf("missing foreign-operation reason: %s", out.String())
+			}
 			services := defaultRunPresentationServices()
 			services.eligible = func(io.Writer) bool { return true }
 			shown := false
@@ -180,6 +193,7 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 				if work != nil || !strings.Contains(out.String(), "[run]") || !strings.Contains(out.String(), "[skipped]") {
 					t.Fatalf("static TUI hid the operation listing: %s", out.String())
 				}
+				assertForeignReason()
 				return runpresenter.Result{}
 			}
 			app := localPresentationTestApp(lifecycle.ExecuteLocal, &out, services)
@@ -190,6 +204,7 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 			if shown != (mode == "tui") {
 				t.Fatalf("presenter called = %v for %s", shown, mode)
 			}
+			assertForeignReason()
 			for _, want := range []string{"[run]", "[skipped]", ": native — "} {
 				if !strings.Contains(out.String(), want) {
 					t.Fatalf("dry-run missing %q: %s", want, out.String())
