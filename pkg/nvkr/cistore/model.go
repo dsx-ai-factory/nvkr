@@ -49,7 +49,8 @@ type Options struct {
 	Token                string
 	Username             string
 	// RepositoryToken authenticates source repository metadata independently of
-	// the package credential. When empty, Token supplies that explicit fallback.
+	// the package credential. When empty, Token supplies that explicit fallback,
+	// except under PlatformTokenCarrier, which requires it to be non-empty and equal to Token.
 	RepositoryToken string
 	// AllowEarlierAttempts permits same-Run source attempts up to Request.Attempt
 	// in DownloadGitHub and DownloadGitHubNested only. Exact store APIs and

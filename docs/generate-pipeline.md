@@ -195,9 +195,10 @@ readable by its job token under the [platform-token destination policy](#platfor
 packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null`
 `repository` link fields and valid links to any private/internal repository stay admitted, while any
 malformed, invalid-identity, or non-private present link fails closed).
-Generated workflows bind the step environment variables `NVKR_CI_CARRIER_TOKEN` and `NVKR_CI_REPOSITORY_TOKEN`
-to `${{ github.token }}`, and NVKR refuses missing or mismatched values. See ADR-18 for what NVKR does and does
-not verify about that token.
+Generated workflows pass `${{ github.token }}` to the reusable transfer workflow as its credential input, which the
+transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN` to the step's own
+`${{ github.token }}`. NVKR refuses missing or unequal values (which relies on the caller-supplied and step
+`github.token` values being identical). See ADR-18 for what NVKR does and does not verify about that token.
 Uploads can initialize this package with fixed metadata alone, then confirm package identity, private/internal
 visibility, and link policy with the job token before accessing payloads. Downloads never
 initialize a package. See [platform-token destination setup](#platform-token-destination-setup) for the

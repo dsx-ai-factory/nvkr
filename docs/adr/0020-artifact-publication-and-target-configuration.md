@@ -1008,7 +1008,11 @@ this seed path has no recorded external proof Run. An authorized hosted proof mu
 package, record its seeded identity and private/internal job-token read, exercise payload transfer through
 the generated workflow, and include a grant-isolation control against the same private package and Packages
 REST endpoint confirming success with a granted repository's job token and denial with an ungranted
-repository's job token. A precreated package does not cover first-time seeding.
+repository's job token from the same organization with the same package read permission (`packages: read`),
+so the denial reflects the grant and is distinguishable from a permission, organization, or provider failure.
+The proof must also record that the carrier credential passed to the reusable transfer workflow equals the
+step's own `github.token`, because carrier admission refuses unequal tokens. A precreated package does not
+cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer

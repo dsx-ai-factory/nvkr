@@ -112,7 +112,7 @@ func (b *backend) checkPlatformTokenCarrier(ctx context.Context, request Request
 
 const (
 	platformTokenPackageVisibilityMsg = "platform-token package visibility is not private or internal"
-	platformTokenLinkedRepoPublicMsg  = "platform-token package linked repository is not private or internal"
+	platformTokenLinkedRepoPublicMsg  = "platform-token package linked repository is not a private or internal repository with a valid identity"
 )
 
 func isPrivateRepository(repo repositoryRecord) bool {
@@ -165,9 +165,6 @@ func RequirePlatformTokenPair(token, repositoryToken string) error {
 }
 
 func validatePlatformTokenPair(opts Options) error {
-	if opts.PlatformTokenCarrier {
-		return RequirePlatformTokenPair(opts.Token, opts.RepositoryToken)
-	}
 	if opts.RepositoryToken != "" && subtle.ConstantTimeCompare([]byte(opts.Token), []byte(opts.RepositoryToken)) != 1 {
 		return e.New(e.CodeTrustPolicyMissing, "platform-token admission requires matching repository and package job tokens")
 	}
@@ -185,9 +182,6 @@ func validatePlatformTokenPair(opts Options) error {
 // repository identity, or names a non-private repository is refused. Absence
 // permits only a metadata seed, never payload access.
 func (b *backend) inspectPlatformTokenPackage(ctx context.Context, sourceRepository, packageName string, opts Options) (repositoryRecord, bool, error) {
-	if err := validatePlatformTokenPair(opts); err != nil {
-		return repositoryRecord{}, false, err
-	}
 	source, err := b.source(ctx, sourceRepository, opts)
 	if err != nil {
 		if ctx.Err() != nil || e.Retryable(err) {

@@ -71,7 +71,7 @@ func TestPlatformTokenCarrierPrivacyBeforePayloadAccess(t *testing.T) {
 	if platformTokenPackageVisibilityMsg != "platform-token package visibility is not private or internal" {
 		t.Fatal("platform-token package visibility refusal message changed")
 	}
-	if platformTokenLinkedRepoPublicMsg != "platform-token package linked repository is not private or internal" {
+	if platformTokenLinkedRepoPublicMsg != "platform-token package linked repository is not a private or internal repository with a valid identity" {
 		t.Fatal("platform-token linked repository refusal message changed")
 	}
 	const sentinel = "synthetic-response-sentinel"

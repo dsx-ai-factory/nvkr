@@ -89,6 +89,16 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 		}
 	}
 	// Seeding may take time; every exact package must still pass before return.
+	if opts.PlatformToken && len(missing) < len(parsed) {
+		current, err := b.source(ctx, sourceRepository, opts.Options)
+		if err != nil {
+			return err
+		}
+		if source.ID == 0 || current.ID != source.ID {
+			return e.New(e.CodeTrustPolicyMissing, "platform-token publishing repository identity changed during admission")
+		}
+		source = current
+	}
 	for _, ref := range parsed {
 		packageName := strings.TrimPrefix(ref.RepositoryStr(), owner+"/")
 		var exists bool

@@ -17,15 +17,16 @@ func TestPlatformCarrierCommandCredentials(t *testing.T) {
 		name, profile, token, repoToken, user string
 		code                                  e.Code
 		wantMsg                               string
+		pairRefused                           bool
 	}{
-		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", "", ""},
-		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
-		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
-		{"both tokens empty", definition.GitHubCarrierPlatformToken, "", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
-		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens"},
-		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing, ""},
-		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability, ""},
-		{"default", "", "", "synthetic-job-token", "", "", ""},
+		{"job token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "actor", "", "", false},
+		{"missing token", definition.GitHubCarrierPlatformToken, "", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens", true},
+		{"missing repository token", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens", true},
+		{"both tokens empty", definition.GitHubCarrierPlatformToken, "", "", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens", true},
+		{"mismatched token", definition.GitHubCarrierPlatformToken, "synthetic-other-token", "synthetic-job-token", "actor", e.CodeTrustPolicyMissing, "platform-token carrier requires matching repository and package job tokens", true},
+		{"missing actor", definition.GitHubCarrierPlatformToken, "synthetic-job-token", "synthetic-job-token", "", e.CodeTrustPolicyMissing, "", false},
+		{"unknown profile", "unknown", "synthetic-job-token", "synthetic-job-token", "actor", e.CodeEngineCapability, "", false},
+		{"default", "", "", "synthetic-job-token", "", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for key, value := range map[string]string{
@@ -37,6 +38,9 @@ func TestPlatformCarrierCommandCredentials(t *testing.T) {
 				t.Setenv(key, value)
 			}
 			request, options, err := factoryCIContext()
+			if tc.pairRefused && err == nil {
+				t.Fatal("factoryCIContext admitted an invalid carrier token pair")
+			}
 			if err == nil {
 				request.Name = "carrier"
 				err = cistore.ValidateGitHubTransfer(t.Context(), request, options)
