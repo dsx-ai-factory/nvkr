@@ -28,6 +28,7 @@ outputs:
   - nvke-image-inputs-diagnostic
   - nvke-kubeadm-distro-diagnostic
   - nvke-node-image-amd64-diagnostic
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu-diagnostic
@@ -42,6 +43,7 @@ outputs:
     nvke-cni-ovn-diagnostic: nvke-node-image-amd64-runtime
     nvke-doca-ovs: nvke-node-image-amd64-runtime
     nvke-image-inputs-diagnostic: nvke-node-image-amd64-runtime
+    nvke-node-sysconfig: nvke-node-image-amd64-runtime
     nvke-kubeadm-distro-diagnostic: nvke-node-image-amd64-runtime
     nvke-node-image-amd64-diagnostic: nvke-node-image-amd64-runtime
     nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime

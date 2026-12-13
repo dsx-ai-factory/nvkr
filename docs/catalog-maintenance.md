@@ -48,6 +48,22 @@ Their authored release constraints remain unchanged. Routine bumping refuses
 commit-mode pins; moving either source requires explicit `catalog pin --commit`
 or `catalog pin --tag` intent before resuming release-family maintenance.
 
+The node-image sysconfig package has a separate `nvke-node-sysconfig-source` pin at
+[`311ece44506be3e38da87596a956dd5f239986eb`](https://github.com/dsx-ai-factory/nvke/commit/311ece44506be3e38da87596a956dd5f239986eb),
+the NVKE revision selected by the December 10 nightly. Its source-owned packaging script builds
+`nvke-node-sysconfig_0.1.0_all.deb`; the producer checks the package count, name, architecture and version
+before emitting a deterministic archive containing only the Debian package. It stays outside the release
+family until the release source includes this package. Nightly source selection freezes this producer
+with the other NVKE source producers.
+
+Both architectures bind that archive as `nvke-node-sysconfig`. Older composers at the retained
+[`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L265),
+[`v0.24.1` pin](https://github.com/dsx-ai-factory/nvke/blob/9261977adfa370f69f818b064e8071af3af3016e/os-image/packer/scripts/compose-image-inputs.py#L265)
+and [IMDS source pin](https://github.com/dsx-ai-factory/nvke/blob/643e5eb773a5d9834564089461403e1c16f37b64/os-image/packer/scripts/compose-image-inputs.py#L265)
+iterate only their fixed `ARCHIVE_BINDINGS`, which omits sysconfig. They do not enumerate the materials
+directory, so the extra binding does not enter their image-input archive or change their provisioning
+behavior. The separate package source pin avoids trying to build a recipe absent from those older trees.
+
 In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
 independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
 [the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
