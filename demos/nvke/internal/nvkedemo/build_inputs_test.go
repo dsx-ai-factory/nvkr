@@ -54,7 +54,7 @@ func TestLocalKVMInputsPreserveSelectedOutputsAndSources(t *testing.T) {
 				"nvke-controller-chart-local-site": "nvke-controller-chart-native-site",
 				"nvke-local-profiles-nvidia":       "nvke-local-profiles",
 				"nvke-controller-local-site":       "nvke-controller-native-site",
-				"nktp-chart":                       "nktp-chart-native-site", "nvkectl-local-site": "nvkectl-native-site",
+				"nktp-chart-ngc":                   "nktp-chart-ngc-native-site", "nvkectl-local-site": "nvkectl-native-site",
 				"postgresql-chart": "postgresql-chart-native-site", "spire-chart": "spire-chart-native-site",
 				"spire-crds-chart": "spire-crds-chart-native-site", "temporal-chart": "temporal-chart-native-site",
 			}

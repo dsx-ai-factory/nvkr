@@ -145,8 +145,9 @@ The [current FDE design](https://github.com/dsx-ai-factory/nvke/blob/6df693a9748
 ships a shared unlock-capable passphrase in a LUKS slot and GRUB for first-boot TPM binding. ADR-10 admits
 the documented `changeit` value only as an explicitly public diagnostic input; it has no confidentiality
 requirement and is not a private credential smuggled through public variables. ADR-18/20 admit native ARC
-publication of this output only with `build-provenance-v1`, binding the actual `luks2` declaration and exact
-delivery bytes without inspected-content or reproduction claims. An actual private passphrase embedded in those files violates
+publication of this output with `build-provenance-v1` or `guest-inventory-v1`, binding the actual `luks2`
+declaration and exact delivery bytes. Guest inventory records the decrypted guest before shutdown under
+ADR-13; neither mode establishes independent post-build inspection or reproduction. An actual private passphrase embedded in those files violates
 ADR-20's no-secret rule. Cloned disks also retain the original volume key after TPM keyslot enrollment,
 so the published candidate image supplies no deployed confidentiality claim. Schema validity and diagnostic byte
 retention are not publication or firstboot acceptance.

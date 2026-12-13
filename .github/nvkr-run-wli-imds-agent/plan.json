@@ -4,20 +4,20 @@
   },
   "builds": [
     {
-      "catalogDigest": "sha256:27e7f154b82cf16c995f0d028fd36db5f15bdf8ea27acb04ca1f9642a1ba4f84",
+      "catalogDigest": "sha256:6ef3269009dcfab2a41a1f612184a431fa248f05625738a45fc991015afe8a9f",
       "file": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-amd64/linux-amd64.json",
       "name": "dsx-imds-node-attestor-agent-linux-amd64"
     },
     {
-      "catalogDigest": "sha256:27e7f154b82cf16c995f0d028fd36db5f15bdf8ea27acb04ca1f9642a1ba4f84",
+      "catalogDigest": "sha256:6ef3269009dcfab2a41a1f612184a431fa248f05625738a45fc991015afe8a9f",
       "file": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-arm64/linux-arm64.json",
       "name": "dsx-imds-node-attestor-agent-linux-arm64"
     }
   ],
-  "catalogDigest": "sha256:27e7f154b82cf16c995f0d028fd36db5f15bdf8ea27acb04ca1f9642a1ba4f84",
+  "catalogDigest": "sha256:6ef3269009dcfab2a41a1f612184a431fa248f05625738a45fc991015afe8a9f",
   "catalogSnapshots": [
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@71708993c3ce.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@fd171e0d5983.json"
     }
   ],
   "definition": {

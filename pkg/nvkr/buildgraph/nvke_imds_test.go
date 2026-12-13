@@ -211,7 +211,7 @@ func TestNVKEIMDSDiskClosure(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				graph, err := buildgraph.CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)})
+				graph, err := buildgraph.CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)}, fixtureRuntimeProducers(resolved))
 				if err != nil {
 					t.Fatal(err)
 				}

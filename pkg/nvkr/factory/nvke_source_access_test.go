@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
@@ -22,7 +23,8 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 	const dsxRepository = "https://github.com/dsx-ai-factory/project-dsx-identity"
 	const ovnRepository = "https://github.com/dsx-ai-factory/ovn-kubernetes"
 	const wliRepository = "https://github.com/dsx-ai-factory/nvidia-workload-identity"
-	wantFetches := map[string]int{repository: 5, ovnRepository: 3, wliRepository: 1}
+	// Sysconfig has its own source role and pin alongside the existing five NVKE fetches.
+	wantFetches := map[string]int{repository: 6, ovnRepository: 3, wliRepository: 1}
 	environment, err := definition.LoadEnvironment(t.Context(), filepath.Join(root, "../../environments/github-release.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -66,12 +68,18 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			graph, err := buildgraph.CompileForHostPlatforms(selected, map[string]execution.HostPlatform{producer: execution.HostPlatform(output.Platform)})
+			tools := make(map[string]ir.ProducedToolchain)
+			for _, component := range selected.Components {
+				if component.ToolchainFromRun {
+					tools[component.Name] = ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime"}
+				}
+			}
+			graph, err := buildgraph.CompileWithRuntimeTools(selected, map[string]execution.HostPlatform{producer: execution.HostPlatform(output.Platform)}, tools)
 			if err != nil {
 				t.Fatal(err)
 			}
-			// This real selected graph is a compiler diagnostic, not admission of
-			// the candidate's unmeasured full inspection profiles.
+			// Runtime descriptions let this compiler diagnostic inspect source
+			// access; they do not admit runtime bytes or execute producers.
 			plan := &Plan{Definition: authored, Environment: environment, Builds: []BuildPlan{{Name: output.Name, CatalogSnapshot: cat, Graph: graph}}}
 			publicFetches := make(map[string]int)
 			for _, source := range graph.Nodes {
@@ -91,7 +99,7 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 				}
 			}
 			if !maps.Equal(publicFetches, wantFetches) {
-				t.Fatalf("public source fetches = %v, want five NVKE, three OVN and one WLI source closure", publicFetches)
+				t.Fatalf("public source fetches = %v, want %v", publicFetches, wantFetches)
 			}
 		})
 	}

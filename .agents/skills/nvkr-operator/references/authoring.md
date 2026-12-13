@@ -35,10 +35,10 @@ ambiguous names, and inspect the selected catalog through `run plan`. The singul
 shared utility and action pins. Do not silently refresh a stale overlay or independently bump a derived
 pin-set member.
 
-For GitHub generation or standalone CLI diagnostics, follow [consumer toolchain access](../../../../docs/toolchain-maintenance.md#declare-consumer-access)
-to classify every selected image in the Environment before work. Follow its migration guidance for
-ordinary hosted access and explicit source/location bindings; private startup and ordinary hosted routes
-remain unsupported.
+For GitHub generation or standalone CLI diagnostics, follow [pipeline input admission](../../../../docs/generate-pipeline.md#generate-and-check-the-bundle)
+to classify selected external images in the Environment before work. Maintained disk
+jobs build and admit their own Packer runtime. Private startup and ordinary hosted
+image routes remain unsupported.
 
 Publication format selection belongs to the Environment. Read the [OCI representation
 contract](../../../../docs/publication-architecture.md#oci-representation) before selecting
@@ -97,8 +97,10 @@ Export `push` defaults on only for GitHub production publication with cosign key
 `ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
 Other execution or registry routes default off and refuse an explicit `push: true` with
 `NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
-The platform-token profile requires `<repositoryPrefix>/exports/<name>` to be created and linked to the
-repository in advance, and kept private unless public packages are allowed. A publishing Definition cannot
+The platform-token profile applies
+[destination package admission](../../../../docs/generate-pipeline.md#platform-token-destination-setup) to
+`<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
+publishing repositories and exact repository linkage. A publishing Definition cannot
 name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
 path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
 can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.

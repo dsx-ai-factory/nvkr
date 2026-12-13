@@ -11,11 +11,16 @@ import (
 )
 
 // DiskEvidenceFor is the sole resolution of an output's authored evidence mode.
-// Empty retains strict inspection only on an admitted evidence route. GitLab's
-// empty mode selects build and observation alone. This grants no inspection authority.
+// Empty selects producer provenance. This description grants no evidence authority.
 func (environment Environment) DiskEvidenceFor(output string) string {
 	if mode, ok := environment.DiskEvidenceOverrides[output]; ok {
+		if mode == "" {
+			return "build-provenance-v1"
+		}
 		return mode
+	}
+	if environment.DiskEvidence == "" {
+		return "build-provenance-v1"
 	}
 	return environment.DiskEvidence
 }
@@ -28,7 +33,7 @@ func (environment Environment) validateDiskEvidence() error {
 		return nil
 	}
 	valid := func(mode string) bool {
-		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
+		return mode == "" || mode == "build-provenance-v1" || mode == "guest-inventory-v1"
 	}
 	// Local publication's test-only mock producer completes build provenance
 	// alone. It has no installed-package inspector.
@@ -63,13 +68,6 @@ func (environment Environment) validateDiskEvidence() error {
 // ValidateDiskEvidenceOutputs rejects misspelled and non-disk overrides against
 // the complete resolved Definition, before graph compilation or execution.
 func (environment Environment) ValidateDiskEvidenceOutputs(definition Definition) error {
-	if environment.GitLab != nil && len(environment.DiskInspectionProfiles) != 0 {
-		for _, output := range definition.Outputs {
-			if output.Format == "disk-image" {
-				return e.New(e.CodeEngineCapability, "GitLab disk outputs do not support diskInspectionProfiles")
-			}
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
 		found := false
 		for _, output := range definition.Outputs {

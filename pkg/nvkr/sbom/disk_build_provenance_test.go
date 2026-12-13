@@ -92,7 +92,7 @@ func TestDiskBuildProvenanceScopeAdmission(t *testing.T) {
 	}
 	// A structurally valid inventory must reach the mode-specific guard, not be
 	// rejected only because the generic CycloneDX document is incomplete.
-	for _, method := range []string{"syft-cyclonedx/v1", "disk-reconciled/v1"} {
+	for _, method := range []string{"syft-cyclonedx/v1", DiskGuestInventoryMethod} {
 		t.Run("complete inventory/"+method, func(t *testing.T) {
 			base, err := NewSubject("sha256:"+strings.Repeat("a", 64), "image", "sha256:"+strings.Repeat("b", 64))
 			if err != nil {
@@ -102,7 +102,7 @@ func TestDiskBuildProvenanceScopeAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if method == "disk-reconciled/v1" {
+			if method == DiskGuestInventoryMethod {
 				bom.Metadata.Component.Type = "operating-system"
 			}
 			inventory, err := WithDependencies(bom, []Component{{Type: "library", Name: "invented", Version: "1"}}, method, "sha256:"+strings.Repeat("c", 64))

@@ -62,7 +62,6 @@ func TestDefinitionInitRefusalsPrintNoYAML(t *testing.T) {
 		{"unknown component", []string{"--component", "nope"}, e.CodeInvalidCatalog},
 		{"duplicate component", []string{"--component", "helm-operator", "--component", "helm-operator"}, e.CodeUsage},
 		{"unsupported platform", []string{"--platform", "darwin/arm64", "--component", "helm-operator"}, e.CodeEngineCapability},
-		{"unclassified producer image", []string{"--catalog", "../../inputs/catalogs/tools", "--component", "nico-sim-runtime-assets-nicosim"}, e.CodeEngineCapability},
 		{"outside root", []string{"--destination", "../outside.yaml", "--component", "helm-operator"}, e.CodeUsage},
 		{"unexpected argument", []string{"--component", "helm-operator", "extra"}, e.CodeUsage},
 	} {
@@ -73,6 +72,22 @@ func TestDefinitionInitRefusalsPrintNoYAML(t *testing.T) {
 				t.Fatalf("refused request printed %q", output)
 			}
 		})
+	}
+}
+
+func TestDefinitionInitBundlesRuntimeAssets(t *testing.T) {
+	raw, err := runCLIWithCapturedStdout(t, newApp(), initOperatorArgs(t, "--component", "nico-sim-runtime-assets-nicosim")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "definition.yaml")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	definition, err := lifecycle.LoadDefinition(t.Context(), path)
+	if err != nil || len(definition.Outputs) != 1 || definition.Outputs[0].Format != "executable" ||
+		strings.Join(definition.Outputs[0].Components, ",") != "nico-sim-runtime-assets-nicosim" {
+		t.Fatalf("runtime asset producer lost its default bundle selection: %v, %+v", err, definition.Outputs)
 	}
 }
 

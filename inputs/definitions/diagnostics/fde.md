@@ -1,17 +1,17 @@
 # FDE-only branch build
 
 This Definition selects one native AMD64 QCOW2 and its complete eleven-component material closure.
-The maintained [NVKE pipeline](../nvke/README.md) includes both native FDE outputs with build-provenance
+The maintained [NVKE pipeline](../nvke/README.md) includes native FDE outputs with guest-inventory
 publication; this separate selection retains the smaller build-only diagnostic route.
-It reuses the NVKE OS catalog and native toolchain pins, selecting the separate `nvke-node-fde-amd64`
+It reuses the NVKE OS catalog and in-Run Packer runtime producer, selecting the separate `nvke-node-fde-amd64`
 producer. Other NVKE outputs and the plain disk are absent. Material producers still run because their
 bytes are required by the FDE image; this does not introduce cross-Run cache reuse.
 
 The Environment selects Docker/KVM on `arc-amd64-kvm` and admits manual dispatch on
 `codex/fde-image-pipeline` as well as the default branch. GitHub's `nvkr-arc` Environment must separately
 admit that exact branch. The source-fetch stages read public repositories anonymously; the producer job
-receives verified source bytes. Native toolchain preparation uses the workflow token with
-read-only package access and removes its temporary registry configuration before execution.
+receives verified source bytes. The job builds the selected Packer runtime from its pinned source,
+loads it into the job daemon and admits it by its computed digest; it needs no private runtime-package reader.
 
 Publication and signing are omitted. The generated pipeline retains raw QCOW2 bytes, their producer
 record and a `static-unqualified` Run through Actions artifacts. It emits no registry publication,
