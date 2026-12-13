@@ -48,11 +48,16 @@ observed about one release root, on one target, with one suite. It holds:
   - `junit`: a JUnit report from any producer.
 
 AICR evidence is optional. A proof from an NVKR suite can carry only CTRF or JUnit. A proof for an attempt that
-produced no report carries an `errored` status, its failure stage and no parts.
+produced no report carries an `errored` status, its failure stage and no parts, written by that final recorder
+job.
 
-The proof is signed keyless (ADR-04 §5) by the attempt it describes. The signature is an in-toto statement whose
-subject is the proof's own manifest digest, under an NVKR-owned predicate type. It is attached as a Sigstore
-bundle referrer of the proof, as AICR does for its own bundles.
+Every proof is signed keyless (ADR-04 §5) by one dedicated reusable proof-recorder workflow in the NVKR
+repository. A validation workflow calls it from a final job that runs even when earlier jobs fail or time out
+(`if: always()`), in the same run and run attempt. The signing certificate's identity is the recorder workflow's
+path and ref (Fulcio's Build Signer URI for a reusable workflow), which no other job of the calling workflow can
+present. The signature is an in-toto statement whose subject is the proof's own manifest digest, under an
+NVKR-owned predicate type. It is attached as a Sigstore bundle referrer of the proof, as AICR does for its own
+bundles.
 
 The proof manifest names the release root index as its OCI `subject`, so the root's referrers lead to its proofs
 without changing the root's bytes. `delivery.PushDocumentArtifactWithSubject` admits only image-manifest subjects
@@ -91,17 +96,27 @@ reads the registry only. It checks, and fails closed on the first error:
 
 1. **Signature and signer.** The Sigstore bundle verifies against the proof's manifest digest, and the
    certificate identity and issuer match an entry in the checked-in signer allowlist.
-2. **Certificate to attempt binding.** The certificate's own claims (repository, workflow ref, run invocation
-   URI, which gives the run ID and attempt, and source commit) must equal the run provenance in `proof.json`.
-   A workflow identity alone is not enough, because every job of a workflow shares it. A proof signed by any
-   other run or attempt, including a later cleanup job writing an errored proof, is rejected.
+2. **Certificate to attempt binding.** The certificate identity must equal the allowlisted recorder workflow
+   path and ref, or verification fails with `CodeUntrustedSigner`. The certificate's caller claims (repository,
+   calling workflow ref, run invocation URI giving run ID and attempt, and source commit) must equal the run
+   provenance in `proof.json`. A signature from any other job, workflow, run or attempt is rejected. Only the
+   recorder can sign, and only for its own run and attempt.
 3. **Proof integrity.** Every part listed in `proof.json` exists with the stated size and digest, and no
    unlisted part is present.
-4. **Embedded AICR integrity.** For each `aicr-bundle` part, the bundle's inventory digest and per-phase CTRF
+4. **Status and parts agree.** A proof with status `passed` or `failed` must carry at least one `ctrf`, `junit`
+   or `aicr-bundle` part. A proof with status `errored` must carry a failure stage and no parts. A proof with
+   no parts must have status `errored` and a failure stage.
+5. **Embedded AICR integrity.** For each `aicr-bundle` part, the bundle's inventory digest and per-phase CTRF
    digests match its own signed statement. When the part carries AICR's signature, that signature verifies
    against the AICR statement. A failed AICR check fails the whole proof.
-5. **Report shape.** Each CTRF part parses as CTRF, and each JUnit part parses as JUnit, within size bounds.
-6. **Release root binding.** The release root in `proof.json` resolves to an OCI index with that digest, the
+6. **Report shape.** Each CTRF part parses as CTRF, and each JUnit part parses as JUnit, within size bounds.
+7. **Result consistency.** For a proof with status `passed` or `failed`, the verifier recomputes pass, fail and
+   skip counts and the overall status from the attached reports: CTRF and JUnit parts directly, and the embedded
+   CTRF reports of each `aicr-bundle` part. When a proof carries more than one report part, counts are summed
+   across all attached report parts, and the overall status is `failed` if any report records a failure and
+   `passed` otherwise. The recomputed counts and status must equal the result in `proof.json`. Any mismatch
+   fails with `CodeVerifyFailed`.
+8. **Release root binding.** The release root in `proof.json` resolves to an OCI index with that digest, the
    proof's OCI subject names the same index, and the list entry's release, target and suite equal the signed
    values.
 
@@ -180,6 +195,12 @@ Not implemented. These contract tests must exist and pass before acceptance:
 - Verify rejects each case with its coded error: unknown signer, bad signature, certificate run, attempt, commit
   or workflow that differs from `proof.json`, missing part, extra part, digest mismatch, entry that differs from
   the signed release, target or suite, and a root digest that is not an OCI index.
+- Verify rejects a proof signed by any identity other than the recorder workflow, including another job of the
+  same run with identical repository, ref, run ID, attempt and commit.
+- Verify rejects a `passed` or `failed` proof with no report part, and an `errored` proof that carries report
+  parts.
+- Verify rejects a proof claiming `passed` while its CTRF report records a failed test, and any proof whose
+  status or counts disagree with its attached reports.
 - Verify rejects an embedded AICR bundle whose inventory or CTRF digest does not match its statement.
 - Verify admits a valid proof that records failed checks, and an errored proof with no parts.
 - `nvkr validation aicr export` writes an embedded AICR bundle whose bytes equal the embedded part, and
@@ -200,6 +221,9 @@ No hosted run, registry push or Pages deployment is claimed by this ADR.
 - No bucket, cloud identity or cloud SDK is needed for results. The record is the registry plus Git history.
 - Proof retention depends on the registry. A deleted proof fails the next full verify, and the dashboard build
   fails until its entry is removed by pull request.
+- A run cancelled or lost before the recorder job runs produces no proof. The contract is at most one proof per
+  attempt, not one for every attempt. A missing proof is visible only as an absent entry; it is never backfilled
+  by another run.
 - **Superseded:** the `qualificationoutcome` to `resultspublish` TestGrid path, `cmd/nvkr-results-publish`, the
   `results/` and `groups/nvkr/` layouts, and the open bucket publish-job PR #815. They are retired after this
   decision is accepted and the new path is implemented. The proposed TestGrid route in #828 (ADR-35) must be
