@@ -49,7 +49,8 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and recover the local NVKE CLI publication | [Local NVKE walkthrough](../demos/m1-local.md) |
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
-[nine-output deploy example](examples/nvke-deploy/README.md), [59-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
+[nine-output deploy example](examples/nvke-deploy/README.md),
+[NVKE release composite with 61 payloads plus its release inventory](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
@@ -125,8 +126,9 @@ spellings, and executable outputs published as standard OCI image indexes. Maint
 operator-tool outputs use indexes; the AICR CLI migration remains separate. Multi-platform tool declarations,
 complete locks and exact native selection are implemented under ADR-22. Executable platform-set admission,
 native compilation, packaging, publication, consumption and hosted qualification are implemented and
-contract-tested. Other output retrofits, local qualification
-rehearsal and Tekton index execution remain deferred; hosted acceptance is unexercised.
+contract-tested. Local diagnostic and validation consumers that select a native executable remain deferred
+([ADR-20](adr/0020-artifact-publication-and-target-configuration.md#executable-image-indexes)), as do other
+output retrofits, local qualification rehearsal and Tekton index execution. Hosted acceptance is unexercised.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
@@ -143,7 +145,9 @@ and separate publisher helper are implemented and contract-tested only; the gene
 implemented, and nothing has been published.
 
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
-as a list of targets in lane none. It is proposed and not implemented.
+as a list of targets in lane none. The decision remains proposed; the release reader, plan, planner registry,
+`nvke-qualify` planner and its child-process isolation are implemented and contract-tested. No executor or
+workflow consumes a plan, and no hosted acceptance is recorded.
 
 [ADR-33: Release export](adr/0033-release-export.md) defines filling a consumer-owned file from a verified
 Release, validating its schema, signing it in CI and optionally pushing it to OCI. Rendering, JSON/YAML schema
