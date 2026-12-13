@@ -324,6 +324,11 @@ unavailable or invalid, without changing producer identities or Build Digests.
 Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
+Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
+360-minute execution-class ceiling (ADR-18 §8). The helper's 1,379 minutes retain every material/runtime
+allowance and the shared completion hour; all development staging and cleanup reserves bring the job
+to exactly 1,440 minutes. This one-minute producer-deadline contract change also affects local selections
+of those recipes and does not establish hosted completion or capacity.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed

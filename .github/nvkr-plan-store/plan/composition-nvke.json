@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:b88dfbfcdb7d05b4a0ac808ea43f5ce0bc3c226e5a8d49ffe600a81833967222",
+  "effectiveDefinitionDigest": "sha256:2f66e34904e4ff70c0005809b1e6d3ee94fef9d4edcc6b00db749f2fe9d0be6c",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -427,6 +427,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-fde-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -443,6 +444,7 @@
             "nvke-image-inputs": "nvke-node-fde-amd64-runtime",
             "nvke-kubeadm-distro": "nvke-node-fde-amd64-runtime",
             "nvke-node-fde-amd64": "nvke-node-fde-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-amd64-runtime",
             "nvke-patched-installer-iso-amd64": "nvke-node-fde-amd64-runtime",
             "nvke-spire-agent": "nvke-node-fde-amd64-runtime"
           }
@@ -461,6 +463,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-fde-arm64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -477,6 +480,7 @@
             "nvke-image-inputs": "nvke-node-fde-arm64-runtime",
             "nvke-kubeadm-distro": "nvke-node-fde-arm64-runtime",
             "nvke-node-fde-arm64": "nvke-node-fde-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-arm64-runtime",
             "nvke-patched-installer-iso": "nvke-node-fde-arm64-runtime",
             "nvke-spire-agent": "nvke-node-fde-arm64-runtime"
           }
@@ -495,6 +499,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -511,6 +516,7 @@
             "nvke-image-inputs": "nvke-node-image-amd64-runtime",
             "nvke-kubeadm-distro": "nvke-node-image-amd64-runtime",
             "nvke-node-image-amd64": "nvke-node-image-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-amd64-runtime",
             "nvke-patched-installer-iso-amd64": "nvke-node-image-amd64-runtime",
             "nvke-spire-agent": "nvke-node-image-amd64-runtime"
           }
@@ -529,6 +535,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-image",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -545,6 +552,7 @@
             "nvke-image-inputs": "nvke-node-image-arm64-runtime",
             "nvke-kubeadm-distro": "nvke-node-image-arm64-runtime",
             "nvke-node-image": "nvke-node-image-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-arm64-runtime",
             "nvke-patched-installer-iso": "nvke-node-image-arm64-runtime",
             "nvke-spire-agent": "nvke-node-image-arm64-runtime"
           }
@@ -635,6 +643,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-fde-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -650,6 +659,7 @@
             "nvke-image-inputs": "nvke-node-fde-ubuntu24-amd64-runtime",
             "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-amd64-runtime",
             "nvke-node-fde-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-amd64-runtime",
             "nvke-patched-installer-iso-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
             "nvke-spire-agent": "nvke-node-fde-ubuntu24-amd64-runtime"
           }
@@ -671,6 +681,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-fde-arm64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -686,6 +697,7 @@
             "nvke-image-inputs": "nvke-node-fde-ubuntu24-arm64-runtime",
             "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-arm64-runtime",
             "nvke-node-fde-arm64": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-arm64-runtime",
             "nvke-patched-installer-iso": "nvke-node-fde-ubuntu24-arm64-runtime",
             "nvke-spire-agent": "nvke-node-fde-ubuntu24-arm64-runtime"
           }
@@ -707,6 +719,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -722,6 +735,7 @@
             "nvke-image-inputs": "nvke-node-image-ubuntu24-amd64-runtime",
             "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-amd64-runtime",
             "nvke-node-image-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-ubuntu24-amd64-runtime",
             "nvke-patched-installer-iso-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
             "nvke-spire-agent": "nvke-node-image-ubuntu24-amd64-runtime"
           }
@@ -743,6 +757,7 @@
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
             "nvke-node-image",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso",
             "nvke-spire-agent",
             "ovn-kube-ubuntu",
@@ -758,6 +773,7 @@
             "nvke-image-inputs": "nvke-node-image-ubuntu24-arm64-runtime",
             "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-arm64-runtime",
             "nvke-node-image": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-ubuntu24-arm64-runtime",
             "nvke-patched-installer-iso": "nvke-node-image-ubuntu24-arm64-runtime",
             "nvke-spire-agent": "nvke-node-image-ubuntu24-arm64-runtime"
           }
@@ -815,11 +831,11 @@
       "name": "nvke-core"
     },
     {
-      "digest": "sha256:76d76dd513289bbbc557224eeee9f8c790d074bfc55471e7a60e0b5801995879",
+      "digest": "sha256:da3f60f63d3c4d7058861739d9a897a881e9e631f6524f954597120dcd90e206",
       "name": "nvke-disks"
     },
     {
-      "digest": "sha256:b66ae5409ac1e53a56f3fbfc3b8291bcc6c66f3d11407f62dd3043c936642f84",
+      "digest": "sha256:373d9cda9f27d96c9f410ffd4737742e4c3a2e0aca3ba7146ad547bf6ab773fe",
       "name": "nvke-disks-ubuntu24"
     },
     {
