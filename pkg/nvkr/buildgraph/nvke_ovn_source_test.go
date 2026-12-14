@@ -381,6 +381,7 @@ func TestNVKEOVNForkLive(t *testing.T) {
 	cat := loadOVNForkCatalog(t)
 	plan := compileOVNForkPlan(t, cat, runtime.GOARCH, containerRuntime)
 	helmpath := buildOVNTestHelm(t, containerRuntime)
+	isolatedValues := ovnPackagedIsolatedValues(t, "ovn/nvidia")
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Minute)
 	defer cancel()
@@ -524,7 +525,7 @@ echo NVKR_ISOLATED_RENDER
 		if err := checkOVNRenderedImages([]byte(isolated), ovnForkPin(t).Commit); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkOVNIsolatedRender([]byte(isolated)); err != nil {
+		if err := checkOVNIsolatedRender([]byte(isolated), isolatedValues, true); err != nil {
 			t.Fatal(err)
 		}
 		t.Log("independent Debian inspection, exact image correspondence, Helm image selection and isolated scheduling passed")

@@ -34,12 +34,10 @@ ovnkube-single-node-zone:
   ovnkubeSingleNodeZoneOvnHost:
     image: *built_image
 EOF
-# NVKE 2b72df43, cni-ovn/bundle.sh: isolated workers
+# NVKE #2605 (commit 2b72df43), cni-ovn/bundle.sh: isolated workers
 # host cluster-manager because their control-plane hosts register no Node.
 # NVKE owns these values but only exposes them inside its full image builder.
 # Keep this literal override in sync until NVKE exposes a chart-only assembly.
-# The nvke-os pin predates that change; staging the file also supports newer
-# agents without requiring a pin bump or breaking non-isolated older agents.
 cat >"$charts/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml" <<'EOF'
 ovnkube-control-plane:
   replicas: 2
