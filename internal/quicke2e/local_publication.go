@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -52,25 +53,13 @@ type localSigner struct {
 // generates an unencrypted key pair, which the profile's signer reads with an
 // empty COSIGN_PASSWORD.
 func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
-	var lock struct {
-		Pins map[string]struct {
-			Tool struct {
-				URL           string `json:"url"`
-				ArchiveDigest string `json:"archiveDigest"`
-				Platform      string `json:"platform"`
-			} `json:"tool"`
-		} `json:"pins"`
-	}
 	raw, err := os.ReadFile(filepath.Join(r.root, "inputs/catalogs/nvke/pins.lock.yaml"))
 	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(raw, &lock); err != nil {
+	tool, err := localCosignPin(raw)
+	if err != nil {
 		return nil, err
-	}
-	tool := lock.Pins["cosign-module-tags"].Tool
-	if tool.Platform != "linux/amd64" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
-		return nil, fmt.Errorf("pinned cosign is not the expected linux/amd64 release asset")
 	}
 	directory := filepath.Join(r.work, "cosign")
 	if err := os.Mkdir(directory, 0o700); err != nil {
@@ -85,6 +74,30 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 		return nil, err
 	}
 	return &localSigner{cosign: cosign, cosignDigest: tool.ArchiveDigest, privateKey: private, publicKey: public}, nil
+}
+
+func localCosignPin(raw []byte) (catalog.ToolPin, error) {
+	var lock catalog.PinLock
+	if err := yaml.Unmarshal(raw, &lock); err != nil {
+		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading local signer pin")
+	}
+	const name = "cosign-module-tags"
+	pin := lock.Pins[name]
+	selected := &catalog.Catalog{}
+	if pin.Tool != nil {
+		selected.Tools = map[string]catalog.ToolPin{name: *pin.Tool}
+	}
+	if pin.Tools != nil {
+		selected.ToolPlatforms = map[string][]catalog.ToolPin{name: pin.Tools}
+	}
+	tool, err := selected.SelectTool(name, "linux/amd64")
+	if err != nil {
+		return catalog.ToolPin{}, err
+	}
+	if !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
+		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected linux/amd64 release asset")
+	}
+	return tool, nil
 }
 
 // generateKeyPair makes an unencrypted key pair in its own new 0700 directory
