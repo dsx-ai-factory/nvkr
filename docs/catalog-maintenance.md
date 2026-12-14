@@ -76,13 +76,16 @@ When changing this pin, run the [provider diagnostic](https://github.com/dsx-ai-
 and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
 on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
-If the chart's default image digest changes, first check whether `nvke-deployment-selection`
-still identifies the image source. Moving `nvke-provisioned-provider` does not move that pin.
+If the seed chart's default image digest changes, check whether the revision pinned by
+`nvke-deployment-selection` declares the new digest. If it does not, bind the image to a
+reviewed source that does. Moving `nvke-provisioned-provider` does not move the deployment pin.
 Update the digest in the `seed-postgresql-chart` recipe and the `seed-postgresql-image` reference
 in `inputs/catalogs/runtime-dependencies/registry.yaml` together. Run
 `nvkr catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image`
 to regenerate the lock. Review the parent and both native digests and update the seed expectations
-in `TestMaintainedNVKEDeploymentImageMembership` to match.
+in `TestMaintainedNVKEDeploymentImageMembership` to match. Regenerate the overlays and maintained
+Run bundles with `make producer-overlays-generate` and `make workflows-generate`, in that order,
+then run `make workflows-check`.
 
 Before retiring the independent pin, migrate all three consumers and update the alignment test.
 Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
