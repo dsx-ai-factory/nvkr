@@ -103,15 +103,15 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@dcfe3c352b3a.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@c2de80585fcd.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@f584bf086e50.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@f031dc061962.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@c9fea2613393.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@8220593c0605.json"
     },
     {
       "mode": 420,
@@ -123,7 +123,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-tools@fdff6bf5a7f5.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-tools@9e14933af68b.json"
     },
     {
       "mode": 420,
@@ -331,15 +331,15 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@3d1031a81fc5.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@198ceefc0f90.sh"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b086d070160f.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@5c49cea7da24.sh"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b96f4c0068a2.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@84b08cabc7f5.sh"
     },
     {
       "mode": 420,
@@ -415,6 +415,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-node-sysconfig/build@86465ff77f8c.sh"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@1ce70df8ebd4.sh"
     },
     {
@@ -431,10 +435,6 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@093f880cf15a.sh"
-    },
-    {
-      "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke/vendor@0ce68422e545.sh"
     },
     {
@@ -447,7 +447,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@13d9dec06018.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@120ede44ce80.sh"
     },
     {
       "mode": 420,
@@ -483,11 +483,19 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@609cb0973f45.sh"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke/vendor@696fdae3cfb6.sh"
     },
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke/vendor@6e921a9a87f1.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@8d37ecc761b4.sh"
     },
     {
       "mode": 420,
@@ -516,10 +524,6 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke/vendor@d0fd77a131f3.sh"
-    },
-    {
-      "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke/vendor@d88160029e9d.sh"
     },
     {
       "mode": 420,

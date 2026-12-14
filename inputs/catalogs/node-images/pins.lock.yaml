@@ -54,6 +54,11 @@ pins:
     sourceDateEpoch: 1796738096
     tag: v0.25.0-rc.4
     treeHash: 0257fa8a1663cf7c76bc5ae47578b43a80591645
+  nvke-node-sysconfig-source:
+    commit: 311ece44506be3e38da87596a956dd5f239986eb
+    sourceDateEpoch: 1796866983
+    tag: 311ece44506be3e38da87596a956dd5f239986eb
+    treeHash: 7477a543a464a5c5e5e1970340a5e23056ffbbe8
   nvke-os:
     commit: 1dc843d2da6e18a6357922cbc2d354f5852a2837
     sourceDateEpoch: 1796738096

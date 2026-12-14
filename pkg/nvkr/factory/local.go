@@ -1022,7 +1022,7 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error),
 ) *operationSession {
 	return newOperationSession(plan, operationPlacement{
-		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner,
+		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner, local: true,
 		producer: func(instruction ir.Node, settings pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			if instruction.BuilderType == ir.BuilderNativeGo {
 				settings.NativeGo = options.nativeGo[instruction.Toolchain]
@@ -1042,9 +1042,29 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
 				return true
 			}
+			if localInternalToolScanner(plan, node) {
+				return true // The Run admitted its in-Run tools and their scanner pins.
+			}
 			return node.IRNode != "" || (localRawPackage(plan, node) && node.Kind == NodeVerify) || localRawComposition(plan, node)
 		},
 	}, options.Stdout, options.Stderr)
+}
+
+// localInternalToolScanner reports the pinned scanner acquisition an in-Run
+// tool's SBOM consumes. The execute-node gate admits only offline utilities of
+// a local VM Plan, so its Run acquires the scanner itself, as hosted groups do
+// before their native owner.
+func localInternalToolScanner(plan *Plan, node Node) bool {
+	if plan == nil || node.Kind != NodeAcquire || node.IRNode != "" || len(node.Outputs) != 1 {
+		return false
+	}
+	for _, consumer := range plan.Graph.Nodes {
+		if _, internal := plan.internalToolForTarget(consumer.BuildTarget); internal && consumer.Kind == NodeSBOM &&
+			containsString(consumer.Inputs, node.Outputs[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Terminal observation reopens local producer bytes. A raw package's
@@ -1091,7 +1111,7 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 	return executeUtilityNode(ctx, node, utilityRunnerLocation{
 		runtime: options.Runtime, imageAccess: access, mountSource: workspace, mountTarget: "/workspace/.nvkr/factory",
 		helper: containerRunner, plan: "/workspace/.nvkr/factory/" + localPlanPath, planDigest: planDigest,
-		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM,
+		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM, local: true,
 		localRun: plan.localRun,
 	}, options.Stdout, options.Stderr)
 }

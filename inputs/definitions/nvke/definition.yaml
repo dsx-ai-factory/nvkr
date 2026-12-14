@@ -192,6 +192,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-fde-amd64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -205,6 +206,7 @@ outputs:
     nvke-cni-calico: nvke-node-fde-amd64-runtime
     nvke-doca-ovs: nvke-node-fde-amd64-runtime
     nvke-image-inputs: nvke-node-fde-amd64-runtime
+    nvke-node-sysconfig: nvke-node-fde-amd64-runtime
     nvke-kubeadm-distro: nvke-node-fde-amd64-runtime
     nvke-node-fde-amd64: nvke-node-fde-amd64-runtime
     nvke-patched-installer-iso-amd64: nvke-node-fde-amd64-runtime
@@ -219,6 +221,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-fde-arm64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -232,6 +235,7 @@ outputs:
     nvke-cni-calico: nvke-node-fde-arm64-runtime
     nvke-doca-ovs: nvke-node-fde-arm64-runtime
     nvke-image-inputs: nvke-node-fde-arm64-runtime
+    nvke-node-sysconfig: nvke-node-fde-arm64-runtime
     nvke-kubeadm-distro: nvke-node-fde-arm64-runtime
     nvke-node-fde-arm64: nvke-node-fde-arm64-runtime
     nvke-patched-installer-iso: nvke-node-fde-arm64-runtime
@@ -246,6 +250,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-image-amd64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -259,6 +264,7 @@ outputs:
     nvke-cni-calico: nvke-node-image-amd64-runtime
     nvke-doca-ovs: nvke-node-image-amd64-runtime
     nvke-image-inputs: nvke-node-image-amd64-runtime
+    nvke-node-sysconfig: nvke-node-image-amd64-runtime
     nvke-kubeadm-distro: nvke-node-image-amd64-runtime
     nvke-node-image-amd64: nvke-node-image-amd64-runtime
     nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
@@ -273,6 +279,7 @@ outputs:
   - nvke-image-inputs
   - nvke-kubeadm-distro
   - nvke-node-image
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -286,6 +293,7 @@ outputs:
     nvke-cni-calico: nvke-node-image-arm64-runtime
     nvke-doca-ovs: nvke-node-image-arm64-runtime
     nvke-image-inputs: nvke-node-image-arm64-runtime
+    nvke-node-sysconfig: nvke-node-image-arm64-runtime
     nvke-kubeadm-distro: nvke-node-image-arm64-runtime
     nvke-node-image: nvke-node-image-arm64-runtime
     nvke-patched-installer-iso: nvke-node-image-arm64-runtime

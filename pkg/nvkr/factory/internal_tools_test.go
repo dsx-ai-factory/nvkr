@@ -33,7 +33,7 @@ func TestInternalToolRunGraphExcludesDeliveryMembership(t *testing.T) {
 		t.Fatal("consumer lacks explicit tool use")
 	}
 	assertFactoryErrorCode(t, admitInternalToolExecution(plan), e.CodeEngineCapability)
-	_, err := admitExecutionNode(t.Context(), plan, consumer.ID)
+	_, err := admitExecutionNode(t.Context(), plan, consumer.ID, false)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 }
 

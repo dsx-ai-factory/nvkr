@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:7ecc59bfeb767d3ff0dd5511ad6b73c0a99efee0abf608a33828c17f9ed5d2f7",
+  "requiresCatalogDigest": "sha256:8785ace7eb9181e7190a5a41aa5be6e5b147377cf2f1654ea9a61d9ebb752c92",
   "components": {
     "nvke-agent": {
       "component": {
@@ -97,7 +97,7 @@
               "policy": "required"
             }
           ],
-          "timeoutSeconds": 21600
+          "timeoutSeconds": 21540
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
         "tag": "v0.25.0-rc.4",
@@ -189,7 +189,7 @@
               "policy": "required"
             }
           ],
-          "timeoutSeconds": 21600
+          "timeoutSeconds": 21540
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
         "tag": "v0.25.0-rc.4",
@@ -282,7 +282,7 @@
               "policy": "required"
             }
           ],
-          "timeoutSeconds": 21600
+          "timeoutSeconds": 21540
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
         "tag": "v0.25.0-rc.4",
@@ -374,7 +374,7 @@
               "policy": "required"
             }
           ],
-          "timeoutSeconds": 21600
+          "timeoutSeconds": 21540
         },
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
         "tag": "v0.25.0-rc.4",

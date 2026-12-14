@@ -753,7 +753,7 @@ imports:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 614c18e65264243dd7ee9e2501cda63d6dfae48a5ce0d8440c413393fcbe4908
+  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
@@ -773,13 +773,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: 614c18e65264243dd7ee9e2501cda63d6dfae48a5ce0d8440c413393fcbe4908
+  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 614c18e65264243dd7ee9e2501cda63d6dfae48a5ce0d8440c413393fcbe4908
+  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry

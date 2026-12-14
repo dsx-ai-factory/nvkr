@@ -106,10 +106,10 @@ func nvkeUbuntu24Disk(name, platform, root string) definition.DefinitionOutput {
 			"../../catalogs/node-images/variants/ubuntu24.json"}},
 		Format: definition.OutputDiskImage,
 		Components: []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs",
-			"nvke-kubeadm-distro", root, patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", installer},
+			"nvke-kubeadm-distro", root, "nvke-node-sysconfig", patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", installer},
 		RuntimeTools: map[string]string{
 			"nvke-cni-calico": name + "-runtime", "nvke-doca-ovs": name + "-runtime",
-			"nvke-image-inputs": name + "-runtime", "nvke-kubeadm-distro": name + "-runtime",
+			"nvke-image-inputs": name + "-runtime", "nvke-node-sysconfig": name + "-runtime", "nvke-kubeadm-distro": name + "-runtime",
 			root: name + "-runtime", patched: name + "-runtime", "nvke-spire-agent": name + "-runtime",
 		},
 	}
