@@ -1517,7 +1517,9 @@ selection does not admit runtime declarations the compiler refuses.
 Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
 hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads
 alone do not count as a producer. Dry-run applies these selection refusals too, then lists every operation as
-run or skipped with its reason without execution or attempt storage. The local summary reports the host,
+run or skipped with its reason without execution or attempt storage. Input preparation runs first and
+authenticates catalog pin sets, which may fetch sources and create temporary Git stores; offline preparation
+is deferred to [issue #841](https://github.com/dsx-ai-factory/nvkr/issues/841). The local summary reports the host,
 counts by class and unobserved outputs; ADR-17 §6 owns the partial record and its authority limits.
 
 Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
