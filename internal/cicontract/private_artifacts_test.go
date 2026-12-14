@@ -99,6 +99,14 @@ func TestUnprefixedActionVersions(t *testing.T) {
 		{"single quotes", step + "uses: '" + pin + "' # 4.2.2", []int{4}},
 		{"double quotes", step + `uses: "` + pin + `" # 4.2.2`, []int{4}},
 		{"job reference", "jobs:\n  build:\n    uses: org/repo/.github/workflows/build.yml@" + strings.Repeat("a", 40) + " # 1.0.0", []int{3}},
+		{"multiple jobs in source order", `jobs:
+  reuse:
+    uses: org/repo/.github/workflows/build.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # 1.0.0
+  build:
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # 4.2.2
+      - uses: actions/setup-go@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # 5.0.0
+`, []int{3, 6, 7}},
 		{"prefixed", step + "uses: " + pin + " # v4.2.2", nil},
 		{"quoted prefixed", step + "uses: '" + pin + "' # v4.2.2", nil},
 		{"tag reference", step + "uses: actions/checkout@v4 # 4.2.2", nil},
@@ -107,12 +115,14 @@ func TestUnprefixedActionVersions(t *testing.T) {
 		{"input named uses", step + "with:\n          uses: " + pin + " # 4.2.2", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			lines, err := unprefixedActionVersions([]byte(test.raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(lines, test.want) {
-				t.Fatalf("unprefixed versions on lines %v, want %v", lines, test.want)
+			for range 64 { // Job map iteration order can vary on each call.
+				lines, err := unprefixedActionVersions([]byte(test.raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(lines, test.want) {
+					t.Fatalf("unprefixed versions on lines %v, want %v", lines, test.want)
+				}
 			}
 		})
 	}
