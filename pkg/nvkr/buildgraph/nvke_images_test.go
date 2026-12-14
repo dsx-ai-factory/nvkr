@@ -269,7 +269,7 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if lock.Pins["nvke-deployment-selection"].Commit != commit {
 		t.Fatalf("deployment selection source %s differs from the controller nvke pin %s%s", lock.Pins["nvke-deployment-selection"].Commit, commit, coordinateImages)
 	}
-	if pin := lock.Artifacts[seed]; pin.ImageParentDigest != parent ||
+	if pin := lock.Artifacts[seed]; pin.ImageParentDigest != parent || len(pin.Digests) != 2 ||
 		pin.Digests["amd64"] != "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324" ||
 		pin.Digests["arm64"] != "sha256:772ab753f714afefc07b096906b4961e2bb576938c7d007beaa9b62d80680c48" {
 		t.Fatalf("unexpected seed image pins: %+v", pin)

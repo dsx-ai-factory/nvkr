@@ -169,11 +169,16 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 `
-	for _, tc := range []struct{ name, version, extra, digest, refusal string }{
-		{"pinned", "0.1.2", "", parent, ""},
-		{"wrong stream", "0.1.3", "", parent, "expected dependency-free postgresql 0.1.3"},
-		{"dependency", "0.1.2", "\ndependencies:\n- name: other", parent, "expected dependency-free postgresql"},
-		{"changed image", "0.1.2", "", "sha256:" + strings.Repeat("f", 64), "image differs"},
+	const metadata = "name: postgresql\nversion: 0.1.2"
+	const invalidChart = "expected dependency-free postgresql"
+	for _, tc := range []struct{ name, version, metadata, entry, digest, refusal string }{
+		{"pinned", "0.1.2", metadata, "", parent, ""},
+		{"wrong stream", "0.1.3", metadata, "", parent, invalidChart + " 0.1.3"},
+		{"wrong name", "0.1.2", "name: postgres\nversion: 0.1.2", "", parent, invalidChart},
+		{"dependency", "0.1.2", metadata + "\ndependencies:\n- name: other", "", parent, invalidChart},
+		{"dependency lock", "0.1.2", metadata, "Chart.lock", parent, invalidChart},
+		{"vendored charts", "0.1.2", metadata, "charts", parent, invalidChart},
+		{"changed image", "0.1.2", metadata, "", "sha256:" + strings.Repeat("f", 64), "image differs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recipe := *registry.Components["seed-postgresql-chart"].SourceRecipe
@@ -184,13 +189,27 @@ esac
 				t.Fatalf("rendered artifact %q, error %v", path, err)
 			}
 			dir := t.TempDir()
+			chart := filepath.Join(dir, "controller/deploy/charts/postgresql")
+			if err := os.MkdirAll(chart, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.entry {
+			case "Chart.lock":
+				if err := os.WriteFile(filepath.Join(chart, tc.entry), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "charts":
+				if err := os.Mkdir(filepath.Join(chart, tc.entry), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := os.WriteFile(filepath.Join(dir, "helm"), []byte(helm), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
-				"METADATA=name: postgresql\nversion: 0.1.2"+tc.extra, "DIGEST="+tc.digest)
+				"METADATA="+tc.metadata, "DIGEST="+tc.digest)
 			output, err := cmd.CombinedOutput()
 			args, readErr := os.ReadFile(filepath.Join(dir, "packaged"))
 			if tc.refusal != "" {

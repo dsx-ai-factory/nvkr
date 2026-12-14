@@ -26,7 +26,11 @@ export KUBECONFIG=/dev/null
 # Check the packaged defaults before any inventory binding can replace them.
 seed_chart="$charts/seed-postgres.tgz"
 [[ -f $seed_chart ]] || fail 'missing chart archive for seed-postgres'
-seed_parent=$(yq -er '.artifacts.seed-postgresql-image.imageParentDigest' "$catalog_root/runtime-dependencies/pins.lock.yaml")
+seed_version=$(yq -er '.components."seed-postgresql-chart".sourceRecipe.commitVersion' "$catalog_root/nvke/registry.yaml")
+helm show chart "$seed_chart" | yq -o=json '.' | jq -e --arg version "$seed_version" '
+  .name == "postgresql" and .version == $version and ((.dependencies // []) == [])
+' >/dev/null || fail "expected dependency-free postgresql $seed_version"
+seed_parent=$(yq -er '.artifacts."seed-postgresql-image".imageParentDigest' "$catalog_root/runtime-dependencies/pins.lock.yaml")
 seed_digest=$(helm show values "$seed_chart" --jsonpath '{.image.digest}')
 [[ $seed_parent =~ ^sha256:[a-f0-9]{64}$ && $seed_digest == "$seed_parent" ]] ||
   fail 'seed PostgreSQL chart default differs from the locked seed-postgresql-image parent'
