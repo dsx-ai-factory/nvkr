@@ -41,9 +41,9 @@ and a Release that lacks a chart leaves NVKE on that chart's public repository. 
 the chart's version and archive digest.
 
 The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
-The pinned chart is version `0.1.0` with the NVKE source commit as its appVersion (`b3a5d172`).
+The pinned chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
+[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The provider image uses NVKE `v0.24.1`.
 NVKR writes the same Run's AMD64/ARM64 provider image index digest to `manager.image.digest`.
-In pinned releases the image is built from NVKE `v0.24.1` while the chart uses the newer packaging commit.
 Set `manager.image.repository` to the provider image repository from the Release description when installing.
 The [provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624) tracks this consumption path.
 
@@ -66,8 +66,8 @@ namespace. Replacing a path segment in an old digest-pinned reference does not m
 
 All three producers are manually dispatched. The separate [AMD64 nightly E2E](../../../docs/nvke-nightly.md)
 is scheduled and builds/tests locally. Floating-source NVKE nightly freezes its declared upstream main refs
-once per Run. Builds fetch these sources independently so that pins converging at dispatch time do not change the reviewed workflow dependencies. Development retains isolated credentials and admitted
-branches. Production and nightly signing identities name their exact new workflows on main; consumers must
+once per Run. Builds fetch those repositories independently so the reviewed job dependencies stay the same
+when two pins resolve to one commit. Development retains isolated credentials and admitted branches. Production and nightly signing identities name their exact new workflows on main; consumers must
 explicitly select the corresponding trusted identity. Existing historical roots retain their original signer.
 
 ```sh

@@ -9,11 +9,10 @@ python3 testdata/provisioned-provider-chart/check.py arm64 --dry-run
 ```
 
 The diagnostic requires Python 3 and PyYAML. To build the image and its bound chart, run the command for
-your native Linux architecture without `--dry-run`, using Docker with the containerd
-image store. The script selects the corresponding local Environment and uses the
-[Definition](definition.yaml) to run the packaging target at the commit locked by
-`nvke-provisioned-provider` in `inputs/catalogs/nvke`. It checks the archive's chart version and appVersion and prints the
-retained archive path under `.nvkr/`.
+your native Linux architecture without `--dry-run`, using Docker with the containerd image store.
+The script checks the version and appVersion of the source chart archive against the catalog recipe and pin.
+It prints the path to that intermediate `.tgz` and the path to the final OCI package, where NVKR has written
+the image digest to `manager.image.digest`.
 
 The [maintained release Definitions](../../inputs/definitions/nvke/README.md)
 describe which artifacts ship. [Catalog maintenance](../../docs/catalog-maintenance.md#bump-a-catalog-family)

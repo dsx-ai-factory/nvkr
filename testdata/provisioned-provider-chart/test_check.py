@@ -53,6 +53,8 @@ class DryRunCleanupTest(unittest.TestCase):
             run.return_value.returncode = 0
             check.main()
         run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][:3], ["bin/nvkr", "run", "plan"])
+        self.assertNotIn("--attempt", run.call_args.args[0])
         self.assertEqual(list((self.root / ".nvkr").iterdir()), [])
 
     def test_invalid_definition_removes_scratch_before_child_runs(self):

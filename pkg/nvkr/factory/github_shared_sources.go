@@ -23,9 +23,12 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 		execution, err := plan.GitHubExecutionFor(node)
 		return execution.Platform, err
 	}, func(instruction ir.Node) bool {
-		// A freeze can collapse distinct pins. Keep their fetch dependencies
-		// stable between review-time generation and runtime preparation.
+		// A freeze can resolve distinct pins to the same commit. Fetch these
+		// sources independently to preserve the reviewed job dependencies.
 		repository := strings.TrimSuffix(instruction.Repo, ".git")
+		if source := plan.Environment.GitHubRuntimeSource; source != nil && source.Repository == repository {
+			return false
+		}
 		return !slices.ContainsFunc(plan.Environment.GitHubRuntimeSources, func(source authored.GitHubRuntimeSource) bool {
 			return source.Repository == repository
 		})
