@@ -17,7 +17,7 @@ import (
 // Selection grants no authority; callers must verify the downloaded bytes.
 func LinuxAMD64(raw []byte) (catalog.ToolPin, error) {
 	var lock catalog.PinLock
-	if err := yaml.Unmarshal(raw, &lock); err != nil {
+	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
 		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading signer pin")
 	}
 	const name = "cosign-module-tags"
@@ -33,7 +33,8 @@ func LinuxAMD64(raw []byte) (catalog.ToolPin, error) {
 	if err != nil {
 		return catalog.ToolPin{}, err
 	}
-	if tool.Format != "raw" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
+	if tool.Format != "raw" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") ||
+		!strings.HasSuffix(tool.URL, "/cosign-linux-amd64") || tool.ExecutablePath != "cosign-linux-amd64" {
 		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected raw linux/amd64 release asset")
 	}
 	if !canonical.IsDigest(tool.ArchiveDigest) || tool.ExecutableDigest != tool.ArchiveDigest {
