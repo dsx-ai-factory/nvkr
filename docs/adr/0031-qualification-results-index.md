@@ -42,7 +42,8 @@ observed about one release root, on one target, with one suite. It holds:
   as `repository@sha256:<index digest>`; the target identity; the suite identity and the digest of its input
   set; the run provenance (repository, workflow ref, run ID, run attempt and source commit); the result (status,
   failure stage if any, and pass, fail and skip counts); and the list of parts.
-- **Parts**, each listed in `proof.json` with name, kind, media type, size and digest. Kinds are:
+- **Parts**, each listed in `proof.json` with name, kind, media type, size, digest and source artifact metadata
+  (artifact ID, artifact name and run attempt). Kinds are:
   - `aicr-bundle`: an AICR evidence bundle, embedded unchanged, including its statement and signature bytes.
   - `ctrf`: a CTRF report from any producer, such as an NVKR validator suite.
   - `junit`: a JUnit report from any producer.
@@ -57,11 +58,15 @@ repository. A validation workflow calls it from a final job that runs even when 
 The signer allowlist file therefore lists two things: the recorder workflow identity (path and ref), and the
 approved caller workflows (repository and workflow file path, with the allowed refs, for example the default
 branch or release tags). The recorder takes its report parts only from workflow artifacts uploaded by earlier
-jobs of the same run and records their digests in `proof.json`; it does not accept report bytes from inputs.
-The signing certificate's identity is the recorder workflow's path and ref (Fulcio's Build Signer URI for a
-reusable workflow), which no other job of the calling workflow can present. The signature is an in-toto
-statement whose subject is the proof's own manifest digest, under an NVKR-owned predicate type. It is attached as
-a Sigstore bundle referrer of the proof, as AICR does for its own bundles.
+jobs of the same run and the same run attempt, and it does not accept report bytes from inputs. It selects
+artifacts by the attempt, for example using an artifact name that includes the run attempt, and checks each
+artifact's own creation metadata against the current attempt. An artifact from another attempt is never used.
+For each part, the recorder records the artifact ID, name and run attempt alongside its digest in `proof.json`.
+If the current attempt uploaded no report, the recorder writes an `errored` proof with no parts. The signing
+certificate's identity is the recorder workflow's path and ref (Fulcio's Build Signer URI for a reusable
+workflow), which no other job of the calling workflow can present. The signature is an in-toto statement whose
+subject is the proof's own manifest digest, under an NVKR-owned predicate type. It is attached as a Sigstore
+bundle referrer of the proof, as AICR does for its own bundles.
 
 The proof manifest names the release root index as its OCI `subject`, so the root's referrers lead to its proofs
 without changing the root's bytes. `delivery.PushDocumentArtifactWithSubject` admits only image-manifest subjects
@@ -113,8 +118,8 @@ reads the registry only. It checks, and fails closed on the first error:
    signed it. The certificate's caller claims (repository, calling workflow ref, run invocation URI giving run
    ID and attempt, and source commit) must equal the run provenance in `proof.json`. A signature from any other
    job, workflow, run or attempt is rejected. Only the recorder can sign, and only for its own run and attempt.
-3. **Proof integrity.** Every part listed in `proof.json` exists with the stated size and digest, and no
-   unlisted part is present.
+3. **Proof integrity.** Every part listed in `proof.json` exists with the stated size and digest, its recorded
+   artifact run attempt equals the proof's run attempt, and no unlisted part is present.
 4. **Status and parts agree.** A proof with status `passed` or `failed` must carry at least one `ctrf`, `junit`
    or `aicr-bundle` part. A proof with status `errored` must carry a failure stage and no parts. A proof with
    no parts must have status `errored` and a failure stage.
@@ -195,10 +200,12 @@ test keeps enforcing this.
    caller workflows. Options: (a) NVKR maintainers through CODEOWNERS on the allowlist file; (b) each producing
    team owns its own entries, with NVKR maintainer approval; (c) a named release owner.
 2. **How proofs are produced.** `nvkr observe`, the ADR-24 imported suites, the ADR-32 plans and the validator
-   work in #828 (proposed ADR-35) do not produce proofs. Options: (a) each writes a proof directly at the end of
-   its run; (b) they keep their current descriptive outputs and a shared NVKR step packages and signs them as a
-   proof in the same job; (c) post-management-cluster suites move behind `aicr validate`, and NVKR wraps its
-   bundle as an `aicr-bundle` part. Install-time checks that run before a cluster exists need (a) or (b).
+   work in #828 (proposed ADR-35) do not produce proofs. Options: (a) each uploads its own report artifacts for
+   the current attempt and calls the recorder in a final job; (b) they keep their current descriptive outputs, a shared NVKR step in the producer job only packages
+   them as report artifacts for the current attempt, and the allowlisted reusable recorder signs the proof in the
+   final job of the same run and attempt, called only by allowlisted validation workflows; (c)
+   post-management-cluster suites move behind `aicr validate`, and NVKR wraps its bundle as an `aicr-bundle`
+   part. Install-time checks that run before a cluster exists need (a) or (b).
 
 ## Acceptance evidence
 
@@ -212,6 +219,8 @@ Not implemented. These contract tests must exist and pass before acceptance:
   same run with identical repository, ref, run ID, attempt and commit.
 - Verify rejects a proof signed by the recorder but called from a workflow or ref that is not on the approved
   caller list, and a proof whose report part digest does not match an artifact of the same run as recorded.
+- A rerun that produces no report yields an `errored` proof with no parts, and verify rejects a proof whose
+  part came from an earlier attempt's artifact.
 - Verify rejects a `passed` or `failed` proof with no report part, and an `errored` proof that carries report
   parts.
 - Verify rejects a proof claiming `passed` while its CTRF report records a failed test, and any proof whose
