@@ -23,6 +23,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 type handoffDownloadFixture struct {
@@ -490,7 +491,7 @@ func TestQualificationHandoffBoundsZIPMetadataBeforeMembership(t *testing.T) {
 	source := &handoffCountedReaderAt{reader: bytes.NewReader(archive)}
 	raw, err := readQualificationHandoffArchive(t.Context(), source, int64(len(archive)))
 	assertCode(t, err, e.CodeVerifyFailed)
-	if raw != nil || !strings.Contains(err.Error(), "metadata exceeds its read bound") || source.bytes > maxQualificationZIPMetadataBytes {
+	if raw != nil || !strings.Contains(err.Error(), "metadata exceeds its read bound") || source.bytes > boundedzip.MaxDirectoryReadBytes {
 		t.Fatalf("metadata parsing was not bounded before membership: bytes=%d error=%v", source.bytes, err)
 	}
 }
@@ -523,7 +524,7 @@ func TestQualificationHandoffZIPParsingHonorsCancellation(t *testing.T) {
 }
 
 func TestQualificationHandoffZIPMetadataBudgetDoesNotLimitPayload(t *testing.T) {
-	original := bytes.Repeat([]byte("x"), 2*maxQualificationZIPMetadataBytes)
+	original := bytes.Repeat([]byte("x"), 2*boundedzip.MaxDirectoryReadBytes)
 	archive := handoffZIP(t, []zip.FileHeader{{Name: "handoff.json", Method: zip.Store}}, original)
 	raw, err := unpackQualificationHandoff(t.Context(), archive)
 	if err != nil || !bytes.Equal(raw, original) {
