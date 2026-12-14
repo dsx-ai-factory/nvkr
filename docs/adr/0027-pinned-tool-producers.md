@@ -14,8 +14,9 @@
   targets), ADR-13 §2 (`evidence: none`), ADR-16 §5 (evidence lanes), ADR-18 §1, §3 and §5 (capability admission,
   helper-owned isolation, hermetic execution), ADR-22 (tool release assets).
 - **Scope:** Catalog producers whose output is made by running one released, digest-pinned executable offline,
-  with no shell, fixed arguments and declared inputs. `static-unqualified` local execution and the
-  `pipeline-attested` hosted lane are designed. Qualified execution, directory outputs, companion-file staging
+  with no shell, fixed arguments and declared inputs. `unqualified-local-execution` and the
+  `pipeline-attested` hosted lane are designed; static previews use `static-unqualified`.
+  Qualified execution, directory outputs, companion-file staging
   and networked tool modes are deferred and fail closed. Authored files and nested regular-file staging are
   implemented and contract-tested under ADR-34. Tool-side signing confers no authority (§6).
 

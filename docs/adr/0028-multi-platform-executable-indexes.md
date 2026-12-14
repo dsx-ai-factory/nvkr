@@ -17,9 +17,10 @@
   executable platform-set admission), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
   and qualification), ADR-20 (Binary Bundle, runnable image indexes, `release pull`), ADR-21 (regeneration),
   ADR-22 (tool release assets, lock v1), ADR-27 §3 (one tool pin per platform).
-- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `static-unqualified` and
-  `pipeline-attested` lanes. Darwin children, qualification over an index output and the qualified lane are
-  deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
+- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `unqualified-local-execution` and
+  `pipeline-attested` lanes, with `static-unqualified` previews. Darwin children, qualification over an index
+  output and the qualified lane are deferred and fail closed. Single-platform executable outputs and their
+  Binary Bundle are unchanged.
 
 ## Context
 

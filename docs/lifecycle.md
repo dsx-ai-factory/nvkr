@@ -337,7 +337,7 @@ notices go to stderr. Do not combine the old and new selectors.
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. Invalid flags, arguments or presentation choices can fail
 before that document is available. Native-only option or host refusals emit `not-started`
-with the capability error and no attempt, Plan or selection. A prepared result includes frozen required
+with the capability code and no attempt, Plan or selection. A prepared result includes frozen required
 outputs, observed membership, status, lane, code, exit status and record/cleanup availability.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
