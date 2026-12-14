@@ -208,9 +208,10 @@ private endpoints/server identifiers and recording withheld fields. No public pu
 | Package or host binary | Package/version metadata and separately supported file observations | Subject-bound package/file evidence, installed-path mapping and explicit configuration/generated-file/transformation rules. Names and versions alone are not installed-byte proof. |
 
 The maintained [ADR-13 disk route](adr/0013-supply-chain-evidence.md) declares `nvkr:diskInspection` as
-`not-performed`. Its ordinary CycloneDX projection is not a published installed-file baseline. Strict disk
-inspection and narrower local package/material diagnostics have their own admission/receipt limits; this
-decision does not exercise or widen them. General installed package/file attribution remains unverified
+`producer-guest`: producer-reported inventory before shutdown, bound to the final QCOW2. It supplies no
+independent final-filesystem inspection or published installed-file baseline. The strict out-of-band mode is
+retired; narrower package/material diagnostics retain their own admission/receipt limits, which this
+decision does not exercise or widen. General installed package/file attribution remains unverified
 without a supported baseline. It does not prevent reporting observed OS or package metadata.
 
 No supported deployment-owner installation/boot-record producer is established by this design. Before

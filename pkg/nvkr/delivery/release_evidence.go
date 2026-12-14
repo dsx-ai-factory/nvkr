@@ -272,9 +272,10 @@ func verifyReleaseEvidenceScope(ctx context.Context, root string, publication Pu
 				}
 				continue
 			}
-			if diskModes[outputName] == sbom.DiskInstalledPackages {
+			if diskModes[outputName] == sbom.DiskGuestInventory {
 				if diskRoot == binding.Component {
-					if err := sbom.ValidateDiskInstalledPackages(&bom); err != nil {
+					validate := sbom.ValidateDiskGuestInventory
+					if err := validate(&bom); err != nil {
 						return err
 					}
 				} else if err := sbom.ValidateDiskBuildProvenance(&bom); err != nil {
@@ -282,20 +283,7 @@ func verifyReleaseEvidenceScope(ctx context.Context, root string, publication Pu
 				}
 				continue
 			}
-			keys := []string{"nvkr:dependencyScannerDigest"}
-			if diskRoot == binding.Component {
-				if len(bom.Components) == 0 || props["nvkr:dependencyInspection"] != "disk-reconciled/v1" {
-					return e.New(e.CodeProvenanceMissing, "disk root requires a full reconciled inventory")
-				}
-				keys = append(keys, "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest")
-			} else if len(bom.Components) == 0 || props["nvkr:dependencyInspection"] != "disk-content/v1" {
-				return e.New(e.CodeProvenanceMissing, "disk material requires its exact inspected content inventory")
-			}
-			for _, key := range keys {
-				if !isDigest(props[key]) {
-					return e.New(e.CodeProvenanceMissing, "disk inventory lacks an exact %s", key)
-				}
-			}
+			return e.New(e.CodeEngineCapability, "disk evidence mode is not supported")
 		}
 		digest, err := bom.Digest()
 		if err != nil || digest != object.SemanticDigest || object.Name != "sbom-"+strings.TrimPrefix(digest, "sha256:") || len(bom.Metadata.Component.Hashes) != 1 || "sha256:"+bom.Metadata.Component.Hashes[0].Content != binding.SubjectDigest || bom.Metadata.Component.Name != binding.Component {
@@ -315,7 +303,7 @@ func verifyReleaseEvidenceScope(ctx context.Context, root string, publication Pu
 			} else if method == sbom.BundleFilesMethod {
 				return e.New(e.CodeVerifyFailed, "bundle file inspection is not valid for a non-bundle output")
 			}
-			if diskRoot == "" && (method == "disk-content/v1" || method == "disk-reconciled/v1" || method == sbom.DiskInstalledPackagesMethod) {
+			if diskRoot == "" && (method == sbom.DiskGuestInventoryMethod) {
 				return e.New(e.CodeVerifyFailed, "disk inspection method is not valid for a non-disk output")
 			}
 		}

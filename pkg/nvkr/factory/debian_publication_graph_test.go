@@ -12,6 +12,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
 
 func debianObjectPublicationInputs(t *testing.T, scan bool) (definition.Definition, definition.Environment, *catalog.Stack) {
@@ -28,12 +29,21 @@ func debianObjectPublicationInputs(t *testing.T, scan bool) (definition.Definiti
 	cat.Tools = maps.Clone(reference.CatalogSnapshot.Tools)
 	cat.Actions = reference.CatalogSnapshot.Actions
 	if scan {
-		environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "example.test/inspection")
+		environment.Runtime.Runtime = "docker"
+		environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "docker.io/moby/buildkit")
 		slices.Sort(environment.ToolchainAccess.PublicRoots)
+		environment.ToolchainAccess.PublicRoots = slices.Compact(environment.ToolchainAccess.PublicRoots)
 		d.SBOMTool = "scanner"
-		disk := diskPublicationPlanFixture(t, "linux/amd64")
-		environment.DiskInspectionProfiles = disk.Environment.DiskInspectionProfiles
-		profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+		profile := definition.PackageInspectionProfile{RuntimeTool: "package-runtime", ScannerDigest: "sha256:" + strings.Repeat("4", 64), PackageReaderDigest: "sha256:" + strings.Repeat("5", 64),
+			Resources: execution.ResourceRequest{CPUMillis: 1000, MemoryMiB: 2048, EphemeralStorageMiB: 4096}, TimeoutSeconds: 600, MaxFilesystemBytes: 1 << 30}
+		environment.PackageInspectionProfiles = map[string]definition.PackageInspectionProfile{environment.UtilityPlatform: profile}
+		producer := cat.Components["agent"]
+		producer.BuilderType, producer.OutputType = catalog.BuilderBuildKit, "oci-image"
+		producer.ToolchainImage = "moby/buildkit@sha256:" + strings.Repeat("b", 64)
+		producer.BuildCommand, producer.ArtifactPath = []string{"buildctl-daemonless.sh", "build"}, "out/runtime.tar"
+		cat.Components = maps.Clone(cat.Components)
+		cat.Components["package-runtime"] = producer
+		d.InternalTools = []definition.InternalTool{{Name: "package-runtime", Platform: environment.UtilityPlatform, Format: definition.OutputOCI, Components: []string{"package-runtime"}, Result: "package-runtime"}}
 		cat.Tools[d.SBOMTool] = catalog.ToolPin{Format: ToolFormatRaw, URL: "https://example.invalid/scanner", Platform: environment.UtilityPlatform, ExecutablePath: "syft", ArchiveDigest: profile.ScannerDigest, ExecutableDigest: profile.ScannerDigest}
 	}
 	stack, err := catalog.ApplyStack(&cat)
@@ -41,6 +51,25 @@ func debianObjectPublicationInputs(t *testing.T, scan bool) (definition.Definiti
 		t.Fatal(err)
 	}
 	return d, environment, stack
+}
+
+func TestPackageRuntimeRejectsPodmanBeforeGeneration(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	environment.Runtime.Runtime = "podman"
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := RenderGitHub(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if bundle != nil || !strings.Contains(err.Error(), "Docker") {
+		t.Fatalf("unsupported runtime reached generated output: %v", err)
+	}
+	err = admitLocalInternalTools(plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "Docker") {
+		t.Fatalf("local runtime bypassed Docker admission: %v", err)
+	}
 }
 
 func TestRawDebianNormalObjectPublicationGraph(t *testing.T) {
@@ -61,8 +90,8 @@ func TestRawDebianNormalObjectPublicationGraph(t *testing.T) {
 				t.Fatal("Debian carrier omitted its original producer/result join")
 			}
 			if scan {
-				profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
-				if nodes["agent/sbom"].Container != profile.Image || nodes["agent/sbom"].Platform != environment.UtilityPlatform || !slices.Contains(nodes["agent/sbom"].Inputs, "tool/"+d.SBOMTool) {
+				profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
+				if nodes["agent/sbom"].Container != "" || !slices.Contains(nodes["agent/sbom"].InternalTools, profile.RuntimeTool) || nodes["agent/sbom"].Platform != environment.UtilityPlatform || !slices.Contains(nodes["agent/sbom"].Inputs, "tool/"+d.SBOMTool) {
 					t.Fatal("Debian scanner bypassed its exact native tooling profile")
 				}
 			}
@@ -78,15 +107,15 @@ func TestRawDebianPublicationInspectionAdmitsBeforeWork(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			d, environment, stack := debianObjectPublicationInputs(t, true)
 			if fault == "missing profile" {
-				environment.DiskInspectionProfiles = nil
+				environment.PackageInspectionProfiles = nil
 				d.Catalog.Base = "missing-catalog"
 				_, err := CompileDocuments(t.Context(), "definition.yaml", d, "environment.yaml", environment, "test")
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 				return
 			}
-			profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+			profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
 			profile.ScannerDigest = "sha256:" + strings.Repeat("8", 64)
-			environment.DiskInspectionProfiles[environment.UtilityPlatform] = profile
+			environment.PackageInspectionProfiles[environment.UtilityPlatform] = profile
 			_, err := Compile(t.Context(), d, environment, stack, "test")
 			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 		})
@@ -116,7 +145,7 @@ func TestNativeDebianInspectionRequiresMatchingDefault(t *testing.T) {
 				t.Fatal(err)
 			}
 			node := planNode(plan, "agent/sbom")
-			if node.Platform != platform || node.Container != environment.DiskInspectionProfiles[platform].Image {
+			if node.Platform != platform || node.Container != "" || !slices.Contains(node.InternalTools, environment.PackageInspectionProfiles[platform].RuntimeTool) {
 				t.Fatalf("matching reader profile lost: %+v", node)
 			}
 		})

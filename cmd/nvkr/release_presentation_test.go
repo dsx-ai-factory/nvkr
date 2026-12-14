@@ -379,14 +379,17 @@ func TestReleaseBrowseAndExportDiskEvidenceDeclarationParity(t *testing.T) {
 	for _, test := range []struct {
 		name, mode, want string
 	}{
-		{name: "omitted inspected contract", mode: "", want: "inspected"},
+		{name: "guest inventory", mode: "guest-inventory-v1", want: "guest-inventory-v1"},
 		{name: "producer provenance", mode: "build-provenance-v1", want: "build-provenance-v1"},
+		{name: "absent declaration", mode: "", want: "unspecified"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			digest := "sha256:" + strings.Repeat("a", 64)
 			artifact := lifecycle.Artifact{Name: "node-image", Kind: "disk-image", Digest: digest, BuildDigest: digest, Components: []string{"node"},
 				Disk: &delivery.DiskOutput{EvidenceMode: test.mode, PayloadDigest: digest, Producer: "node-producer", Component: "node", Format: "qcow2", Encryption: "none", Size: 1, PlanDigest: digest, Outcome: "succeeded"}}
-			if err := artifact.Validate(); err != nil {
+			// Presentation can inspect incomplete descriptions without admitting
+			// them as publishable artifacts or inventing an evidence declaration.
+			if err := artifact.Validate(); test.mode != "" && err != nil {
 				t.Fatalf("fixture does not satisfy delivery's owning disk contract: %v", err)
 			}
 			publication := delivery.PublicationDescription{Outputs: []delivery.PublicationOutput{{Output: artifact}}}

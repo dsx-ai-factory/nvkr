@@ -212,7 +212,7 @@ records `builds[].selectedCatalog` and the complete `catalogCandidates` snapshot
 the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
-with its native-toolchain overlay, and `tools`. Two explicit `nvkectl` overrides retain the
+and `tools`. Two explicit `nvkectl` overrides retain the
 module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
 and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
 index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
@@ -539,9 +539,9 @@ A builder type describes production, while an output format describes delivery. 
 still apply; [ADR-10](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0010-pluggable-builder-types.md) records them.
 
 A **toolchain substitution** changes the build container for explicitly named components and an architecture,
-checking the expected old digest. It keeps the existing source and command declarations. The
-[maintained OS overlay](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/node-images/variants/native-toolchains.yaml) shows the exact `from`, `to`, and
-`components` fields. This differs from replacing the complete producer.
+checking the expected old digest. It keeps the existing source and command declarations and uses
+explicit `from`, `to`, and `components` fields. This differs from replacing the complete producer.
+Maintained OS producers instead select a runtime built inside each disk Run through `runtimeTools`.
 
 **Version stamps** render source-pin values into build environment variables. This excerpt from the
 [NVKE CLI producer](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nvke/registry.yaml) embeds its exact commit, release tag and source date:

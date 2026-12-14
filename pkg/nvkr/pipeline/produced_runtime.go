@@ -160,7 +160,7 @@ func (produced *ProducedRuntime) BindingContext(ctx context.Context) (ProducedRu
 		return ProducedRuntimeBinding{}, e.New(e.CodeVerifyFailed, "produced runtime receipt is absent")
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedRuntimeBinding{}, err
 	}
 	defer s.mu.Unlock()
@@ -200,7 +200,7 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
@@ -312,7 +312,7 @@ func (produced *ProducedRuntime) AuthenticateResultContext(ctx context.Context, 
 		return err
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()

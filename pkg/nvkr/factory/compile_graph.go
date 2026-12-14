@@ -98,22 +98,20 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				}
 				for _, producer := range build.Graph.Nodes {
 					if producer.Disk != nil {
+						if diskGuestInventory(&plan, target.Name) {
+							if _, err := guestScannerDigest(build, producer.Component); err != nil {
+								return ArtifactGraph{}, err
+							}
+						}
 						if err := admitDiskPublicationEncryption(&plan, target.Name, producer); err != nil {
 							return ArtifactGraph{}, err
 						}
 					}
 				}
-				if diskBuildProvenance(&plan, target.Name) {
+				if diskProducerEvidence(&plan, target.Name) {
 					continue
 				}
-				host, profile, err := diskPublicationInspectionProfile(build, delivery)
-				if err != nil {
-					return ArtifactGraph{}, err
-				}
-				node := nodes[target.Name+"/sbom"]
-				node.Container, node.Platform = profile.Image, host
-				node.RunsOn = nativeUtilityRunner(delivery, host, runsOn)
-				nodes[node.ID] = node
+				return ArtifactGraph{}, e.New(e.CodeEngineCapability, "unsupported disk evidence mode")
 			}
 		}
 	}
@@ -123,12 +121,12 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		if !plan.debianPublicationTarget(output.Name) || definition.SBOMTool == "" {
 			continue
 		}
-		profile, err := debianPublicationInspectionProfile(&toolPlan)
+		_, err := debianPublicationInspectionProfile(&toolPlan)
 		if err != nil {
 			return ArtifactGraph{}, err
 		}
 		node := nodes[output.Name+"/sbom"]
-		node.Container, node.Platform = profile.Image, delivery.UtilityPlatform
+		node.Container, node.Platform = "", delivery.UtilityPlatform
 		nodes[node.ID] = node
 	}
 	for id, node := range nodes {

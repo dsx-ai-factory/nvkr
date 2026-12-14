@@ -36,7 +36,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
 | Choose components, pin inputs, and scope replacements | [Catalogs and components](catalogs-and-components.md) |
 | Start a small executable Definition from catalog components | [Definition init](lifecycle.md#start-a-small-executable-definition) |
-| Visualize dependencies and generate GitHub Actions, Tekton or the proposed native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
+| Visualize dependencies and generate GitHub Actions, Tekton or the native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
 | Understand how heterogeneous materials become a disk | [Node images](node-images.md) |
 | Build AICR deployment bundles as OCI artifacts | [AICR inputs, supported hardware recipes and rendering limits](../inputs/definitions/accelerated-clusters/README.md) |
 | Find published outputs, download a named output, and verify a consumer claim | [Release quickstart](release-quickstart.md) |
@@ -73,13 +73,12 @@ records source availability and remaining gaps.
 | Review object-store dependency admission | [Dated dependency evidence](evidence/2026-11-04-object-store-dependency-admission.md) |
 | Coordinated upstream versions and exact locks | [Generic pin-set example](generic-pin-set-example.md), [NVKE acquired charts](nvke-pin-set-usage.md) |
 | Reviewable updates and matching regeneration (the installed `catalog-refresh.yaml` is generated, never hand-edited) | [Catalog maintenance](catalog-maintenance.md) |
-| Refresh native pipeline Packer and inspector images, review exceptions, or roll back pins | [Toolchain maintenance](toolchain-maintenance.md) |
 | Chart slots, image outputs, and registry-independent bytes | [Declarative Helm bindings](declarative-helm-bindings.md) |
 | Software inventories and their exact subjects/stages | [Dependency SBOMs](dependency-sboms.md) |
 | Discover, select and run CLI validators against a Run | [CLI artifact testing](artifact-testing.md#run-locally) |
 | External test output descriptions and configured diagnostic checks | [External test output contract](external-test-output-contract.md) |
 | Bounded guest capture format and acquisition ownership | [OS acquisition contract](nvke-os-acquisition-contract.md) |
-| Optional live-owner disk inspection and material observations | [OS live inspection](nvke-os-live-inspection.md) |
+| Live producer ownership, guest inventory and material observations | [OS evidence handoff](nvke-os-live-inspection.md) |
 
 ### Local ARM64 diagnostics
 

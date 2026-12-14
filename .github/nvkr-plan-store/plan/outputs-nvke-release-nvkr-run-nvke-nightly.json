@@ -619,9 +619,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:d61acd193188536296d1118c3585b7cd4abff79f808fe8bf51aabfb0caf510b4",
+    "buildDigest": "sha256:e31b53b92733bfee31342f6c0fe05d4419c8753aa724e8b275ab77244883e994",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -629,6 +630,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-fde-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -640,9 +642,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:3f2f85be36090940a73832c89e4bcec181db283d1d822e8dc4fe4236bd7f77de",
+    "buildDigest": "sha256:c9bef097022d5b82469fc2d9b5ffc4adac03a8dbd98923b99511cfc784c55ae5",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -650,6 +653,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-fde-arm64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -661,9 +665,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:f687ac9d589bab7e3677bb5c96e9f1265f1b3694caa6ac642a8ad24cfb25de83",
+    "buildDigest": "sha256:54756b2c3e0d3fa31b6620e91b543b44514758cf383ff3dee737ff29094d1c67",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -671,6 +676,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-fde-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -682,9 +688,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:eb4135afdbb16fbc17ed8bfab728073011b7a889044db7394ea9f05419ae7204",
+    "buildDigest": "sha256:bf47eeda61b4005472610589949e59e8846c098aeceddeaa662ea727b1993421",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -692,6 +699,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-fde-arm64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -703,9 +711,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:c76e7d0089dcb6a38d3876baf0932471eb10171d44f0c377a12492345e99f948",
+    "buildDigest": "sha256:bc2562db9f022eed279302157975a438b5fc1cfa354bcc1bec43a6b40daf41e9",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -713,6 +722,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -724,9 +734,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:650253c2a7e1f42db30a9342c98351a0bdd23298590d37494c943b23bd2bec21",
+    "buildDigest": "sha256:3a91d30fab8f3f3eaa5ba2167b45fb96677105687962461e1ab4a16449532520",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -734,6 +745,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-image",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -745,9 +757,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:45bf030443a9954bbabf1f660a2df3ee7dcedde4f0fc09f5e38a6387c645ec46",
+    "buildDigest": "sha256:04a4a99d1203c18e619198704e4ee62d245235355f9505e239ef2d710b1c5d7c",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -755,6 +768,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -766,9 +780,10 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:7282b168d564c3ca70e7aef9569f9acda3a7a924338e4ac0dde6b87570cc5f92",
+    "buildDigest": "sha256:905882a7fae6e1feaa4f67ef67b381986c275d8bd19c85a5ed2388935e8d8fc7",
     "components": [
       "dsx-imds-node-attestor-agent",
+      "guest-syft",
       "nvke-agent",
       "nvke-cni-calico",
       "nvke-cni-ovn",
@@ -776,6 +791,7 @@
       "nvke-image-inputs",
       "nvke-kubeadm-distro",
       "nvke-node-image",
+      "nvke-node-sysconfig",
       "nvke-patched-installer-iso",
       "nvke-spire-agent",
       "ovn-kube-ubuntu",
@@ -787,7 +803,7 @@
   },
   {
     "artifactId": "package/nvkectl",
-    "buildDigest": "sha256:4cec4a87cc86024b8a8ac505ce21350da127df80d9926622dbd1a8efb9142447",
+    "buildDigest": "sha256:d1c78fe834aaa222f266bb7308b6f4556659534535546c369c73f6b459e05953",
     "components": [
       "nvkectl-module-tags"
     ],
@@ -796,7 +812,7 @@
   },
   {
     "artifactId": "package/nvkectl-linux-arm64",
-    "buildDigest": "sha256:19ec810e3d27157a26d3b63cc2057456a9ed75ceb7a2614642b80c0f13790813",
+    "buildDigest": "sha256:ace0ed6750df2186b6eb5aa014731f9290e2368106632bafa1cffbb532386ad4",
     "components": [
       "nvkectl-module-tags"
     ],

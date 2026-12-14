@@ -306,6 +306,8 @@ type PackerArtifact struct {
 	digest       string
 	size         int64
 	acquisitions *heldfile.File
+	guestSBOM    *heldfile.File
+	guestScanner string
 }
 
 func (artifact *PackerArtifact) Digest() string {
@@ -371,9 +373,10 @@ func (artifact *PackerArtifact) Close() error {
 	if artifact.file == nil {
 		return nil
 	}
-	err := errors.Join(artifact.file.Close(), artifact.acquisitions.Close())
+	err := errors.Join(artifact.file.Close(), artifact.acquisitions.Close(), artifact.guestSBOM.Close())
 	artifact.file = nil
 	artifact.acquisitions = nil
+	artifact.guestSBOM = nil
 	if err != nil {
 		return e.Wrap(e.CodeInternal, err, "closing collected Packer artifact")
 	}

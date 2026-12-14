@@ -301,6 +301,7 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	if len(runtimeSourceCommit) == 1 {
 		plan.RuntimeSourceCommit = runtimeSourceCommit[0]
 	}
+	var internalBuilds []BuildPlan
 	for _, tool := range definition.InternalTools {
 		selection := internalToolSelection(tool)
 		selectedStack := stack
@@ -311,14 +312,16 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 		if err != nil {
 			return nil, err
 		}
-		plan.Builds = append(plan.Builds, build)
+		internalBuilds = append(internalBuilds, build)
 	}
-	runtimes, err := runtimeProducerSelections(definition, plan.Builds)
+	runtimes, err := runtimeProducerSelections(definition, internalBuilds)
 	if err != nil {
 		return nil, err
 	}
-	internalBuilds := plan.Builds
-	plan.Builds = nil
+	plan.InternalTools, err = requiredInternalTools(definition, internalBuilds)
+	if err != nil {
+		return nil, err
+	}
 	// Inventory inputs can name only chart/image packages. Compile those exact
 	// output requirements before binding inventory-containing bundle graphs.
 	buildsByOutput := make(map[string][]BuildPlan, len(definition.Outputs))
@@ -344,7 +347,7 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 			}
 
 			for _, selection := range nativeOutputSelections(target) {
-				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimes)
+				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimeBuildBindings{plan.InternalTools, runtimes})
 				if err != nil {
 					return nil, err
 				}
@@ -369,10 +372,6 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 		}
 	}
 	tools, err := selectedTools(definition, delivery, plan.CatalogSnapshot, plan.Builds)
-	if err != nil {
-		return nil, err
-	}
-	plan.InternalTools, err = requiredInternalTools(definition, plan.Builds)
 	if err != nil {
 		return nil, err
 	}

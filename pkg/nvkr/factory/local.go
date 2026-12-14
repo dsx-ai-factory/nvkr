@@ -90,12 +90,14 @@ type LocalRunResult struct {
 	PlanDigest    string            `json:"planDigest"`
 	Workspace     string            `json:"workspace"`
 	Nodes         []LocalNodeResult `json:"nodes"`
+	// DiskRuntimeImages is diagnostic readback of live producer observations,
+	// keyed by exact output name. Deserialization cannot restore execution owners.
+	DiskRuntimeImages map[string]pipeline.ProducedImageBinding `json:"diskRuntimeImages,omitempty"`
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
 	diskClosed             bool
 	diskClosing            bool
-	diskInspectionCancel   context.CancelFunc
 	diskPublicationPending map[string]bool
 	diskPublicationWait    sync.WaitGroup
 	diskCompletions        []diskProducerCompletion
@@ -103,6 +105,7 @@ type LocalRunResult struct {
 	// runPlan is the executed Plan, which carries a profile Run's invocation.
 	runPlan              *Plan
 	internalExecutables  map[string]*pipeline.ProducedExecutable
+	internalImages       map[string]*pipeline.ProducedImage
 	internalRuntimes     map[string]*pipeline.ProducedRuntime
 	internalToolEvidence map[string]map[string]string
 }
@@ -366,6 +369,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, relocateErr
 		}
 		options.vmDrivers, err = options.vmResolver.Admit(ctx, relocated, options.producers, vmDriverRunConfig{
+			Owner: owner, DeferProduced: true,
 			Runtime: options.Runtime, Workspace: options.Workspace, Stdout: options.Stdout, Stderr: options.Stderr,
 			Diagnostics: options.Diagnostics, Activity: options.Activity,
 		})
@@ -492,6 +496,12 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].ID < result.Nodes[j].ID })
+	if !options.DryRun {
+		result.DiskRuntimeImages, err = result.diskRuntimeObservations(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	raw, err := canonical.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -781,7 +791,7 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
-	if err := admitInternalToolExecution(plan); err != nil {
+	if err := admitLocalInternalTools(plan); err != nil {
 		return err
 	}
 	if len(plan.Environment.GitHubRuntimeSources) != 0 {
@@ -1012,7 +1022,7 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error),
 ) *operationSession {
 	return newOperationSession(plan, operationPlacement{
-		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner,
+		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner, local: true,
 		producer: func(instruction ir.Node, settings pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			if instruction.BuilderType == ir.BuilderNativeGo {
 				settings.NativeGo = options.nativeGo[instruction.Toolchain]
@@ -1032,9 +1042,29 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
 				return true
 			}
+			if localInternalToolScanner(plan, node) {
+				return true // The Run admitted its in-Run tools and their scanner pins.
+			}
 			return node.IRNode != "" || (localRawPackage(plan, node) && node.Kind == NodeVerify) || localRawComposition(plan, node)
 		},
 	}, options.Stdout, options.Stderr)
+}
+
+// localInternalToolScanner reports the pinned scanner acquisition an in-Run
+// tool's SBOM consumes. The execute-node gate admits only offline utilities of
+// a local VM Plan, so its Run acquires the scanner itself, as hosted groups do
+// before their native owner.
+func localInternalToolScanner(plan *Plan, node Node) bool {
+	if plan == nil || node.Kind != NodeAcquire || node.IRNode != "" || len(node.Outputs) != 1 {
+		return false
+	}
+	for _, consumer := range plan.Graph.Nodes {
+		if _, internal := plan.internalToolForTarget(consumer.BuildTarget); internal && consumer.Kind == NodeSBOM &&
+			containsString(consumer.Inputs, node.Outputs[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Terminal observation reopens local producer bytes. A raw package's
@@ -1081,7 +1111,7 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 	return executeUtilityNode(ctx, node, utilityRunnerLocation{
 		runtime: options.Runtime, imageAccess: access, mountSource: workspace, mountTarget: "/workspace/.nvkr/factory",
 		helper: containerRunner, plan: "/workspace/.nvkr/factory/" + localPlanPath, planDigest: planDigest,
-		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM,
+		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM, local: true,
 		localRun: plan.localRun,
 	}, options.Stdout, options.Stderr)
 }

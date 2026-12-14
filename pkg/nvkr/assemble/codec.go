@@ -19,7 +19,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-// This file implements ADR-14's single qualified disk-codec seam. The executable
+// This file implements ADR-14's disk-codec seam for DiskManifest.AddEnvelope,
+// including the deferred VMDK delivery contract. It is independent of the retired
+// disk-inspection runtime; no current hosted lane constructs this codec. Its
+// contract tests do not establish qualification or external execution. The executable
 // is captured once as an anonymous immutable capability and checked against an
 // exact local pin before it can inspect or decode an envelope.
 
