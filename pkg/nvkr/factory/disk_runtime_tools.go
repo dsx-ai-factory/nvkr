@@ -40,7 +40,15 @@ func (owner *LocalRunResult) diskRuntimeObservations(ctx context.Context, plan *
 }
 
 func admitRuntimeImageRuntime(plan *Plan) error {
+	return admitRuntimeImageRuntimeFor(plan, nil)
+}
+
+func admitRuntimeImageRuntimeFor(plan *Plan, selection *localNativeSelection) error {
+	producers := artifactProducers(plan.Graph.Artifacts)
 	for _, tool := range plan.InternalTools {
+		if !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
 		if tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) && plan.Environment.RuntimeBinary() != "docker" {
 			return e.New(e.CodeEngineCapability, "in-Run runtime images require the job's Docker daemon")
 		}

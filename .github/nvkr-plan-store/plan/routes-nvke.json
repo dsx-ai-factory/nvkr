@@ -240,6 +240,11 @@
     "target": "output-postgresql-image"
   },
   {
+    "input": "package/publication-provisioned-provider-chart",
+    "name": "output-provisioned-provider-chart",
+    "target": "output-provisioned-provider-chart"
+  },
+  {
     "input": "package/publication-spiffe-csi-image",
     "name": "output-spiffe-csi-image",
     "target": "output-spiffe-csi-image"

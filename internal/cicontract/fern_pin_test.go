@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
-
-	"sigs.k8s.io/yaml"
 )
 
 const lockedFernBinary = "tools/fern/node_modules/.bin/fern"
@@ -43,31 +41,11 @@ func TestFernCLIIsLockedAndSharedByEveryInstallSite(t *testing.T) {
 
 	assertFernMakeRecipes(t)
 
-	const directory = "../../.github/workflows"
-	files, err := os.ReadDir(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
 	invocations := 0
-	for _, file := range files {
-		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(directory, file.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow struct {
-			Jobs map[string]struct {
-				Steps []storageWorkflowStep `json:"steps"`
-			} `json:"jobs"`
-		}
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatalf("%s: %v", file.Name(), err)
-		}
+	for _, workflow := range readWorkflowSteps(t) {
 		for jobID, job := range workflow.Jobs {
 			for _, problem := range fernStepViolations(job.Steps) {
-				t.Errorf("%s: %s: %s", file.Name(), jobID, problem)
+				t.Errorf("%s: %s: %s", workflow.Filename, jobID, problem)
 			}
 			for _, step := range job.Steps {
 				if strings.Contains(step.Run, lockedFernBinary) {
