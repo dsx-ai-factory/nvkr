@@ -104,6 +104,7 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 			}
 			// The namespace preflight must refuse before the injected source
 			// operation is called, even for otherwise valid frozen inputs.
+			fetches := 0
 			for _, node := range plan.Graph.Nodes {
 				if node.Kind == NodeBuild {
 					assertNestedFactoryHandoff(t, plan, node)
@@ -111,6 +112,8 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 				if node.Kind != NodeFetch {
 					continue
 				}
+				fetches++
+				assertNestedFactoryHandoff(t, plan, node)
 				called := false
 				err := executeProducer(t.Context(), plan, node, "/missing/nested-runtime/docker", 1, io.Discard, io.Discard,
 					func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
@@ -120,6 +123,9 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 				if err == nil || called {
 					t.Fatalf("source acquisition preceded runtime admission: called=%t err=%v", called, err)
 				}
+			}
+			if fetches == 0 {
+				t.Fatal("plan has no source fetch to order against admission")
 			}
 			// Removing an independent grant cannot produce a valid Plan.
 			plan.Environment.Runtime.BuildKitProfiles = nil
@@ -132,13 +138,23 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 
 func assertNestedFactoryHandoff(t *testing.T, plan *Plan, node Node) {
 	t.Helper()
-	_, instruction, err := plan.producerInstruction(node)
+	build, _, err := plan.producerInstruction(node)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var toolchain string
+	for _, producer := range build.Graph.Nodes {
+		if producer.BuildKitProfile != "" {
+			toolchain = producer.Toolchain
+			break
+		}
+	}
+	if toolchain == "" {
+		t.Fatal("fixture has no nested producer to admit before the operation")
+	}
 	runtime := filepath.Join(t.TempDir(), "docker")
-	// Model admission only. The pipeline dry run below must receive and accept
-	// the factory-issued receipt; it does not execute producer source.
+	// Model successful admission for both source fetch and build. The build's
+	// dry run must also accept the factory-issued receipt; no source is executed.
 	script := fmt.Sprintf(`#!/bin/sh
 case "$1" in
 info) printf '%%s\n' '{"ID":"factory-fixture","OSType":"linux","Architecture":"amd64"}';;
@@ -147,7 +163,7 @@ image) printf '%%s\n' '{"Id":"sha256:%s","Os":"linux","Architecture":"amd64","Re
 run|rm) exit 0;;
 *) exit 94;;
 esac
-`, strings.Repeat("b", 64), instruction.Toolchain)
+`, strings.Repeat("b", 64), toolchain)
 	if err := os.WriteFile(runtime, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -156,9 +172,11 @@ esac
 	err = executeProducer(t.Context(), plan, node, runtime, 1, io.Discard, io.Discard,
 		func(instruction ir.Node, options pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			called = true
-			options.DryRun = true
-			if _, err := (pipeline.Local{}).ExecNode(instruction, options); err != nil {
-				t.Fatalf("factory lost its executable admission receipt: %v", err)
+			if instruction.Kind != ir.KindFetch {
+				options.DryRun = true
+				if _, err := (pipeline.Local{}).ExecNode(instruction, options); err != nil {
+					t.Fatalf("factory lost its executable admission receipt: %v", err)
+				}
 			}
 			return nil, stop
 		}, nil)
