@@ -124,6 +124,13 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 }
 
 func TestCAPNICoDispatchAdmission(t *testing.T) {
+	for _, shell := range []string{"bash", "/bin/bash"} {
+		t.Run(shell, func(t *testing.T) { testCAPNICoDispatchAdmission(t, shell) })
+	}
+}
+
+func testCAPNICoDispatchAdmission(t *testing.T, shell string) {
+	t.Helper()
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	var guard string
 	for _, step := range readPrivateStorageWorkflow(t, "e2e-quick.yml").Jobs["capnico-amd64"].Steps {
@@ -147,6 +154,8 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 		{"ARM64 host", commit, commit, "Linux", "aarch64", "linux", "amd64", "linux/amd64", false},
 		{"abbreviated commit", "0123456", "0123456", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"uppercase commit", strings.ToUpper(commit), strings.ToUpper(commit), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"nonhex commit", strings.Repeat("g", 40), strings.Repeat("g", 40), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"overlong commit", commit + "a", commit + "a", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"foreign Go OS", commit, commit, "Linux", "x86_64", "darwin", "amd64", "linux/amd64", false},
 		{"cross compiler", commit, commit, "Linux", "x86_64", "linux", "arm64", "linux/amd64", false},
 		{"ARM64 daemon", commit, commit, "Linux", "x86_64", "linux", "amd64", "linux/aarch64", false},
@@ -169,7 +178,7 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", guard)
+			cmd := exec.CommandContext(ctx, shell, "-c", guard)
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"EXPECTED_COMMIT="+test.expected, "TEST_COMMIT="+test.actual,
@@ -214,22 +223,42 @@ func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
 		output + "source-receipts/source.json", output + "sbom/image.json",
 		output + "out/capnico-controller/capnico-controller-amd64.oci.tar",
 	}
-	for _, missing := range append([]string{""}, files...) {
-		name := missing
-		if name == "" {
-			name = "complete evidence"
-		}
-		t.Run(name, func(t *testing.T) {
+	type completionCase struct{ name, missing, empty, directory, status string }
+	cases := []completionCase{
+		{name: "complete evidence", status: "complete"},
+		{name: "failed Run", status: "failed"},
+		{name: "running Run", status: "running"},
+	}
+	for _, file := range files {
+		cases = append(cases, completionCase{name: "missing " + file, missing: file, status: "complete"})
+	}
+	for _, file := range []string{output + "results/producer.json", output + "source-receipts/source.json", output + "sbom/image.json"} {
+		cases = append(cases,
+			completionCase{name: "empty " + file, empty: file, status: "complete"},
+			completionCase{name: "directory " + file, directory: file, status: "complete"})
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			for _, file := range files {
-				if file == missing {
+				if file == test.missing {
 					continue
 				}
 				path := filepath.Join(root, ".nvkr/runs/test", file)
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(path, []byte("{\"status\":\"complete\"}\n"), 0o600); err != nil {
+				if file == test.directory {
+					if err := os.Mkdir(path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				contents := "{\"status\":\"" + test.status + "\"}\n"
+				if file == test.empty {
+					contents = ""
+				}
+				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -247,10 +276,16 @@ func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "ATTEMPT=test", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			output, err := cmd.CombinedOutput()
-			if (err == nil) != (missing == "") {
-				t.Fatalf("missing %q: completion error=%v: %s", missing, err, output)
+			wantOK := test.name == "complete evidence"
+			if (err == nil) != wantOK {
+				t.Fatalf("completion error=%v, want success=%v: %s", err, wantOK, output)
 			}
-			if _, err := os.Stat(filepath.Join(root, "archive.sha256")); missing != "" && !os.IsNotExist(err) {
+			digest, err := os.ReadFile(filepath.Join(root, "archive.sha256"))
+			if wantOK {
+				if err != nil || string(digest) != "synthetic archive digest\n" {
+					t.Fatalf("archive digest = %q, error=%v", digest, err)
+				}
+			} else if !os.IsNotExist(err) {
 				t.Fatal("incomplete evidence reached archive digest recording")
 			}
 		})

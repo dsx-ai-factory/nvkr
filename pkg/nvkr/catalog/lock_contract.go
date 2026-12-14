@@ -42,19 +42,30 @@ func (r lockRevision) withRegistry(raw []byte) lockRevision {
 }
 
 func decodePinLock(raw []byte, where string) (*PinLock, error) {
-	var lock PinLock
-	document, err := yaml.YAMLToJSONStrict(raw)
+	lock, err := DecodePinLockDocument(raw)
 	if err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
 	}
+	if err := validatePinLockShape(lock); err != nil {
+		return nil, err
+	}
+	return lock, nil
+}
+
+// DecodePinLockDocument decodes lock syntax, rejecting duplicate, unknown and
+// case-aliased fields. It permits partial documents and grants no authority:
+// catalog loaders must still validate the lock schema and registry bindings.
+func DecodePinLockDocument(raw []byte) (*PinLock, error) {
+	var lock PinLock
+	document, err := yaml.YAMLToJSONStrict(raw)
+	if err != nil {
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "decoding lock document")
+	}
 	if err := canonical.RejectFieldAliases(document, &lock); err != nil {
-		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "decoding lock document")
 	}
 	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
-		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
-	}
-	if err := validatePinLockShape(&lock); err != nil {
-		return nil, err
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "decoding lock document")
 	}
 	return &lock, nil
 }

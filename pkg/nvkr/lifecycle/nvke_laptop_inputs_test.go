@@ -272,6 +272,9 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if len(plan.LifecycleOutputs) != tc.outputs || plan.Qualification != tc.tier {
 				t.Fatalf("unexpected compiled membership/tier: %d %s", len(plan.LifecycleOutputs), plan.Qualification)
 			}
+			if tc.file == "inputs/definitions/management-clusters/site-capnico-local-arm64.json" {
+				assertManagementIndexPlatforms(t, plan)
+			}
 			if tc.outputs == 32 {
 				t.Run("complete-catalog-smoke-scope", func(t *testing.T) {
 					t.Skip("deferred: complete 32-output smoke policy fixture needs reconciliation with native producer version contracts; catalog compilation and smoke admission remain required")
@@ -371,5 +374,67 @@ func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Pin the maintained pair's index identities independently of its authored selection.
+func assertManagementIndexPlatforms(t *testing.T, plan *factory.Plan) {
+	t.Helper()
+	want := map[string]string{
+		"capnico-controller":                       "capnico-controller",
+		"cert-manager-acmesolver-image":            "cert-manager-acmesolver-image",
+		"cert-manager-cainjector-image":            "cert-manager-cainjector-image",
+		"cert-manager-controller-image":            "cert-manager-controller-image",
+		"cert-manager-startupapicheck-image":       "cert-manager-startupapicheck-image",
+		"cert-manager-webhook-image":               "cert-manager-webhook-image",
+		"controller-profiles":                      "nvke-nico-reference-profiles",
+		"csi-node-driver-registrar-image":          "csi-node-driver-registrar-image",
+		"management-nktp-collector-image":          "management-nktp-collector-image",
+		"management-nktp-kube-state-metrics-image": "management-nktp-kube-state-metrics-image",
+		"management-nktp-kubectl-image":            "management-nktp-kubectl-image",
+		"management-nktp-lgtm-image":               "management-nktp-lgtm-image",
+		"management-nktp-metrics-server-image":     "management-nktp-metrics-server-image",
+		"management-nktp-node-exporter-image":      "management-nktp-node-exporter-image",
+		"management-nktp-operator-image":           "management-nktp-operator-image",
+		"management-nktp-target-allocator-image":   "management-nktp-target-allocator-image",
+		"nvke-controller":                          "nvke-controller",
+		"postgresql-image":                         "postgresql-image",
+		"spiffe-csi-image":                         "spiffe-csi-image",
+		"spire-agent-image":                        "spire-agent-image",
+		"spire-bash-image":                         "spire-bash-image",
+		"spire-controller-manager-image":           "spire-controller-manager-image",
+		"spire-oidc-image":                         "spire-oidc-image",
+		"spire-server-image":                       "spire-server-image",
+		"spire-test-busybox-image":                 "spire-test-busybox-image",
+		"spire-test-step-image":                    "spire-test-step-image",
+		"spire-test-toolkit-image":                 "spire-test-toolkit-image",
+		"spire-tpm-server-image":                   "spire-tpm-server-image",
+		"temporal-admin-tools-image":               "temporal-admin-tools-image",
+		"temporal-server-image":                    "temporal-server-image",
+		"temporal-ui-image":                        "temporal-ui-image",
+	}
+	got := map[string]string{}
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	for _, output := range plan.LifecycleOutputs {
+		if output.ImageIndex == nil {
+			continue
+		}
+		component, ok := want[output.Name]
+		if !ok {
+			t.Fatalf("unexpected management index %s", output.Name)
+		}
+		got[output.Name] = component
+		index := output.ImageIndex
+		if !reflect.DeepEqual(output.Components, []string{component}) || !reflect.DeepEqual(index.RequiredPlatforms, platforms) || len(index.Children) != len(platforms) {
+			t.Fatalf("management index %s lost its producer or two-platform closure: %+v", output.Name, output)
+		}
+		for i, child := range index.Children {
+			if child.Platform != platforms[i] || child.Component != component || child.BuildTarget != output.Name+"/"+platforms[i] {
+				t.Fatalf("management index %s has unexpected child: %+v", output.Name, child)
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("management index membership = %v, want %v", got, want)
 	}
 }

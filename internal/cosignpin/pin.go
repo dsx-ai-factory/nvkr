@@ -10,21 +10,13 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"sigs.k8s.io/yaml"
 )
 
 // LinuxAMD64 selects a raw Cosign release asset from either supported lock form.
 // Selection grants no authority; callers must verify the downloaded bytes.
 func LinuxAMD64(raw []byte) (catalog.ToolPin, error) {
-	var lock catalog.PinLock
-	document, err := yaml.YAMLToJSONStrict(raw)
+	lock, err := catalog.DecodePinLockDocument(raw)
 	if err != nil {
-		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading signer pin")
-	}
-	if err := canonical.RejectFieldAliases(document, &lock); err != nil {
-		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading signer pin")
-	}
-	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
 		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading signer pin")
 	}
 	const name = "cosign-module-tags"

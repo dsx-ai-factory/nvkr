@@ -135,7 +135,10 @@ jobs:
         id: admission
         run: |
           set -euo pipefail
-          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "${#EXPECTED_COMMIT}" -eq 40
+          case "$EXPECTED_COMMIT" in
+            *[!0-9a-f]*) echo "Expected a full lowercase hexadecimal commit" >&2; exit 1 ;;
+          esac
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
           test "$(uname -s)/$(uname -m)" = Linux/x86_64
           test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
@@ -179,7 +182,10 @@ jobs:
             test -s "$run/$record"
           done
           for group in results source-receipts sbom; do
-            compgen -G "$run/capnico-controller-amd64/$group/*.json" > /dev/null
+            for record in "$run/capnico-controller-amd64/$group/"*.json; do
+              test -f "$record"
+              test -s "$record"
+            done
           done
           sha256sum "$archive" > archive.sha256
       - name: Retain the archive digest and Run evidence
