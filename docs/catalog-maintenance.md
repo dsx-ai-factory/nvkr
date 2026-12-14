@@ -83,12 +83,15 @@ Refresh documentation that names the current chart version.
 
 Moving `nvke-provisioned-provider` does not move `nvke-deployment-selection`. If the seed
 chart's default image digest is unchanged, skip to overlay and Run regeneration below.
-If the digest changes, check whether the pinned deployment revision declares
-the new digest. Build `bin/nvkr-exec` with `make workflow-generator` for the pin commands
-below. If the deployment revision declares the digest, keep the existing source and skip
-directly to the recipe and image reference update.
+If it changes, compare `image.digest` in NVKE's `controller/deploy/charts/postgresql/values.yaml`
+at the `nvke-provisioned-provider` commit in `inputs/catalogs/nvke/pins.lock.yaml` and the
+`nvke-deployment-selection` commit in `inputs/catalogs/runtime-dependencies/pins.lock.yaml`.
+`catalog pin-artifacts` resolves the authored image reference; it does not check NVKE's values.
+Build `bin/nvkr-exec` with `make workflow-generator` for the pin commands below.
+If the digests match, keep the existing source and skip directly to the recipe and image
+reference update.
 
-Otherwise, select a reviewed NVKE commit that declares the digest. In
+Otherwise, select a reviewed NVKE commit whose `image.digest` in that file matches the chart's. In
 `inputs/catalogs/runtime-dependencies/registry.yaml`, add `sources.nvke-seed-selection`
 with only `repo: https://github.com/dsx-ai-factory/nvke`, following `nvke-provisioned-provider`
 in `inputs/catalogs/nvke/registry.yaml`. Set only `components.seed-postgresql-image.source`
@@ -103,8 +106,10 @@ bin/nvkr-exec catalog pin --catalog inputs/catalogs/runtime-dependencies \
 In the same change, update the seed source assertion in `TestMaintainedNVKEDeploymentImageMembership`.
 `TestNVKEReleasePinsStayAligned` otherwise requires the maintained release for every NVKE source
 in `runtime-dependencies`. Add an exception only for `nvke-seed-selection` in that catalog.
-Check its reviewed commit, tree, source epoch and sole consumer (`seed-postgresql-image`),
-and retain the check that the artifact tag matches the source pin.
+Require the repo-only NVKE declaration above and `seed-postgresql-image` as its sole consumer.
+Check that both `tag` and `commit` equal the full reviewed commit SHA and that `treeHash`
+and `sourceDateEpoch` match the exact reviewed values. Retain the check that the artifact
+lock tag matches the source pin's tag.
 
 Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
 the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
