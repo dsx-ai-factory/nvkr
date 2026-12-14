@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 
 	yamlv3 "go.yaml.in/yaml/v3"
 )
@@ -189,7 +190,7 @@ func assertGitHubPartitionMembership(t *testing.T, plan *Plan, entry []byte, wor
 				members = append(members, member)
 			}
 		}
-		partition := githubExecutionPartition{Jobs: members}
+		partition := runir.Partition{Jobs: members}
 		if id != "w-"+slices.Min(members) || !strings.HasSuffix(githubYAMLValue(job, "uses"), "__"+id+".yml") {
 			t.Fatalf("partition %s caller and path do not use the lowest member key", id)
 		}

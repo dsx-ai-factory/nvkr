@@ -15,6 +15,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/google/go-containerregistry/pkg/name"
 	yaml "go.yaml.in/yaml/v3"
 )
@@ -35,7 +36,7 @@ func gitlabOperationNeeds(op gitlabOperation, platform string) ([]map[string]any
 // ValidateGitLabPlan admits the first ordinary, unsigned execution profile. No
 // caller-supplied runner label or provider environment grants a stronger lane.
 func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if plan == nil {
@@ -264,7 +265,7 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 		runner := ".nvkr/gitlab/bootstrap/" + strings.ReplaceAll(platform, "/", "-") + "/nvkr-exec"
 		command := gitlabRunnerCheck(runner) + "\n" + shellQuote(runner) + " factory gitlab run-node --plan " + shellQuote(GitLabPlanPath) + " --node " + shellQuote(op.Node.ID) + " --root .\n"
 		when := "on_success"
-		if op.Condition == executionAfterCompletion {
+		if op.Condition == runir.AfterCompletion {
 			when = "always"
 		}
 		budget, err := gitlabOperationBudget(plan, op.Node)

@@ -21,6 +21,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/tekton"
 )
@@ -51,7 +52,7 @@ type tektonRuntime struct {
 // scope or change the task's independently rendered operation or credentials.
 // validatePlan applies that owner's static smoke scope before any producer work.
 func ExecuteTektonTaskWithEvidence(ctx context.Context, options TektonTaskOptions, validatePlan func(*Plan) error, evidence func(context.Context, *TektonEvidenceTask) error) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if runtime.GOOS != "linux" {
@@ -268,7 +269,7 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 // Projected ConfigMap and Secret mounts use Kubernetes-managed symlinks. Read
 // bounded snapshots; complete Plan/spec authentication follows before work.
 func readTektonControl(ctx context.Context, path string, limit int) ([]byte, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	file, err := os.Open(path)
@@ -290,7 +291,7 @@ func readTektonControl(ctx context.Context, path string, limit int) ([]byte, err
 	if len(raw) > limit {
 		return nil, e.New(e.CodeVerifyFailed, "Tekton control exceeds its byte bound")
 	}
-	return raw, executionContext(ctx)
+	return raw, runir.CheckContext(ctx)
 }
 
 func tektonTaskOperation(raw json.RawMessage) (string, error) {
@@ -324,7 +325,7 @@ func (runner *tektonRuntime) execute(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if receipt.State() != "success" && selected.executionCondition() == executionAfterSuccess {
+		if receipt.State() != "success" && selected.executionCondition() == runir.AfterSuccess {
 			return e.New(e.CodeReleaseIncomplete, "Tekton prerequisite %q did not succeed", id)
 		}
 	}

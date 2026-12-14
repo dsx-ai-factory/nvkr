@@ -23,6 +23,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -564,7 +565,7 @@ func ObserveGitLabDisk(ctx context.Context, plan *Plan, expected LifecycleOutput
 // execution. Existing restored inputs are preserved. Packer owns and reaps its
 // private runtime volumes and workspace; node carriers live under .nvkr/gitlab.
 func gitlabDiskOutputCleanup(ctx context.Context, plan *Plan, op gitlabOperation) (func() error, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(".")

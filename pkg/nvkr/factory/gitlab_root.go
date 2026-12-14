@@ -18,12 +18,13 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"go.yaml.in/yaml/v3"
 )
 
 // AdmitGitLabRoot checks the selected operator-owned CI root without modifying it.
 func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if plan == nil || plan.Environment.GitLab == nil {

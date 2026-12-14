@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
@@ -17,14 +18,14 @@ const githubMaximumExecutionPartitions = 50
 
 // githubPartitionID is shared by the worker path, caller and result exports.
 // Membership is nonempty after partition admission; naming never reorders it.
-func githubPartitionID(partition githubExecutionPartition) string {
+func githubPartitionID(partition runir.Partition) string {
 	return "w-" + slices.Min(partition.Jobs)
 }
 
 // lowerGitHubPartitions changes only provider scheduling. The original result
 // collectors and single finalizer retain their Plan-derived membership.
 func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte, map[string][]byte, error) {
-	if err := githubNeedsContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, nil, err
 	}
 	if plan == nil {
@@ -50,14 +51,14 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	if err != nil {
 		return nil, nil, err
 	}
-	dependencies, err := model.dependencies(ctx)
+	dependencies, err := model.Dependencies(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	// Keep OIDC signers in the entry: Fulcio's certificate SAN follows the
 	// reusable workflow path, so moving these jobs would change signer policy.
 	inline := layout.Pinned
-	partitions, err := partitionGitHubJobs(ctx, dependencies, layout)
+	partitions, err := runir.PartitionJobs(ctx, dependencies, layout)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,7 +85,7 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	for _, id := range sortedKeys(inline) {
 		groups = append(groups, []string{id})
 	}
-	if err := model.validatePartitions(ctx, groups); err != nil {
+	if err := model.ValidatePartitions(ctx, groups); err != nil {
 		return nil, nil, err
 	}
 	partitionParents := make([][]string, len(partitions))
@@ -162,7 +163,11 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 		if owners[id] != id {
 			continue
 		}
-		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], owners, model.operations[id].Condition)
+		operation, err := model.Job(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], owners, operation.Condition)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -222,7 +227,7 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	if err := validateGitHubWorkflowSize(entry); err != nil {
 		return nil, nil, err
 	}
-	return entry, files, githubNeedsContext(ctx)
+	return entry, files, runir.CheckContext(ctx)
 }
 
 func githubPartitionResultExpression(id string, owners map[string]string) string {

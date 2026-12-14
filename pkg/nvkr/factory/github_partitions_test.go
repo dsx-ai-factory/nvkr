@@ -10,14 +10,15 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
-func unitExecutionLayout(graph map[string][]string, maxJobs, gap int) executionPartitioning {
+func unitExecutionLayout(graph map[string][]string, maxJobs, gap int) runir.Partitioning {
 	bounds := make(map[string]int, len(graph))
 	for id := range graph {
 		bounds[id] = 1
 	}
-	return executionPartitioning{Bounds: bounds, MaxJobs: maxJobs, Gap: gap}
+	return runir.Partitioning{Bounds: bounds, MaxJobs: maxJobs, Gap: gap}
 }
 
 func TestGitHubExecutionPartitions(t *testing.T) {
@@ -27,47 +28,47 @@ func TestGitHubExecutionPartitions(t *testing.T) {
 	pinned := unitExecutionLayout(map[string][]string{"a": nil, "b": nil, "c": {"b"}}, 64, 0)
 	pinned.Pinned = map[string]bool{"b": true}
 	layer := map[string][]string{"a": nil, "b": nil, "c": nil, "d": nil}
-	gaps := func(maxJobs, gap int, bounds map[string]int) executionPartitioning {
-		return executionPartitioning{Bounds: bounds, MaxJobs: maxJobs, Gap: gap}
+	gaps := func(maxJobs, gap int, bounds map[string]int) runir.Partitioning {
+		return runir.Partitioning{Bounds: bounds, MaxJobs: maxJobs, Gap: gap}
 	}
 	for _, test := range []struct {
 		name   string
 		graph  map[string][]string
-		layout executionPartitioning
-		want   []githubExecutionPartition
+		layout runir.Partitioning
+		want   []runir.Partition
 	}{
-		{"empty", map[string][]string{}, unitExecutionLayout(nil, 2, 0), []githubExecutionPartition{}},
+		{"empty", map[string][]string{}, unitExecutionLayout(nil, 2, 0), []runir.Partition{}},
 		{"diamond", map[string][]string{"a": nil, "b": {"a"}, "c": {"a"}, "d": {"b", "c"}},
 			unitExecutionLayout(map[string][]string{"a": nil, "b": nil, "c": nil, "d": nil}, 2, 0),
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"b", "c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"b", "c"}}, {Jobs: []string{"d"}}}},
 		{"bounded layer", map[string][]string{"a": nil, "b": nil, "c": nil, "d": {"a", "c"}},
 			unitExecutionLayout(map[string][]string{"a": nil, "b": nil, "c": nil, "d": nil}, 2, 0),
-			[]githubExecutionPartition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
 		{"long edge", map[string][]string{"a": nil, "b": {"a"}, "c": {"a", "b"}},
 			unitExecutionLayout(map[string][]string{"a": nil, "b": nil, "c": nil}, 2, 0),
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}}},
 		{"long sibling ordered", split, unitExecutionLayout(split, 64, 0),
-			[]githubExecutionPartition{{Jobs: []string{"a", "b", "c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "b", "c"}}, {Jobs: []string{"d"}}}},
 		{"long sibling split", split, bounded,
-			[]githubExecutionPartition{{Jobs: []string{"a", "c"}}, {Jobs: []string{"b"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "c"}}, {Jobs: []string{"b"}}, {Jobs: []string{"d"}}}},
 		{"threshold without bound gap", split, unitExecutionLayout(split, 64, 50),
-			[]githubExecutionPartition{{Jobs: []string{"a", "b", "c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "b", "c"}}, {Jobs: []string{"d"}}}},
 		{"equal gaps all split", layer, gaps(64, 1, map[string]int{"a": 1, "b": 2, "c": 3, "d": 4}),
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
 		{"threshold inclusive", layer, gaps(64, 2, map[string]int{"a": 1, "b": 5, "c": 20, "d": 22}),
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
 		{"smaller gaps stay together", layer, gaps(64, 15, map[string]int{"a": 1, "b": 5, "c": 20, "d": 22}),
-			[]githubExecutionPartition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c", "d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c", "d"}}}},
 		{"thirty minute boundary", layer, gaps(64, githubExecutionPartitionGapMinutes, map[string]int{"a": 1, "b": 31, "c": 60, "d": 90}),
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"b", "c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"b", "c"}}, {Jobs: []string{"d"}}}},
 		{"cuts within capacity chunks", layer, gaps(2, 20, map[string]int{"a": 1, "b": 9, "c": 10, "d": 30}),
-			[]githubExecutionPartition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
+			[]runir.Partition{{Jobs: []string{"a", "b"}}, {Jobs: []string{"c"}}, {Jobs: []string{"d"}}}},
 		{"pinned operation", map[string][]string{"a": nil, "b": nil, "c": {"b"}}, pinned,
-			[]githubExecutionPartition{{Jobs: []string{"a"}}, {Jobs: []string{"c"}}}},
+			[]runir.Partition{{Jobs: []string{"a"}}, {Jobs: []string{"c"}}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			before := githubNeedsClone(test.graph)
-			got, err := partitionGitHubJobs(t.Context(), test.graph, test.layout)
+			got, err := runir.PartitionJobs(t.Context(), test.graph, test.layout)
 			if err != nil || !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("partitions=%v want=%v error=%v", got, test.want, err)
 			}
@@ -82,23 +83,23 @@ func TestGitHubExecutionPartitionsRejectInvalidGraph(t *testing.T) {
 	for _, graph := range []map[string][]string{
 		{"a": {"missing"}}, {"a": {"a"}}, {"a": {"b"}, "b": {"a"}}, {"a": nil, "b": {"a", "a"}}, {"": nil},
 	} {
-		_, err := partitionGitHubJobs(t.Context(), graph, unitExecutionLayout(graph, 64, 0))
+		_, err := runir.PartitionJobs(t.Context(), graph, unitExecutionLayout(graph, 64, 0))
 		assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 	}
-	_, err := partitionGitHubJobs(t.Context(), nil, unitExecutionLayout(nil, 0, 0))
+	_, err := runir.PartitionJobs(t.Context(), nil, unitExecutionLayout(nil, 0, 0))
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	graph := map[string][]string{"a": nil, "b": {"a"}}
 	unbounded := unitExecutionLayout(graph, 64, 0)
 	delete(unbounded.Bounds, "b")
-	_, err = partitionGitHubJobs(t.Context(), graph, unbounded)
+	_, err = runir.PartitionJobs(t.Context(), graph, unbounded)
 	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 	unknown := unitExecutionLayout(graph, 64, 0)
 	unknown.Pinned = map[string]bool{"missing": true}
-	_, err = partitionGitHubJobs(t.Context(), graph, unknown)
+	_, err = runir.PartitionJobs(t.Context(), graph, unknown)
 	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = partitionGitHubJobs(ctx, map[string][]string{"a": nil}, unitExecutionLayout(map[string][]string{"a": nil}, 64, 0))
+	_, err = runir.PartitionJobs(ctx, map[string][]string{"a": nil}, unitExecutionLayout(map[string][]string{"a": nil}, 64, 0))
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
 }
 

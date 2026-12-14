@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
@@ -18,8 +19,8 @@ var githubSecretName = regexp.MustCompile(`(?i)^[a-z_][a-z0-9_]*$`)
 
 // renderGitHubPartition keeps original job IDs: shared action selection uses
 // github.job to select parameters from the complete, unchanged Plan.
-func renderGitHubPartition(ctx context.Context, plan *Plan, raw []byte, partition githubExecutionPartition, model *executionGraph, exports []githubPartitionExport, name string) ([]byte, error) {
-	if err := githubNeedsContext(ctx); err != nil {
+func renderGitHubPartition(ctx context.Context, plan *Plan, raw []byte, partition runir.Partition, model *runir.DAG, exports []githubPartitionExport, name string) ([]byte, error) {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	if plan == nil {
@@ -49,10 +50,10 @@ func renderGitHubPartition(ctx context.Context, plan *Plan, raw []byte, partitio
 	}
 	dependencies := make(map[string][]string, len(partition.Jobs))
 	for _, id := range partition.Jobs {
-		if err := githubNeedsContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
-		parents, err := model.prerequisiteResults(ctx, id)
+		parents, err := model.PrerequisiteResults(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +66,11 @@ func renderGitHubPartition(ctx context.Context, plan *Plan, raw []byte, partitio
 	}
 	childJobs := githubYAMLMap()
 	for _, id := range partition.Jobs {
-		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], nil, model.operations[id].Condition)
+		operation, err := model.Job(id)
+		if err != nil {
+			return nil, err
+		}
+		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], nil, operation.Condition)
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +126,7 @@ func renderGitHubPartition(ctx context.Context, plan *Plan, raw []byte, partitio
 	if err := validateGitHubWorkflowSize(encoded); err != nil {
 		return nil, err
 	}
-	return encoded, githubNeedsContext(ctx)
+	return encoded, runir.CheckContext(ctx)
 }
 
 func githubPartitionSecretNames(workflow *yamlv3.Node) ([]string, error) {
@@ -309,14 +314,14 @@ func githubExpressions(value string) ([]string, error) {
 	}
 }
 
-func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, parents []string, owners map[string]string, scheduling executionCondition) (*yamlv3.Node, error) {
+func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, parents []string, owners map[string]string, scheduling runir.Condition) (*yamlv3.Node, error) {
 	job := githubInterfaceClone(source)
 	githubYAMLRemove(job, "needs")
 	condition := githubYAMLValue(job, "if")
 	var preflightJobs []string
 	ordinary := "${{ " + githubDispatchCondition(plan) + " }}"
 	expectedCondition := ordinary
-	if scheduling == executionAfterCompletion {
+	if scheduling == runir.AfterCompletion {
 		// Ordinary workers use their supplied prerequisites. Only completion
 		// workers need the separate preflight-success predicate.
 		var err error
@@ -326,7 +331,7 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 		}
 		expectedCondition = githubCompletionCondition(plan, preflightJobs)
 	}
-	if (scheduling != executionAfterSuccess && scheduling != executionAfterCompletion) || condition != expectedCondition {
+	if (scheduling != runir.AfterSuccess && scheduling != runir.AfterCompletion) || condition != expectedCondition {
 		return nil, e.New(e.CodeEngineCapability, "GitHub partition job %q has an unsupported scheduling condition", id)
 	}
 	// The exact generated scheduling expression is projected below; all other
@@ -343,7 +348,7 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 	}
 	guard := "always() && " + githubDispatchCondition(plan)
 	required := preflightJobs
-	if scheduling == executionAfterSuccess {
+	if scheduling == runir.AfterSuccess {
 		guard = "!cancelled() && " + githubDispatchCondition(plan) //nolint:misspell // GitHub expression function spelling.
 		required = parents
 	}

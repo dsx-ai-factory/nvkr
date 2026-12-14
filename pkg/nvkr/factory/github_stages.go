@@ -10,6 +10,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -518,7 +519,7 @@ func (stage githubStage) needs(artifacts map[string]Artifact, nodeJobs map[strin
 }
 
 func (stage githubStage) condition(plan *Plan, preflightJobs ...string) string {
-	if stage.executionCondition() == executionAfterCompletion {
+	if stage.executionCondition() == runir.AfterCompletion {
 		return githubCompletionCondition(plan, preflightJobs)
 	}
 	return "${{ " + githubDispatchCondition(plan) + " }}"

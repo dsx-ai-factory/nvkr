@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
@@ -20,19 +21,19 @@ func TestGitHubPartitionWorkflowPreservesJobIdentityAndFailurePolicy(t *testing.
 	}
 	needs := append([]string{"source"}, preflight...)
 	var support string
-	operations := map[string]executionOperation{
-		"source": {}, "build": {Needs: needs}, "inspect": {Needs: needs, Condition: executionAfterCompletion},
+	operations := map[string]runir.Job{
+		"source": {}, "build": {Needs: needs}, "inspect": {Needs: needs, Condition: runir.AfterCompletion},
 	}
 	for _, id := range preflight {
 		support += "  " + id + ":\n    runs-on: ubuntu-24.04\n"
-		operations[id] = executionOperation{}
+		operations[id] = runir.Job{}
 	}
 	raw := []byte("permissions: {contents: read}\njobs:\n" + support + "  source:\n    runs-on: ubuntu-24.04\n  build:\n    needs: [" + strings.Join(needs, ", ") + "]\n    if: ${{ " + condition + " }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n      - run: echo build\n        env:\n          TOKEN: ${{ secrets.BUILD_TOKEN }}\n          PUBLISH: ${{ secrets['SECRETS'] }}\n  inspect:\n    needs: [" + strings.Join(needs, ", ") + "]\n    if: " + githubCompletionCondition(plan, preflight) + "\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n      - run: echo inspect\n")
-	model, err := newExecutionGraph(t.Context(), operations)
+	model, err := runir.NewDAG(t.Context(), operations)
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := renderGitHubPartition(t.Context(), plan, raw, githubExecutionPartition{Jobs: []string{"build", "inspect"}}, model, nil, "p00 build +1")
+	child, err := renderGitHubPartition(t.Context(), plan, raw, runir.Partition{Jobs: []string{"build", "inspect"}}, model, nil, "p00 build +1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestGitHubPartitionWorkflowPreservesJobIdentityAndFailurePolicy(t *testing.
 		t.Fatal("worker must not compete with entry workflow concurrency")
 	}
 	for _, ids := range [][]string{{"missing"}, {"build", "build"}, {"source", "build"}, {githubPartitionReporter}} {
-		_, err := renderGitHubPartition(t.Context(), plan, raw, githubExecutionPartition{Jobs: ids}, model, nil, "p00 build +1")
+		_, err := renderGitHubPartition(t.Context(), plan, raw, runir.Partition{Jobs: ids}, model, nil, "p00 build +1")
 		assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 	}
 }
@@ -83,7 +84,7 @@ func TestGitHubPartitionWorkflowPreservesJobIdentityAndFailurePolicy(t *testing.
 func TestGitHubPartitionExports(t *testing.T) {
 	plan := githubTestPlan(t)
 	raw := []byte("permissions: {contents: read}\njobs:\n  build:\n    if: ${{ " + githubDispatchCondition(plan) + " }}\n    runs-on: ubuntu-24.04\n")
-	model, err := newExecutionGraph(t.Context(), map[string]executionOperation{"build": {}})
+	model, err := runir.NewDAG(t.Context(), map[string]runir.Job{"build": {}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestGitHubPartitionExports(t *testing.T) {
 		{"explicit after derived", []githubPartitionExport{{Name: "x", Members: []string{"build"}, Statuses: true}, {Name: "x-statuses", Members: []string{"build"}}}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			child, err := renderGitHubPartition(t.Context(), plan, raw, githubExecutionPartition{Jobs: []string{"build"}}, model, test.exports, "p00 build")
+			child, err := renderGitHubPartition(t.Context(), plan, raw, runir.Partition{Jobs: []string{"build"}}, model, test.exports, "p00 build")
 			if test.want == nil {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 				return
@@ -134,7 +135,7 @@ func TestGitHubPartitionRefusesUnprojectedDependencyExpressions(t *testing.T) {
 		t.Run(expression, func(t *testing.T) {
 			job := githubYAMLMap("if", githubYAMLString("${{ "+githubDispatchCondition(plan)+" }}"),
 				"env", githubYAMLMap("INPUT", githubYAMLString("${{ "+expression+" }}")))
-			_, err := projectGitHubPartitionJob(plan, "consumer", job, []string{"source"}, nil, executionAfterSuccess)
+			_, err := projectGitHubPartitionJob(plan, "consumer", job, []string{"source"}, nil, runir.AfterSuccess)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 		})
 	}
@@ -223,22 +224,22 @@ func TestGitHubPartitionPreservesFailureAncestryThroughRecovery(t *testing.T) {
 				"source", githubYAMLMap("if", githubYAMLString(ordinary)),
 				"recovery", githubYAMLMap("if", githubYAMLString(test.condition), "needs", githubNeedsSequence([]string{"source"})),
 				"consumer", githubYAMLMap("if", githubYAMLString(ordinary), "needs", githubNeedsSequence([]string{"recovery"})))
-			recoveryCondition := executionAfterSuccess
+			recoveryCondition := runir.AfterSuccess
 			if test.condition == always {
-				recoveryCondition = executionAfterCompletion
+				recoveryCondition = runir.AfterCompletion
 			}
-			model, err := newExecutionGraph(t.Context(), map[string]executionOperation{
+			model, err := runir.NewDAG(t.Context(), map[string]runir.Job{
 				"source": {}, "recovery": {Needs: []string{"source"}, Condition: recoveryCondition}, "consumer": {Needs: []string{"recovery"}},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			parents, err := model.prerequisiteResults(t.Context(), "consumer")
+			parents, err := model.PrerequisiteResults(t.Context(), "consumer")
 			if err != nil || strings.Join(parents, ",") != test.want {
 				t.Fatalf("prerequisites=%v error=%v", parents, err)
 			}
 			for _, owners := range []map[string]string{nil, {"source": "source-worker", "recovery": "recovery-worker"}} {
-				job, err := projectGitHubPartitionJob(plan, "consumer", githubYAMLField(jobs, "consumer"), parents, owners, executionAfterSuccess)
+				job, err := projectGitHubPartitionJob(plan, "consumer", githubYAMLField(jobs, "consumer"), parents, owners, runir.AfterSuccess)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
 // githubPartitionName summarizes an admitted, nonempty partition using its first
 // job in ID order. The count is additional jobs, not additional distinct outputs:
 // partitions can mix build, acquisition and publication operations.
-func githubPartitionName(partition githubExecutionPartition, jobs *yamlv3.Node) string {
+func githubPartitionName(partition runir.Partition, jobs *yamlv3.Node) string {
 	ids := uniqueSorted(partition.Jobs)
 	label := githubYAMLValue(githubYAMLField(jobs, ids[0]), "name")
 	if label == "" {

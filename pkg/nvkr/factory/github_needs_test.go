@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 	"sigs.k8s.io/yaml"
 )
@@ -34,7 +35,7 @@ func TestGitHubNeedsReductionPreservesCompleteReachability(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			before := githubNeedsClone(test.full)
-			got, err := reduceGitHubNeeds(t.Context(), test.full)
+			got, err := runir.ReduceDependencies(t.Context(), test.full)
 			if err != nil || !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("reduction=%v want=%v error=%v", got, test.want, err)
 			}
@@ -42,7 +43,7 @@ func TestGitHubNeedsReductionPreservesCompleteReachability(t *testing.T) {
 				t.Fatal("reduction mutated its original dependency map")
 			}
 			assertGitHubNeedsReachability(t, test.full, got)
-			again, err := reduceGitHubNeeds(t.Context(), got)
+			again, err := runir.ReduceDependencies(t.Context(), got)
 			if err != nil || !reflect.DeepEqual(got, again) {
 				t.Fatalf("reduction is not idempotent: %v", err)
 			}
@@ -60,7 +61,7 @@ func TestGitHubNeedsReductionPreservesCompleteReachability(t *testing.T) {
 			}
 		}
 	}
-	reduced, err := reduceGitHubNeeds(t.Context(), full)
+	reduced, err := runir.ReduceDependencies(t.Context(), full)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,18 +110,18 @@ func TestGitHubNeedsRejectsInvalidGraphsAndContexts(t *testing.T) {
 		{name: "cycle", full: map[string][]string{"a": {"b"}, "b": {"c"}, "c": {"a"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := reduceGitHubNeeds(t.Context(), test.full)
+			got, err := runir.ReduceDependencies(t.Context(), test.full)
 			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 			if got != nil {
 				t.Fatal("invalid graph returned a partial projection")
 			}
 		})
 	}
-	_, err := reduceGitHubNeeds(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
+	_, err := runir.ReduceDependencies(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
 	assertFactoryErrorCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = reduceGitHubNeeds(ctx, map[string][]string{"a": nil})
+	_, err = runir.ReduceDependencies(ctx, map[string][]string{"a": nil})
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
 	_, err = githubNeedsForPlan(t.Context(), nil)
 	assertFactoryErrorCode(t, err, e.CodeUsage)

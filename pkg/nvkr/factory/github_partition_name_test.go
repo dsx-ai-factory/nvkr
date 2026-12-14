@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 func TestGitHubPartitionName(t *testing.T) {
@@ -34,7 +36,7 @@ func TestGitHubPartitionName(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			jobs := githubYAMLMap("a", githubYAMLMap("name", githubYAMLString(test.label)))
-			partition := githubExecutionPartition{Jobs: []string{"a"}}
+			partition := runir.Partition{Jobs: []string{"a"}}
 			for i := 1; i < test.count; i++ {
 				id := string(rune('a' + i))
 				githubYAMLSet(jobs, id, githubYAMLMap("name", githubYAMLString("Build other-output (linux/amd64)")))

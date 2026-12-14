@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package factory
+// Package runir models provider-independent scheduling and result accounting.
+// It does not authorize execution or artifact acceptance.
+package runir
 
 import (
 	"cmp"
@@ -13,17 +15,17 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// A DAG has a unique transitive reduction. Compute ancestor sets once, then
-// remove only an edge already supplied by another direct dependency. Conditions,
-// execution bodies and all original ancestor relationships remain unchanged.
-func reduceExecutionDependencies(ctx context.Context, full map[string][]string) (map[string][]string, error) {
-	if err := executionContext(ctx); err != nil {
+// ReduceDependencies computes the unique transitive reduction of a DAG.
+// It computes ancestor sets once and removes only edges supplied by another
+// direct dependency. Conditions, execution bodies and ancestry are unchanged.
+func ReduceDependencies(ctx context.Context, full map[string][]string) (map[string][]string, error) {
+	if err := CheckContext(ctx); err != nil {
 		return nil, err
 	}
-	ordered := sortedKeys(full)
+	ordered := slices.Sorted(maps.Keys(full))
 	dependencies := make(map[string][]string, len(full))
 	for _, id := range ordered {
-		if err := executionContext(ctx); err != nil {
+		if err := CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		if id == "" {
@@ -43,7 +45,7 @@ func reduceExecutionDependencies(ctx context.Context, full map[string][]string) 
 	visiting := map[string]bool{}
 	var visit func(string) error
 	visit = func(id string) error {
-		if err := executionContext(ctx); err != nil {
+		if err := CheckContext(ctx); err != nil {
 			return err
 		}
 		if _, done := ancestors[id]; done {
@@ -60,7 +62,7 @@ func reduceExecutionDependencies(ctx context.Context, full map[string][]string) 
 			}
 			parents[parent] = true
 			for ancestor := range ancestors[parent] {
-				if err := executionContext(ctx); err != nil {
+				if err := CheckContext(ctx); err != nil {
 					return err
 				}
 				parents[ancestor] = true
@@ -79,7 +81,7 @@ func reduceExecutionDependencies(ctx context.Context, full map[string][]string) 
 	for _, id := range ordered {
 		reduced[id] = nil
 		for _, parent := range dependencies[id] {
-			if err := executionContext(ctx); err != nil {
+			if err := CheckContext(ctx); err != nil {
 				return nil, err
 			}
 			redundant := false
@@ -94,10 +96,17 @@ func reduceExecutionDependencies(ctx context.Context, full map[string][]string) 
 			}
 		}
 	}
-	return reduced, executionContext(ctx)
+	return reduced, CheckContext(ctx)
 }
 
-func executionContext(ctx context.Context) error {
+func uniqueSorted(values []string) []string {
+	ordered := append([]string{}, values...)
+	slices.Sort(ordered)
+	return slices.Compact(ordered)
+}
+
+// CheckContext rejects missing or canceled projection contexts.
+func CheckContext(ctx context.Context) error {
 	if ctx == nil {
 		return e.New(e.CodeUsage, "execution projection requires context")
 	}
@@ -107,31 +116,32 @@ func executionContext(ctx context.Context) error {
 	return nil
 }
 
-// A partition schedules jobs from one dependency depth. It does not replace
+// Partition schedules jobs from one dependency depth. It does not replace
 // their individual result slots or grant artifact acceptance.
-type executionPartition struct {
+type Partition struct {
 	Jobs []string
 }
 
-// executionPartitioning shapes provider scheduling only. Bounds are declared
+// Partitioning shapes provider scheduling only. Bounds are declared
 // per-operation time limits; they shape worker placement, not the operation set
 // or artifact authority.
-type executionPartitioning struct {
+type Partitioning struct {
 	Bounds  map[string]int
 	Pinned  map[string]bool // operations the adapter runs outside every partition
 	MaxJobs int
 	Gap     int // positive adjacent finish-time gap that splits a capacity chunk; zero disables splitting
 }
 
+// PartitionJobs groups independent jobs by depth and bounded finish time.
 // Members of one depth are independent and every edge increases depth, so any
 // split of a layer remains an exact, acyclic cover. Splitting where the bounded
 // finish times diverge stops short work from waiting on long siblings.
-func partitionExecutionGraph(ctx context.Context, dependencies map[string][]string, options executionPartitioning) ([]executionPartition, error) {
+func PartitionJobs(ctx context.Context, dependencies map[string][]string, options Partitioning) ([]Partition, error) {
 	if options.MaxJobs < 1 {
 		return nil, e.New(e.CodeEngineCapability, "execution partition requires a positive job capacity")
 	}
 	// Reuse the complete provider-DAG admission, including cancellation and cycles.
-	if _, err := reduceExecutionDependencies(ctx, dependencies); err != nil {
+	if _, err := ReduceDependencies(ctx, dependencies); err != nil {
 		return nil, err
 	}
 	for id := range dependencies {
@@ -148,7 +158,7 @@ func partitionExecutionGraph(ctx context.Context, dependencies map[string][]stri
 	finish := make(map[string]int, len(dependencies))
 	var depth func(string) (int, error)
 	depth = func(id string) (int, error) {
-		if err := executionContext(ctx); err != nil {
+		if err := CheckContext(ctx); err != nil {
 			return 0, err
 		}
 		if value, ok := depths[id]; ok {
@@ -166,7 +176,7 @@ func partitionExecutionGraph(ctx context.Context, dependencies map[string][]stri
 		return value, nil
 	}
 	layers := map[int][]string{}
-	for _, id := range sortedKeys(dependencies) {
+	for _, id := range slices.Sorted(maps.Keys(dependencies)) {
 		value, err := depth(id)
 		if err != nil {
 			return nil, err
@@ -190,64 +200,76 @@ func partitionExecutionGraph(ctx context.Context, dependencies map[string][]stri
 			groups = append(groups, chunk[start:])
 		}
 	}
-	partitions := make([]executionPartition, 0, len(groups))
+	partitions := make([]Partition, 0, len(groups))
 	for _, jobs := range groups {
-		partitions = append(partitions, executionPartition{Jobs: slices.Clone(jobs)})
+		partitions = append(partitions, Partition{Jobs: slices.Clone(jobs)})
 	}
 	return partitions, nil
 }
 
-// executionCondition describes scheduling, never artifact acceptance.
-type executionCondition uint8
+// Condition describes scheduling, never artifact acceptance.
+type Condition uint8
 
 const (
-	executionAfterSuccess executionCondition = iota
-	executionAfterCompletion
+	AfterSuccess Condition = iota
+	AfterCompletion
 )
 
-type executionOperation struct {
+// Job describes direct dependencies and the condition for scheduling.
+type Job struct {
 	Needs     []string
-	Condition executionCondition
+	Condition Condition
 }
 
-// executionGraph is derived from admitted operations, not from provider output.
+// DAG is derived from admitted operations, not from provider output.
 // Its private copy prevents adapter rewrites from changing the admitted graph.
-type executionGraph struct{ operations map[string]executionOperation }
+type DAG struct{ operations map[string]Job }
 
-func newExecutionGraph(ctx context.Context, operations map[string]executionOperation) (*executionGraph, error) {
+// NewDAG validates the complete job graph and takes a private copy.
+func NewDAG(ctx context.Context, operations map[string]Job) (*DAG, error) {
 	dependencies := make(map[string][]string, len(operations))
-	owned := make(map[string]executionOperation, len(operations))
+	owned := make(map[string]Job, len(operations))
 	for id, operation := range operations {
-		if operation.Condition != executionAfterSuccess && operation.Condition != executionAfterCompletion {
+		if operation.Condition != AfterSuccess && operation.Condition != AfterCompletion {
 			return nil, e.New(e.CodeEngineCapability, "execution operation %q has an unsupported condition", id)
 		}
 		operation.Needs = slices.Clone(operation.Needs)
 		owned[id] = operation
 		dependencies[id] = operation.Needs
 	}
-	if _, err := reduceExecutionDependencies(ctx, dependencies); err != nil {
+	if _, err := ReduceDependencies(ctx, dependencies); err != nil {
 		return nil, err
 	}
-	return &executionGraph{operations: owned}, nil
+	return &DAG{operations: owned}, nil
 }
 
-// prerequisiteResults carries failures through recovery operations. A successful
-// recovery does not authorize ordinary descendants of its failed ancestors.
-func (graph *executionGraph) prerequisiteResults(ctx context.Context, id string) ([]string, error) {
-	if err := executionContext(ctx); err != nil {
-		return nil, err
-	}
+// Job returns a detached copy of an admitted job, before recovery expansion.
+func (graph *DAG) Job(id string) (Job, error) {
 	operation, ok := graph.operations[id]
 	if !ok {
-		return nil, e.New(e.CodeInvalidCatalog, "unknown execution operation %q", id)
+		return Job{}, e.New(e.CodeInvalidCatalog, "unknown execution operation %q", id)
 	}
-	parents := slices.Clone(operation.Needs)
-	if operation.Condition == executionAfterCompletion {
+	operation.Needs = slices.Clone(operation.Needs)
+	return operation, nil
+}
+
+// PrerequisiteResults carries failures through recovery operations. A successful
+// recovery does not authorize ordinary descendants of its failed ancestors.
+func (graph *DAG) PrerequisiteResults(ctx context.Context, id string) ([]string, error) {
+	if err := CheckContext(ctx); err != nil {
+		return nil, err
+	}
+	operation, err := graph.Job(id)
+	if err != nil {
+		return nil, err
+	}
+	parents := operation.Needs
+	if operation.Condition == AfterCompletion {
 		return uniqueSorted(parents), nil
 	}
 	seen := map[string]bool{}
 	for i := 0; i < len(parents); i++ {
-		if err := executionContext(ctx); err != nil {
+		if err := CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		parent := parents[i]
@@ -255,17 +277,18 @@ func (graph *executionGraph) prerequisiteResults(ctx context.Context, id string)
 			continue
 		}
 		seen[parent] = true
-		if graph.operations[parent].Condition == executionAfterCompletion {
+		if graph.operations[parent].Condition == AfterCompletion {
 			parents = append(parents, graph.operations[parent].Needs...)
 		}
 	}
 	return uniqueSorted(parents), nil
 }
 
-func (graph *executionGraph) dependencies(ctx context.Context) (map[string][]string, error) {
+// Dependencies returns the prerequisite results required for each job.
+func (graph *DAG) Dependencies(ctx context.Context) (map[string][]string, error) {
 	dependencies := make(map[string][]string, len(graph.operations))
-	for _, id := range sortedKeys(graph.operations) {
-		parents, err := graph.prerequisiteResults(ctx, id)
+	for _, id := range slices.Sorted(maps.Keys(graph.operations)) {
+		parents, err := graph.PrerequisiteResults(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -274,10 +297,10 @@ func (graph *executionGraph) dependencies(ctx context.Context) (map[string][]str
 	return dependencies, nil
 }
 
-// Validate the final layout after adapter constraints move operations inline.
+// ValidatePartitions checks the final layout after an adapter moves jobs inline.
 // Each group executes independent operations; contracting groups must stay acyclic.
-func (graph *executionGraph) validatePartitions(ctx context.Context, groups [][]string) error {
-	dependencies, err := graph.dependencies(ctx)
+func (graph *DAG) ValidatePartitions(ctx context.Context, groups [][]string) error {
+	dependencies, err := graph.Dependencies(ctx)
 	if err != nil {
 		return err
 	}
@@ -313,12 +336,12 @@ func (graph *executionGraph) validatePartitions(ctx context.Context, groups [][]
 	for owner, parents := range contracted {
 		contracted[owner] = uniqueSorted(parents)
 	}
-	_, err = reduceExecutionDependencies(ctx, contracted)
+	_, err = ReduceDependencies(ctx, contracted)
 	return err
 }
 
-// validateExecutionMembers accepts an exact disjoint cover, not aggregate success.
-func validateExecutionMembers(expected []string, groups map[string][]string) error {
+// ValidateMembers accepts an exact disjoint cover, not aggregate success.
+func ValidateMembers(expected []string, groups map[string][]string) error {
 	unclaimed := make(map[string]bool, len(expected))
 	for _, id := range expected {
 		if id == "" || unclaimed[id] {
@@ -345,24 +368,26 @@ func validateExecutionMembers(expected []string, groups map[string][]string) err
 	return nil
 }
 
-// Results describe observed execution. Even a complete successful set grants no
+// Outcome describes observed execution. Even a complete successful set grants no
 // artifact or release authority without the owning evidence checks.
-type executionOutcome uint8
+type Outcome uint8
 
 const (
-	executionSucceeded executionOutcome = iota + 1
-	executionFailed
-	executionCanceled
-	executionSkipped
+	Succeeded Outcome = iota + 1
+	Failed
+	Canceled
+	Skipped
 )
 
-type executionResult struct {
+// Result binds one reported outcome to its original operation.
+type Result struct {
 	Operation string
-	Outcome   executionOutcome
+	Outcome   Outcome
 }
 
-func accountExecutionResults(ctx context.Context, expected []string, results []executionResult) (map[string]executionOutcome, error) {
-	if err := executionContext(ctx); err != nil {
+// AccountResults requires one known outcome per expected operation and no extras.
+func AccountResults(ctx context.Context, expected []string, results []Result) (map[string]Outcome, error) {
+	if err := CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	allowed := map[string]bool{}
@@ -372,15 +397,15 @@ func accountExecutionResults(ctx context.Context, expected []string, results []e
 		}
 		allowed[id] = true
 	}
-	accounted := make(map[string]executionOutcome, len(expected))
+	accounted := make(map[string]Outcome, len(expected))
 	for _, result := range results {
-		if err := executionContext(ctx); err != nil {
+		if err := CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		if !allowed[result.Operation] || accounted[result.Operation] != 0 {
 			return nil, e.New(e.CodeInvalidCatalog, "execution results contain an unknown or duplicate operation")
 		}
-		if result.Outcome < executionSucceeded || result.Outcome > executionSkipped {
+		if result.Outcome < Succeeded || result.Outcome > Skipped {
 			return nil, e.New(e.CodeInvalidCatalog, "execution result has an unknown outcome")
 		}
 		accounted[result.Operation] = result.Outcome
