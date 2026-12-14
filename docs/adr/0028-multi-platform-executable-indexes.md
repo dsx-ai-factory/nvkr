@@ -229,8 +229,8 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   share the same pinned source repository, tag, commit and source-date epoch, the index and every child manifest
   also carry `org.opencontainers.image.source`, `.version`, `.revision` and `.created` under that prefix.
   Source is the pinned repository URL, version is the exact tag, revision is the full commit, and created is
-  the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
-  tag omits version. These values never come from the packaging clock, host, registry tag or first component.
+  the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent tag omits version. These values
+  never come from the packaging clock, host, registry tag or first component.
   For a bundle with distinct source identities, omit the source, version, revision and created annotations;
   signed per-component records retain those identities. Description, URL, vendor and licenses are omitted
   until an authored, validated source for each is admitted; do not infer them from repository ownership or
@@ -343,6 +343,7 @@ Admission runs before acquisition, packaging or output work.
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
 | `run local` | Implemented on the hosts that already admit each child's native executable output; `static-unqualified` |
 | `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
+| Unsigned GitLab publication over an executable index | Proposed under ADR-20; executable-index admission and publication are unexercised |
 | Tekton generation over an executable index, including a singleton | Deferred; `engine-capability` |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |

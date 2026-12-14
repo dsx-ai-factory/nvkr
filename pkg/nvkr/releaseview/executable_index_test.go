@@ -35,7 +35,7 @@ func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
 					want = mermaid(child.Platform + " | cli | " + shortDigest(child.ManifestDigest) + " | Build: " + shortDigest(build.BuildDigest))
 				}
 				if !strings.Contains(string(raw), want) {
-					t.Fatalf("%s lost native Build Digest %s: %s", format, want, raw)
+					t.Fatalf("%s lost native identities %s: %s", format, want, raw)
 				}
 			}
 			if format == "json" {
