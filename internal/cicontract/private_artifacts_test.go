@@ -40,7 +40,8 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 }
 
 func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
-	files, err := os.ReadDir("../../.github/workflows")
+	const directory = "../../.github/workflows"
+	files, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,19 @@ func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
 			continue
 		}
 		t.Run(file.Name(), func(t *testing.T) {
-			for id, job := range readPrivateStorageWorkflow(t, file.Name()).Jobs {
+			raw, err := os.ReadFile(path.Join(directory, file.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var workflow struct {
+				Jobs map[string]struct {
+					Steps []storageWorkflowStep `json:"steps"`
+				} `json:"jobs"`
+			}
+			if err := yaml.Unmarshal(raw, &workflow); err != nil {
+				t.Fatal(err)
+			}
+			for id, job := range workflow.Jobs {
 				for i, step := range job.Steps {
 					if !publicUploadAllowed(step) {
 						t.Errorf("%s step %d (%s): use private storage for upload path %q", id, i+1, step.Name, step.With["path"])
@@ -61,10 +74,15 @@ func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
 }
 
 func publicUploadAllowed(step storageWorkflowStep) bool {
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(step.Uses)), "actions/upload-artifact@") {
+	uses := strings.ToLower(strings.TrimSpace(step.Uses))
+	paths, _ := step.With["path"].(string)
+	if strings.HasPrefix(uses, "actions/upload-pages-artifact@") {
+		// Pages archives one directory, not a list of file patterns.
+		return publicArtifactDirectory(strings.TrimSpace(paths))
+	}
+	if !strings.HasPrefix(uses, "actions/upload-artifact@") {
 		return true
 	}
-	paths, _ := step.With["path"].(string)
 	included := false
 	for line := range strings.SplitSeq(paths, "\n") {
 		line = strings.TrimSpace(line)
@@ -97,17 +115,24 @@ func publicUploadAllowed(step storageWorkflowStep) bool {
 	return included
 }
 
-// Admit metadata paths and reviewed directories only. This checks workflow
-// paths, not the contents or types of files present on the runner.
-func publicArtifactPath(name string) bool {
-	// Backslashes can escape glob characters or parts of a directory name.
-	if strings.Contains(name, `\`) {
-		return false
-	}
+func publicArtifactDirectory(name string) bool {
 	switch strings.TrimSuffix(name, "/") {
 	case "fern", "docs", "preview-metadata",
 		"${{ runner.temp }}/candidate", "${{ runner.temp }}/tekton-evidence", "${{ runner.temp }}/zizmor-report":
 		return true
+	}
+	return false
+}
+
+// Admit metadata paths and reviewed directories only. This checks workflow
+// paths, not the contents or types of files present on the runner.
+func publicArtifactPath(name string) bool {
+	if publicArtifactDirectory(name) {
+		return true
+	}
+	// Backslashes can escape glob characters or parts of a directory name.
+	if strings.Contains(name, `\`) {
+		return false
 	}
 	if rest, ok := strings.CutPrefix(name, "${{ runner.temp }}/"); ok {
 		name = rest
@@ -206,6 +231,27 @@ func TestPublicUploadAllowed(t *testing.T) {
 			step := storageWorkflowStep{Uses: "Actions/Upload-Artifact@v4", With: map[string]any{"path": test.paths}}
 			if got := publicUploadAllowed(step); got != test.want {
 				t.Fatalf("publicUploadAllowed(%q) = %t, want %t", test.paths, got, test.want)
+			}
+		})
+	}
+}
+
+func TestPagesUploadAllowed(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		with map[string]any
+		want bool
+	}{
+		{"missing path", nil, false},
+		{"output", map[string]any{"path": "out/"}, false},
+		{"metadata suffix", map[string]any{"path": "report.json"}, false},
+		{"multiple paths", map[string]any{"path": "docs/\nfern/"}, false},
+		{"docs", map[string]any{"path": "docs/"}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			step := storageWorkflowStep{Uses: "actions/upload-pages-artifact@v3", With: test.with}
+			if got := publicUploadAllowed(step); got != test.want {
+				t.Fatalf("publicUploadAllowed(%v) = %t, want %t", test.with, got, test.want)
 			}
 		})
 	}
