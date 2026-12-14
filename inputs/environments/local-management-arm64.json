@@ -3,7 +3,7 @@
   "kind": "Environment",
   "metadata": {
     "name": "management-local-arm64",
-    "description": "Integration glue for slice 624: native ARM64 local publication with a task-specific ephemeral public key."
+    "description": "Native ARM64 local publication with the ephemeral-key signer. Replace publicKey with the public half of your own key pair and set NVKR_LOCAL_SIGNING_KEY to the matching absolute private-key path before running with --publish."
   },
   "runtime": {
     "runtime": "docker",

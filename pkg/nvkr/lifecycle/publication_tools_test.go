@@ -88,7 +88,7 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 					}
 					foundSigner = true
 					pin, err := plan.CatalogSnapshot.SelectTool(d.CosignTool, v.UtilityPlatform)
-					if err != nil || node.ExecutableDigest != pin.ExecutableDigest {
+					if err != nil || pin.Platform != v.UtilityPlatform || node.ExecutableDigest != pin.ExecutableDigest {
 						t.Fatalf("signer does not bind %s pin: %+v, %v", v.UtilityPlatform, node, err)
 					}
 				}

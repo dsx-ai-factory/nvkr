@@ -242,12 +242,14 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 		file        string
 		environment string
 		outputs     int
+		tier        factory.EvidenceTier
 	}{
-		{"inputs/definitions/diagnostics/demo-arm64/providers.json", "local-arm64-tcg.json", 2},
-		{"inputs/definitions/diagnostics/demo-arm64/components.json", "local-arm64-tcg.json", 22},
-		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", 32},
-		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", 32},
-		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", 32},
+		{"inputs/definitions/diagnostics/demo-arm64/providers.json", "local-arm64-tcg.json", 2, factory.TierStaticUnqualified},
+		{"inputs/definitions/diagnostics/demo-arm64/components.json", "local-arm64-tcg.json", 22, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", 32, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", 32, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", 32, factory.TierStaticUnqualified},
+		{"inputs/definitions/management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json", 40, factory.TierLocalExecution},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			path := tc.file
@@ -267,7 +269,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.LifecycleOutputs) != tc.outputs || plan.Qualification != factory.TierStaticUnqualified {
+			if len(plan.LifecycleOutputs) != tc.outputs || plan.Qualification != tc.tier {
 				t.Fatalf("unexpected compiled membership/tier: %d %s", len(plan.LifecycleOutputs), plan.Qualification)
 			}
 			if tc.outputs == 32 {

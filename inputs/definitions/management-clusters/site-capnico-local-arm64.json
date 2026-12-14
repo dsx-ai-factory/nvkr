@@ -3,7 +3,7 @@
   "kind": "Definition",
   "metadata": {
     "name": "management-site-capnico-local-arm64",
-    "description": "Integration glue for slice 624: site-capnico bundle with native ARM64 recipe execution and complete two-platform image indexes."
+    "description": "Site-capnico bundle with native ARM64 recipe execution and complete two-platform image indexes."
   },
   "catalog": {
     "base": "../../catalogs/nvke"
