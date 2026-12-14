@@ -98,6 +98,11 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(status)
 		_, _ = fmt.Fprintf(w, "<Error><Code>%s</Code><Message>synthetic-secret-provider-text</Message></Error>", code)
 	}
+	switch fixture.mode {
+	case "ExpiredToken", "InvalidToken", "AccessDenied":
+		fail(http.StatusBadRequest, fixture.mode)
+		return
+	}
 	switch operation {
 	case "PUT":
 		if fixture.mode == "put-retry-conflict" {
@@ -531,6 +536,25 @@ func TestObjectETagProfile(t *testing.T) {
 		if !validObjectETag(value) {
 			t.Fatalf("refused %q", value)
 		}
+	}
+}
+
+func TestObjectStoreDoesNotRetryRejectedPut(t *testing.T) {
+	for _, code := range []string{"ExpiredToken", "InvalidToken", "AccessDenied"} {
+		t.Run(code, func(t *testing.T) {
+			store, fixture := newObjectFixture(t, code)
+			raw := []byte("payload")
+			_, err := store.PutIfAbsent(t.Context(), objectDescription(raw), bytes.NewReader(raw))
+			requireObjectCode(t, err, e.CodeUnavailable)
+			if !strings.Contains(err.Error(), "S3 conditional PUT failed (S3 status 400)") {
+				t.Errorf("expected a definite S3 refusal, got %v", err)
+			}
+			fixture.mu.Lock()
+			defer fixture.mu.Unlock()
+			if fixture.calls["PUT"] != 1 || fixture.calls["HEAD"] != 0 || fixture.calls["GET"] != 0 {
+				t.Fatalf("unexpected requests after refusal: %v", fixture.calls)
+			}
+		})
 	}
 }
 

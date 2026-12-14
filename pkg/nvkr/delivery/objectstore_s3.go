@@ -101,7 +101,7 @@ func newS3ObjectStore(ctx context.Context, options S3ObjectStoreOptions) (Object
 	}
 	store := &s3ObjectStore{options: options, lifetime: lifetime, cancel: cancel, transport: transport, bodies: make(map[*objectResponseBody]struct{})}
 	store.api = s3.New(s3.Options{Region: options.Region, BaseEndpoint: optionalObjectString(options.Endpoint), UsePathStyle: options.Addressing == "path",
-		Credentials: session, HTTPClient: client, Retryer: retry.NewStandard(func(o *retry.StandardOptions) { o.MaxAttempts = options.MaxAttempts }),
+		Credentials: session, HTTPClient: client, Retryer: objectRetryer(options.MaxAttempts),
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenSupported, ResponseChecksumValidation: aws.ResponseChecksumValidationWhenSupported})
 	return store, nil
 }
@@ -467,8 +467,25 @@ func objectCode(err error) string {
 	}
 	return ""
 }
+
+func objectRetryer(maxAttempts int) *retry.Standard {
+	// This store cannot refresh its session. A rejected token is a definite
+	// refusal for both SDK retries and upload reconciliation.
+	fixedSession := retry.IsErrorRetryableFunc(func(err error) aws.Ternary {
+		switch objectCode(err) {
+		case "ExpiredToken", "InvalidToken":
+			return aws.FalseTernary
+		}
+		return aws.UnknownTernary
+	})
+	return retry.NewStandard(func(o *retry.StandardOptions) {
+		o.MaxAttempts = maxAttempts
+		o.Retryables = append([]retry.IsErrorRetryable{fixedSession}, o.Retryables...)
+	})
+}
+
 func objectMayHaveCommitted(err error) bool {
-	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || retry.NewStandard().IsErrorRetryable(err)
+	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || objectRetryer(retry.DefaultMaxAttempts).IsErrorRetryable(err)
 }
 func objectConflict(err error) bool {
 	var coded *e.Error
