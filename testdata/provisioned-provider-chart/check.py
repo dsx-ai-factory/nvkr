@@ -4,7 +4,9 @@
 """Run the maintained provisioned-provider chart producer on a native Linux host."""
 
 import argparse
+import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +14,32 @@ import tarfile
 import tempfile
 
 import yaml
+
+
+def verify_bound_chart(root, attempt, version):
+    package = attempt / "packages/provisioned-provider-chart"
+    if not package.is_dir():
+        raise SystemExit(f"{package}: image-bound OCI package not found")
+    observed = json.loads((attempt / "lifecycle.json").read_text())["observed"]
+    digests = {output["name"]: output["digest"] for output in observed}
+    provider = "cluster-api-provider-provisioned"
+    image_digest = digests.get(provider, "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+        raise SystemExit(f"{attempt}: missing or invalid observed digest for {provider}")
+
+    with tempfile.TemporaryDirectory(dir=attempt) as directory:
+        archive = Path(directory) / "chart.tgz"
+        subprocess.run([
+            "bin/nvkr", "publish", "chart", "--layout", str(package),
+            "--manifest", digests["provisioned-provider-chart"], "--name", provider,
+            "--version", version, "--out", str(archive),
+        ], cwd=root, check=True)
+        with tarfile.open(archive, "r:gz") as chart:
+            values = yaml.safe_load(chart.extractfile(f"{provider}/values.yaml"))
+        bound = values.get("manager", {}).get("image", {}).get("digest")
+        if bound != image_digest:
+            raise SystemExit(f"{package}: expected manager.image.digest {image_digest}, found {bound!r}")
+    print(f"Verified image-bound OCI package {package}: manager.image.digest={image_digest}")
 
 
 def main():
@@ -73,8 +101,7 @@ def main():
     if actual != expected:
         raise SystemExit(f"{archive}: expected version/appVersion {expected}, found {actual}")
     print(f"Verified source archive {archive}: version={actual[0]}, appVersion={actual[1]}")
-    package = scratch / "runs/check/packages/provisioned-provider-chart"
-    print(f"Image-bound OCI package: {package}")
+    verify_bound_chart(root, scratch / "runs/check", expected[0])
 
 
 if __name__ == "__main__":

@@ -41,8 +41,10 @@ and a Release that lacks a chart leaves NVKE on that chart's public repository. 
 the chart's version and archive digest.
 
 The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
-The pinned chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
-[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The provider image uses NVKE `v0.24.1`.
+In pinned production releases, the chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
+[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses NVKE `v0.24.1`.
+Nightly builds the chart and image from the NVKE `main` commit frozen for that Run. Use the Run’s resolved
+source to identify the chart appVersion and its provider image descriptor to identify the image digest.
 NVKR writes the same Run's AMD64/ARM64 provider image index digest to `manager.image.digest`.
 Set `manager.image.repository` to the provider image repository from the Release description when installing.
 The [provisioned seed bundle](https://github.com/dsx-ai-factory/nvkr/issues/624) tracks this consumption path.
