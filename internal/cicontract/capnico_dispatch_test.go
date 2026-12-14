@@ -11,7 +11,74 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sigs.k8s.io/yaml"
 )
+
+func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/e2e-quick.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow struct {
+		Permissions map[string]string `json:"permissions"`
+		Jobs        map[string]struct {
+			If          string                `json:"if"`
+			Permissions map[string]string     `json:"permissions"`
+			Env         map[string]string     `json:"env"`
+			Steps       []storageWorkflowStep `json:"steps"`
+		} `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	job := workflow.Jobs["capnico-amd64"]
+	if job.If != "github.event_name == 'workflow_dispatch' && inputs.capnico_amd64" {
+		t.Fatal("CAPNICo execution must require an explicit manual dispatch")
+	}
+	if len(workflow.Permissions) != 1 || workflow.Permissions["contents"] != "read" || len(job.Permissions) != 0 {
+		t.Fatal("CAPNICo diagnostic must retain only repository read permission")
+	}
+	jobBytes, err := yaml.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(jobBytes), "secrets.") || strings.Contains(string(jobBytes), "github.token") {
+		t.Fatal("CAPNICo diagnostic must not receive a secret or explicit repository token")
+	}
+	const root = "${{ runner.temp }}/capnico-amd64/"
+	const attempt = ".nvkr/runs/*/"
+	allowed := map[string]bool{}
+	for _, path := range []string{
+		"*.txt", "*.json", "*.log", "*.sha256",
+		attempt + "lifecycle.json", attempt + "compile-inputs.json", attempt + ".runner/plan.json",
+		attempt + "capnico-controller-amd64/results/**",
+		attempt + "capnico-controller-amd64/source-receipts/**",
+		attempt + "capnico-controller-amd64/terminal-observation.json",
+		attempt + "capnico-controller-amd64/sbom/**",
+	} {
+		allowed[root+path] = true
+	}
+	uploads := 0
+	for _, step := range job.Steps {
+		if !strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
+			continue
+		}
+		uploads++
+		paths, ok := step.With["path"].(string)
+		if !ok || strings.TrimSpace(paths) == "" {
+			t.Fatal("diagnostic upload has no explicit record paths")
+		}
+		for _, path := range strings.Split(strings.TrimSpace(paths), "\n") {
+			if !allowed[path] {
+				t.Fatalf("public upload selects unapproved path %q; product bytes must stay on the runner", path)
+			}
+		}
+	}
+	if uploads != 1 {
+		t.Fatalf("got %d diagnostic uploads, want one", uploads)
+	}
+}
 
 func TestCAPNICoDispatchAdmission(t *testing.T) {
 	const commit = "0123456789abcdef0123456789abcdef01234567"

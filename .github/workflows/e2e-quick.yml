@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       expected_commit:
-        description: Full reviewed NVKR commit required for the CAPNICo build
+        description: Full reviewed NVKR commit (mandatory when capnico_amd64 is true)
         type: string
         required: false
 
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-quick-${{ github.ref }}
+  group: e2e-quick-${{ github.ref }}-${{ inputs.capnico_amd64 && 'capnico' || 'quick' }}
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
@@ -155,14 +155,15 @@ jobs:
         working-directory: ${{ runner.temp }}/capnico-amd64
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/nvkr-capnico" run local \
-            --capture-inputs-root "$GITHUB_WORKSPACE" \
-            --definition inputs/definitions/diagnostics/capnico-controller-amd64.yaml \
-            --environment inputs/environments/capnico-build-amd64.yaml \
-            --runner-source "$GITHUB_WORKSPACE" \
-            --attempts-root .nvkr/runs --attempt "$ATTEMPT" \
-            --jobs 1 --ui plain --format json \
-            > run-result.json 2> run.log
+          {
+            "$RUNNER_TEMP/nvkr-capnico" run local \
+              --capture-inputs-root "$GITHUB_WORKSPACE" \
+              --definition inputs/definitions/diagnostics/capnico-controller-amd64.yaml \
+              --environment inputs/environments/capnico-build-amd64.yaml \
+              --runner-source "$GITHUB_WORKSPACE" \
+              --attempts-root .nvkr/runs --attempt "$ATTEMPT" \
+              --jobs 1 --ui plain --format json > run-result.json
+          } 2>&1 | tee run.log >&2
       - name: Check completion and record archive integrity
         working-directory: ${{ runner.temp }}/capnico-amd64
         run: |
@@ -172,7 +173,7 @@ jobs:
           archive="$run/capnico-controller-amd64/out/capnico-controller/capnico-controller-amd64.oci.tar"
           test -s "$archive"
           sha256sum "$archive" > archive.sha256
-      - name: Retain the archive and Run evidence
+      - name: Retain the archive digest and Run evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -185,12 +186,10 @@ jobs:
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/lifecycle.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/compile-inputs.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/.runner/plan.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/out/**
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/results/**
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/source-receipts/**
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/terminal-observation.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/sbom/**
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/packages/**
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
