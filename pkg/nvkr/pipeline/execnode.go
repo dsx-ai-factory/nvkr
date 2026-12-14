@@ -17,6 +17,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+// nestedBuildDeadline caps source materialization and build execution for the
+// nested profile. Cleanup retains its independent bounded context.
+const nestedBuildDeadline = 90 * time.Minute
+
 // ExecNode executes one validated producer instruction. Launch selects the same
 // pinned-container mechanics used by the factory executor; otherwise the instruction runs in
 // the current environment. Shared execution code does not establish qualification:
@@ -93,9 +97,9 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, err
 	}
 	if opts.NestedBuild != nil {
-		// Bound the entire build, including source materialization and cleanup.
+		// Bound the build and source materialization; cleanup is independently bounded.
 		var cancel context.CancelFunc
-		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, 90*time.Minute)
+		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, nestedBuildDeadline)
 		defer cancel()
 		opts.preparedImage = opts.NestedBuild.image
 	}

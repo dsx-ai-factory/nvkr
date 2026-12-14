@@ -4,12 +4,16 @@
 package pipeline
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -174,6 +178,64 @@ func writeNestedFixture(t *testing.T, path, value string, mode os.FileMode) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(value), mode); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNestedNamespaceProbeCancellation(t *testing.T) {
+	for _, scenario := range []string{"canceled", "deadline", "live failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			runtime, subject, dir := imageAdmissionRuntimeFixture(t)
+			script, err := os.ReadFile(runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(dir, "probe-started")
+			command := "exec sleep 30"
+			if scenario == "live failure" {
+				command = "exit 1"
+			}
+			// Keep image authentication intact and signal only after the probe
+			// command starts, so cancellation cannot pass at an earlier boundary.
+			probe := fmt.Sprintf("run) printf ready > %q; %s;;\nrm|ps) exit 0;;\ncreate)", marker, command)
+			writeNestedFixture(t, runtime, strings.Replace(string(script), "run|create)", probe, 1), 0o755)
+			image, err := PrepareContainerImage(t.Context(), runtime, subject, "linux/amd64", ImageAnonymous)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			done := make(chan struct{})
+			var probeErr error
+			go func() {
+				defer close(done)
+				probeErr = probeNestedNamespaces(ctx, runtime, image)
+			}()
+			t.Cleanup(func() { cancel(); <-done })
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				if _, err := os.Stat(marker); err == nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					t.Fatal("probe did not start before the test deadline")
+				case <-ticker.C:
+				}
+			}
+			if scenario == "canceled" {
+				cancel()
+			}
+			<-done
+			if scenario == "live failure" {
+				if ctx.Err() != nil || code(probeErr) != e.CodeEngineCapability {
+					t.Fatalf("live probe refusal = %v, context = %v", probeErr, ctx.Err())
+				}
+				return
+			}
+			if code(probeErr) != e.CodeTimeout || e.ExitCode(probeErr) != 31 || !errors.Is(probeErr, ctx.Err()) {
+				t.Fatalf("probe lost timeout classification or cause: %v; context = %v", probeErr, ctx.Err())
+			}
+		})
 	}
 }
 

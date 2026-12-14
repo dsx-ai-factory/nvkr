@@ -6,6 +6,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,12 @@ func probeNestedNamespaces(ctx context.Context, runtime string, image *PreparedI
 		return removeIsolatedContainer(ctx, grace, runtime, names)
 	}
 	if err := runBoundedContainer(ctx, name, time.Minute, args, io.Discard, io.Discard, run, cleanup); err != nil {
+		// The runner classifies the execution before independent cleanup, so
+		// preserve caller cancellation and the probe's own deadline alike.
+		var coded *e.Error
+		if errors.As(err, &coded) && coded.Code == e.CodeTimeout {
+			return err
+		}
 		return e.Wrap(e.CodeEngineCapability, err, "nested-build user/mount namespace probe failed")
 	}
 	return nil
