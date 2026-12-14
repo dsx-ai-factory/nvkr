@@ -91,7 +91,7 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	}
 	uploads := 0
 	for i, step := range job.Steps {
-		if (strings.HasPrefix(step.Name, "Build ") || strings.HasPrefix(step.Uses, "actions/upload-artifact@")) && i <= admissionIndex {
+		if (step.Run != "" && step.ID != "admission" || strings.HasPrefix(step.Uses, "actions/upload-artifact@")) && i <= admissionIndex {
 			t.Fatalf("step %q must follow admission", step.Name)
 		}
 

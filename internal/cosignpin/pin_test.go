@@ -45,6 +45,8 @@ func TestLinuxAMD64(t *testing.T) {
 	mismatchedDigest.ExecutableDigest = arm64.ExecutableDigest
 	wrongAsset := arm64
 	wrongAsset.Platform = "linux/amd64"
+	wrongURL := amd64
+	wrongURL.URL = arm64.URL
 	wrongPath := amd64
 	wrongPath.ExecutablePath = "cosign-linux-arm64"
 	lock, err := yaml.Marshal(catalog.PinLock{Pins: map[string]catalog.Pin{"cosign-module-tags": {Tools: []catalog.ToolPin{amd64}}}})
@@ -76,10 +78,14 @@ func TestLinuxAMD64(t *testing.T) {
 		{name: "empty platform pins", raw: "pins:\n  cosign-module-tags:\n    tools: []\n", code: e.CodeInvalidCatalog},
 		{name: "invalid YAML", raw: "pins: [", code: e.CodeInvalidCatalog},
 		{name: "ARM64 asset under AMD64 platform", pin: catalog.Pin{Tool: &wrongAsset}, code: e.CodeInvalidCatalog},
+		{name: "ARM64 URL with AMD64 executable path", pin: catalog.Pin{Tool: &wrongURL}, code: e.CodeInvalidCatalog},
 		{name: "wrong executable path", pin: catalog.Pin{Tool: &wrongPath}, code: e.CodeInvalidCatalog},
 		{name: "duplicate tools key", raw: strings.Replace(valid, "    tools:", "    tools: []\n    tools:", 1), code: e.CodeInvalidCatalog},
 		{name: "duplicate source key", raw: strings.Replace(valid, "  cosign-module-tags:", "  cosign-module-tags: {}\n  cosign-module-tags:", 1), code: e.CodeInvalidCatalog},
 		{name: "unknown field", raw: valid + "unknownField: true\n", code: e.CodeInvalidCatalog},
+		{name: "case-folded tools field", raw: strings.Replace(valid, "tools:", "Tools:", 1), code: e.CodeInvalidCatalog},
+		{name: "case-folded pins field", raw: strings.Replace(valid, "pins:", "Pins:", 1), code: e.CodeInvalidCatalog},
+		{name: "case-folded platform field", raw: strings.Replace(valid, "platform:", "Platform:", 1), code: e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := []byte(tc.raw)
