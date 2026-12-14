@@ -61,9 +61,22 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "deployment-image"})
 		}
 	}
-	if len(policy.Smoke.NonToolOutputs) != 40 {
-		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 40", len(policy.Smoke.NonToolOutputs))
+	maintained, err := lifecycle.LoadQualificationPolicy(t.Context(), "../../../inputs/policies/nvke-composite-qualification.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
+	declared := make(map[string]lifecycle.QualificationNonToolOutput)
+	for _, output := range maintained.Smoke.NonToolOutputs {
+		declared[output.Output] = output
+	}
+	selected := make(map[string]lifecycle.QualificationNonToolOutput)
+	for _, output := range policy.Smoke.NonToolOutputs {
+		selected[output.Output] = output
+	}
+	if !reflect.DeepEqual(selected, declared) {
+		t.Fatalf("maintained candidate fixture differs from authored non-tool membership: selected %#v, declared %#v", selected, declared)
+	}
+
 	return plan, policy
 }
 
