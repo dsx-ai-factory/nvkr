@@ -79,7 +79,7 @@ func PackGitHubOutputs(ctx context.Context, plan *Plan, nodeID string, options G
 		return e.New(e.CodeInvalidCatalog, "GitHub plan has no node %q", nodeID)
 	}
 	outputs := githubCarrierOutputs(plan, *selected, artifacts, nodeJobs)
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return err
 	}

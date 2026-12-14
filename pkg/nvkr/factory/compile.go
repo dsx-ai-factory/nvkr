@@ -16,15 +16,15 @@ import (
 // CompileDocuments resolves authored catalog paths and returns the complete Run
 // plan, including required outputs, environment routes, and production evidence.
 func CompileDocuments(ctx context.Context, definitionPath string, definition authored.Definition,
-	environmentPath string, delivery authored.Environment, generatorVersion string,
+	environmentPath string, delivery authored.Environment, generatorVersion string, options ...CompileOptions,
 ) (*Plan, error) {
 	if err := definition.ValidateAuthored(); err != nil {
 		return nil, err
 	}
-	return compileDocumentsWithLoader(ctx, definitionPath, definition, environmentPath, delivery, generatorVersion,
+	return compileDocumentsForExports(ctx, definitionPath, definition, environmentPath, delivery, generatorVersion, compileOptions(options),
 		func(ctx context.Context, spec authored.Catalog) (*catalog.Stack, error) {
 			return loadFactoryCatalogStack(ctx, definitionPath, spec)
-		})
+		}, nil)
 }
 
 func compileDocumentsWithLoader(ctx context.Context, definitionPath string, definition authored.Definition,
@@ -43,8 +43,22 @@ func compileDocumentsFor(ctx context.Context, definitionPath string, definition 
 	loadStack func(context.Context, authored.Catalog) (*catalog.Stack, error), record *CompositionRecord,
 	runtimeSourceCommit ...string,
 ) (*Plan, error) {
+	return compileDocumentsForExports(ctx, definitionPath, definition, environmentPath, delivery, generatorVersion, CompileOptions{}, loadStack, record, runtimeSourceCommit...)
+}
+
+func compileDocumentsForExports(ctx context.Context, definitionPath string, definition authored.Definition,
+	environmentPath string, delivery authored.Environment, generatorVersion string, options CompileOptions,
+	loadStack func(context.Context, authored.Catalog) (*catalog.Stack, error), record *CompositionRecord,
+	runtimeSourceCommit ...string,
+) (*Plan, error) {
+	if err := options.validate(); err != nil {
+		return nil, err
+	}
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "definition compilation requires a context")
+	}
+	if err := admitExportFetch(definition, delivery, options); err != nil {
+		return nil, err
 	}
 	if err := admitInputs(definition, delivery); err != nil {
 		return nil, err
@@ -118,7 +132,7 @@ func compileDocumentsFor(ctx context.Context, definitionPath string, definition 
 		}
 		targetStacks[internalToolSelection(tool).Name] = selected
 	}
-	return compileWithTargetStacksFor(ctx, definition, delivery, stack, targetStacks, generatorVersion,
+	return compileWithTargetStacksForExports(ctx, definition, delivery, stack, targetStacks, generatorVersion, options,
 		filepath.ToSlash(filepath.Clean(definitionPath)), filepath.ToSlash(filepath.Clean(environmentPath)), record, candidates, runtimeSourceCommit...)
 
 }
@@ -153,7 +167,7 @@ func loadFactoryCatalogStack(ctx context.Context, definitionPath string, catalog
 
 // Compile derives the complete Run plan from admitted inputs and a resolved catalog.
 // Catalog overrides require CompileDocuments so each path has an explicit base.
-func Compile(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack, generatorVersion string) (*Plan, error) {
+func Compile(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack, generatorVersion string, options ...CompileOptions) (*Plan, error) {
 	if err := definition.ValidateAuthored(); err != nil {
 		return nil, err
 	}
@@ -171,7 +185,7 @@ func Compile(ctx context.Context, definition authored.Definition, delivery autho
 			return nil, e.New(e.CodeUsage, "internal tool %q has a catalog override; compile it through CompileDocuments", tool.Name)
 		}
 	}
-	return compileWithTargetStacks(ctx, definition, delivery, stack, nil, generatorVersion, "", "")
+	return compileWithTargetStacksForExports(ctx, definition, delivery, stack, nil, generatorVersion, compileOptions(options), "", "", nil, nil)
 }
 
 func compileWithTargetStacks(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack,
@@ -182,6 +196,15 @@ func compileWithTargetStacks(ctx context.Context, definition authored.Definition
 func compileWithTargetStacksFor(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack,
 	targetStacks map[string]*catalog.Stack, generatorVersion, definitionPath, environmentPath string, record *CompositionRecord, candidates []CatalogCandidate,
 	runtimeSourceCommit ...string) (*Plan, error) {
+	return compileWithTargetStacksForExports(ctx, definition, delivery, stack, targetStacks, generatorVersion, CompileOptions{}, definitionPath, environmentPath, record, candidates, runtimeSourceCommit...)
+}
+
+func compileWithTargetStacksForExports(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack,
+	targetStacks map[string]*catalog.Stack, generatorVersion string, options CompileOptions, definitionPath, environmentPath string, record *CompositionRecord, candidates []CatalogCandidate,
+	runtimeSourceCommit ...string) (*Plan, error) {
+	if err := options.validate(); err != nil {
+		return nil, err
+	}
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "factory compilation requires a context")
 	}
@@ -190,6 +213,9 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 	}
 	if stack == nil || stack.Catalog == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "factory compilation requires a resolved catalog stack")
+	}
+	if err := admitExportFetch(definition, delivery, options); err != nil {
+		return nil, err
 	}
 	if err := admitInputs(definition, delivery); err != nil {
 		return nil, err
@@ -232,12 +258,50 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		DefinitionPath: definitionPath, EnvironmentPath: environmentPath,
 		CatalogDigest: stack.Digest, CatalogSnapshot: snapshot.Catalog, AppliedOverlays: append([]catalog.AppliedOverlay(nil), stack.Applied...),
 		Graph: ArtifactGraph{SchemaVersion: ArtifactGraphSchema}}
+	exportCatalog := stack.Catalog
+	if options.exportCatalog != nil {
+		exportCatalog = options.exportCatalog
+	}
+	if options.refuseExports && len(definition.Exports) != 0 {
+		return nil, e.New(e.CodeEngineCapability, "exports need a generated Run bundle; select an explicit Environment")
+	}
+	if options.generatedExportRoot != nil && len(definition.Exports) != 0 {
+		engine := EngineGitHub
+		if delivery.GitLab != nil {
+			engine = EngineGitLab
+		} else if delivery.Tekton != nil {
+			engine = EngineTekton
+		}
+		options, err = GeneratedExportOptions(ctx, *options.generatedExportRoot, engine, delivery)
+		if err != nil {
+			return nil, err
+		}
+	}
+	plan.Exports, err = compileExports(ctx, definition, exportCatalog, options)
+	if err != nil {
+		return nil, err
+	}
+	push, err := effectiveExportPush(definition.Exports, delivery)
+	if err != nil {
+		return nil, err
+	}
+	for i := range plan.Exports {
+		plan.Exports[i].Push = push[plan.Exports[i].Name]
+	}
+	if len(plan.Exports) != 0 {
+		retained, err := catalog.ApplyStack(exportCatalog)
+		if err != nil {
+			return nil, err
+		}
+		plan.exportCatalog = retained.Catalog
+	}
 	if len(runtimeSourceCommit) > 1 {
 		return nil, e.New(e.CodeUsage, "compilation accepts one exact runtime source commit")
 	}
 	if len(runtimeSourceCommit) == 1 {
 		plan.RuntimeSourceCommit = runtimeSourceCommit[0]
 	}
+	var internalBuilds []BuildPlan
 	for _, tool := range definition.InternalTools {
 		selection := internalToolSelection(tool)
 		selectedStack := stack
@@ -248,14 +312,16 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		if err != nil {
 			return nil, err
 		}
-		plan.Builds = append(plan.Builds, build)
+		internalBuilds = append(internalBuilds, build)
 	}
-	runtimes, err := runtimeProducerSelections(definition, plan.Builds)
+	runtimes, err := runtimeProducerSelections(definition, internalBuilds)
 	if err != nil {
 		return nil, err
 	}
-	internalBuilds := plan.Builds
-	plan.Builds = nil
+	plan.InternalTools, err = requiredInternalTools(definition, internalBuilds)
+	if err != nil {
+		return nil, err
+	}
 	// Inventory inputs can name only chart/image packages. Compile those exact
 	// output requirements before binding inventory-containing bundle graphs.
 	buildsByOutput := make(map[string][]BuildPlan, len(definition.Outputs))
@@ -281,7 +347,7 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 			}
 
 			for _, selection := range nativeOutputSelections(target) {
-				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimes)
+				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimeBuildBindings{plan.InternalTools, runtimes})
 				if err != nil {
 					return nil, err
 				}
@@ -306,10 +372,6 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		}
 	}
 	tools, err := selectedTools(definition, delivery, plan.CatalogSnapshot, plan.Builds)
-	if err != nil {
-		return nil, err
-	}
-	plan.InternalTools, err = requiredInternalTools(definition, plan.Builds)
 	if err != nil {
 		return nil, err
 	}

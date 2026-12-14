@@ -168,6 +168,13 @@ binary-bundle v1 remain unchanged. Plain publication-root metadata and media use
 use v5 metadata with unchanged media types (ADR-26). Definition v4, Plan/artifact-graph v4 and
 Run/Release v3 are rejected rather than reinterpreted with aggregate membership.
 
+ADR-28's executable aggregate projection is `nvkr.dev/executable-index-build/v1` in the same
+`nvkr.build` family. It binds sorted `requiredPlatforms` and one child per platform, in the same order, containing
+`platform`, `buildDigest`
+and a sorted, nonempty `components` set shared by every child. OCI digests, annotations and packaging are
+absent. This pure projection is implemented independently of Definition admission; it does not enable
+executable platform sets or alter the image-index projection.
+
 Production SLSA build-type URIs use `/v2` for the replacement of compiler-handoff parameters by the original
 `definitionDigest` and `environmentDigest`. SLSA provenance/v1 and in-toto Statement/v1 remain unchanged.
 Historical production predicates are rejected rather than relabeled or re-signed under the current contract.
@@ -204,7 +211,8 @@ evidence bind those exact check bytes. Plain-Definition records omit the field a
 Object-owned output, subject and check collections have deterministic ordering. Overall output verdicts are
 pass/fail only. Applicable checks must pass before publication; non-applicable checks carry the explicit
 applicability result. External suites outside this MVP use `not-evaluated` with reason `outside MVP scope`;
-this is never interpreted as passed. Disk scope states producer-only evidence and no content inspection.
+this is never interpreted as passed. Qualification evidence preserves the selected disk evidence mode
+description (`guest-inventory-v1` or `build-provenance-v1`); neither claims independent final-filesystem inspection.
 Unknown fields, versions or verdicts, duplicate members, noncanonical bytes and inexact bindings fail closed.
 
 ADR-18's Tekton provider uses the same evidence and manifest families with explicit optional origin fields
@@ -248,7 +256,13 @@ name, kind, digest-pinned reference and digest, Build Digest, native platform, s
 lane (`hermetic-build`, `wrapped-build` or `acquired`, read from its verified production provenance build type)
 and the SHA-256 of that verified production predicate's canonical JSON, excluding the optional trailing
 transport newline that signature verification also ignores. An aggregate image member names its index;
-the bound qualification evidence enumerates its native children. Disk members state producer-only scope.
+the bound qualification evidence enumerates its native children. Every disk manifest member retains the
+fixed `diskScope` value `producer-only; content inspection not performed`, including members whose bound
+qualification evidence describes guest inventory. This v1 manifest field does not encode the selected disk
+evidence mode; that description belongs to the bound qualification evidence. The field's persisted bytes and
+strict validation are unchanged. Changing its value or meaning requires a separate compatibility decision
+for existing signed manifests and strict consumers; incompatible fields or meanings require a new major
+schema version under section 2. Guest inventory does not establish independent final-disk inspection.
 Composite manifests carry the same optional `composition` record, validated against their Definition digest
 and complete member list. The exact qualification evidence and live artifact receipt must agree with it.
 Plain-Definition manifest bytes are unchanged; older strict readers reject the composite extension.

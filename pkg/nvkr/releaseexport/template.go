@@ -49,7 +49,7 @@ func templateKey(key string) (string, error) {
 
 // validateTemplate checks the structure that does not depend on Release facts
 // and collects the output names read by $from.
-func validateTemplate(node *yaml.Node, literal bool, names map[string]bool) error {
+func validateTemplate(node *yaml.Node, literal bool, names, locations map[string]bool) error {
 	switch node.Kind {
 	case yaml.MappingNode:
 		if !literal {
@@ -59,27 +59,32 @@ func validateTemplate(node *yaml.Node, literal bool, names map[string]bool) erro
 			}
 			switch kind {
 			case directiveFrom:
-				name, _, err := parseFrom(value)
+				name, fact, err := parseFrom(value)
 				if err != nil {
 					return err
 				}
-				names[name] = true
+				if names != nil {
+					names[name] = true
+				}
+				if locations != nil && fact == "ociURL" {
+					locations[name] = true
+				}
 				return nil
 			case directiveLiteral:
-				return validateTemplate(value, true, names)
+				return validateTemplate(value, true, names, locations)
 			}
 		}
 		for index := 0; index < len(node.Content); index += 2 {
 			if _, err := templateKey(node.Content[index].Value); err != nil {
 				return err
 			}
-			if err := validateTemplate(node.Content[index+1], literal, names); err != nil {
+			if err := validateTemplate(node.Content[index+1], literal, names, locations); err != nil {
 				return err
 			}
 		}
 	case yaml.SequenceNode:
 		for _, item := range node.Content {
-			if err := validateTemplate(item, literal, names); err != nil {
+			if err := validateTemplate(item, literal, names, locations); err != nil {
 				return err
 			}
 		}

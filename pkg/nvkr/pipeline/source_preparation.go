@@ -367,19 +367,28 @@ func validateReceiptPreparation(receipt sourceReceipt) error {
 	return nil
 }
 
-func buildSourceOmissions(ctx context.Context, node ir.Node, root string, receipt sourceReceipt) ([]string, error) {
+type buildSourceAdmission struct {
+	paths                 []string
+	metadataReconstructed bool
+}
+
+func admitBuildSource(ctx context.Context, node ir.Node, root string, receipt sourceReceipt) (buildSourceAdmission, error) {
 	if receipt.SourcePreparationDigest != node.SourcePreparationDigest {
-		return nil, e.New(e.CodeBuildFailed, "build source receipt differs from its bound preparation")
+		return buildSourceAdmission{}, e.New(e.CodeBuildFailed, "build source receipt differs from its bound preparation")
 	}
 	if err := validateReceiptPreparation(receipt); err != nil {
-		return nil, e.Wrap(e.CodeBuildFailed, err, "invalid build source preparation receipt")
+		return buildSourceAdmission{}, e.Wrap(e.CodeBuildFailed, err, "invalid build source preparation receipt")
 	}
 	if node.SourcePreparationDigest != "" {
 		// Fetch/recovery authenticate pinned children by reconstruction. The
 		// build receives that exact preparation identity from the complete graph,
 		// then re-hashes the whole closure and its private copy against the bound
 		// receipt. Never infer inclusion from .gitmodules or populated paths.
-		return nil, nil
+		return buildSourceAdmission{}, nil
 	}
-	return sourceBuildSubmodules(ctx, root, receipt.IgnoredSubmodules)
+	if seed, err := authenticateBuildSourceSeed(ctx, node, root, receipt); err != nil || seed {
+		return buildSourceAdmission{paths: receipt.IgnoredSubmodules, metadataReconstructed: seed}, err
+	}
+	paths, err := sourceBuildSubmodules(ctx, root, receipt.IgnoredSubmodules)
+	return buildSourceAdmission{paths: paths}, err
 }

@@ -90,14 +90,14 @@ func TestSDKRejectsUnsupportedGenerationBeforeInputsAndUnconfiguredConsumer(t *t
 }
 
 func TestSDKExposesTypedDiskEvidencePolicy(t *testing.T) {
-	runtimeValue := string(client.DiskEvidencePackages)
+	runtimeValue := string(client.DiskEvidenceGuestInventory)
 	policy := client.VerificationPolicy{Lane: "pipeline-attested", Scope: "artifact-publication",
 		IdentityRegexp: "^builder$", Issuer: "issuer", MinimumDiskEvidence: client.DiskEvidenceRequirement(runtimeValue)}
 	if err := policy.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if client.DiskEvidenceStrict != "strict" || client.DiskEvidencePackages != "packages" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
-		t.Fatalf("disk evidence policy constants = %q, %q, %q", client.DiskEvidenceStrict, client.DiskEvidencePackages, client.DiskEvidenceBuildProvenance)
+	if client.DiskEvidenceGuestInventory != "guest-inventory-v1" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
+		t.Fatalf("disk evidence policy constants = %q, %q", client.DiskEvidenceGuestInventory, client.DiskEvidenceBuildProvenance)
 	}
 }
 

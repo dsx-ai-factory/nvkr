@@ -91,6 +91,8 @@ func GenerateInventory(ctx context.Context, filename, group, generatorVersion, r
 type GenerationInput struct {
 	Bundle, Definition, Environment, QualificationPolicy string
 	Runtime                                              bool
+	// ReuseExports revalidates committed captures without fetching consumer files.
+	ReuseExports bool
 }
 
 // GenerateSelections renders and admits the complete selected set before writing
@@ -112,7 +114,7 @@ func GenerateSelections(ctx context.Context, inputs []GenerationInput, generator
 		if selection.Runtime {
 			plan, err = lifecycle.CompileRuntimeGeneration(ctx, selection.Definition, selection.Environment, generatorVersion, root, check)
 		} else {
-			plan, err = lifecycle.CompileFiles(ctx, selection.Definition, selection.Environment, generatorVersion)
+			plan, err = lifecycle.CompileGenerationFiles(ctx, selection.Definition, selection.Environment, generatorVersion, factory.EngineGitHub, root, check || selection.ReuseExports)
 		}
 		if err != nil {
 			return nil, err

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,6 +15,12 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
+)
+
+const (
+	GitLabRootLayoutSingleInclude = "single-include"
+	GitLabRootLayoutBridge        = "bridge"
+	GitLabDefaultCIConfigPath     = ".gitlab-ci.yml"
 )
 
 // GitLab configures explicit native runner selection. No private organization
@@ -26,13 +33,34 @@ type GitLab struct {
 	CertificateAuthority  string                  `json:"certificateAuthority,omitempty"`
 	AdditionalRefs        []string                `json:"additionalRefs,omitempty"`
 	PipelineSources       []string                `json:"pipelineSources,omitempty"`
+	RootLayout            string                  `json:"rootLayout,omitempty"`
+	CIConfigPath          string                  `json:"ciConfigPath,omitempty"`
 	Runners               map[string]GitLabRunner `json:"runners"`
 }
 
+// EffectiveRootLayout returns the selected root layout without authoring a default.
+func (policy GitLab) EffectiveRootLayout() string {
+	if policy.RootLayout == "" {
+		return GitLabRootLayoutSingleInclude
+	}
+	return policy.RootLayout
+}
+
+// EffectiveCIConfigPath returns the project-local root CI path without authoring a default.
+func (policy GitLab) EffectiveCIConfigPath() string {
+	if policy.CIConfigPath == "" {
+		return GitLabDefaultCIConfigPath
+	}
+	return policy.CIConfigPath
+}
+
 // AdmittedPipelineSources returns the exact authored sources, or the bounded
-// push/manual defaults. Callers receive their own copy, never mutable policy.
+// layout defaults. Callers receive their own copy, never mutable policy.
 func (policy GitLab) AdmittedPipelineSources() []string {
 	if len(policy.PipelineSources) == 0 {
+		if policy.EffectiveRootLayout() == GitLabRootLayoutBridge {
+			return []string{"parent_pipeline"}
+		}
 		return []string{"push", "web"}
 	}
 	return slices.Clone(policy.PipelineSources)
@@ -55,8 +83,27 @@ func GitLabBranchNameAdmitted(ref string) bool {
 // GitLabRunner declares scheduling selectors and an immutable bootstrap image.
 // Its actual platform, Go installation and runtime remain execution preflights.
 type GitLabRunner struct {
-	Tags           []string `json:"tags"`
-	BootstrapImage string   `json:"bootstrapImage"`
+	Disk           *GitLabDiskRunner `json:"disk,omitempty"`
+	Tags           []string          `json:"tags"`
+	BootstrapImage string            `json:"bootstrapImage"`
+}
+
+// ValidateGitLabCIConfigPath admits a project-local operator CI file outside the
+// generated namespace. An empty path selects the default CI file.
+func ValidateGitLabCIConfigPath(p string) error {
+	if p == "" {
+		return nil
+	}
+	if strings.Contains(p, "://") || strings.Contains(p, "@") {
+		return e.New(e.CodeEngineCapability, "gitlab.ciConfigPath requires a project-local root CI file")
+	}
+	if len(p) > 255 || path.IsAbs(p) || strings.Contains(p, "\\") ||
+		strings.ContainsFunc(p, unicode.IsControl) || strings.TrimSpace(p) != p || path.Clean(p) != p ||
+		p == "." || p == ".." || strings.HasPrefix(p, "../") || p == ".gitlab" ||
+		p == ".gitlab/nvkr-run" || strings.HasPrefix(p, ".gitlab/nvkr-run/") {
+		return e.New(e.CodeInvalidCatalog, "gitlab.ciConfigPath requires a clean relative file path outside the generated namespace")
+	}
+	return nil
 }
 
 func (environment Environment) validateGitLab() error {
@@ -64,6 +111,15 @@ func (environment Environment) validateGitLab() error {
 		return nil
 	}
 	policy := environment.GitLab
+	if layout := policy.EffectiveRootLayout(); layout != GitLabRootLayoutSingleInclude && layout != GitLabRootLayoutBridge {
+		return e.New(e.CodeEngineCapability, "gitlab.rootLayout must be single-include or bridge")
+	}
+	if err := ValidateGitLabCIConfigPath(policy.CIConfigPath); err != nil {
+		return err
+	}
+	if policy.EffectiveRootLayout() == GitLabRootLayoutBridge && len(policy.PipelineSources) != 0 && !slices.Equal(policy.PipelineSources, []string{"parent_pipeline"}) {
+		return e.New(e.CodeEngineCapability, "GitLab bridge pipelineSources must be exactly parent_pipeline")
+	}
 	if err := validateHTTPSURL("gitlab.apiURL", policy.APIURL); err != nil {
 		return e.New(e.CodeInvalidCatalog, "gitlab.apiURL requires an HTTPS API base ending in /api/v4 without credentials, query or fragment")
 	}
@@ -120,22 +176,58 @@ func (environment Environment) validateGitLab() error {
 			return e.New(e.CodeEngineCapability, "GitLab execution platform %q is unsupported", platform)
 		}
 		runner := runners[platform]
-		if len(runner.Tags) == 0 || len(runner.Tags) > 16 {
-			return e.New(e.CodeInvalidCatalog, "GitLab runner %s requires one to sixteen explicit tags", platform)
+		if err := validateGitLabTags("gitlab.runners."+platform+".tags", runner.Tags); err != nil {
+			return err
 		}
-		previous := ""
-		for _, tag := range runner.Tags {
-			if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag ||
-				strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
-				return e.New(e.CodeInvalidCatalog, "GitLab runner tags must be bounded, sorted, unique literal selectors")
+		if runner.Disk != nil {
+			if err := validateGitLabTags("gitlab.runners."+platform+".disk.tags", runner.Disk.Tags); err != nil {
+				return err
 			}
-			previous = tag
+			for _, ordinaryPlatform := range slices.Sorted(maps.Keys(runners)) {
+				ordinary := runners[ordinaryPlatform]
+				if gitlabTagsContain(runner.Disk.Tags, ordinary.Tags) || gitlabTagsContain(ordinary.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.tags must each contain a tag the other lacks", platform, ordinaryPlatform)
+				}
+			}
+			for _, otherPlatform := range slices.Sorted(maps.Keys(runners)) {
+				other := runners[otherPlatform]
+				if otherPlatform == platform || other.Disk == nil {
+					continue
+				}
+				if gitlabTagsContain(runner.Disk.Tags, other.Disk.Tags) || gitlabTagsContain(other.Disk.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.disk.tags must each contain a tag the other lacks", platform, otherPlatform)
+				}
+			}
 		}
 		image, err := name.NewDigest(runner.BootstrapImage, name.StrictValidation)
 		if err != nil || image.Name() != runner.BootstrapImage || !canonical.IsDigest(image.DigestStr()) ||
 			strings.ContainsAny(runner.BootstrapImage, "$\r\n\x00") {
 			return e.New(e.CodeUnpinnedSource, "GitLab runner %s bootstrapImage must be a digest-pinned OCI image", platform)
 		}
+	}
+	return nil
+}
+
+// GitLabDiskRunner selects operator-provisioned runners for every disk build.
+// Tags describe placement and grant no device or isolation authority.
+type GitLabDiskRunner struct {
+	Tags []string `json:"tags"`
+}
+
+func gitlabTagsContain(tags, other []string) bool {
+	return !slices.ContainsFunc(other, func(tag string) bool { return !slices.Contains(tags, tag) })
+}
+
+func validateGitLabTags(path string, tags []string) error {
+	if len(tags) == 0 || len(tags) > 16 {
+		return e.New(e.CodeInvalidCatalog, "%s requires one to sixteen explicit tags", path)
+	}
+	previous := ""
+	for _, tag := range tags {
+		if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
+			return e.New(e.CodeInvalidCatalog, "%s must be bounded, sorted, unique literal selectors", path)
+		}
+		previous = tag
 	}
 	return nil
 }

@@ -1,6 +1,5 @@
 {
-  "buildDigest": "sha256:7f8c0521801cbff17b619d103c65d34c0ebe47e62ca92fe4915bd3c407ae002f",
-  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "buildDigest": "sha256:cf64c05a58db84656a02fa0fb87e1e86120d31c429b5f58ad3a4579f87e0124b",
   "components": [
     "spire-test-toolkit-image"
   ],
@@ -16,7 +15,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.24.0"
+        "version": "0.24.1"
       },
       {
         "id": "verify",
@@ -34,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "spire-test-toolkit-image",
-      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -53,8 +52,8 @@
         "imageParentDigest": "sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796088469,
-      "tag": "v0.24.0"
+      "sourceDateEpoch": 1796408111,
+      "tag": "v0.24.1"
     }
   ]
 }

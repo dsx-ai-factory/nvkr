@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/distribution/reference"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/conformance"
 	"github.com/opencontainers/go-digest"
 	"go.yaml.in/yaml/v3"
 
@@ -102,6 +102,8 @@ const (
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
+const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
+
 // Gap states one visible collection gap.
 type Gap struct {
 	Code   string
@@ -142,22 +144,32 @@ type Source struct {
 	SHA256 string
 }
 
-// Snapshot is the NVKR-owned projection of an imported AICR snapshot. It holds
+// Snapshot is the NVKR-owned projection of imported or live observations. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
-	Assertion string
-	// Projection is ProjectionVersion at the time of the import.
+	// collectedLive is issued only by collectLive and is never serialized.
+	// Exported scope and source descriptions cannot establish live provenance.
+	collectedLive bool
+	Assertion     string
+	// Projection identifies the shared allowlist used for container rows.
 	Projection string
 	Source     Source
 	APIVersion string
 	Kind       string
-	// CapturedAt is the reporter's own timestamp; nil when the file has none
-	// or when it is present but not RFC 3339 (recorded as a
-	// timestamp-unparseable gap).
+	// CapturedAt is the local capture time for live reads. Imports use the
+	// reporter's timestamp, or nil when absent or not RFC 3339. An invalid
+	// imported timestamp records a timestamp-unparseable gap.
 	CapturedAt *time.Time
 	Coverage   Coverage
 	Containers []ContainerImage
 	Gaps       []Gap
+	// Live describes a capture; setting it does not establish live provenance.
+	// LoadSnapshotFile leaves it nil.
+	Live *LiveMetadata `json:",omitempty"`
+	// Capture optionally documents a reporter-asserted import scope.
+	// LoadSnapshotFile leaves it nil: the reviewed AICR workload-images format
+	// does not record capture scope. A reviewed import scope input is deferred.
+	Capture *CaptureMetadata `json:",omitempty"`
 }
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
@@ -328,7 +340,7 @@ func (s capturedSubtype) decodeWorkloadImages() (workloadImages, error) {
 		err = json.Unmarshal(s.raw, &w)
 	}
 	if err != nil {
-		return workloadImages{}, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err,
+		return workloadImages{}, nvkrerrors.New(nvkrerrors.CodeUnsupported,
 			"observation: workload-images subtype is malformed")
 	}
 	return w, nil
@@ -362,15 +374,15 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 		}
 	}
 	if err != nil {
-		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: snapshot is malformed")
+		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported, "observation: snapshot is malformed")
 	}
 	if snap.Kind != "" && snap.Kind != snapshotKind {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: document kind %q is not a %q", snap.Kind, snapshotKind)
+			"observation: document kind is not %q", snapshotKind)
 	}
 	if snap.APIVersion != snapshotAPIVersion {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: snapshot apiVersion %q is not supported; expected %q", snap.APIVersion, snapshotAPIVersion)
+			"observation: snapshot apiVersion is not supported; expected %q", snapshotAPIVersion)
 	}
 	usable := 0
 	for _, m := range snap.Measurements {
@@ -424,7 +436,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	case 1:
 	default:
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: snapshot carries %d workload-images measurements; expected at most one", len(found))
+			"observation: snapshot carries multiple workload-images measurements; expected at most one")
 	}
 
 	st, err := found[0].decodeWorkloadImages()
@@ -445,29 +457,39 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		out.Gaps = append(out.Gaps, Gap{Code: GapCoverageUnavailable, Detail: "collector could not read workload images"})
 	default:
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: unrecognized workload-images coverage %q", coverage)
+			"observation: unrecognized workload-images coverage")
 	}
 	out.Coverage = Coverage(coverage)
 
 	if len(st.Items) > MaxContainers {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: %d workload image rows exceed the %d row limit", len(st.Items), MaxContainers)
+			"observation: workload image rows exceed the %d row limit", MaxContainers)
 	}
 	seen := make(map[[5]string]bool, len(st.Items))
-	for i, item := range st.Items {
+	for _, item := range st.Items {
 		row, err := projectRow(item)
 		if err != nil {
-			return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: workload image row %d", i)
+			return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: workload image row")
 		}
 		key := [5]string{row.Namespace, row.Pod, row.PodUID, string(row.ContainerType), row.Container}
 		if seen[key] {
 			return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"observation: duplicate workload image row for %s/%s container %q", row.Namespace, row.Pod, row.Container)
+				"observation: duplicate workload image row")
 		}
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
 	}
-	slices.SortFunc(out.Containers, func(a, b ContainerImage) int {
+	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
+		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
+	}
+	sortContainers(out.Containers)
+
+	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
+	return out, nil
+}
+
+func sortContainers(rows []ContainerImage) {
+	slices.SortFunc(rows, func(a, b ContainerImage) int {
 		for _, c := range []int{
 			strings.Compare(a.Namespace, b.Namespace),
 			strings.Compare(a.Pod, b.Pod),
@@ -481,8 +503,6 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		}
 		return 0
 	})
-	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
-	return out, nil
 }
 
 func projectRow(item workloadImageItem) (ContainerImage, error) {
@@ -514,7 +534,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	case ContainerRegular, ContainerInit, ContainerEphemeral:
 		row.ContainerType = ct
 	default:
-		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type %q", ctx("container-type"))
+		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type")
 	}
 
 	var err error
@@ -532,7 +552,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	case RowObserved, RowStatusMissing, RowStatusAmbiguous, RowImageIDMissing:
 		row.Status = s
 	default:
-		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized row status %q", status)
+		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized row status")
 	}
 
 	imageID, err := optionalText(item.Data, "runtime-image-id")
@@ -545,7 +565,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	}
 	if row.Status != RowObserved {
 		if imageID != "" || raw != "" {
-			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "status %q must not carry a runtime identity", status)
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "non-observed status must not carry a runtime identity")
 		}
 		return row, nil
 	}
@@ -557,15 +577,15 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	if raw != "" {
 		d, perr := digest.Parse(raw)
 		if perr != nil {
-			return row, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, perr, "runtime digest is not a valid OCI digest")
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "runtime digest is not a valid OCI digest")
 		}
 		if derived == "" {
 			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"runtime digest is present but runtime image ID %q yields none", imageID)
+				"runtime digest is present but runtime image ID yields none")
 		}
 		if d.String() != derived {
 			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"runtime digest %s differs from the digest %s derived from runtime image ID", d.String(), derived)
+				"runtime digest differs from the digest derived from runtime image ID")
 		}
 	}
 	if derived != "" && !isBareImageID(imageID) {
@@ -574,38 +594,15 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	return row, nil
 }
 
-// observedImageDigest is a local copy of the unexported function of the same
-// name in AICR's pkg/collector/k8s/workload_image.go at commit 0864b54b73af
-// (the commit that produced testdata/aicr-collector-snapshot.yaml): strip a
-// known runtime scheme, then accept a bare digest or the digest after "@" in
-// name@digest. Whoever refreshes that fixture from a newer AICR commit must
-// re-check this copy against the collector.
+// observedImageDigest preserves the importer's historic fact checks, including
+// checking an optional reported digest against a bare local config ID.
 func observedImageDigest(raw string) string {
-	value := raw
-	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
-		switch scheme {
-		case "containerd", "cri-o", "docker", "docker-pullable":
-			value = rest
-		default:
-			return ""
-		}
+	p := conformance.ParseRuntimeImageID(raw)
+	if p.LocalConfigID != "" {
+		return p.LocalConfigID
 	}
-	if parsed, err := digest.Parse(value); err == nil {
-		return parsed.String()
-	}
-	parsed, err := reference.Parse(value)
-	if err != nil {
-		return ""
-	}
-	if digested, ok := parsed.(reference.Digested); ok {
-		return digested.Digest().String()
-	}
-	return ""
+	return p.Digest
 }
-
-// isBareImageID reports whether the runtime image ID, after an optional known
-// scheme, is only a digest. The runtime reports that form for an image with no
-// registry digest, and the value is its local (config) ID.
 func isBareImageID(raw string) bool {
 	value := raw
 	if _, rest, ok := strings.Cut(raw, "://"); ok {

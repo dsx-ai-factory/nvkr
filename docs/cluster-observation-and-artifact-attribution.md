@@ -1,12 +1,13 @@
 # Cluster observation and artifact attribution
 
-**Status:** proposed design; no standalone collector or live acceptance.
+**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. The comparison and operator command extension was accepted by njhensley (2026-12-09). No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
 
-**Updated:** 2026-11-03
+**Updated:** 2026-12-09
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) owns the decision. This design covers
 information gathering, Go API integration, descriptive comparison rules, examples and delivery prerequisites.
-It allocates no command, wire schema, digest family or approved dependency version.
+It describes the implemented `nvkr observe` command and private descriptive text and JSON output. It defines no public wire or trust
+protocol, digest family or approved AICR dependency version.
 
 ## User outcome
 
@@ -21,17 +22,21 @@ work. This design does not add a verdict parser, signer role or consumer trust p
 ## Records and workflow
 
 1. Admit an explicit kubeconfig, target, namespace/selector scope, required measurements and resource/time
-   limits. If comparison is requested, freeze the caller's selected outputs, platforms, expected targets
-   or counts, mapping and comparison profile before collection. These descriptive settings are distinct
-   from the public Verification Policy used to authenticate a selected baseline.
+   limits. If comparison is requested, authenticate the Release through `lifecycle`, then admit and freeze
+   selected outputs, placements and counts, platform constraints, non-applicable declarations, expected
+   cluster UID, mapping, profile and required collection scope before collection. Invalid admission makes
+   zero collector calls. These settings are distinct from the public Verification Policy used to authenticate
+   the baseline. For an import, compare independently frozen requirements to its documented capture scope.
 2. Gather bounded API observations and any separately admitted installation or host records. Preserve
    raw runtime imageIDs and their digest kind; do not reduce them to names/tags. Record each request's
    scope, available resourceVersion, start/end time, objects/nodes and failed or omitted reads.
 3. Produce a **cluster observation** containing facts and coverage only. It may be useful and complete
    for its requested information scope without proving artifact identity.
 4. If requested, produce an **artifact comparison** from those facts and the exact selected baseline.
-   Existing lifecycle owners issue any authenticated baseline receipt; a path, decoded SBOM, reporter
-   digest or pass value is not one. An unverified baseline stays visibly unverified.
+   The comparison owner accepts a `lifecycle`-issued authenticated Release receipt through its verification
+   boundary and makes an immutable projection of its selection. A caller-set authentication flag, path,
+   decoded SBOM, reporter digest or pass value is not a receipt. An invalid or unauthenticated baseline
+   fails admission before collection.
 5. Display or privately export the observation and optional comparison, with sources and limits. Do not
    rewrite the publisher SBOM, a Build identity or a Release.
 
@@ -66,7 +71,7 @@ AICR inventory matching needs caller-supplied component/deployer scope; it is no
 every unrelated chart. Missing whole-scope discovery must remain a coverage gap until an admitted API
 or provider supplies it.
 
-The proposed operator-host route uses bounded in-process Kubernetes reads through the NVKR-owned client-go
+The implemented operator-host route uses bounded in-process Kubernetes reads through the NVKR-owned client-go
 `rest` client that [ADR-29 §2](adr/0029-cluster-observation-and-artifact-attribution.md#2-reuse-the-existing-owners)
 defines, not AICR's [GetKubeClientWithConfig](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/k8s/client/client.go#L339)
 or its image collector. That AICR owner stays with the later inventory and agent routes. It needs GET of the kube-system namespace identity, LIST nodes and scoped
@@ -75,11 +80,11 @@ owned resource cleanup. Its in-process transport does not inherit conformance's 
 environment; the access section defines the separate ADR-29 controls. It has
 no generated-CI lane, product/tools Release, suite inputs or disposable-cluster acknowledgement. Existing
 conformance keeps its held-kubectl transport and its own full admission.
-This is a proposed read-only extension of ADR-18's host model; it supplies no filesystem, network or privilege sandbox.
+This implemented read-only extension of ADR-18's host model has no real-cluster acceptance; it supplies no filesystem, network or privilege sandbox.
 
 Share pure native-child/digest interpretation in conformance, rather than a second OCI join in the adapter.
 For observation, keep a tagged PodSpec as requested-reference metadata; identity comes from a supported raw
-runtime imageID and authenticated native platform child. Different runtime bytes are mismatched; an unsupported
+runtime imageID and authenticated native platform child. An established wrong native manifest is mismatched; an unsupported
 digest kind is unverified; a missing required replica after a successful read is not observed. Failed reads
 remain gaps. Preserve other items and partial facts. Existing `validate` additionally requires its exact
 PodSpec reference, replica count, running/Ready state, IDs and restart checks; a matched identity cannot relax it.
@@ -90,6 +95,14 @@ not proof of running bytes. If the supported runtime imageID names the same auth
 matched index-level identity and the expected child, without claiming independent native-child measurement.
 A different observed native child is mismatched even when the requested index matches. A config digest
 cannot substitute for either identity; unsupported or ambiguous forms remain unverified.
+
+Fact parsing extracts a named digest from imageIDs with no scheme or with `docker-pullable://`,
+`containerd://`, `cri-o://` or `docker://`; a bare digest is a local config ID and leaves `Digest` empty.
+The implemented observation comparison admits only named references with no scheme or `docker-pullable://`,
+as does unchanged `validate`. Other forms remain facts, not comparable identity. A named digest whose kind
+cannot be established from authenticated known manifests or indexes is unverified. An expected platform is
+a constraint on the observed node platform, never a substitute for it. A conflict is mismatched; a missing
+node platform or authenticated child is unverified.
 
 ## Access, collection and privacy
 
@@ -155,12 +168,25 @@ The pinned [agent collector](https://github.com/NVIDIA/aicr/blob/935e0746dc54da8
 streams normal and failed-Job logs directly to process stderr. Require an upstream request-scoped writer or
 suppression control, or reviewed containment, before enabling it. Do not redirect process-global stderr.
 
-Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. Retain target UID
-and collection times when present; mark unavailable identity/time as unknown and separately supplied
-metadata as reporter-asserted. Do not invent missing fields or perform live reads during local import.
-Live collection records the observed kube-system namespace UID, caller-selected context and interval.
-Any expected UID must come from the caller independently of the capture. Object inventory, absence of extras and local timestamps are
-observation-source claims, not proof against a dishonest reporter, compromised API/server or replay.
+Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. The current
+snapshot projection carries no target UID field; collection times are retained when present, and
+unavailable identity or time stays unknown and separately supplied as reporter-asserted metadata.
+Do not invent missing fields or perform live reads during local import. Live collection records
+the observed kube-system namespace UID, caller-selected context and interval. Any expected UID
+must come from the caller independently of the capture. Object inventory, absence of extras and
+local timestamps are observation-source claims, not proof against a dishonest reporter, compromised
+API/server or replay. Reporter-asserted provenance is separate from coverage: undocumented or
+unknown required capture scope cannot yield `not observed` or an overall match. An imported
+snapshot remains unverified for target identity and cannot produce an overall match, even when an SDK
+caller supplies scope, a UID or live-looking metadata. Only the live collector issues the private provenance
+marker, which serialization does not retain. Confirmed artifact mismatches remain mismatched overall.
+Placement counts use distinct Pod UIDs, so multiple containers in one Pod cannot supply extra replicas.
+A complete live capture with only non-applicable outputs and no expected UID reports explicitly
+non-applicable overall. Extending
+the reviewed projection with a target UID field is a proposed follow-up. A documented import
+covering every frozen requirement without relevant gaps may report per-requirement matches with
+`reporter-asserted` prominently displayed. This is a descriptive claim relative to the reporter, not authenticated
+freshness.
 
 Keep observations private. Parse bounded raw bytes transiently with NVKR's reader, then retain a reviewed
 field-allowlisted projection, its projection/version description and, where permitted, the original byte
@@ -182,9 +208,10 @@ private endpoints/server identifiers and recording withheld fields. No public pu
 | Package or host binary | Package/version metadata and separately supported file observations | Subject-bound package/file evidence, installed-path mapping and explicit configuration/generated-file/transformation rules. Names and versions alone are not installed-byte proof. |
 
 The maintained [ADR-13 disk route](adr/0013-supply-chain-evidence.md) declares `nvkr:diskInspection` as
-`not-performed`. Its ordinary CycloneDX projection is not a published installed-file baseline. Strict disk
-inspection and narrower local package/material diagnostics have their own admission/receipt limits; this
-decision does not exercise or widen them. General installed package/file attribution remains unverified
+`producer-guest`: producer-reported inventory before shutdown, bound to the final QCOW2. It supplies no
+independent final-filesystem inspection or published installed-file baseline. The strict out-of-band mode is
+retired; narrower package/material diagnostics retain their own admission/receipt limits, which this
+decision does not exercise or widen. General installed package/file attribution remains unverified
 without a supported baseline. It does not prevent reporting observed OS or package metadata.
 
 No supported deployment-owner installation/boot-record producer is established by this design. Before
@@ -204,12 +231,41 @@ frozen scope and expected targets/counts cannot be narrowed to the reporter's su
 unknown software and unsupported joins. A recorded list remains a reporter/API observation, not independent
 proof that it omitted nothing.
 
+Evaluate each frozen requirement against its relevant list scope, node identities, omissions and gaps.
+Only a successful relevant read can establish absence. A failed namespace does not erase a successful
+read in another, but the capture remains incomplete. Count distinct Pod UIDs per placement; selected
+containers in the same Pod contribute one replica. Overlapping selectors produce an ambiguous,
+unverified join, and surplus at one placement cannot fill another's shortfall. Each selected output is
+mapped, explicitly non-applicable or unverified. For live collector evidence, a wrong independently
+supplied target UID is mismatched; a missing required UID is unverified. The report identifies the exact
+selected subject and digest domain separately from installation attribution and runtime measurement,
+including an index, expected child and whether the child was measured when applicable.
+
 [ADR-28](adr/0028-multi-platform-executable-indexes.md) separates executable delivery from runnable
 images. Image-volume consumption uses an OCI identity comparison and needs a supported native-child/mount
 observation; existing container
 imageID checks do not cover it automatically. Copied/repackaged content needs downstream lineage to its
 source; extracted executables use package/file measurements. Until those joins are supported, report
 unverified. Transporting bytes in an OCI index does not make them a running workload.
+
+## Operator command and output
+
+`nvkr observe` runs on the operator host. It selects either a scoped live read with an explicit pinned
+kubeconfig or a local `--snapshot`; an observation alone needs no Release. `--release` and `--profile`
+must be supplied together. The profile provides the mapping and requirements; a mapping-free Release
+cross-check is deferred. Text is the default and JSON is available. Output goes to stdout or to an
+`observation`-owned private directory with mode `0700` and files mode `0600`. Both forms exclude raw
+snapshots, kubeconfigs, credentials, raw Pod and Secret payloads, ClusterPolicy environment/proxy/repository fields
+and raw API warning text. They retain permitted partial facts and gaps on a collection failure.
+
+A completed descriptive diagnostic exits zero, including for mismatched or unverified outcomes. Admission
+and collection failures exit nonzero with their ADR-03 code. Invalid request/profile admission uses `usage`;
+an invalid or unauthenticated baseline receipt uses `unverified-ref`, while lifecycle verification retains
+its specific trust codes. HTTP 401/403, HTTP 404 and exhausted byte/page/request budgets use the implemented
+`observation-denied`, `observation-not-found` and `observation-budget-exceeded` codes respectively.
+Non-retryable causes take precedence over `unavailable` or `timeout`; ADR-03 policy ratification remains open.
+The command and library implement both output forms and private directory export as unsigned
+lane-none diagnostics. They are contract-tested with no real-cluster acceptance, public protocol or gate.
 
 ## Worked examples
 
@@ -285,17 +341,21 @@ observed:
   podUID: <observed-Pod-UID>
   nodeUID: <observed-node-UID>
   requestedImage: registry.example/nvke-controller@sha256:<index-I>
-  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<native-B>
-  digestKind: native-manifest
+  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<digest-B>
+  digestKind: unknown
 comparison:
-  outcome: mismatched
-  reason: Native manifest B differs from selected native manifest A
+  outcome: unverified
+  reason: Digest B has no authenticated manifest-kind evidence
 ```
 
 The comparison owner consumes a receipt from existing lifecycle owners for the selected output/platform;
 it does not authenticate a reporter-supplied digest. Preserve the original runtime imageID. An unsupported
-runtime digest kind leaves identity unverified. The requested index I in this example does not mask the
-observed wrong native child B. For a supported runtime imageID naming index I itself, the comparison instead
+runtime digest kind leaves identity unverified. Live API reads do not read registries and leave the observed
+digest kind unknown. In this example B is absent from the authenticated baseline, so its difference from A
+alone cannot establish a native-manifest mismatch. If B were identified as a native manifest by the
+authenticated selected baseline (for example, as I's child for another platform), comparison would report
+`mismatched`; the requested index I would not mask that wrong native child. For a supported runtime imageID
+naming index I itself, the comparison instead
 reports `matched` with identity level `index`, expected child A, and native-child measurement unavailable.
 That is an index-level identity observation, not a claim that config, index and native digests are interchangeable.
 A matching image manifest still does not measure writable
@@ -324,11 +384,116 @@ Similarly, an observed OS release is not disk-image identity. An installed packa
 measurement of its executable files. Report both facts even when their corresponding artifact connection
 is unverified. A missing required node is incomplete capture, not evidence that its software is absent.
 
+## Run the operator command
+
+Read a local AICR snapshot without contacting a cluster or selecting a Release:
+
+```sh
+nvkr observe --snapshot capture.yaml
+nvkr observe --snapshot capture.yaml --format json
+```
+
+For live reads, supply an owner-only static kubeconfig with embedded CA and token or
+certificate/key pair, its SHA-256 pin, its single context and each namespace to inspect:
+
+```sh
+nvkr observe --kubeconfig operator.kubeconfig \
+  --kubeconfig-digest sha256:<exact-kubeconfig-sha256> \
+  --context tenant --namespace apps --namespace monitoring --selector app=web
+```
+
+An omitted selector selects all Pods in the named namespaces. Exec-based cloud login and
+ambient kubeconfig lookup are unavailable. Use an operator process without proxy variables,
+Kubernetes overrides or signing/publication credentials; the command refuses these before
+live input or network work and never clears them for you.
+
+To compare either mode, add both `--release` and `--profile`, plus signer policy and a pinned
+static cosign executable. Lifecycle authenticates the complete Release metadata using the
+`pipeline-attested` lane and `authenticity` scope; payload integrity is not checked. This
+existing signature adapter requires Linux. Collection alone also works on macOS.
+
+```sh
+nvkr observe --snapshot capture.yaml \
+  --release registry.example/releases@sha256:<release-root-sha256> \
+  --profile comparison.json --identity-regexp '^<accepted-builder-identity>$' \
+  --issuer https://token.actions.githubusercontent.com \
+  --cosign /absolute/path/to/cosign --cosign-digest sha256:<cosign-sha256>
+```
+
+The profile is one local regular JSON file, at most 1 MiB, decoded into the existing
+`ComparisonProfile` type. Unknown fields, duplicate keys and trailing documents are refused.
+This example maps the Release output `controller` to one Pod in `apps`:
+
+```json
+{
+  "ExpectedClusterUID": "independently-known-kube-system-uid",
+  "Placements": [{
+    "PlacementID": "controller",
+    "OutputName": "controller",
+    "Selector": {"Namespace": "apps", "PodNamePrefix": "controller-", "LabelSelector": "app=web", "ContainerName": "controller"},
+    "ExpectedCount": 1,
+    "ExpectedPlatform": "linux/amd64"
+  }],
+  "NonApplicable": []
+}
+```
+
+`NonApplicable` entries use `OutputName` and a nonempty `Reason`. The profile freezes requirements
+before collection. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
+the UID diagnostically; live `--expected-cluster-uid` additionally restricts reads before Nodes
+or Pods and must equal the profile's `ExpectedClusterUID`; it is refused when that profile field is
+empty. Imported scope and target identity stay unverified.
+
+The checked-in synthetic snapshot fixture produces this text excerpt:
+
+```text
+Source: reporter-asserted
+Capture coverage: complete
+Projection: workload-images/v1
+```
+
+Source-byte identity, capture time, container rows and gaps follow. Live output additionally
+shows target, scope, list evidence and Nodes. Comparison adds the selected artifacts and digest
+domains, separate installation/runtime claims and outcomes. JSON contains the projected observation;
+with comparison it contains `Observation` and `Comparison` members. This is a private diagnostic,
+not a stable wire protocol or real-cluster acceptance.
+
+Use `--out-dir /canonical/absolute/new-directory` instead of stdout to retain the result. The
+observation owner creates a `0700` directory and `0600` files named `observation.txt` and optionally
+`comparison.txt`; `--format json` selects `.json` files. Existing destinations are refused. The
+parent must belong to the operator or root and forbid group/other writes. Resolve directory
+aliases such as macOS `/tmp` before selecting the path. Raw snapshots, credentials, kubeconfigs,
+Pod/Secret payloads, ClusterPolicy env/proxy/repository fields and raw API warnings are excluded.
+Sharing these private files requires a separate projection.
+
+The command checks the destination without creating it and loads local snapshot/profile inputs
+before cosign preflight or Release authentication. In live mode, it admits and retains the pinned
+kubeconfig and its TLS connection fields first; collection uses those retained bytes. Requirements
+that depend on authenticated Release membership are checked afterwards. Destination creation repeats
+the safety and no-replace checks. Explicitly empty verification flags are usage errors.
+
+`--timeout` bounds main work (default 2m). `--collection-timeout` bounds live reads (default 30s,
+maximum 2m). `--max-requests`, `--max-bytes`, `--page-size` and `--max-pages` use the library's
+bounded budgets; zero selects its defaults. After failed collection the library retains its
+bounded final comparison, and the command allows 5s to write partial diagnostics, even after
+cancellation. Live comparisons have a separate 30s comparison budget that can run after
+`--timeout` expires, followed by up to 5s for partial output; `--timeout` does not bound the full command duration.
+The final write to stdout is not interrupted by the timeout if the reader stops reading; use
+`--out-dir` when that matters.
+
+Completed diagnostics exit zero even when mismatched or unverified. Admission or collection
+failure preserves its code, including denied 57, missing 58, budget exhausted 59, usage 2,
+unverified reference 43, unsupported capability 29, unavailable 30 or timeout 31. Other causes include
+signature invalid 19, missing trust policy 25, unpinned input 49, and destination conflict 53. Existing
+lifecycle verification and kubeconfig-admission codes retain their meanings; these examples are not an
+exhaustive list of their failures. Partial output
+does not turn a failed read into success.
+
 ## Delivery and acceptance
 
 | Slice | Deliverable | Dependency and acceptance |
 | --- | --- | --- |
-| API observation | Proposed observation owner sharing NVKR's existing Pod/node identity rules | Real selected target, explicit access/scope, inventory without a build baseline; denied reads, wrong expected target, missing nodes and budgets remain explicit. No test run or API mutation. |
+| API observation | Implemented, contract-tested observation owner and operator command sharing NVKR's existing Pod/node identity rules; no real-cluster acceptance | Real selected target, explicit access/scope, inventory without a build baseline; denied reads, wrong expected target, missing nodes and budgets remain explicit. No test run or API mutation. |
 | Installed-release inventory | Admitted AICR Go reader integration | Import policy/dependency review and a bounded access contract. Exercise Helm and Argo permission cases, including named-destination Secret reads; retain permitted metadata only. |
 | Host/package information | Separately admitted host provider or AICR extensions | Explicit agent/host admission and verified owned-resource cleanup, plus an actual package provider. Show useful real observations and denied/unsupported/cleanup-failure cases; do not describe one host as every node. |
 | Artifact comparison | Optional supported joins against selected outputs | Lifecycle baseline receipts, existing OCI owner and deployment-owner records. Chart/disk positive claims wait for verified downstream records; installed-file positives wait for admitted build/host baselines. Demonstrate mismatches and unknown joins. |
@@ -344,13 +509,15 @@ unimplemented. No live acceptance is established by this design or its examples.
 
 ## Follow-ups and ownership
 
-The proposed `pkg/nvkr/observation` module owns request/profile admission, the frozen scope, the live read client,
-the AICR adapter, observation records, comparison outcomes/coverage and descriptive serialization. `conformance`
+The implemented `pkg/nvkr/observation` module owns request/profile admission, the frozen scope, the live read client,
+observation records, comparison outcomes/coverage and descriptive serialization; the AICR adapter remains proposed. `conformance`
 owns the shared pure OCI classification and its unchanged strict execution gate. `lifecycle` authenticates optional
 artifact baselines. CLI and admitted SDK routes delegate. The cached AICR route is one-shot CLI only until the upstream
 client-lifetime boundary supports long-lived callers. Deployment owners retain placement and installation records.
 
-Before implementation, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,
+Before the remaining AICR integration, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,
 shared client/kubeconfig admission, log and field controls, namespace/Secret access and host/package provider.
-These are proposed owners and refactors, not existing exported APIs. Wire formats and CLI presentation need
-implementation review. No signer, test adapter, verdict protocol or qualification handoff is added.
+The comparison library uses the lifecycle receipt API, shared pure OCI classifier, bounded live collection
+and shared static kubeconfig admission owners. Non-OCI installation joins and import capture-scope inputs
+remain proposed follow-ups. The command is implemented and contract-tested; no real-cluster acceptance is recorded.
+No signer, test adapter, verdict protocol or qualification handoff is added.

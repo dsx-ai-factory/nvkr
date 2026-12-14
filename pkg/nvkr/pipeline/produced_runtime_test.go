@@ -6,18 +6,24 @@ package pipeline
 import (
 	"archive/tar"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
 func runtimeArchiveFixture(t *testing.T, arch string) []byte {
@@ -93,6 +99,47 @@ func TestProducedRuntimeNativeArchive(t *testing.T) {
 	}
 }
 
+func TestProducedRuntimeLoadTransport(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"exact", "corrupt", "foreign", "canceled"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				raw := runtimeArchiveFixture(t, arch)
+				platform := "linux/" + arch
+				original, err := ociclosure.InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), platform)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				want := e.CodeVerifyFailed
+				switch scenario {
+				case "corrupt":
+					raw[600] ^= 1
+				case "foreign":
+					platform = "linux/amd64"
+					if arch == "amd64" {
+						platform = "linux/arm64"
+					}
+				case "canceled":
+					cancel()
+					want = e.CodeTimeout
+				}
+				transport, image, err := ociclosure.DockerRuntimeArchive(ctx, bytes.NewReader(raw), platform)
+				if scenario != "exact" {
+					if code(err) != want || len(transport) != 0 || image != (ociclosure.RuntimeArchive{}) {
+						t.Fatalf("invalid runtime yielded load transport: %v, %v", image, err)
+					}
+					return
+				}
+				if err != nil || image != original {
+					t.Fatalf("conversion changed original OCI identity: %v, %v", image, err)
+				}
+				assertRuntimeDockerTransport(t, transport, ProducedRuntimeBinding{Platform: platform, ConfigDigest: original.Config})
+			})
+		}
+	}
+}
+
 func TestProducedRuntimeAdmission(t *testing.T) {
 	for _, change := range []string{"exact", "absent", "changed recipe", "changed input", "prebuilt", "no launch"} {
 		t.Run(change, func(t *testing.T) {
@@ -134,7 +181,7 @@ func TestProducedRuntimeAdmission(t *testing.T) {
 }
 
 func TestProducedRuntimeReceiptRevocation(t *testing.T) {
-	for _, change := range []string{"exact", "changed archive", "replaced inode", "closed copy", "zero receipt"} {
+	for _, change := range []string{"exact", "changed archive", "replaced inode", "grown archive", "replaced oversized", "closed copy", "zero receipt", "canceled", "deadline"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -151,7 +198,24 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
 				Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
 				AbsPath: payload, SHA256: FileDigest(raw), Size: int64(len(raw)), InputDigest: FileDigest([]byte("source"))}
-			receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+			ctx := t.Context()
+			switch change {
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "deadline":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Unix(0, 0))
+				defer cancel()
+			}
+			receipt, err := captureProducedRuntime(ctx, mustGraphDigest(t, graph), node, result, opts)
+			if change == "canceled" || change == "deadline" {
+				if receipt != nil || code(err) != e.CodeTimeout || !errors.Is(err, ctx.Err()) {
+					t.Fatalf("canceled capture lost its code or cause: receipt=%v error=%v", receipt, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,6 +261,22 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 				}
 			case "zero receipt":
 				receipt = &ProducedRuntime{}
+			case "grown archive", "replaced oversized":
+				if change == "replaced oversized" {
+					if err := os.Rename(payload, payload+"-original"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(payload, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Truncate(payload, ociclosure.MaxRuntimeArchiveBytes+1); err != nil {
+					t.Fatal(err)
+				}
+				_, err := captureBoundedProducedExecutableReceipt(t.Context(), mustGraphDigest(t, graph), node, result, opts, ociclosure.MaxRuntimeArchiveBytes)
+				if code(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "file size 67108865 bytes exceeds 67108864-byte limit") {
+					t.Fatalf("receipt capture did not enforce live size: %v", err)
+				}
 			}
 			binding, err := receipt.BindingContext(t.Context())
 			if change == "exact" {
@@ -206,7 +286,69 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			} else if code(err) != e.CodeVerifyFailed {
 				t.Fatalf("error=%v", err)
 			}
+			if (change == "grown archive" || change == "replaced oversized") && !strings.Contains(err.Error(), "file size 67108865 bytes exceeds 67108864-byte limit") {
+				t.Fatalf("receipt revalidation did not enforce live size: %v", err)
+			}
 		})
+	}
+}
+
+func TestProducedRuntimeArchiveLimit(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"at limit", "oversized", "stale recorded size"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
+				graph := sampleGraph()
+				node := graph.Nodes[0]
+				node.OutputType = "oci-image"
+				node.Platform = "linux/" + arch
+				raw := runtimeArchiveFixture(t, arch)
+				payload := artifactHostPath(opts, node)
+				if err := os.MkdirAll(filepath.Dir(payload), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(payload, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				// Sparse zero padding reaches the exact encoded limit without a large fixture.
+				size := ociclosure.MaxRuntimeArchiveBytes
+				if scenario != "at limit" {
+					size++
+				}
+				if err := os.Truncate(payload, size); err != nil {
+					t.Fatal(err)
+				}
+				digest := FileDigest([]byte("intentionally incorrect digest"))
+				if scenario == "at limit" {
+					var err error
+					digest, _, _, err = hashRegularBeneathContext(t.Context(), filepath.Dir(payload), filepath.Base(payload))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
+					Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
+					AbsPath: payload, SHA256: digest, Size: size, InputDigest: FileDigest([]byte("source"))}
+				if scenario == "stale recorded size" {
+					result.Size = int64(len(raw))
+				}
+				receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+				if scenario == "at limit" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := receipt.Close(); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				// The actual file size must win over the deliberately wrong digest.
+				if receipt != nil || code(err) != e.CodeVerifyFailed || !errors.Is(err, heldfile.ErrTooLarge) ||
+					!strings.Contains(err.Error(), "size 67108865 bytes exceeds its 67108864-byte bound") {
+					t.Fatalf("oversized runtime was not refused before hashing: receipt=%v error=%v", receipt, err)
+				}
+			})
+		}
 	}
 }
 
@@ -216,7 +358,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
+	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "fallback canceled", "oversized stderr", "nonprintable stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -262,21 +404,70 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 			}
 			write("daemon", fmt.Sprintf(`{"ID":"original","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
 			imageID := binding.ConfigDigest
-			if change == "manifest" {
+			if change == "manifest" || change == "classic manifest" {
 				imageID = binding.ManifestDigest
 			}
 			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, imageID, runtime.GOARCH))
+			loadFailure := ":"
+			if change == "classic" || change == "classic manifest" {
+				loadFailure = fmt.Sprintf("tar -tf %q | grep -qx manifest.json || { printf 'OCI import unsupported\\n' >&2; exit 17; }", filepath.Join(dir, "loaded"))
+			}
+			if change == "load failure" {
+				loadFailure = fmt.Sprintf("if tar -tf %q | grep -qx manifest.json; then printf 'DOCKER-FALLBACK-STDERR\\n' >&2; else printf 'OCI-LOAD-STDERR\\n' >&2; fi; exit 17", filepath.Join(dir, "loaded"))
+			}
+			if change == "fallback canceled" {
+				loadFailure = fmt.Sprintf("if tar -tf %q | grep -qx manifest.json; then : > %q; exec /bin/sleep 30; fi; printf 'OCI-LOAD-STDERR\\n' >&2; exit 17", filepath.Join(dir, "loaded"), filepath.Join(dir, "fallback-started"))
+			}
+			if change == "oversized stderr" {
+				loadFailure = "head -c 1048577 /dev/zero | tr '\\000' x >&2; exit 17"
+			}
+			if change == "nonprintable stderr" {
+				loadFailure = "head -c 1048577 /dev/zero >&2; exit 17"
+			}
 			write("docker", fmt.Sprintf(`#!/bin/sh
 case "$1" in
-load) cat > %q; printf 'load\n' >> %q;;
+load) cat > %q; printf 'load\n' >> %q; %s;;
 info) cat %q;;
 version) printf '{}';;
 image) [ "$5" = %q ] || exit 1; cat %q;;
 run|create) exit 0;;
 *) exit 99;;
 esac
-`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
+`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), loadFailure, filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
+			if change == "fallback canceled" {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				done := make(chan struct{})
+				var prepared *PreparedImage
+				var prepareErr error
+				go func() {
+					defer close(done)
+					prepared, prepareErr = receipt.prepare(ctx, binary, digest, node.Component, node.Platform)
+				}()
+				defer func() { cancel(); <-done }()
+				ticker := time.NewTicker(time.Millisecond)
+				defer ticker.Stop()
+				for {
+					if _, err := os.Stat(filepath.Join(dir, "fallback-started")); err == nil {
+						break
+					} else if !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					select {
+					case <-done:
+						t.Fatalf("load returned before fallback started: %v", prepareErr)
+					case <-ctx.Done():
+						t.Fatal("fallback did not start before the test deadline")
+					case <-ticker.C:
+					}
+				}
+				cancel()
+				<-done
+				if prepared != nil || code(prepareErr) != e.CodeTimeout || !errors.Is(prepareErr, context.Canceled) {
+					t.Fatalf("canceled fallback issued a receipt or lost cancellation: %v, %v", prepared, prepareErr)
+				}
+				return
+			}
 			if change == "unsupported runtime" {
 				unsupported := filepath.Join(dir, "unsupported")
 				if err := os.Rename(binary, unsupported); err != nil {
@@ -291,12 +482,34 @@ esac
 				}
 				return
 			}
+			if change == "load failure" || change == "oversized stderr" || change == "nonprintable stderr" || change == "classic manifest" {
+				prepared, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
+				if prepared != nil || code(err) != e.CodeEngineCapability {
+					t.Fatalf("invalid import issued a receipt: %v, %v", prepared, err)
+				}
+				if change == "load failure" && (!strings.Contains(err.Error(), "OCI-LOAD-STDERR") || !strings.Contains(err.Error(), "DOCKER-FALLBACK-STDERR")) {
+					t.Fatalf("load failure lost stderr: %v", err)
+				}
+				if change == "oversized stderr" && (strings.Count(err.Error(), "truncated=true") != 2 || len(err.Error()) > 18<<10) {
+					t.Fatalf("load stderr exceeded its diagnostic bound: %d bytes", len(err.Error()))
+				}
+				if change == "nonprintable stderr" && (strings.Count(err.Error(), "truncated=true") != 2 ||
+					strings.Count(err.Error(), "\\x00") != 2*(8<<10) || len(err.Error()) > 66<<10) {
+					t.Fatalf("raw stderr bound or escaped diagnostic changed: %d bytes", len(err.Error()))
+				}
+				return
+			}
 			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
 				t.Fatal(err)
 			}
 			loaded, err := os.ReadFile(filepath.Join(dir, "loaded"))
-			if err != nil || !bytes.Equal(loaded, raw) {
-				t.Fatal("runtime did not load held production bytes", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "classic" {
+				assertRuntimeDockerTransport(t, loaded, binding)
+			} else if !bytes.Equal(loaded, raw) {
+				t.Fatal("OCI-capable runtime did not load the original held archive")
 			}
 			want := e.CodePreflightFailed
 			processOptions := RunOptions{Ctx: t.Context(), Runtime: binary, RuntimeTool: receipt}
@@ -306,7 +519,7 @@ esac
 				}
 			}
 			switch change {
-			case "exact", "manifest":
+			case "exact", "manifest", "classic":
 				want = ""
 			case "daemon":
 				write("daemon", fmt.Sprintf(`{"ID":"substituted","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
@@ -339,10 +552,47 @@ esac
 				t.Fatalf("got %v, want %s", err, want)
 			}
 			loads, err := os.ReadFile(filepath.Join(dir, "loads"))
-			if err != nil || string(loads) != "load\n" {
+			wantLoads := "load\n"
+			if change == "classic" {
+				wantLoads += "load\n"
+			}
+			if err != nil || string(loads) != wantLoads {
 				t.Fatal("subsequent consumption reloaded runtime", err)
 			}
 		})
+	}
+}
+
+func assertRuntimeDockerTransport(t *testing.T, raw []byte, binding ProducedRuntimeBinding) {
+	t.Helper()
+	image, err := tarball.Image(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(raw)), nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("runtime load input is not a Docker archive: %v", err)
+	}
+	config, err := image.RawConfigFile()
+	if err != nil || FileDigest(config) != binding.ConfigDigest {
+		t.Fatalf("runtime import changed config identity: %v", err)
+	}
+	parsed, err := image.ConfigFile()
+	if err != nil || parsed.OS+"/"+parsed.Architecture != binding.Platform {
+		t.Fatalf("runtime import changed native platform: %v", err)
+	}
+	layers, err := image.Layers()
+	if err != nil || len(layers) != len(parsed.RootFS.DiffIDs) {
+		t.Fatalf("runtime import changed layer membership: %v", err)
+	}
+	for i, layer := range layers {
+		stream, err := layer.Uncompressed()
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, readErr := io.ReadAll(stream)
+		closeErr := stream.Close()
+		if readErr != nil || closeErr != nil || FileDigest(payload) != parsed.RootFS.DiffIDs[i].String() {
+			t.Fatalf("runtime import changed layer %d: %v, %v", i, readErr, closeErr)
+		}
 	}
 }
 

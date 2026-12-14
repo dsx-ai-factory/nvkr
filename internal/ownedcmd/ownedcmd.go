@@ -36,8 +36,10 @@ func CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, e
 }
 
 // Run executes a fully configured command as an owned process group. The caller
-// may set Dir, Env, Stdin, Stdout, and Stderr before calling Run; command identity
-// and arguments must already be present on cmd. This is the streaming counterpart
+// may set Dir, Env, Stdin, Stdout, and Stderr before calling Run, and may set
+// WaitDelay, which then is the grace between SIGTERM and SIGKILL and the wait for
+// the group to be gone after SIGKILL. Zero means DefaultTerminationGrace.
+// Command identity and arguments must already be present on cmd. This is the streaming counterpart
 // to Output and CombinedOutput.
 func Run(ctx context.Context, cmd *exec.Cmd) error {
 	if ctx == nil {
@@ -84,7 +86,11 @@ func run(ctx context.Context, combined bool, name string, args ...string) ([]byt
 }
 
 func runCommand(ctx context.Context, cmd *exec.Cmd) error {
-	if err := ConfigureCancellation(cmd, DefaultTerminationGrace); err != nil {
+	grace := DefaultTerminationGrace
+	if cmd.WaitDelay > 0 {
+		grace = cmd.WaitDelay
+	}
+	if err := ConfigureCancellation(cmd, grace); err != nil {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
@@ -95,7 +101,7 @@ func runCommand(ctx context.Context, cmd *exec.Cmd) error {
 	}
 	pid := cmd.Process.Pid
 	waitErr := cmd.Wait()
-	cleanupErr := cleanupCommandGroup(pid, DefaultTerminationGrace)
+	cleanupErr := cleanupCommandGroup(pid, grace)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}

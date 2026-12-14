@@ -73,7 +73,7 @@ func TestIsolatedCommandArguments(t *testing.T) {
 				args = append([]string{}, arguments...)
 				return nil
 			}
-			if err := runIsolatedCommand(t.Context(), "nvkr-fixture", command, io.Discard, io.Discard, run, unexpectedArtifactCleanup(t)); err != nil {
+			if err := runIsolatedCommand(t.Context(), "nvkr-fixture", command, io.Discard, io.Discard, run, unexpectedCleanup(t)); err != nil {
 				t.Fatal(err)
 			}
 			if args[0] != "run" || !slices.Contains(args, "--rm") || !slices.Contains(args, "--init") || !slices.Contains(args, "--read-only") {
@@ -180,7 +180,7 @@ func TestIsolatedCommandRefusesBeforeRuntime(t *testing.T) {
 			err := runIsolatedCommand(tc.ctx, "nvkr-fixture", command, io.Discard, io.Discard, func(RunOptions, ...string) error {
 				t.Fatal("refused command reached the runtime")
 				return nil
-			}, unexpectedArtifactCleanup(t))
+			}, unexpectedCleanup(t))
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != tc.code {
 				t.Fatalf("got %v, want %s", err, tc.code)
@@ -398,7 +398,7 @@ func TestIsolatedCommandKeepsCallerCauseBeforeStart(t *testing.T) {
 	cancel(errSuperseded)
 	err := runIsolatedCommand(ctx, "nvkr-fixture", isolatedFixture(t), io.Discard, io.Discard,
 		func(RunOptions, ...string) error { t.Fatal("command started after cancellation"); return nil },
-		unexpectedArtifactCleanup(t))
+		unexpectedCleanup(t))
 	var coded *e.Error
 	if !errors.As(err, &coded) || coded.Code != e.CodeTimeout || !errors.Is(err, context.Canceled) || !errors.Is(err, errSuperseded) {
 		t.Fatalf("got %v", err)
@@ -442,4 +442,12 @@ func TestIsolatedCommandKeepsSuccessBeforeLateCancel(t *testing.T) {
 func runIsolatedFixture(t *testing.T, command IsolatedCommand, run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {
 	t.Helper()
 	return runIsolatedCommand(t.Context(), "nvkr-fixture", command, io.Discard, io.Discard, run, cleanup)
+}
+
+func unexpectedCleanup(t *testing.T) reaperCleanupCommand {
+	t.Helper()
+	return func(context.Context, time.Duration, string, []string) error {
+		t.Error("successful invocation requested cleanup")
+		return nil
+	}
 }

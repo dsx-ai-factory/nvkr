@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -266,10 +267,17 @@ func TestReadReleaseBuildRefusesATektonPolicyBeforeTouchingTheSignatureTool(t *t
 		t.Fatalf("a description was returned: %+v", got)
 	}
 	assertCode(t, err, e.CodeEngineCapability)
-	// A missing signature tool is refused with the same code, so the message says
-	// which refusal came first.
-	if !strings.Contains(err.Error(), "Tekton qualification policy") || strings.Contains(err.Error(), "cosign executable") {
-		t.Fatalf("err = %v, want the Tekton refusal and not the signature tool check", err)
+	// Unsupported hosts are refused before policy I/O. On Linux, the policy
+	// refusal still precedes the missing signature tool's identical error code.
+	want := "Tekton qualification policy"
+	if runtime.GOOS != "linux" {
+		want = "artifact qualification requires Linux pinned-executable verification"
+	}
+	if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "cosign executable") {
+		t.Fatalf("err = %v, want %q before the signature tool check", err, want)
+	}
+	if got.Release != "" || got.PlanDigest != "" || len(got.Outputs) != 0 {
+		t.Fatalf("a refusal returned a description: %+v", got)
 	}
 }
 

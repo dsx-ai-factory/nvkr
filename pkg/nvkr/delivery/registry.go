@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -48,7 +49,9 @@ type RegistryOptions struct {
 }
 
 type RegistryAuthority struct {
-	RegistryHost  string
+	RegistryHost string
+	// TokenEndpoint pins a provider-specific realm. Omission admits only a
+	// same-registry realm, with the exact repository scopes checked below.
 	TokenEndpoint string
 	Repositories  []string
 }
@@ -464,6 +467,9 @@ func registryOptions(ctx context.Context, options RegistryOptions) []remote.Opti
 	remoteOptions := []remote.Option{remote.WithContext(ctx), remote.WithUserAgent("nvkr/delivery")}
 	progress, _ := ctx.Value(registryPublicationProgressKey{}).(*registryPublicationProgress)
 	base := readbudget.Transport(ctx, registryTransportWithProgress(ctx, options, progress))
+	if bounded, _ := ctx.Value(documentReadKey{}).(bool); bounded {
+		base = documentReadTransport{base: base}
+	}
 	if observer, ok := ctx.Value(registryObserverKey{}).(*registryObserver); ok {
 		base = observer.transport(base)
 	}
@@ -522,14 +528,17 @@ func registryTransportWithProgress(ctx context.Context, options RegistryOptions,
 		// outside HTTPS admission would count a locally refused POST as a write.
 		base = registryPublicationProgressTransport{base: base, progress: progress}
 	}
-	if options.IsolatedTransport {
-		return newHTTPSRegistryTransport(base, options.Authority)
+	if options.IsolatedTransport || options.Authority.enabled() {
+		scoped := newHTTPSRegistryTransport(base, options.Authority)
+		scoped.plainHTTP = options.PlainHTTP
+		return scoped
 	}
 	return base
 }
 
 // Enforce HTTPS for every request, including redirects followed by net/http.
 type httpsRegistryTransport struct {
+	plainHTTP          bool
 	base               http.RoundTripper
 	authority          *RegistryAuthority
 	tokenEndpoint      *url.URL
@@ -553,7 +562,9 @@ func newHTTPSRegistryTransport(base http.RoundTripper, authority *RegistryAuthor
 		scoped.admissionErr = e.New(e.CodeTrustPolicyMissing, "registry token endpoint is invalid")
 		return scoped
 	}
-	scoped.tokenEndpoint = endpoint
+	if copy.TokenEndpoint != "" {
+		scoped.tokenEndpoint = endpoint
+	}
 	scoped.allowedScopes = make(map[string]bool, 2*len(copy.Repositories))
 	for _, selected := range copy.Repositories {
 		repo, err := name.NewRepository(selected, name.StrictValidation)
@@ -578,7 +589,7 @@ func (scoped httpsRegistryTransport) RoundTrip(request *http.Request) (*http.Res
 		}
 		return nil, err
 	}
-	if request.URL == nil || request.URL.Scheme != "https" {
+	if request.URL == nil || (request.URL.Scheme != "https" && !(scoped.plainHTTP && request.URL.Scheme == "http")) {
 		return refuse(e.New(e.CodeUsage, "isolated registry transport requires HTTPS"))
 	}
 	if scoped.admissionErr != nil {
@@ -617,8 +628,16 @@ func (scoped httpsRegistryTransport) RoundTrip(request *http.Request) (*http.Res
 				registry = true
 			}
 		}
-		token := request.URL.Host == scoped.tokenEndpoint.Host && request.URL.Path == scoped.tokenEndpoint.Path
-		if (registry && auth != "" && !strings.HasPrefix(auth, "Bearer ")) || (token && auth != "" && !strings.HasPrefix(auth, "Basic ")) || (!registry && !token) {
+		token := false
+		if scoped.tokenEndpoint != nil {
+			token = request.URL.Host == scoped.tokenEndpoint.Host && request.URL.Path == scoped.tokenEndpoint.Path
+		} else {
+			// The registry client owns challenge parsing. An unpinned realm may
+			// receive credentials only on this same host, outside registry endpoints.
+			token = !registry && request.URL.Host == scoped.authority.RegistryHost && !strings.HasPrefix(request.URL.Path, "/v2/")
+		}
+		registryAuth := strings.HasPrefix(auth, "Bearer ") || (scoped.tokenEndpoint == nil && strings.HasPrefix(auth, "Basic "))
+		if (registry && auth != "" && !registryAuth) || (token && auth != "" && !strings.HasPrefix(auth, "Basic ")) || (!registry && !token) {
 			return refuse(e.New(e.CodeTrustPolicyMissing, "registry request is outside its admitted authority"))
 		}
 		if registry && request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodPost && request.Method != http.MethodPatch && request.Method != http.MethodPut {
@@ -626,7 +645,7 @@ func (scoped httpsRegistryTransport) RoundTrip(request *http.Request) (*http.Res
 		}
 		if token {
 			query, err := url.ParseQuery(request.URL.RawQuery)
-			if err != nil || request.Method != http.MethodGet || len(query["service"]) != 1 || query.Get("service") != "container_registry" || len(query["scope"]) == 0 || len(query["scope"]) > len(scoped.allowedScopes) {
+			if err != nil || request.Method != http.MethodGet || len(query["service"]) != 1 || !scoped.admitsTokenService(query.Get("service")) || len(query["scope"]) == 0 || len(query["scope"]) > len(scoped.allowedScopes) {
 				return refuse(e.New(e.CodeTrustPolicyMissing, "registry token request exceeds its admitted scope"))
 			}
 			for _, scope := range query["scope"] {
@@ -723,8 +742,17 @@ func (options RegistryOptions) Validate() error {
 	if options.Authority.enabled() {
 		registry, registryErr := name.NewRegistry(options.Authority.RegistryHost, name.StrictValidation)
 		endpoint, endpointErr := url.Parse(options.Authority.TokenEndpoint)
-		if !options.IsolatedTransport || registryErr != nil || registry.RegistryStr() != options.Authority.RegistryHost || endpointErr != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "/jwt/auth" || endpoint.RawPath != "" || len(options.Authority.Repositories) == 0 || len(options.Authority.Repositories) > maxDeliveryObjects+1 {
-			return e.New(e.CodeUsage, "registry authority must select an isolated HTTPS registry and exact token endpoint")
+		loopbackHTTP := false
+		if options.PlainHTTP && options.Anonymous && options.Authority.TokenEndpoint == "" {
+			parsed, err := url.Parse("http://" + options.Authority.RegistryHost)
+			if err == nil {
+				address := net.ParseIP(parsed.Hostname())
+				loopbackHTTP = parsed.Hostname() == "localhost" || (address != nil && address.IsLoopback())
+			}
+		}
+		validEndpoint := options.Authority.TokenEndpoint == "" || (endpointErr == nil && endpoint.Scheme == "https" && endpoint.Host != "" && endpoint.User == nil && endpoint.RawQuery == "" && endpoint.Fragment == "" && endpoint.RawPath == "" && (endpoint.Path == "/jwt/auth" || (registry.RegistryStr() == "ghcr.io" && endpoint.Host == "ghcr.io" && endpoint.Path == "/token")))
+		if (!options.IsolatedTransport && !loopbackHTTP) || registryErr != nil || registry.RegistryStr() != options.Authority.RegistryHost || !validEndpoint || len(options.Authority.Repositories) == 0 || len(options.Authority.Repositories) > maxDeliveryObjects+1 {
+			return e.New(e.CodeUsage, "registry authority requires isolated HTTPS or anonymous loopback HTTP and exact repository scopes")
 		}
 		seen := map[string]bool{}
 		for _, selected := range options.Authority.Repositories {
@@ -840,4 +868,16 @@ func registryImageImportResult(ctx context.Context, importErr, closeErr error) e
 		closeErr = classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, closeErr, "closing registry image index"))
 	}
 	return errors.Join(importErr, closeErr)
+}
+
+// GHCR and GitLab have distinct fixed token audiences. Neither caller input nor
+// an authentication challenge can widen the selected service or repository.
+func (scoped httpsRegistryTransport) admitsTokenService(service string) bool {
+	if scoped.tokenEndpoint == nil {
+		return service != ""
+	}
+	if scoped.authority.RegistryHost == "ghcr.io" && scoped.tokenEndpoint.Host == "ghcr.io" && scoped.tokenEndpoint.Path == "/token" {
+		return service == "ghcr.io"
+	}
+	return service == "container_registry"
 }

@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:3dc9e7e1617d6c154265fa47490fabf381f83da9ade42411767ea0fd48956350",
-  "catalogDigest": "sha256:46b55d12dc5dae7bd1fb7fb4b7b62055c66a481be791ec5983b66de72309251b",
   "components": [
     "capi-controller-image"
   ],

@@ -28,7 +28,7 @@ func newCompositionRecord(composition authored.Composition) (*CompositionRecord,
 // compileComposition compiles an admitted composite's effective Definition
 // through the ordinary compiler, then binds the composition record.
 func compileComposition(ctx context.Context, composition authored.Composition, environmentPath string, environment authored.Environment,
-	generatorVersion string, loadStack func(context.Context, authored.Catalog) (*catalog.Stack, error),
+	generatorVersion string, loadStack func(context.Context, authored.Catalog) (*catalog.Stack, error), options ...CompileOptions,
 ) (*Plan, error) {
 	if err := admitCompositeEnvironment(environment); err != nil {
 		return nil, err
@@ -37,7 +37,7 @@ func compileComposition(ctx context.Context, composition authored.Composition, e
 	if err != nil {
 		return nil, err
 	}
-	plan, err := compileDocumentsFor(ctx, composition.Path(), composition.Effective(), environmentPath, environment, generatorVersion, loadStack, record)
+	plan, err := compileDocumentsForExports(ctx, composition.Path(), composition.Effective(), environmentPath, environment, generatorVersion, compileOptions(options), loadStack, record)
 	if err != nil {
 		return nil, err
 	}

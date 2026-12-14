@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:b0b452655bf285775c2fc0cc8e90f3901b340948c11fd8831598e8d39ae05bb5",
-  "catalogDigest": "sha256:46b55d12dc5dae7bd1fb7fb4b7b62055c66a481be791ec5983b66de72309251b",
   "components": [
     "capi-kubeadm-control-plane-image"
   ],

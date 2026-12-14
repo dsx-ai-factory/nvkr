@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
-	"debug/elf"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
@@ -24,13 +23,14 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/trust"
 )
 
 const (
 	maxVerificationMaterialBytes int64 = 32 << 20
-	maxCosignExecutableBytes     int64 = 256 << 20
+	maxCosignExecutableBytes     int64 = cosignrun.MaxExecutableBytes
 )
 
 // CommandRunner is the subprocess seam beneath CosignVerifier. ExecRunner is the
@@ -81,21 +81,7 @@ func (ExecRunner) runHeld(ctx context.Context, executable *heldfile.File, args [
 // authority is configured only by explicit validated arguments. SOURCE_DATE_EPOCH
 // is also excluded because cosign uses it as its notion of now.
 func qualifiedCosignEnvironment(base []string) []string {
-	base = heldfile.SanitizedEnvironment(base)
-	out := make([]string, 0, len(base))
-	for _, entry := range base {
-		name := entry
-		if i := strings.IndexByte(entry, '='); i >= 0 {
-			name = entry[:i]
-		}
-		upper := strings.ToUpper(name)
-		if strings.HasPrefix(upper, "COSIGN_") || strings.HasPrefix(upper, "SIGSTORE_") ||
-			strings.HasPrefix(upper, "TUF_") || upper == "SOURCE_DATE_EPOCH" {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
+	return cosignrun.QualifiedEnvironment(base)
 }
 
 // CosignVerifier is the qualified keyless DocumentVerifier adapter. The stock
@@ -384,69 +370,7 @@ func pinnedBytes(label string, raw []byte, want string) error {
 // checks their external pin, and returns only an unlinked read-only file
 // capability. The caller never executes the configured or a temporary pathname.
 func snapshotPinnedCosignExecutableHeldContext(ctx context.Context, binary, want string) (*heldfile.File, func(), error) {
-	if err := contextError(ctx); err != nil {
-		return nil, func() {}, err
-	}
-	resolved, err := exec.LookPath(binary)
-	if err != nil {
-		return nil, func() {}, e.Wrap(e.CodeEngineCapability, err,
-			"resolving pinned cosign executable %q", binary)
-	}
-	target, err := filepath.EvalSymlinks(resolved)
-	if err != nil {
-		return nil, func() {}, e.Wrap(e.CodeEngineCapability, err,
-			"resolving pinned cosign executable target %q", resolved)
-	}
-	held, err := heldfile.OpenContext(ctx, target, heldfile.Options{
-		Label: "cosign-executable", Executable: true, MaxBytes: maxCosignExecutableBytes,
-	})
-	if err != nil {
-		if ctxErr := contextError(ctx); ctxErr != nil {
-			return nil, func() {}, ctxErr
-		}
-		return nil, func() {}, e.Wrap(e.CodeEngineCapability, err,
-			"holding pinned cosign executable %q", target)
-	}
-	if held.Digest() != want {
-		_ = held.Close()
-		return nil, func() {}, e.New(e.CodeUnpinnedInput,
-			"cosign executable digest %s does not match pinned %s", held.Digest(), want)
-	}
-	if err := requireStaticELFCosign(held); err != nil {
-		_ = held.Close()
-		return nil, func() {}, err
-	}
-	cleanup := func() { _ = held.Close() }
-	return held, cleanup, nil
-}
-
-// requireStaticELFCosign closes the remaining loader substitution boundary on
-// Linux: exact executable bytes are a stable tool identity only when no
-// filesystem-selected ELF interpreter or DT_NEEDED library participates.
-func requireStaticELFCosign(held *heldfile.File) error {
-	parsed, err := elf.NewFile(held)
-	if err != nil {
-		return e.Wrap(e.CodeEngineCapability, err,
-			"qualified cosign executable is not a supported static ELF binary")
-	}
-	defer func() { _ = parsed.Close() }()
-	for _, program := range parsed.Progs {
-		if program.Type == elf.PT_INTERP {
-			return e.New(e.CodeEngineCapability,
-				"qualified cosign executable has a filesystem-selected dynamic loader; use a static cosign binary")
-		}
-	}
-	libraries, err := parsed.ImportedLibraries()
-	if err != nil {
-		return e.Wrap(e.CodeEngineCapability, err,
-			"inspecting qualified cosign runtime closure")
-	}
-	if len(libraries) != 0 {
-		return e.New(e.CodeEngineCapability,
-			"qualified cosign executable has dynamic library dependencies %q; use a static cosign binary",
-			strings.Join(libraries, ", "))
-	}
-	return nil
+	return cosignrun.Executable(ctx, binary, want)
 }
 
 // snapshotPinnedCosignExecutableNamedDiagnostic retains the historical named-file
@@ -961,25 +885,40 @@ func certificateIdentities(cert *x509.Certificate) []string {
 	return dedupeSorted(ids)
 }
 
-// Fulcio encodes the OIDC issuer in this certificate extension.
-var fulcioOIDCIssuer = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 1}
+// Fulcio's legacy issuer is raw text; V2 is a DER UTF8String.
+var (
+	fulcioOIDCIssuer   = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 1}
+	fulcioOIDCIssuerV2 = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 8}
+)
 
 func certificateOIDCIssuer(cert *x509.Certificate) (string, error) {
+	issuer := ""
+	seen := map[string]bool{}
 	for _, extension := range cert.Extensions {
-		if !extension.Id.Equal(fulcioOIDCIssuer) {
+		v2 := extension.Id.Equal(fulcioOIDCIssuerV2)
+		if !v2 && !extension.Id.Equal(fulcioOIDCIssuer) {
 			continue
 		}
-		var issuer string
-		rest, err := asn1.Unmarshal(extension.Value, &issuer)
-		if err == nil && len(rest) == 0 && issuer != "" {
-			return issuer, nil
+		var value string
+		rest, err := asn1.Unmarshal(extension.Value, &value)
+		if v2 {
+			if err != nil || len(rest) != 0 || len(extension.Value) == 0 || extension.Value[0] != 0x0c {
+				return "", e.New(e.CodeSignatureInvalid, "invalid Fulcio V2 issuer extension")
+			}
+		} else if err != nil || len(rest) != 0 {
+			// Preserve legacy raw-string certificates and historical DER fixtures.
+			value = strings.TrimSpace(string(extension.Value))
 		}
-		if raw := strings.TrimSpace(string(extension.Value)); raw != "" {
-			return raw, nil
+		if value == "" || seen[extension.Id.String()] || (issuer != "" && issuer != value) {
+			return "", e.New(e.CodeSignatureInvalid, "empty, duplicate or conflicting Fulcio issuer extensions")
 		}
+		seen[extension.Id.String()] = true
+		issuer = value
 	}
-	return "", e.New(e.CodeSignatureInvalid,
-		"verified signing certificate has no Fulcio OIDC issuer extension")
+	if issuer == "" {
+		return "", e.New(e.CodeSignatureInvalid, "verified signing certificate has no Fulcio OIDC issuer extension")
+	}
+	return issuer, nil
 }
 
 func containsAny(actual, allowed []string) bool {

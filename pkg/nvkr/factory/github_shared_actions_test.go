@@ -290,12 +290,6 @@ func TestGitHubSharedAttemptUploadNamesPreserveProviderContext(t *testing.T) {
 		fixture func(*testing.T) *Plan
 		want    func(*Plan, githubActionRefs) githubStep
 	}{
-		{"inspection amd64", func(t *testing.T) *Plan { return arcTestPlan(t, "linux/amd64") }, func(plan *Plan, actions githubActionRefs) githubStep {
-			return githubInspectionDiagnosticStep(plan, actions, plan.LifecycleOutputs[0].Name)
-		}},
-		{"inspection arm64", func(t *testing.T) *Plan { return arcTestPlan(t, "linux/arm64") }, func(plan *Plan, actions githubActionRefs) githubStep {
-			return githubInspectionDiagnosticStep(plan, actions, plan.LifecycleOutputs[0].Name)
-		}},
 		{"qualification handoff", referenceTestPlan, func(plan *Plan, actions githubActionRefs) githubStep {
 			return githubQualificationHandoffStep(plan, actions)
 		}},
@@ -377,15 +371,15 @@ func TestGitHubSharedUploadRejectsOtherProviderNames(t *testing.T) {
 	plan := githubTestPlan(t)
 	actions := testActionRefs(t, plan)
 	for _, test := range []struct{ name, artifact, path string }{
-		{"different provider context", "nvkr-inspection-disk-${{ github.sha }}", githubInspectionLogPath("disk")},
-		{"reversed attempt fields", "nvkr-inspection-disk-${{ github.run_attempt }}-${{ github.run_id }}", githubInspectionLogPath("disk")},
-		{"unowned name", "arbitrary" + githubAttemptUploadNameSuffix, githubInspectionLogPath("disk")},
-		{"mismatched diagnostic path", "nvkr-inspection-disk" + githubAttemptUploadNameSuffix, githubInspectionLogPath("other")},
+		{"different provider context", "nvkr-inspection-disk-${{ github.sha }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"reversed attempt fields", "nvkr-inspection-disk-${{ github.run_attempt }}-${{ github.run_id }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"unowned name", "arbitrary" + githubAttemptUploadNameSuffix, ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"mismatched diagnostic path", "nvkr-inspection-disk" + githubAttemptUploadNameSuffix, ".nvkr/diagnostics/inspection/other.jsonl"},
 		{"mismatched handoff path", githubQualificationHandoffName, ".nvkr/run.json"},
-		{"secret expression", "${{ secrets.TEST_SOURCE_READ_TOKEN }}", githubInspectionLogPath("disk")},
+		{"secret expression", "${{ secrets.TEST_SOURCE_READ_TOKEN }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			diagnostic := githubInspectionDiagnosticStep(plan, actions, "disk")
+			diagnostic := githubQualificationHandoffStep(plan, actions)
 			diagnostic.With["name"], diagnostic.With["path"] = test.artifact, test.path
 			document := githubWorkflowDocument{Jobs: map[string]githubJob{"diagnostic": {RunsOn: "ubuntu-24.04", Steps: []githubStep{
 				{Uses: actions.Checkout, With: map[string]string{"persist-credentials": "false"}},

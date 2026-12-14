@@ -38,6 +38,7 @@ var (
 	ErrTarget              = &Refusal{"kubeconfig requires exact TLS target and one embedded authentication method"}
 	ErrMultipleAuth        = &Refusal{"kubeconfig has multiple authentication methods"}
 	ErrPreferences         = &Refusal{"kubeconfig preferences unsupported"}
+	ErrUnadmitted          = &Refusal{"kubeconfig was not admitted"}
 )
 
 // Stage identifies the boundary that refused admission.
@@ -154,6 +155,27 @@ type document struct {
 			Namespace string `json:"namespace"`
 		} `json:"context"`
 	} `json:"contexts"`
+}
+
+// Connection is the transport data projected from an admitted kubeconfig.
+type Connection struct {
+	Server, CA, TLSName, Token, Certificate, Key string
+}
+
+// Connection projects only the bytes retained by a successful admission.
+func (a *Admission) Connection() (Connection, error) {
+	if a == nil || a.file == nil || len(a.raw) == 0 {
+		return Connection{}, ErrUnadmitted
+	}
+	var config document
+	if err := yaml.UnmarshalStrict(a.raw, &config); err != nil {
+		return Connection{}, err
+	}
+	if len(config.Clusters) != 1 || len(config.Users) != 1 {
+		return Connection{}, ErrContext
+	}
+	c, u := config.Clusters[0].Cluster, config.Users[0].User
+	return Connection{Server: c.Server, CA: c.CA, TLSName: c.TLSName, Token: u.Token, Certificate: u.Certificate, Key: u.Key}, nil
 }
 
 // Kubeconfig syntax is owned by the established sigs.k8s.io/yaml decoder.

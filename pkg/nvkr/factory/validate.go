@@ -55,6 +55,9 @@ func (plan Plan) Validate() error {
 // Admit derivation inputs before the compiler sees an untrusted graph-free tree.
 // This is also the first phase of full Plan validation; it never reads Graph.
 func (plan Plan) validateGraphInputs() ([]packageSpec, error) {
+	if err := plan.validateExports(); err != nil {
+		return nil, err
+	}
 	if err := plan.validateFrozenSources(); err != nil {
 		return nil, err
 	}

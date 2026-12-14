@@ -433,7 +433,7 @@ func prepareFamilyRuns(ctx context.Context, config Config, generatorVersion, roo
 	inputs := append([]RunInput{{Definition: config.Definition, Environment: config.Environment, QualificationPolicy: config.QualificationPolicy}}, otherRuns(config)...)
 	var runs []preparedFamilyRun
 	for i, input := range inputs {
-		plan, err := factory.CompileAuthoredFiles(ctx, root, input.Definition, input.Environment, generatorVersion)
+		plan, err := factory.CompileAuthoredFiles(ctx, root, input.Definition, input.Environment, generatorVersion, factory.ReuseGeneratedExports(root))
 		if err != nil {
 			return nil, err
 		}

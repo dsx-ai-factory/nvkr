@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -130,13 +131,13 @@ func (c IsolatedCommand) arguments(name string) []string {
 	args := []string{"run", "--name", name, "--rm", "--init", "--platform", c.Platform,
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--workdir", path.Join(IsolatedSourcePath, c.WorkingDirectory),
-		"--tmpfs", isolatedTempPath + ":rw,exec,mode=1777", "--mount", diagnosticMount(c.Source, IsolatedSourcePath, true),
-		"--mount", diagnosticMount(c.Cache, IsolatedCachePath, false)}
+		"--tmpfs", isolatedTempPath + ":rw,exec,mode=1777", "--mount", isolatedMount(c.Source, IsolatedSourcePath, true),
+		"--mount", isolatedMount(c.Cache, IsolatedCachePath, false)}
 	if c.Offline {
 		args = append(args, "--network", "none")
 	}
 	for _, input := range c.Inputs {
-		args = append(args, "--mount", diagnosticMount(input.Source, input.Target, true))
+		args = append(args, "--mount", isolatedMount(input.Source, input.Target, true))
 	}
 	set := map[string]bool{}
 	for _, binding := range c.Environment {
@@ -244,4 +245,17 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 		return e.Wrap(e.CodeBuildFailed, removal, "removing container %s", name)
 	}
 	return errors.Join(err, removal)
+}
+
+// isolatedMount renders one --mount value; CSV quoting keeps commas and quotes in paths literal.
+func isolatedMount(source, target string, readonly bool) string {
+	var output strings.Builder
+	writer := csv.NewWriter(&output)
+	fields := []string{"type=bind", "src=" + source, "dst=" + target}
+	if readonly {
+		fields = append(fields, "readonly")
+	}
+	_ = writer.Write(fields)
+	writer.Flush()
+	return strings.TrimSuffix(output.String(), "\n")
 }

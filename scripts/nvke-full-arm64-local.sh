@@ -23,7 +23,7 @@ usage() {
     'all: one Run with 32 outputs; components: 22; os: one disk; providers: two source-built images.' \
     'simulator: one executable bundle with the source-built Linux ARM64 NICoSim server and CLI.' \
     'simulator bootstraps the same pinned Go/GCC Docker toolchain.' \
-    'site: five source-aligned installer outputs (controller, profiles image, CLI, controller chart and NKTP chart).' \
+    'site: four source-aligned installer outputs (controller, profiles image, CLI and controller chart) plus the acquired NGC NKTP chart.' \
     'tools: one source-built Linux ARM64 bundle (Helm, kubectl, clusterctl, ORAS and Kind).' \
     'profiles: one native OCI image containing diagnostic ARM64 plain Ubuntu 26.04 NICoSim profiles, not fleet profiles.' \
     'This subset is NOT a full source-built NVKE distribution.' \
@@ -193,7 +193,7 @@ if [[ "${build_accelerator}" == tcg ]]; then environment="inputs/environments/lo
 # This is one narrow developer bootstrap, not an Environment validator. Admit
 # its exact reviewed bootstrap image/platform before creating storage or running
 # caller-edited inputs. The compiled runner owns complete document validation.
-utility='golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c'
+utility='golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4'
 if ! jq -e --arg image "${utility}" --arg runtime "${runtime}" '
   .utilityContainer == $image and .utilityPlatform == "linux/arm64" and
   .runtime.runtime == $runtime
@@ -289,7 +289,7 @@ if [[ "${lane}" == all || "${lane}" == os || "${lane}" == simulator || "${lane}"
     [[ "${image}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Shared bootstrap image must be an immutable native image ID.' >&2; exit 1; }
   else
     toolchain_tag="localhost/nvkr-packer-toolchain:laptop-${attempt}"
-    image="$(CONTAINER_RUNTIME="${runtime}" bash toolchains/nvkr-packer/build.sh \
+    image="$(NVKR_UBUNTU_SOURCE=snapshot CONTAINER_RUNTIME="${runtime}" bash toolchains/nvkr-packer/build.sh \
       --arch arm64 --diagnostic-local --print-validated-image-id --tag "${toolchain_tag}")"
     [[ "${image}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Toolchain build did not return one native-validated immutable image ID.' >&2; exit 1; }
     printf '%s\n' "${image}" >"${tools}/toolchain-image"

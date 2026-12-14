@@ -333,6 +333,7 @@ func cloneCatalog(in *Catalog) (*Catalog, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "cloning catalog stack base")
 	}
+	out.exportFiles = cloneExportFiles(in.exportFiles)
 	out.sourcePins = make(map[string]Pin, len(in.sourcePins))
 	out.sourceNames = cloneStringMap(in.sourceNames)
 	for name, pin := range in.sourcePins {

@@ -4,6 +4,7 @@
 package validation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,12 +13,15 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
@@ -80,12 +84,15 @@ const (
 	CleanupFailed      CleanupState = "failed"
 )
 
-// SuiteExecution records how one suite's execution ended. The verdict comes
-// from the process outcome only: exit 0 passes, another exit status fails, and
-// a launch error, timeout, cancellation, failed setup or input bytes changed
-// during the run are execution errors. ExitCode is the container runtime's exit
-// status, including 125-127 for a launch error, and is nil when none was
-// observed. Cleanup is recorded separately from the verdict.
+// SuiteExecution records how one suite's execution ended. Another exit status
+// than 0 fails, and a launch error, timeout, cancellation, failed setup or input
+// bytes changed during the run are execution errors. At exit 0, a registration's
+// declared result interpreter decides between passed and failed, and
+// Interpreter names it once it decides; without one, exit 0 passes. Interpreter
+// is empty when no interpreter decided.
+// ExitCode is the container runtime's exit status, including 125-127 for a
+// launch error, and is nil when none was observed. Cleanup is recorded
+// separately from the verdict.
 type SuiteExecution struct {
 	ID                    string
 	State                 ExecutionState
@@ -94,6 +101,7 @@ type SuiteExecution struct {
 	StartedAt, FinishedAt time.Time
 	Status                SuiteStatus
 	Reason                string
+	Interpreter           string
 	Cleanup               CleanupState
 }
 
@@ -115,6 +123,10 @@ type suiteExecutor struct {
 	importSource func(ctx context.Context, environment []string, directory, repository, commit, tree string, stderr io.Writer) error
 	run          func(ctx context.Context, command pipeline.IsolatedCommand, stdout, stderr io.Writer) error
 	now          func() time.Time
+	// outputLimit bounds the copy of the test command's output kept for its interpreter.
+	outputLimit int64
+	// outputGrace bounds how long output forwarding may stall after the suite's deadline or cancellation.
+	outputGrace time.Duration
 }
 
 // Execute runs one bound suite through the container-command executor: it
@@ -124,8 +136,13 @@ type suiteExecutor struct {
 // workspace. It refuses to run as root before any work. The returned error is nil only when the suite passed and cleanup
 // completed; a suite failure stays primary over a cleanup failure.
 func (b *BoundValidation) Execute(ctx context.Context, id string, options ExecuteOptions) (SuiteExecution, error) {
-	return b.execute(ctx, id, options, suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser,
-		importSource: sourcegit.ImportLocal, run: pipeline.RunIsolatedCommand, now: time.Now})
+	return b.execute(ctx, id, options, hostExecutor())
+}
+
+// hostExecutor runs suites through the host's container runtime.
+func hostExecutor() suiteExecutor {
+	return suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser, importSource: sourcegit.ImportLocal,
+		run: pipeline.RunIsolatedCommand, now: time.Now, outputLimit: maxSuiteOutputBytes, outputGrace: outputStallGrace}
 }
 
 func (b *BoundValidation) execute(ctx context.Context, id string, options ExecuteOptions, x suiteExecutor) (SuiteExecution, error) {
@@ -198,8 +215,8 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	// A container that could not be confirmed removed is a cleanup failure; the
 	// run's own error stays primary.
 	containerLeft := false
-	run := func(command pipeline.IsolatedCommand) error {
-		err := x.run(ctx, command, options.Stdout, options.Stderr)
+	run := func(command pipeline.IsolatedCommand, stdout, stderr io.Writer) error {
+		err := x.run(ctx, command, stdout, stderr)
 		containerLeft = containerLeft || errors.Is(err, pipeline.ErrContainerNotRemoved)
 		return err
 	}
@@ -249,7 +266,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	if suite.Acquisition != nil {
 		acquire := command
 		acquire.Command, acquire.Timeout = substituteAll(suite.Acquisition.Command, references), acquisitionTimeout
-		if err := run(acquire); err != nil {
+		if err := run(acquire, options.Stdout, options.Stderr); err != nil {
 			return setupFailure(ctx, result, codedAs(err, e.CodeBuildFailed, "acquisition command failed"))
 		}
 	}
@@ -263,8 +280,102 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
+	// With a declared interpreter, the raw output is also kept in the workspace,
+	// up to a limit, to interpret after exit 0.
+	stdout, stderr := options.Stdout, options.Stderr
+	output := &keptOutput{path: filepath.Join(workspace, "test-output"), left: x.outputLimit}
+	var copies []*copiedOutput
+	if suite.Results != nil {
+		file, err := os.OpenFile(output.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating suite output file"))
+		}
+		defer func() { _ = file.Close() }()
+		output.file = file
+		// This process now forwards the suite's output itself rather than handing
+		// the caller's writers to the runtime. A file is written through this
+		// process's own descriptor for it, as the runtime process wrote it: a
+		// reader that goes away is then a write error rather than a fatal
+		// SIGPIPE, which Go raises only for descriptors 1 and 2, and the
+		// caller's file is never held by a write of the suite's.
+		forward := &detachableWriter{w: stdout}
+		shared := sameWriter(stdout, stderr)
+		if file, isFile := stdout.(*os.File); isFile {
+			own, err := ownOutput(file)
+			if err != nil {
+				return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "opening the suite output file"))
+			}
+			// Closing it interrupts and waits for a write still blocked on a
+			// non-blocking descriptor, which a Linux pipe always is here; on a
+			// blocking descriptor the close completes when that write ends.
+			defer func() { _ = own.Close() }()
+			forward.w = own
+			// A reader that stops reading cannot hold the suite past its deadline
+			// or the caller's cancellation by more than the stall grace. Other
+			// writers are written synchronously, as os/exec writes them.
+			release, stop := make(chan struct{}), make(chan struct{})
+			forward.release = release
+			var watch sync.WaitGroup
+			watch.Go(func() { releaseOutput(ctx, outputDeadline(timeout, x.outputGrace), x.outputGrace, stop, release) })
+			defer func() {
+				close(stop)
+				watch.Wait()
+			}()
+			// The command writes to pipes this process copies from under the
+			// same release, rather than handing os/exec writers to copy: its
+			// WaitDelay would otherwise cut off a reader that pauses as the
+			// command exits. Standard error, when it shares the file, has its
+			// own pipe so that it is never interpreted.
+			out, err := copyOutput(io.MultiWriter(forward, output), release)
+			if err != nil {
+				return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating the suite output pipe"))
+			}
+			// On a setup failure below, the copy still ends before return.
+			defer func() { _ = out.finish() }()
+			copies = append(copies, out)
+			stdout = out.w
+			if shared {
+				errs, err := copyOutput(forward, release)
+				if err != nil {
+					return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating the suite output pipe"))
+				}
+				defer func() { _ = errs.finish() }()
+				copies = append(copies, errs)
+				stderr = errs.w
+			}
+		} else {
+			// One writer passed as both streams, which os/exec would copy through
+			// one pipe, is forwarded through one writer that serializes its writes.
+			if shared {
+				stderr = forward
+			}
+			stdout = io.MultiWriter(forward, output)
+		}
+	}
 	result.State = ExecutionRunning
-	verdictErr := processVerdict(run(test), result)
+	runErr := run(test, stdout, stderr)
+	// The output counts as delivered only once every copy has ended.
+	var deliveryErr error
+	for _, c := range copies {
+		if err := c.finish(); err != nil && deliveryErr == nil {
+			deliveryErr = err
+		}
+	}
+	verdictErr := processVerdict(runErr, result)
+	// Undelivered output never replaces a process failure. After exit 0 it is an
+	// execution error that keeps the observed exit status, and output abandoned
+	// at the deadline or the caller's cancellation is a timeout.
+	if verdictErr == nil && deliveryErr != nil {
+		code := e.CodeBuildFailed
+		if errors.Is(deliveryErr, errOutputDetached) {
+			code = e.CodeTimeout
+		}
+		result.Status, result.Reason = StatusExecutionError, "suite output could not be delivered: "+deliveryErr.Error()
+		verdictErr = e.Wrap(code, deliveryErr, "delivering suite %q output", suite.ID)
+	}
+	if verdictErr == nil && suite.Results != nil {
+		verdictErr = interpret(ctx, suite.ID, *suite.Results, output, result)
+	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
 		switch {
@@ -335,6 +446,221 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 		staged[role] = file
 	}
 	return staged, nil
+}
+
+// outputStallGrace bounds how long forwarding the suite's output may stall
+// after its deadline or the caller's cancellation.
+const outputStallGrace = 10 * time.Second
+
+var errOutputDetached = errors.New("suite output reader stalled past the suite's deadline")
+
+// copiedOutput is a pipe the suite command writes to and this process copies
+// to dst. A copy that stops early closes the pipe, so the command's further
+// writes fail rather than block, as os/exec arranges for its own copies.
+type copiedOutput struct {
+	w        *os.File
+	done     chan struct{}
+	err      error
+	once     sync.Once
+	released atomic.Bool
+	watch    sync.WaitGroup
+}
+
+// copyOutput starts copying a new pipe to dst until the command's end of it
+// closes, dst fails, or release abandons the output, which also ends a read
+// that is still waiting.
+func copyOutput(dst io.Writer, release <-chan struct{}) (*copiedOutput, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	c := &copiedOutput{w: w, done: make(chan struct{})}
+	c.watch.Go(func() {
+		defer close(c.done)
+		_, err := io.Copy(dst, r)
+		_ = r.Close()
+		// A read cut off at release, or a write the forwarding writer
+		// abandoned, is detached output rather than a broken destination.
+		if err != nil && c.released.Load() && !errors.Is(err, errOutputDetached) {
+			err = fmt.Errorf("%w: %w", errOutputDetached, err)
+		}
+		c.err = err
+	})
+	c.watch.Go(func() {
+		select {
+		case <-release:
+			c.released.Store(true)
+			_ = r.Close()
+		case <-c.done:
+		}
+	})
+	return c, nil
+}
+
+// finish closes this process's end of the pipe and waits for the copy, which
+// ends once the command's copies of that end are closed, or at release.
+func (c *copiedOutput) finish() error {
+	c.once.Do(func() { _ = c.w.Close() })
+	c.watch.Wait()
+	return c.err
+}
+
+// outputDeadline is the suite's timeout plus the stall grace, saturated rather
+// than overflowing for the longest timeout a registration admits.
+func outputDeadline(timeout, grace time.Duration) time.Duration {
+	if timeout > math.MaxInt64-grace {
+		return math.MaxInt64
+	}
+	return timeout + grace
+}
+
+// releaseOutput closes release once deadline passes, or grace after ctx is
+// done if that is sooner, unless stop is closed first.
+func releaseOutput(ctx context.Context, deadline, grace time.Duration, stop <-chan struct{}, release chan<- struct{}) {
+	end := time.Now().Add(deadline)
+	timer := time.NewTimer(deadline)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		// Cancellation never moves the release past the deadline.
+		timer.Reset(min(grace, time.Until(end)))
+		select {
+		case <-timer.C:
+		case <-stop:
+			return
+		}
+	case <-stop:
+		return
+	}
+	close(release)
+}
+
+// detachableWriter forwards writes to w one at a time. Once release is closed,
+// a write still blocked on w is abandoned, and it and every later write fail
+// with errOutputDetached without reaching w. The abandoned write's goroutine
+// stays blocked on w, which nothing here can interrupt, but the suite can end
+// and be cleaned up. A nil release never abandons a write.
+type detachableWriter struct {
+	w       io.Writer
+	release <-chan struct{}
+	mu      sync.Mutex
+}
+
+func (d *detachableWriter) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.release == nil {
+		return d.w.Write(p)
+	}
+	select {
+	case <-d.release:
+		return 0, errOutputDetached
+	default:
+	}
+	// The write runs on its own copy, which an abandoned write keeps.
+	buf := slices.Clone(p)
+	type written struct {
+		n   int
+		err error
+	}
+	done := make(chan written, 1)
+	go func() {
+		n, err := d.w.Write(buf)
+		done <- written{n, err}
+	}()
+	select {
+	case w := <-done:
+		return w.n, w.err
+	case <-d.release:
+		return 0, errOutputDetached
+	}
+}
+
+// ownOutput returns this process's own descriptor for the caller's output
+// file, numbered above standard error and closed on exec. ownDescriptor
+// decides how it is obtained on each platform.
+func ownOutput(file *os.File) (*os.File, error) {
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var fd int
+	var ownErr error
+	err = conn.Control(func(original uintptr) {
+		fd, ownErr = ownDescriptor(int(original))
+	})
+	if err := cmp.Or(err, ownErr); err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), file.Name()), nil
+}
+
+// sameWriter reports whether a and b are one writer, as os/exec decides it,
+// without panicking on writers whose type cannot be compared.
+func sameWriter(a, b io.Writer) (same bool) {
+	defer func() {
+		if recover() != nil {
+			same = false
+		}
+	}()
+	return a == b
+}
+
+// keptOutput keeps at most left bytes of the test command's output. Beyond
+// that it stops keeping output and records the overflow, without failing the
+// write, so the output stream itself is unaffected.
+type keptOutput struct {
+	path     string
+	file     io.Writer
+	left     int64
+	overflow bool
+}
+
+func (k *keptOutput) Write(p []byte) (int, error) {
+	if k.overflow || int64(len(p)) > k.left {
+		k.overflow = true
+		return len(p), nil
+	}
+	k.left -= int64(len(p))
+	return k.file.Write(p)
+}
+
+// interpret lets the declared interpreter decide the verdict of a suite whose
+// command exited 0. Cancellation before or by the end of interpretation is an
+// execution error, not a verdict.
+func interpret(ctx context.Context, id string, results Results, output *keptOutput, result *SuiteExecution) error {
+	canceled := func(err error) error {
+		result.Status, result.Reason = StatusExecutionError, "canceled while interpreting results"
+		return e.Wrap(e.CodeTimeout, err, "interpreting suite %q results canceled", id)
+	}
+	if err := ctx.Err(); err != nil {
+		return canceled(err)
+	}
+	if output.overflow {
+		result.Status, result.Reason = StatusExecutionError, "suite output exceeded the kept output limit"
+		return e.New(e.CodeBuildFailed, "suite %q output exceeded the kept output limit", id)
+	}
+	file, err := os.Open(output.path)
+	if err != nil {
+		result.Status, result.Reason = StatusExecutionError, "suite output could not be read"
+		return e.Wrap(e.CodeBuildFailed, err, "reading suite %q output", id)
+	}
+	defer func() { _ = file.Close() }()
+	reason, readErr := resultInterpreters[results.Interpreter].decide(ctx, file, results)
+	if err := ctx.Err(); err != nil {
+		return canceled(err)
+	}
+	if readErr != nil {
+		result.Status, result.Reason = StatusExecutionError, "suite output could not be read"
+		return e.Wrap(e.CodeBuildFailed, readErr, "reading suite %q output", id)
+	}
+	result.Interpreter = results.Interpreter
+	if reason != "" {
+		result.Status, result.Reason = StatusFailed, results.Interpreter+": "+reason
+		return e.New(e.CodeBuildFailed, "suite %q results rejected by %s", id, results.Interpreter)
+	}
+	return nil
 }
 
 // processVerdict maps the suite command's outcome to a verdict. The container

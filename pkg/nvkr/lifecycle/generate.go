@@ -17,6 +17,29 @@ func GenerateFiles(ctx context.Context, definitionPath, environmentPath, generat
 	return generateFiles(ctx, definitionPath, environmentPath, generatorVersion, engine, root, check, false)
 }
 
+// GenerationNoticeFiles describes exports captured without hosted signing.
+// It reads authored inputs only and grants no execution or release authority.
+func GenerationNoticeFiles(ctx context.Context, definitionPath, environmentPath string) (string, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return "", err
+	}
+	input, err := LoadDefinitionInput(ctx, definitionPath)
+	if err != nil {
+		return "", err
+	}
+	if len(input.Definition.Exports) == 0 {
+		return "", nil
+	}
+	if environment.GitHubDevelopment {
+		return "Development exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	if environment.Publication == nil {
+		return "Build-only exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	return "", nil
+}
+
 // GenerateRuntimeFiles admits the reviewed provider contract before refreshing
 // the dispatch's pinned Plan data. Check mode admits that contract without writes.
 func GenerateRuntimeFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check bool) (string, error) {
@@ -52,7 +75,11 @@ func generateFiles(ctx context.Context, definitionPath, environmentPath, generat
 			return "", err
 		}
 	}
-	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, engine, root, check || runtimePlan)
+	if err != nil {
+		return "", err
+	}
+	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
 	if err != nil {
 		return "", err
 	}
@@ -70,7 +97,7 @@ func generateFiles(ctx context.Context, definitionPath, environmentPath, generat
 		if err := factory.PrepareGitHubRuntimeBundle(ctx, plan, root, true); err != nil {
 			return "", err
 		}
-		plan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, sourceCommit[0])
+		plan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, sourceCommit[0], factory.CompileOptions{Exports: plan.Exports})
 		if err != nil {
 			return "", err
 		}
@@ -103,7 +130,11 @@ func CompileRuntimeGeneration(ctx context.Context, definitionPath, environmentPa
 	if err := admitRuntimeGeneration(ctx, environmentPath, check, nil); err != nil {
 		return nil, err
 	}
-	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, factory.EngineGitHub, root, true)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
 	if err != nil {
 		return nil, err
 	}
@@ -132,4 +163,45 @@ func freezeRuntimeGeneration(ctx context.Context, plan *factory.Plan, root, defi
 		return factory.FreezeRuntimeSources(ctx, root, definitionPath, environmentPath, generatorVersion)
 	}
 	return plan, nil
+}
+
+func generationExportOptions(ctx context.Context, definitionPath, environmentPath, engine, root string, reuse bool) (factory.CompileOptions, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if err := environment.ValidateGitHubCarrier(engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
+	input, err := LoadDefinitionInput(ctx, definitionPath)
+	if err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if len(input.Definition.Exports) == 0 {
+		return factory.CompileOptions{FetchExports: !reuse}, nil
+	}
+	if engine == "" {
+		engine = factory.EngineGitHub
+		if environment.GitLab != nil {
+			engine = factory.EngineGitLab
+		} else if environment.Tekton != nil {
+			engine = factory.EngineTekton
+		}
+	}
+	if err := factory.AdmitReleaseExportGeneration(input.Definition, environment, engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if !reuse {
+		return factory.CompileOptions{FetchExports: true}, nil
+	}
+	return factory.GeneratedExportOptions(ctx, root, engine, environment)
+}
+
+// CompileGenerationFiles repeats generation with committed export data in check mode.
+func CompileGenerationFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check bool) (*factory.Plan, error) {
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, engine, root, check)
+	if err != nil {
+		return nil, err
+	}
+	return CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
 }

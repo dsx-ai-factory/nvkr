@@ -7,14 +7,14 @@ sources:
   nvidia-workload-identity:
     repo: https://github.com/dsx-ai-factory/nvidia-workload-identity
     toolchainImagesByArch:
-      amd64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
-      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      amd64: docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      arm64: docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - sh
     - -ec
     - |
       export GOENV=off GOTOOLCHAIN=local GOWORK=off
-      test "$(go env GOVERSION)" = go1.27.4
+      test "$(go env GOVERSION)" = go1.27.5
       before="$(sha256sum go.mod go.sum)"
       go mod download
       go mod verify
@@ -36,7 +36,7 @@ components:
     - -ec
     - |
       export GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0
-      test "$(go env GOVERSION)" = go1.27.4
+      test "$(go env GOVERSION)" = go1.27.5
       test "$(go env GOOS)" = linux
       test "$(go env GOARCH)" = "{{.Arch}}"
       cd /src

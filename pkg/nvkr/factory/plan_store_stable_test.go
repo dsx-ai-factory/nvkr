@@ -163,7 +163,7 @@ func TestPlanTreeStorageVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, storage := range []string{legacyPlanTreeStorage, storedGraphPlanTreeStorage, planTreeStorage, pathListPlanTreeStorage} {
+	for _, storage := range []string{legacyPlanTreeStorage, storedGraphPlanTreeStorage, planTreeStorage, pathListPlanTreeStorage, rootCatalogPlanTreeStorage} {
 		t.Run(storage, func(t *testing.T) {
 			planPath := githubLayoutFor(plan).planPath
 			files, err := renderPlanTreeFormat(t.Context(), plan, planPath, storage)

@@ -120,6 +120,9 @@ func validateHostedOutcomes(ctx context.Context, workspace string, plan *Plan) e
 	observedBuilds := map[string]bool{}
 	evidenceSets := map[string][]delivery.ObjectInput{}
 	for _, artifact := range artifacts {
+		if plan.Environment.GitLab != nil && gitlabDiskOutput(plan, nodes[artifact.Producer]) != "" {
+			continue
+		}
 		path, err := local(artifact.Path)
 		if err != nil {
 			return err
@@ -189,6 +192,25 @@ func validateHostedOutcomes(ctx context.Context, workspace string, plan *Plan) e
 				return err
 			}
 			evidenceSets[artifact.ID] = evidence
+		}
+	}
+	if plan.Environment.GitLab != nil {
+		localized := make(map[string]Artifact, len(artifacts))
+		for id, artifact := range artifacts {
+			var err error
+			artifact.Path, err = local(artifact.Path)
+			if err != nil {
+				return err
+			}
+			localized[id] = artifact
+		}
+		for _, expected := range plan.LifecycleOutputs {
+			if expected.Kind == PackageDiskImage {
+				if _, err := ObserveGitLabDisk(ctx, plan, expected, localized); err != nil {
+					return err
+				}
+				observedBuilds[expected.Name] = true
+			}
 		}
 	}
 	for _, build := range plan.Builds {

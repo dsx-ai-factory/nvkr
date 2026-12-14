@@ -6,6 +6,7 @@ package factory
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -161,4 +162,35 @@ func TestDefaultLocalPolicyVersionAndMaintainedPin(t *testing.T) {
 func TestCompileStarterRefusesReservedDestination(t *testing.T) {
 	_, err := CompileStarter(t.Context(), t.TempDir(), DefaultLocalEnvironmentPath, authored.Definition{}, authored.Environment{})
 	assertFactoryErrorCode(t, err, e.CodeUsage)
+}
+
+func TestDefaultLocalExportsRequireGeneratedBundle(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		exports bool
+		code    e.Code
+	}{
+		{name: "without exports"}, {name: "with exports", exports: true, code: e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, definition, _ := snapshotFixture(t)
+			definition.Outputs = definition.Outputs[1:]
+			if tc.exports {
+				definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
+			}
+			writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+			plan, snapshot, err := CaptureCompileDefaultLocal(t.Context(), root, snapshotDefinition, "test")
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				if !strings.Contains(err.Error(), "generated Run bundle") || !strings.Contains(err.Error(), "explicit Environment") {
+					t.Fatal(err)
+				}
+				if plan != nil || len(snapshot.Files) != 0 {
+					t.Fatal("refusal returned partial output")
+				}
+			} else if err != nil || plan == nil {
+				t.Fatalf("plan=%v: %v", plan, err)
+			}
+		})
+	}
 }

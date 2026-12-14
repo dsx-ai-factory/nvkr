@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -29,7 +30,11 @@ type PreparedRun struct {
 // paths beneath root. Local execution saves this snapshot before producer work;
 // qualification must still authenticate the Run and every output independently.
 func PrepareCapturedFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion, attempt string) (*PreparedRun, error) {
-	plan, inputs, err := factory.CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion)
+	options, err := generationExportOptions(ctx, filepath.Join(root, definitionPath), filepath.Join(root, environmentPath), "", root, true)
+	if err != nil {
+		return nil, err
+	}
+	plan, inputs, err := factory.CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion, options)
 	if err != nil {
 		return nil, err
 	}

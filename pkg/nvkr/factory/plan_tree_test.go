@@ -352,7 +352,7 @@ func TestPlanTreeRejectsMalformedStorage(t *testing.T) {
 		change func(map[string][]byte)
 	}{
 		{"unknown storage", func(files map[string][]byte) {
-			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(pathListPlanTreeStorage), []byte("unknown"))
+			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(rootCatalogPlanTreeStorage), []byte("unknown"))
 		}},
 		{"duplicate field", func(files map[string][]byte) {
 			files[planPath] = bytes.Replace(files[planPath], []byte("{\n"), []byte("{\n  \"storage\": \"duplicate\",\n"), 1)
@@ -410,6 +410,9 @@ func TestPlanTreeRejectsMalformedStorage(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files, err := renderPlanTree(t.Context(), plan, planPath)
+			if test.name == "step-owned root field" {
+				files, err = renderPlanTreeFormat(t.Context(), plan, planPath, pathListPlanTreeStorage)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -565,7 +568,7 @@ func assertCatalogCandidateTree(t *testing.T, plan *Plan) {
 	if err := json.Unmarshal(root["catalogCandidates"], &candidates); err != nil {
 		t.Fatal(err)
 	}
-	snapshots, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+	snapshots, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, rootCatalogPlanTreeStorage)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 # NVKE deploy example
 
 This nine-output Definition builds nvke-controller, a runnable fixture profiles image, and its controller chart and acquires four of the five external charts
-selected by NVKE `v0.24.0`; it does not select the acquired NKTP chart. It remains available for local execution. The committed GitHub workflow uses
+selected by NVKE `v0.24.1`; it does not select the acquired NKTP chart. It remains available for local execution. The committed GitHub workflow uses
 [the NVKE composite](../../../inputs/definitions/nvke/README.md), which has its own output selection and additional artifacts.
 
 | Output | Selected input |
@@ -19,13 +19,13 @@ selected by NVKE `v0.24.0`; it does not select the acquired NKTP chart. It remai
 ## Source and package membership
 
 The [shared controller catalog](../../../inputs/catalogs/nvke/registry.yaml) pins the umbrella NVKE tag
-`v0.24.0`. Its machine-managed lock authenticates the source commit/tree and acquired chart bytes.
+`v0.24.1`. Its machine-managed lock authenticates the source commit/tree and acquired chart bytes.
 The source-owned `deploy/nico/nvke-deploy.yaml` supplies the five external chart versions;
 every other deploy member is explicitly accounted for. Re-pinning fails on unreviewed membership,
 type, path or chart-identity changes. See the [pin-set adapter guide](../../nvke-pin-set-usage.md).
 
 The CLI, controller, profiles and chart producers share source commit
-`bf25577b9f24e0f964f7fd8e449304270708e11e`, the umbrella `v0.24.0` source.
+`9261977adfa370f69f818b064e8071af3af3016e`, the umbrella `v0.24.1` source.
 The CLI has a separate preparation source alias at that exact commit so its
 Go dependency closure does not change the controller or profiles fetches. It
 uses the source-owned Make target for linker symbols and version assertions.

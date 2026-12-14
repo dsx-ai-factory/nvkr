@@ -67,7 +67,7 @@ func githubArtifactNeedsCarrier(plan *Plan, artifact Artifact, nodeJobs map[stri
 	// A shared source may also seed other fetch operations through the hosted
 	// scheduling projection, which leaves the logical Plan graph unchanged.
 	if artifact.Kind == "source-closure" {
-		ordered, _, err := githubSchedulingProjection(plan)
+		ordered, _, err := sourceSchedulingProjection(plan)
 		if err != nil {
 			return true
 		}

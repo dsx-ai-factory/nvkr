@@ -56,6 +56,7 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		Components:        map[string]Component{},
 		Tools:             map[string]ToolPin{},
 		Actions:           map[string]ActionPin{},
+		exportFiles:       cloneExportFiles(lock.ExportFiles),
 		sourcePins:        make(map[string]Pin, len(lock.Pins)),
 		sourceNames:       make(map[string]string, len(reg.Components)),
 		stampDeclarations: make(map[string]sourceStampDeclaration, len(reg.Components)),

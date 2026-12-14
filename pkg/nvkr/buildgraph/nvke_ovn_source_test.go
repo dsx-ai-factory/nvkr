@@ -121,9 +121,9 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildgraph.CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{
+	if _, err := buildgraph.CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{
 		"nvke-node-image": execution.HostPlatformLinuxARM64,
-	}); err != nil {
+	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
@@ -381,6 +381,7 @@ func TestNVKEOVNForkLive(t *testing.T) {
 	cat := loadOVNForkCatalog(t)
 	plan := compileOVNForkPlan(t, cat, runtime.GOARCH, containerRuntime)
 	helmpath := buildOVNTestHelm(t, containerRuntime)
+	isolatedValues := ovnPackagedIsolatedValues(t, "ovn/nvidia")
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Minute)
 	defer cancel()
@@ -471,6 +472,7 @@ for kind in charts images; do
 done
 test -f /tmp/root/etc/dgx/ovn-kubernetes/Chart.yaml
 test -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml
+test -f /tmp/root/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml
 bash -n /tmp/control-images/postinst
 cd /tmp/root/usr/lib/nke/cni-ovn/%[1]s
 sha256sum --strict --quiet -c ovn-images_%[1]s_linux_$GOARCH.tgz.sha256
@@ -478,7 +480,15 @@ gzip -t ovn-images_%[1]s_linux_$GOARCH.tgz
 test "$(gzip -dc ovn-images_%[1]s_linux_$GOARCH.tgz | sha256sum | cut -d' ' -f1)" = "$OVN_IMAGE_SHA256"
 /tools/helm template ovn /tmp/root/etc/dgx/ovn-kubernetes \
   -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml \
-  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16
+  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16 \
+  --set-string global.corednsClusterIP=10.96.0.10
+echo NVKR_ISOLATED_RENDER
+/tools/helm template ovn /tmp/root/etc/dgx/ovn-kubernetes \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values.yaml \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml \
+  --set k8sAPIServer=https://127.0.0.1:6443 --set-string podNetwork=10.244.0.0/16/24 \
+  --set serviceNetwork=10.96.0.0/16 --set global.corednsClusterIP=10.96.0.10
 `, ovnForkStream(t), "1+git."+ovnForkPin(t).Commit[:12])
 		name := fmt.Sprintf("nvkr-ovn-check-%d-%s", os.Getpid(), filepath.Base(t.TempDir()))
 		t.Cleanup(func() {
@@ -505,10 +515,20 @@ test "$(gzip -dc ovn-images_%[1]s_linux_$GOARCH.tgz | sha256sum | cut -d' ' -f1)
 		if err != nil {
 			t.Fatalf("independent Debian inspection: %v: %s", err, output)
 		}
-		if err := checkOVNRenderedImages(output, ovnForkPin(t).Commit); err != nil {
+		regular, isolated, ok := strings.Cut(string(output), "NVKR_ISOLATED_RENDER\n")
+		if !ok {
+			t.Fatal("missing isolated Helm render")
+		}
+		if err := checkOVNRenderedImages([]byte(regular), ovnForkPin(t).Commit); err != nil {
 			t.Fatal(err)
 		}
-		t.Log("independent Debian inspection, exact image correspondence and Helm image selection passed")
+		if err := checkOVNRenderedImages([]byte(isolated), ovnForkPin(t).Commit); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkOVNIsolatedRender([]byte(isolated), isolatedValues, true); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("independent Debian inspection, exact image correspondence, Helm image selection and isolated scheduling passed")
 		return
 	}
 	t.Fatal("compiled producer graph did not retain its Debian tar output")

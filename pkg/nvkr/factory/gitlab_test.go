@@ -278,6 +278,10 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 			t.Fatal("GitLab acquired a GitHub shared-store member")
 		}
 	}
+	rootPath := filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath())
+	if err := os.WriteFile(rootPath, []byte(gitlabTestSingleRoot), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +307,8 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 	if err := CheckGenerated(t.Context(), plan, EngineGitLab, root); err == nil {
 		t.Fatal("changed transport accepted")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); !os.IsNotExist(err) {
-		t.Fatal("generator wrote operator root")
+	if raw, err := os.ReadFile(rootPath); err != nil || string(raw) != gitlabTestSingleRoot {
+		t.Fatalf("generator changed operator root: %q, %v", raw, err)
 	}
 	assertFactoryErrorCode(t, func() error { _, err := RenderGitHub(t.Context(), plan); return err }(), e.CodeEngineCapability)
 }
@@ -810,6 +814,29 @@ func TestGitLabRejectsUnsupportedExecutionConfigurationBeforeRendering(t *testin
 			assertFactoryErrorCode(t, err, test.code)
 			if bundle != nil {
 				t.Fatal("unsupported selected profile produced output")
+			}
+		})
+	}
+}
+
+// These exact YAML digests were captured before introducing disk bootstraps.
+// Keep ordinary Plans byte-identical, including their helper acquisition scripts.
+func TestGitLabNonDiskBootstrapBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		outputs int
+		digest  string
+	}{
+		{1, "sha256:b39f836ee1805e556795e291f42149ca83d6c3b5670d332909c23d849b4013e1"},
+		{2, "sha256:94fbfbba2fd00391658fa7d6f518d8d715b7418e0fea683727b84ecc06c3957c"},
+	} {
+		t.Run(fmt.Sprint(tc.outputs), func(t *testing.T) {
+			_, plan := gitlabFixture(t, tc.outputs)
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := pipeline.FileDigest(bundle.Files[GitLabWorkflowPath]); got != tc.digest {
+				t.Fatalf("ordinary Plan YAML changed: got %s, want %s", got, tc.digest)
 			}
 		})
 	}

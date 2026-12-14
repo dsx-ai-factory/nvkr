@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:758860574545db604b49e4a54dd105327112715a59dad85bcaae1eb96de0c5c6",
-  "catalogDigest": "sha256:a9e946d425072574a1107b67462aafde5461c72547a9cd591b8184bb4ddc65f0",
   "components": [
     "nico-prereqs-chart"
   ],

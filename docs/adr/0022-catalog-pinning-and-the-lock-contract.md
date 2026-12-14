@@ -32,11 +32,13 @@ both `resolve` and `catalog bump`.
 
 - **`registry.yaml`** — hand-authored, changes rarely. Declares **sources** (an upstream repo + a version
   *constraint* + the **digest-pinned** toolchain image) and the **components** built from each source (build
-  command, output form, CGO/flags, version stamps). **No commit SHAs live here.**
+  command, output form, CGO/flags, version stamps). The root registry also declares export files. **No commit
+  SHAs live here.**
 - **`pins.lock.yaml`** — machine-generated, changes often. One entry per source: the resolved
   `{tag, commit, treeHash, sourceDateEpoch}`, plus an **`artifacts:`** section of per-arch content digests for
-  prebuilt (no-compile) components. A source-version bump changes the lock, then regenerates explicitly
-  maintained producer copies and Run bundles; the registry's source-derived bindings stay unchanged.
+  prebuilt (no-compile) components, and entries for declared export files. A source-version bump changes the
+  lock, then regenerates explicitly maintained producer copies and Run bundles; the registry's source-derived
+  bindings stay unchanged.
 
 An ordinary source may declare `submodules` as a map from parent-relative gitlink path to another catalog
 source name. Every child has its own lock entry; its commit must match the parent's gitlink and its repository
@@ -256,7 +258,16 @@ parent acquire that exact immutable parent, not a possibly moved tag. Native man
 including Docker schema-2 media, and complete native closures are verified before atomic publication.
 
 Metadata responses remain bounded to 8 MiB and acquisition to five minutes, including membership,
-config and complete layer materialization within the callback. Large images that cannot finish within
+config and complete layer materialization within the callback. Native pipeline acquisition permits at
+most three attempts, separated by cancellable five- and twenty-second waits, all within that same
+five-minute budget (or the caller's earlier deadline). Only transient network reads and HTTP 429/5xx
+responses are retried; the owner's own expiry, verification, policy, authentication and local I/O
+failures are final. Each attempt uses fresh connections, with a one-minute response-header timeout
+per request; idle connections close after metadata resolution or the lazy native consumer finishes.
+Image pin maintenance and source-image resolution use the same fresh, header-bounded transport
+but do not retry the complete resolution; their five-minute metadata-resolution budget is unchanged.
+The pinned OCI library's bounded request retries remain within these owner deadlines.
+Large images that cannot finish within
 this fixed acquisition budget fail closed; extending it requires an owning capability change, not a
 caller bypass. Only authenticated native
 layer descriptors widen a compressed blob response; HTTPS redirect continuations retain that exact bound.
@@ -264,6 +275,13 @@ The existing OCI library additionally limits and hashes each layer stream agains
 No second fetch by a caller-supplied child, standalone unbounded layer client, or ambient credential
 store substitutes for the parent's selected image. This is pipeline-attested acquisition-origin evidence,
 not an upstream signature, build reproduction, source approval or production delivery claim.
+
+Pin-tree acquisition retries only transient fetch failures, at most three attempts with five- and
+twenty-second waits. Each private-tree attempt has a two-minute bound. Export-file reads and export
+resolution during pin updates additionally share an outer two-minute budget, so their own expiry is
+final and only early network failures can benefit from a retry. Catalog pin-set derivation and source
+revision tree reads have no such outer wrapper; caller cancellation always stops retries. Git diagnostics
+are forced to the C locale for deterministic classification.
 
 - `catalog pin --catalog <catalog> --tag vX.Y.Z <source>` — resolve that tag to
   `{tag, commit, treeHash, sourceDateEpoch}` and update the lock.
@@ -482,6 +500,23 @@ chart dependency resolution and pins for images referenced inside charts are out
 
 Direct output selection remains unchanged. `curatedBy` build-graph identity and aggregate SBOM curation edges
 remain follow-ups owned by ADR-11/13; this pinning contract does not implement them.
+
+### 8. Export files: declared in the registry, pinned with their source
+
+The root `registry.yaml` declares an `exportFiles` map. Each named entry supplies a declared `source` and a
+clean repository-relative `path`. `catalog pin` and `catalog bump` read each file from that source's pinned
+tree and record an `export-file/v1` entry with `type`, `source`, `commit`, `path` and `sha256` in the same
+atomic CAS lock write as the source pin. Its commit always equals the source pin's commit. A bump moves the
+source and its files together; `catalog pin --check` reports `NVKR-E-DIFF` (exit 3) if a spec or schema would
+change.
+
+The lock has exactly one entry for each declaration. A missing entry returns `NVKR-E-UNPINNED-SOURCE`; an
+orphan or an entry that mismatches its declaration or source pin returns `NVKR-E-INVALID-CATALOG`. The lock
+has no dialect field: the schema's `$schema` declares its dialect. Export files are excluded from the catalog
+snapshot digest; the Plan records their metadata and bytes. To move a spec on its own cadence, declare a
+separate source for the same repository and pin it independently.
+
+This ADR-33 feature is proposed and contract-tested only; no real Run has exercised it.
 
 ## Consequences
 

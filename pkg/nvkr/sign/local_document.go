@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
@@ -172,7 +173,7 @@ func (s *LocalCosign) admit(ctx context.Context, document, publicKey []byte) err
 
 func runLocalCosign(ctx context.Context, executable *heldfile.File, args []string, document []byte, descriptors ...heldfile.Descriptor) error {
 	input := &countingReader{reader: bytes.NewReader(document)}
-	stdout, stderr := &cosignOutputBuffer{}, &cosignOutputBuffer{}
+	stdout, stderr := &cosignrun.OutputBuffer{}, &cosignrun.OutputBuffer{}
 	environment := append(qualifiedCosignEnvironment(os.Environ()), "COSIGN_PASSWORD=")
 	err := heldfile.RunContext(ctx, executable, args, heldfile.RunOptions{Stdin: input, Stdout: stdout, Stderr: stderr, Env: environment}, descriptors...)
 	if canceled := contextError(ctx); canceled != nil {
@@ -183,7 +184,7 @@ func runLocalCosign(ctx context.Context, executable *heldfile.File, args []strin
 		// echoed by an external parser. The stable code is sufficient here.
 		return e.Wrap(e.CodeSignatureInvalid, err, "local cosign operation failed")
 	}
-	if stdout.exceeded || stderr.exceeded {
+	if stdout.Exceeded() || stderr.Exceeded() {
 		return e.New(e.CodeSignatureInvalid, "local cosign output exceeded its bound")
 	}
 	if input.count != int64(len(document)) {

@@ -11,3 +11,6 @@
 // description owns its authentication. Fill is the only exported operation that
 // returns file bytes, and it validates the file against the schema first.
 package releaseexport
+
+// FileMediaType identifies an unchanged rendered YAML export in OCI transport.
+const FileMediaType = "application/vnd.nvkr.release-export.v1+yaml"

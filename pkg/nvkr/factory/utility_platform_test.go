@@ -4,7 +4,6 @@
 package factory
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -186,79 +185,6 @@ func TestNativeUtilitySelectionRefusesMissingPinsAndGraphSubstitution(t *testing
 	}
 }
 
-func TestNativeDiskScannerSelectionUsesExactPlatformPin(t *testing.T) {
-	_, plan := nativeUtilityFixture(t)
-	for _, tc := range []struct {
-		name, platform, digest string
-		code                   e.Code
-	}{
-		{"amd64 exact", "linux/amd64", "sha256:" + strings.Repeat("a", 64), ""},
-		{"arm64 exact", "linux/arm64", "sha256:" + strings.Repeat("b", 64), ""},
-		{"arm64 substituted", "linux/arm64", "sha256:" + strings.Repeat("a", 64), e.CodeVerifyFailed},
-		{"missing platform", "darwin/arm64", "sha256:" + strings.Repeat("a", 64), e.CodeEngineCapability},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := validateDiskScannerSelection(plan, tc.platform, tc.digest)
-			if tc.code != "" {
-				assertFactoryErrorCode(t, err, tc.code)
-			} else if err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-func TestDiskProfileOwnsScannerForOtherCatalogPlatform(t *testing.T) {
-	for _, legacy := range []bool{true, false} {
-		for _, platform := range []string{"linux/amd64", "linux/arm64"} {
-			t.Run(platform+"/legacy="+fmt.Sprint(legacy), func(t *testing.T) {
-				before, after := nativeUtilityFixture(t)
-				plan := before
-				if !legacy {
-					plan = after
-					plan.CatalogSnapshot.ToolPlatforms["syft"] = plan.CatalogSnapshot.ToolPlatforms["syft"][:1]
-					source := plan.CatalogSnapshot.Sources["syft"]
-					source.Tool.Platforms = []string{"linux/amd64"}
-					plan.CatalogSnapshot.Sources["syft"] = source
-				}
-				err := validateDiskScannerSelection(plan, platform, "sha256:"+strings.Repeat("c", 64))
-				if platform == "linux/amd64" {
-					assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
-				} else if err != nil {
-					t.Fatal(err)
-				}
-			})
-		}
-	}
-}
-
-func TestDiskProfileScannerFallbackStaysNarrow(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		edit func(*Plan)
-		code e.Code
-	}{
-		{"competing pin forms", func(plan *Plan) {
-			pins := plan.CatalogSnapshot.ToolPlatforms["syft"][:1]
-			plan.CatalogSnapshot.ToolPlatforms["syft"] = pins
-			if plan.CatalogSnapshot.Tools == nil {
-				plan.CatalogSnapshot.Tools = map[string]catalog.ToolPin{}
-			}
-			plan.CatalogSnapshot.Tools["syft"] = pins[0]
-		}, e.CodeInvalidCatalog},
-		{"no pins", func(plan *Plan) {
-			plan.CatalogSnapshot.ToolPlatforms["syft"] = nil
-		}, e.CodeEngineCapability},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, plan := nativeUtilityFixture(t)
-			tc.edit(plan)
-			err := validateDiskScannerSelection(plan, "linux/arm64", "sha256:"+strings.Repeat("c", 64))
-			assertFactoryErrorCode(t, err, tc.code)
-		})
-	}
-}
-
 func TestInternalScannerPlatformAdmissionWithoutScanner(t *testing.T) {
 	_, plan := nativeUtilityFixture(t)
 	d, env := plan.Definition.Clone(), plan.Environment.Clone()
@@ -348,6 +274,24 @@ func TestNativeScannerSelectionSkipsDiskOutputs(t *testing.T) {
 				t.Fatalf("scanner acquisitions = %v, want %v", scanners, tc.want)
 			}
 		})
+	}
+}
+
+func TestSelectedToolsGitLabSoftwareUsesUtilityPlatform(t *testing.T) {
+	_, plan := nativeUtilityFixture(t)
+	plan.Environment.UtilityContainers = nil
+	plan.Environment.UtilityPlatform = "linux/arm64"
+	plan.Environment.Signing = nil
+	plan.Environment.GitLab = &authored.GitLab{}
+	plan.Definition.Outputs = plan.Definition.Outputs[:1]
+	plan.Definition.Outputs[0].Format = authored.OutputExecutable
+	plan.Definition.Outputs[0].Platform = "linux/amd64"
+	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot, plan.Builds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tools["syft"].Platform; got != "linux/arm64" {
+		t.Fatalf("scanner platform = %q, want linux/arm64", got)
 	}
 }
 

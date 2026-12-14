@@ -20,35 +20,6 @@ import (
 )
 
 func blobDigest(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
-func readDocument(ctx context.Context, path string, target any, documents map[string]string, budget *int) error {
-	root, err := openCatalogRoot(ctx, filepath.Dir(path))
-	if err != nil {
-		return configurationError(ctx, err, "opening configuration root")
-	}
-	defer func() { _ = root.Close() }()
-	return readDocumentAt(ctx, root, path, target, documents, budget)
-}
-
-// readDocumentAt retains decoding, byte accounting and exact document integrity for a held root.
-func readDocumentAt(ctx context.Context, root *catalogRoot, path string, target any, documents map[string]string, budget *int) error {
-	raw, err := root.read(ctx, filepath.Base(path), 1<<20)
-	if err != nil {
-		return configurationError(ctx, err, "reading configuration")
-	}
-	*budget -= len(raw)
-	if *budget < 0 {
-		return usage("configuration byte budget exceeded")
-	}
-	if err := decodeDocument(raw, target); err != nil {
-		return err
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return e.Wrap(e.CodeUsage, err, "resolving configuration path")
-	}
-	documents[absolute] = blobDigest(raw)
-	return nil
-}
 func decodeDocument(raw []byte, target any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	var node yaml.Node

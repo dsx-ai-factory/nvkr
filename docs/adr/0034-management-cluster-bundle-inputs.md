@@ -229,6 +229,30 @@ A pinned compiler or build-service image may be an explicit construction input. 
 consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
 its native image closure to the producer and Build Digest. Hosted production and consumption share one
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+Run-built runtime admission limits the encoded OCI archive, each logical member of its outer
+tar and the sum of those logical member sizes before layer decompression to 64 MiB
+(67,108,864 bytes) each. The 64 MiB whole-archive limit includes tar headers and padding.
+Each image layer is limited to 256 MiB (268,435,456 bytes) after
+decompression. The held-file input bound and archive reader share the same 64 MiB limit;
+an oversized file is refused before snapshot hashing. Refusals at the 64 MiB archive,
+member and decoded-total bounds and the 256 MiB layer bound report the applicable byte
+limit and observed size, using "at least" when a bounded read stops early. The outer OCI
+tar reader may return at most 1,024 logical members, including directories. This count
+does not include files inside image layers.
+These are current admission limits, not configurable capacity settings.
+The loader first imports the held OCI archive and accepts its exact config or original manifest ID,
+which binds the authenticated config and layers, on the native platform. If the OCI `load` command
+exits non-zero, the loader derives a Docker-compatible archive, preserving config and layer bytes.
+That exit status does not establish that the container daemon refused the archive. Cancellation,
+failure to start the load process, or post-load identity or platform verification failures do not
+trigger fallback.
+This fallback must resolve the exact config ID and native platform; a daemon-synthesized manifest is not
+admitted. The original OCI production receipt remains authoritative through both import routes.
+Load failures retain up to 8 KiB of raw stderr per attempt, quoted for safe display; escape sequences
+can expand that prefix to 32 KiB plus quotation marks. If both imports fail while the context remains
+live, both labeled prefixes are retained. Cancellation instead returns the timeout code wrapping
+the context error and discards the load diagnostics. Contract tests cover both import routes and receipt
+continuity; this does not establish hosted runner acceptance.
 A digest-pinned base image may supply a runtime's content when the runtime is built inside the Run
 and its produced image closure is authenticated before consumer execution.
 The pinned AICR release executable remains a separate tool input.

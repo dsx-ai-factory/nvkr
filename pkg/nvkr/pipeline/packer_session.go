@@ -45,6 +45,7 @@ type VMImagePackerExecutor struct {
 	session            *nodeSessionState
 	runtime            packerContainerRuntime
 	native             map[string]*PackerToolchain
+	images             map[string]*ProducedImage
 	nodes              map[string][]byte
 	activityOperations map[string]string
 }
@@ -57,7 +58,8 @@ type VMImagePackerSelection struct {
 	Node    ir.Node
 	// Toolchain is an optional factory-authenticated native bundle capability.
 	// Nil retains the existing container toolchain route.
-	Toolchain *PackerToolchain
+	Toolchain    *PackerToolchain
+	RuntimeImage *ProducedImage
 	// Descriptive operation label frozen with the exact selected subject. It
 	// does not change producer identity or authorize execution.
 	ActivityOperation string
@@ -108,6 +110,7 @@ func (handle *NodeSession) AdmitVMImagePacker(
 	bound := make(map[string][]byte, len(ordered))
 	activityOperations := make(map[string]string, len(ordered))
 	native := make(map[string]*PackerToolchain)
+	images := make(map[string]*ProducedImage)
 	for index, selection := range ordered {
 		if !safetext.Valid(selection.Subject, 4096, false) || strings.TrimSpace(selection.Subject) != selection.Subject {
 			return nil, e.New(e.CodeInvalidCatalog, "VM-image Packer admission has an unsafe Plan subject")
@@ -116,10 +119,19 @@ func (handle *NodeSession) AdmitVMImagePacker(
 			return nil, e.New(e.CodeInvalidCatalog, "VM-image Packer admission repeats subject %q", selection.Subject)
 		}
 		node := selection.Node
+		if (node.ProducedToolchain != nil) != (selection.RuntimeImage != nil) || selection.RuntimeImage != nil && selection.Toolchain != nil {
+			return nil, e.New(e.CodeEngineCapability, "Packer runtime producer requires its exact live image capability")
+		}
+		if selection.RuntimeImage != nil {
+			images[selection.Subject] = selection.RuntimeImage
+		}
 		if (selection.Toolchain != nil) != nativeMode {
 			return nil, e.New(e.CodeEngineCapability, "one Packer admission cannot mix native and container toolchains")
 		}
 		if nativeMode {
+			if node.Packer != nil && node.Packer.GuestSBOMFile != "" {
+				return nil, e.New(e.CodeEngineCapability, "guest inventory currently requires the native Linux container route")
+			}
 			if node.ToolchainPlatform != runtime.GOOS+"/"+runtime.GOARCH || node.Network != ir.NetworkDefault {
 				return nil, e.New(e.CodeEngineCapability, "native Packer requires its actual host platform and explicit producer-declared host networking")
 			}
@@ -197,18 +209,33 @@ func (handle *NodeSession) AdmitVMImagePacker(
 		return nil, err
 	}
 	for _, selection := range ordered {
-		if err := observeLocalPackerImage(callCtx, containerRuntime, selection.Node); err != nil {
+		node := selection.Node
+		if selection.RuntimeImage != nil {
+			projected, _, release, err := selection.RuntimeImage.acquireToolchain(callCtx, node)
+			if err != nil {
+				return nil, err
+			}
+			path, pathErr := resolveExecutionRuntime(selection.RuntimeImage.state.runtime)
+			if pathErr == nil && path != runtimePath {
+				pathErr = e.New(e.CodeVerifyFailed, "Packer changes its produced runtime daemon")
+			}
+			if pathErr == nil {
+				pathErr = observeLocalPackerImage(callCtx, containerRuntime, projected)
+			}
+			release()
+			if pathErr != nil {
+				return nil, pathErr
+			}
+			continue
+		}
+		if err := observeLocalPackerImage(callCtx, containerRuntime, node); err != nil {
 			return nil, err
 		}
 	}
 	return &VMImagePackerExecutor{
 		activityOperations: activityOperations,
-		session:            session, runtime: heldPackerContainerRuntime{runtime: admitted}, nodes: bound,
+		session:            session, runtime: heldPackerContainerRuntime{runtime: admitted}, nodes: bound, images: images,
 	}, nil
-}
-
-func (session *nodeSessionState) admitPackerRuntime(ctx context.Context, runtimePath string) (*heldRuntimeExecutable, error) {
-	return session.admitPackerRuntimeStorage(ctx, runtimePath, "")
 }
 
 func (session *nodeSessionState) admitPackerRuntimeStorage(ctx context.Context, runtimePath string, storageDriver definition.PodmanStorageDriver) (*heldRuntimeExecutable, error) {
@@ -343,6 +370,16 @@ func (executor *VMImagePackerExecutor) Run(
 	stop := context.AfterFunc(ctx, cancel)
 	defer func() { stop(); cancel() }()
 	options.Ctx = runCtx
+	logicalToolchain := node.Toolchain
+	var runtimeImage *ProducedImageBinding
+	if image := executor.images[subject]; image != nil {
+		projected, binding, release, err := image.acquireToolchain(runCtx, node)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer release()
+		node, runtimeImage = projected, &binding
+	}
 
 	if executor.native[subject] == nil {
 		if err := observePackerRuntimeFreshness(runCtx, executor.runtime); err != nil {
@@ -416,7 +453,7 @@ func (executor *VMImagePackerExecutor) Run(
 	}
 	result = &ArtifactResult{
 		Component: node.Component, OutputType: node.OutputType,
-		Qualification: ArtifactUnqualified, Toolchain: node.Toolchain,
+		Qualification: ArtifactUnqualified, Toolchain: logicalToolchain, RuntimeImage: runtimeImage,
 		InputDigest: source.InputDigest, MaterialManifestDigest: materialManifestDigest, BuilderType: node.BuilderType,
 		EngineClass: node.BuilderType, Path: node.ArtifactPath,
 		SHA256: artifact.Digest(), Size: artifact.Size(),

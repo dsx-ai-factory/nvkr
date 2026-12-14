@@ -228,28 +228,49 @@ func checkRestoredSourcePlanPaths(t *testing.T, prepared bool) {
 	}
 	plan.DefinitionPath, plan.EnvironmentPath = "definition.yaml", "environment.yaml"
 	roundtripProducedGitHubMetadata(t, plan, receipt)
-	archive := filepath.Join(workspace, "source-carrier.tar")
-	if err := packSourceOutput(t.Context(), plan, source, archive, "."); err != nil {
-		t.Fatal(err)
+	packers := []struct {
+		name string
+		pack func(context.Context, *Plan, Artifact, string) error
+	}{
+		{"shared source", func(ctx context.Context, plan *Plan, artifact Artifact, archive string) error {
+			return packSourceOutput(ctx, plan, artifact, archive, ".")
+		}},
+		{"GitLab non-seed source", func(ctx context.Context, plan *Plan, artifact Artifact, archive string) error {
+			return gitlabPackOutput(ctx, plan, artifact, archive, false)
+		}},
 	}
-	destination := t.TempDir()
-	if err := transportarchive.Unpack(t.Context(), archive, destination, []string{source.Path}); err != nil {
-		t.Fatal(err)
+	for _, packer := range packers {
+		t.Run(packer.name, func(t *testing.T) {
+			archive := filepath.Join(workspace, "source-carrier-"+shortStableName(packer.name)+".tar")
+			if err := packer.pack(t.Context(), plan, source, archive); err != nil {
+				t.Fatal(err)
+			}
+			destination := t.TempDir()
+			if err := transportarchive.Unpack(t.Context(), archive, destination, []string{source.Path}); err != nil {
+				t.Fatal(err)
+			}
+			if prepared {
+				child := filepath.Join(destination, source.Path, "deps/child/suite.go")
+				if raw, err := os.ReadFile(child); err != nil || string(raw) != "package suite\n" {
+					t.Fatalf("pinned child lost from planned carrier: %q %v", raw, err)
+				}
+			}
+		})
 	}
 	if prepared {
-		child := filepath.Join(destination, source.Path, "deps/child/suite.go")
-		if raw, err := os.ReadFile(child); err != nil || string(raw) != "package suite\n" {
-			t.Fatalf("pinned child lost from planned carrier: %q %v", raw, err)
-		}
 		if err := os.WriteFile(filepath.Join(expectedPath, "deps/child/suite.go"), []byte("altered child\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		refused := filepath.Join(workspace, "refused-carrier.tar")
-		if err := packSourceOutput(t.Context(), plan, source, refused, "."); factoryErrorCode(err) != e.CodeFetchFailed {
-			t.Fatalf("tampered prepared carrier admitted: %v", err)
-		}
-		if _, err := os.Stat(refused); !os.IsNotExist(err) {
-			t.Fatalf("refused carrier left output: %v", err)
+		for _, packer := range packers {
+			t.Run(packer.name+" tampered", func(t *testing.T) {
+				refused := filepath.Join(workspace, "refused-carrier-"+shortStableName(packer.name)+".tar")
+				if err := packer.pack(t.Context(), plan, source, refused); factoryErrorCode(err) != e.CodeFetchFailed {
+					t.Fatalf("tampered prepared carrier admitted: %v", err)
+				}
+				if _, err := os.Stat(refused); !os.IsNotExist(err) {
+					t.Fatalf("refused carrier left output: %v", err)
+				}
+			})
 		}
 	}
 }

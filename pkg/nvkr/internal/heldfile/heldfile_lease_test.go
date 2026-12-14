@@ -355,7 +355,7 @@ func TestBudgetBindsMemfdCopyToStatedSize(t *testing.T) {
 			t.Fatalf("growing file under budget: err=%v, want ErrVerifyFailed", err)
 		}
 		// Must fail on the per-copy stat bound (64 bytes), not after copying into shmem.
-		if !strings.Contains(err.Error(), "input exceeds 64-byte bound") {
+		if !strings.Contains(err.Error(), "input size is at least 65 bytes, exceeds 64-byte bound") {
 			t.Fatalf("expected copy-bound failure at 64 bytes, got: %v", err)
 		}
 		if budget.remainingBytes() != 100 {

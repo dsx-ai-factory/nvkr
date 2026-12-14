@@ -53,7 +53,7 @@ func fetchRegistryImageIndex(ctx context.Context, ref name.Digest, expectedSize 
 		return nil, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "holding registry image index"))
 	}
 	for _, child := range manifest.Manifests {
-		if child.MediaType != MediaOCIManifest || child.ArtifactType != "" || child.Platform == nil {
+		if !runnableImageMediaType(child.MediaType) || child.ArtifactType != "" || child.Platform == nil {
 			return nil, e.New(e.CodeVerifyFailed, "registry image index contains a non-image child")
 		}
 		if closure.blobs[child.Digest] != nil {

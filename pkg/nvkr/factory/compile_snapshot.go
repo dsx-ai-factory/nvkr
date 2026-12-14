@@ -18,11 +18,12 @@ import (
 
 const InputSnapshotSchema = "nvkr.dev/compile-inputs/v1"
 
-// InputSnapshot transports only the authored files and directory facts actually
-// read by compilation. It is untrusted descriptive data, not a Plan or receipt.
+// InputSnapshot transports authored files, directory facts and captured export
+// bytes read by compilation. It is descriptive data, not a Plan or receipt.
 // Catalog-owned authentication of upstream pinned Git trees is deliberately not
 // captured here: replay retains those bounded external checks.
 type InputSnapshot struct {
+	Exports         []ExportPlan              `json:"exports,omitempty"`
 	Trees           []material.FileTree       `json:"trees,omitempty"`
 	Sources         []catalog.SourceSelection `json:"sources,omitempty"`
 	SchemaVersion   string                    `json:"schemaVersion"`
@@ -48,15 +49,16 @@ type InputDirectory struct {
 // without following input symlinks, and returns their complete bounded snapshot.
 // Logical paths remain unchanged in the Plan regardless of root's location.
 // Upstream pin-set authentication retains catalog's bounded network access.
-func CaptureCompileFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string) (*Plan, InputSnapshot, error) {
-	return captureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion, nil, nil)
+func CaptureCompileFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string, options ...CompileOptions) (*Plan, InputSnapshot, error) {
+	return captureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion, nil, nil, options...)
 }
 
-func captureCompileFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string, environment *authored.Environment, definition *authored.Definition) (*Plan, InputSnapshot, error) {
+func captureCompileFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string, environment *authored.Environment, definition *authored.Definition, options ...CompileOptions) (*Plan, InputSnapshot, error) {
 	state, err := rootedInputState(ctx, root)
 	if err != nil {
 		return nil, InputSnapshot{}, err
 	}
+	state.exportOptions = compileOptions(options)
 	if environment != nil {
 		raw, err := canonical.Marshal(environment)
 		if err != nil {
@@ -90,11 +92,12 @@ func captureCompileFiles(ctx context.Context, root, definitionPath, environmentP
 // admits a declared runtime source policy without selecting any source commit,
 // just like ordinary run generation. It neither freezes a moving ref nor issues
 // a replay snapshot or runtime source receipt. Dispatch retains its own admission.
-func CompileAuthoredFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string) (*Plan, error) {
+func CompileAuthoredFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string, options ...CompileOptions) (*Plan, error) {
 	state, err := rootedInputState(ctx, root)
 	if err != nil {
 		return nil, err
 	}
+	state.exportOptions = compileOptions(options)
 	return compileAuthoredInputState(ctx, state, definitionPath, environmentPath, generatorVersion, true)
 }
 
@@ -125,6 +128,7 @@ func CompileSnapshot(ctx context.Context, snapshot InputSnapshot, generatorVersi
 		return nil, err
 	}
 	state := newInputState()
+	state.exportOptions = CompileOptions{Exports: cloneExports(snapshot.Exports)}
 	for _, tree := range snapshot.Trees {
 		state.trees[tree.Path] = material.CloneFileTrees([]material.FileTree{tree})[0]
 	}
@@ -167,7 +171,11 @@ func CompileSnapshot(ctx context.Context, snapshot InputSnapshot, generatorVersi
 }
 
 func compileInputState(ctx context.Context, state *inputState, definitionPath, environmentPath, generatorVersion string) (*Plan, error) {
-	return compileAuthoredInputState(ctx, state, definitionPath, environmentPath, generatorVersion, false)
+	plan, err := compileAuthoredInputState(ctx, state, definitionPath, environmentPath, generatorVersion, false)
+	if err == nil {
+		state.exports = cloneExports(plan.Exports)
+	}
+	return plan, err
 }
 
 func compileAuthoredInputState(ctx context.Context, state *inputState, definitionPath, environmentPath, generatorVersion string, authoredOnly bool) (*Plan, error) {
@@ -203,10 +211,10 @@ func compileAuthoredInputState(ctx context.Context, state *inputState, definitio
 	if environment.GitHubRuntimeSource != nil && !authoredOnly {
 		return nil, e.New(e.CodeEngineCapability, "input capture cannot replay an exact runtime source selection")
 	}
-	return compileDocumentsWithLoader(ctx, definitionPath, definition, environmentPath, environment, generatorVersion,
+	return compileDocumentsForExports(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, state.exportOptions,
 		func(ctx context.Context, spec authored.Catalog) (*catalog.Stack, error) {
 			return state.loadStack(ctx, definitionPath, spec)
-		})
+		}, nil)
 }
 
 // compileCompositeInputState admits every member through the same captured
@@ -247,7 +255,7 @@ func compileCompositeInputState(ctx context.Context, state *inputState, composit
 	return compileComposition(ctx, composition, environmentPath, environment, generatorVersion,
 		func(ctx context.Context, spec authored.Catalog) (*catalog.Stack, error) {
 			return state.loadStack(ctx, compositePath, spec)
-		})
+		}, state.exportOptions)
 }
 
 func (state *inputState) loadStack(ctx context.Context, definitionPath string, spec authored.Catalog) (*catalog.Stack, error) {

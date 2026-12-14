@@ -1,6 +1,5 @@
 {
-  "buildDigest": "sha256:f9f5455230ff0f7bf29201b38f4d711698300ceb6da14bf292008ea1b7de1dd1",
-  "catalogDigest": "sha256:23ce1ec5a852dbfa13a52e128e86a43e2b19057d5c5be140c3c44bb4cbd62bfd",
+  "buildDigest": "sha256:db8c1300589add641c9211e549725ff9ecb5d68da4f537f0f91640af3cb070f9",
   "components": [
     "capnico-chart"
   ],
@@ -68,7 +67,7 @@
         "sourceReadOnly": true,
         "sourceTreeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
         "toolchainProducer": {
-          "buildDigest": "sha256:bda2a8a4cb55dcd741e3f63e8e8ab7a68e985a2076e280b1631fb9839ca373e1",
+          "buildDigest": "sha256:8d82a9742ba8bbff9bf407f880f19106b813da9cf48e9cceec25bd5139fca5c4",
           "component": "capnico-chart-runtime",
           "name": "capnico-chart-runtime",
           "platform": "linux/amd64"

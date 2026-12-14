@@ -69,6 +69,10 @@ type PackerConfig struct {
 	// of guest package capture bytes. It does not assert complete acquisition
 	// coverage or authenticate the package metadata reported inside the carrier.
 	AcquisitionArchive string `json:"acquisitionArchive,omitempty"`
+	// GuestSBOMFile is the output-relative report downloaded by the final guest
+	// inventory provisioner. GuestScannerBinding names its pinned material.
+	GuestSBOMFile       string `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding string `json:"guestScannerBinding,omitempty"`
 	// Variables are public, literal string values passed to source-owned Packer
 	// variables. They are build inputs, not a secret channel; future lowering must
 	// expose them in the invocation record and let the pinned Packer executable
@@ -92,14 +96,16 @@ type Metadata struct {
 // source's .go-version at the pinned tag, so the toolchain tracks the Go version a
 // bump requires without a hand edit (ADR-22 §2).
 type Source struct {
-	Submodules map[string]string  `json:"submodules,omitempty"`
-	Patches    []patchDeclaration `json:"patches,omitempty"`
-	PinSet     *PinSet            `json:"pinSet,omitempty"`
-	PinnedBy   string             `json:"pinnedBy,omitempty"`
-	Kind       string             `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
-	Tool       *ToolSource        `json:"tool,omitempty"`
-	Repo       string             `json:"repo"`
-	Constraint string             `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
+	// ToolchainFromRun requires an explicit Definition runtime producer.
+	ToolchainFromRun bool               `json:"toolchainFromRun,omitempty"`
+	Submodules       map[string]string  `json:"submodules,omitempty"`
+	Patches          []patchDeclaration `json:"patches,omitempty"`
+	PinSet           *PinSet            `json:"pinSet,omitempty"`
+	PinnedBy         string             `json:"pinnedBy,omitempty"`
+	Kind             string             `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
+	Tool             *ToolSource        `json:"tool,omitempty"`
+	Repo             string             `json:"repo"`
+	Constraint       string             `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
 	// TagPrefix is the module-scoped tag prefix a monorepo publishes its releases under
 	// (e.g. "cli/" for github.com/dsx-ai-factory/nvke's cli/v0.1.0-rc.2). When set, `catalog pin`
 	// resolves refs/tags/<prefix><tag>, `catalog bump` considers ONLY tags carrying the
@@ -149,13 +155,29 @@ type ArtifactPin struct {
 	Digests           map[string]string `json:"digests"` // arch -> sha256:<64-hex>
 }
 
+// ExportFileDeclaration selects a consumer-owned file at its source's pinned commit.
+type ExportFileDeclaration struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+}
+
+// ExportFilePin records the exact bytes of a declared file at its source's pinned commit.
+type ExportFilePin struct {
+	Type   string `json:"type"`
+	Source string `json:"source"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
 // PinLock is the machine-generated lockfile: source name -> resolved pin, plus
 // component name -> resolved artifact digests for the prebuilt lane.
 type PinLock struct {
-	APIVersion string                 `json:"apiVersion"`
-	Kind       string                 `json:"kind"`
-	Pins       map[string]Pin         `json:"pins"`
-	Artifacts  map[string]ArtifactPin `json:"artifacts,omitempty"`
+	APIVersion  string                   `json:"apiVersion"`
+	Kind        string                   `json:"kind"`
+	Pins        map[string]Pin           `json:"pins"`
+	Artifacts   map[string]ArtifactPin   `json:"artifacts,omitempty"`
+	ExportFiles map[string]ExportFilePin `json:"exportFiles,omitempty"`
 
 	// revision is the exact-byte snapshot observed by LoadLock. It is deliberately
 	// unexported: callers may edit semantic pins, but cannot forge the compare-and-swap
@@ -245,6 +267,7 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
+	ToolchainFromRun bool `json:"toolchainFromRun,omitempty"`
 	// Bindings names the inventory producer's catalog-local ArtifactBindings file.
 	// BindingsContent retains its exact captured bytes in the catalog snapshot.
 	// Registries cannot author BindingsContent directly.
@@ -350,7 +373,8 @@ type Catalog struct {
 	// Keeping it private prevents callers from treating an authored PinLock as a
 	// resolved catalog while still allowing read-only projections from the exact
 	// snapshot that produced this Catalog.
-	sourcePins map[string]Pin
+	exportFiles map[string]ExportFilePin
+	sourcePins  map[string]Pin
 	// sourceNames retains the loader's component-to-source declarations for
 	// read-only inspection; it is not part of the resolved build identity.
 	sourceNames map[string]string

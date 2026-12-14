@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	definitionpkg "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
@@ -116,6 +119,7 @@ func TestGitLabCommandsDoNotFallbackToGitHubContext(t *testing.T) {
 	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
 	for _, command := range [][]string{
 		{"factory", "gitlab", "run-node", "--plan", "missing-plan.json", "--node", "build-example"},
+		{"factory", "gitlab", "run-disk", "--plan", "missing-plan.json", "--output", "disk"},
 		{"run", "finalize-gitlab", "--definition", "missing-definition.yaml", "--environment", "missing-environment.yaml", "--plan", "missing-plan.json"},
 	} {
 		t.Run(strings.Join(command[:2], "/"), func(t *testing.T) {
@@ -142,5 +146,55 @@ func TestGitLabCatalogMaintenanceRefusesBeforeWorkflowWork(t *testing.T) {
 	for engine, code := range map[string]e.Code{"tekton": e.CodeEngineCapability, "argo": e.CodeEngineCapability, "jenkins": e.CodeUsage, "local": e.CodeUsage} {
 		_, err := invokeLifecycleCLI(t, "catalog", "update-ci", "--engine", engine, "--timeout=0")
 		assertLifecycleCommandCode(t, err, code)
+	}
+}
+
+func TestGitLabRunDiskFlagsAndCodedRefusal(t *testing.T) {
+	base, err := factory.LoadPlanContext(t.Context(), filepath.Join("..", "..", ".github/nvkr-run-wli-imds-agent/plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := base.Definition.Clone()
+	definition.CosignTool = ""
+	environment := definitionpkg.Environment{APIVersion: definitionpkg.EnvironmentAPIVersion, Kind: definitionpkg.EnvironmentKind, Metadata: definitionpkg.Metadata{Name: "gitlab-test"}, UtilityPlatform: base.Environment.UtilityPlatform, UtilityContainer: base.Environment.UtilityContainer, UtilityContainers: base.Environment.UtilityContainers, ToolchainAccess: base.Environment.ToolchainAccess,
+		GitLab: &definitionpkg.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]definitionpkg.GitLabRunner{}}}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		environment.GitLab.Runners[platform] = definitionpkg.GitLabRunner{Tags: []string{"native"}, BootstrapImage: "example.test/go@sha256:" + strings.Repeat("a", 64)}
+	}
+	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := factory.Compile(t.Context(), definition, environment, stack, "dev (unknown)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.DefinitionPath, plan.EnvironmentPath = "definition.yaml", "environment.yaml"
+	raw, err := canonical.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "plan.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"CI_PROJECT_ID": "7", "CI_PIPELINE_ID": "23", "CI_JOB_ID": "31", "CI_COMMIT_SHA": strings.Repeat("a", 40), "CI_COMMIT_REF_NAME": "main", "CI_PIPELINE_SOURCE": "push"} {
+		t.Setenv(key, value)
+	}
+	for _, test := range []struct {
+		name string
+		args []string
+		code e.Code
+	}{
+		{"missing output", []string{"--plan", path}, e.CodeUsage},
+		{"unknown output", []string{"--plan", path, "--output", "unknown", "--root", "."}, e.CodeEngineCapability},
+		{"empty root", []string{"--plan", path, "--output", "unknown", "--root", ""}, e.CodeUsage},
+		{"positional", []string{"--plan", path, "--output", "unknown", "extra"}, e.CodeUsage},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := invokeLifecycleCLI(t, append([]string{"factory", "gitlab", "run-disk"}, test.args...)...)
+			assertLifecycleCommandCode(t, err, test.code)
+		})
 	}
 }

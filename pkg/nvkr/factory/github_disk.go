@@ -12,13 +12,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dsx-ai-factory/nvkr/internal/diskdiagnostic"
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 // RunGitHubDisk keeps material consumptions and the held QCOW2 in one process
@@ -57,16 +55,14 @@ func RunGitHubDisk(ctx context.Context, plan *Plan, output string, options GitHu
 	defer func() {
 		returnErr = classifyGitHubDiskError(returnErr, "ARC disk execution")
 	}()
+	if plan.debianPublicationTarget(output) {
+		return runGitHubPackageScan(ctx, plan, stage, options)
+	}
 	workspace, _, err := securepath.OpenDirectory(".")
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err, "hold ARC workspace")
 	}
 	defer func() { returnErr = joinFactoryCleanupError(returnErr, workspace.Close(), "close ARC workspace") }()
-	var inspectionLog *diskdiagnostic.Collector
-	if githubDiskInspectionRequired(plan, output) {
-		inspectionLog = diskdiagnostic.NewCollector()
-		defer finishGitHubInspectionDiagnostics(ctx, workspace, output, inspectionLog, options)
-	}
 	var root Node
 	for _, node := range stage.Nodes {
 		if node.Kind == NodeBuild {
@@ -88,13 +84,9 @@ func RunGitHubDisk(ctx context.Context, plan *Plan, output string, options GitHu
 	if err != nil {
 		return err
 	}
-	profile := plan.Environment.DiskInspectionProfiles[root.Platform]
 	// Preparation follows host capability admission and precedes held image
 	// admission. Consumers use the exact pinned reference, never a mutable tag.
 	images := []string{instruction.Toolchain}
-	if githubDiskInspectionRequired(plan, output) {
-		images = append(images, profile.Image)
-	}
 	for _, node := range stage.Nodes {
 		if _, internal := plan.internalToolForTarget(node.BuildTarget); !internal || node.Kind != NodeBuild {
 			continue
@@ -108,6 +100,9 @@ func RunGitHubDisk(ctx context.Context, plan *Plan, output string, options GitHu
 		}
 	}
 	for _, image := range uniqueSorted(images) {
+		if image == "" {
+			continue
+		}
 		if githubPrivateToolchain(plan, image) {
 			// The isolated preparation step pulled this exact reference. Held
 			// runtime admission below must still authenticate the local image.
@@ -121,40 +116,14 @@ func RunGitHubDisk(ctx context.Context, plan *Plan, output string, options GitHu
 			return err
 		}
 	}
-	var inspector *sbom.DiskInspectionRuntime
-	var probeHelper func(context.Context) (func() error, error)
-	if githubDiskInspectionRequired(plan, output) {
-		if profile.HelperTool == "" {
-			inspector, err = openDiskEvidenceRuntime(ctx, plan, plan.Environment.RuntimeBinary(), workspace, inspectionLog)
-			if err != nil {
-				return err
-			}
-			defer func() { returnErr = joinFactoryCleanupError(returnErr, inspector.Close(), "close ARC inspector") }()
-		} else {
-			// Admit the appliance and held runtime before production. This check
-			// grants no Plan-bound inspector: the exact helper does not exist yet.
-			selection := diskEvidenceRuntimeSelection(plan, profile, root.Platform, plan.Environment.RuntimeBinary(), workspace, inspectionLog, nil)
-			selection.ToolName = ""
-			probeHelper = func(ctx context.Context) (func() error, error) {
-				probe, err := sbom.OpenDiskInspectionRuntime(ctx, selection)
-				if err != nil {
-					return nil, err
-				}
-				return probe.Close, nil
-			}
-		}
-	}
 	produce := func(ctx context.Context) error {
 		diagnostics, err := pipeline.NewPackerDiagnosticSink(ctx, workspace)
 		if err != nil {
 			return err
 		}
 		return coordinateGitHubDiskExecution(ctx, diagnostics, func(ctx context.Context) error {
-			return executeAdmittedGitHubDisk(ctx, plan, stage, root, admission, workspace, inspector, inspectionLog, diagnostics, options)
+			return executeAdmittedGitHubDisk(ctx, plan, stage, root, admission, diagnostics, options)
 		})
-	}
-	if probeHelper != nil {
-		return probeGitHubDiskHelper(ctx, probeHelper, produce)
 	}
 	return produce(ctx)
 }
@@ -179,7 +148,7 @@ func coordinateGitHubDiskExecution(ctx context.Context, diagnostics *pipeline.Pa
 }
 
 func executeAdmittedGitHubDisk(ctx context.Context, plan *Plan, stage githubStage, root Node,
-	admission vmAdmission, workspace *os.File, inspector *sbom.DiskInspectionRuntime, inspectionLog *diskdiagnostic.Collector, diagnostics *pipeline.PackerDiagnosticSink,
+	admission vmAdmission, diagnostics *pipeline.PackerDiagnosticSink,
 	options GitHubStepOptions,
 ) (returnErr error) {
 	session, err := pipeline.NewNodeSession(ctx)
@@ -187,13 +156,6 @@ func executeAdmittedGitHubDisk(ctx context.Context, plan *Plan, stage githubStag
 		return err
 	}
 	defer session.Close()
-	executor, err := (localVMPackerResolver{}).Admit(ctx, plan, session, vmDriverRunConfig{
-		NodeID: root.ID, Runtime: plan.Environment.RuntimeBinary(), Stdout: options.Stdout, Stderr: options.Stderr, Diagnostics: diagnostics,
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = joinFactoryCleanupError(returnErr, executor.Close(), "close ARC Packer executor") }()
 	digest, err := plan.IdentityDigest()
 	if err != nil {
 		return err
@@ -210,9 +172,19 @@ func executeAdmittedGitHubDisk(ctx context.Context, plan *Plan, stage githubStag
 		}
 		switch {
 		case node.ID == root.ID:
-			return populateDiskProducerCompletion(nodeCtx, plan, node.ID, owner, func(ctx context.Context, selected Node, _ ir.Node) (*pipeline.PackerArtifact, *pipeline.ArtifactResult, error) {
+			// Host and VM capability admission already preceded every producer.
+			// The selected runtime can be admitted only after its in-Run build
+			// and required evidence have completed in this disk job.
+			executor, err := (localVMPackerResolver{}).Admit(nodeCtx, plan, session, vmDriverRunConfig{
+				Owner: owner, NodeID: root.ID, Runtime: plan.Environment.RuntimeBinary(), Stdout: options.Stdout, Stderr: options.Stderr, Diagnostics: diagnostics,
+			})
+			if err != nil {
+				return err
+			}
+			err = populateDiskProducerCompletion(nodeCtx, plan, node.ID, owner, func(ctx context.Context, selected Node, _ ir.Node) (*pipeline.PackerArtifact, *pipeline.ArtifactResult, error) {
 				return dispatchAdmittedVMProducer(ctx, admission, plan, selected, executor, owner)
 			})
+			return joinFactoryCleanupError(err, executor.Close(), "close admitted Packer executor")
 		case node.IRNode != "":
 			return executeProducer(nodeCtx, plan, node, plan.Environment.RuntimeBinary(), 1, options.Stdout, options.Stderr, session.ExecNode, owner)
 		case node.Kind == NodeVerify:
@@ -227,47 +199,13 @@ func executeAdmittedGitHubDisk(ctx context.Context, plan *Plan, stage githubStag
 					if GitHubDiskBuildOnly(plan) {
 						return completeGitHubDiskBuild(ctx, plan, expected, owner)
 					}
-					return completeGitHubDiskPublication(ctx, plan, expected, owner, inspector, inspectionLog, options)
+					return completeGitHubDiskPublication(ctx, plan, expected, owner, options)
 				}
 			}
 			return e.New(e.CodePipelineDrift, "ARC output has no lifecycle binding")
 		}
-		if inspector == nil && githubDiskInspectionRequired(plan, stage.DiskOutput) {
-			return completeGitHubDiskWithHelper(ctx, func(ctx context.Context) (func() error, error) {
-				opened, err := owner.openDiskEvidenceRuntime(ctx, plan, plan.Environment.RuntimeBinary(), workspace, inspectionLog)
-				if err != nil {
-					return nil, err
-				}
-				inspector = opened
-				return inspector.Close, nil
-			}, complete)
-		}
 		return complete(ctx)
 	})
-}
-
-// These private coordinators govern lifetime ordering only. Their production
-// callers open concrete runtimes; neither callback issues or restores authority.
-func probeGitHubDiskHelper(ctx context.Context, open func(context.Context) (func() error, error), produce func(context.Context) error) error {
-	closeProbe, err := open(ctx)
-	if err != nil {
-		return err
-	}
-	if err := closeProbe(); err != nil {
-		return joinFactoryCleanupError(nil, err, "close ARC inspector probe")
-	}
-	return produce(ctx)
-}
-
-func completeGitHubDiskWithHelper(ctx context.Context, open func(context.Context) (func() error, error), complete func(context.Context) error) (returnErr error) {
-	closeInspector, err := open(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		returnErr = joinFactoryCleanupError(returnErr, closeInspector(), "close produced-helper inspector")
-	}()
-	return complete(ctx)
 }
 
 func executeGitHubDiskNodes(ctx context.Context, plan *Plan, stage githubStage, owner *LocalRunResult,
@@ -359,16 +297,11 @@ func pullGitHubPublicImage(ctx context.Context, run func(context.Context) error)
 }
 
 func completeGitHubDiskPublication(ctx context.Context, plan *Plan, expected LifecycleOutputPlan,
-	owner *LocalRunResult, inspector *sbom.DiskInspectionRuntime, inspectionLog *diskdiagnostic.Collector, options GitHubStepOptions,
+	owner *LocalRunResult, options GitHubStepOptions,
 ) error {
-	operation := "Inspect, reconcile and package " + expected.Name
-	if diskBuildProvenance(plan, expected.Name) {
-		operation = "Package disk build provenance " + expected.Name
-	} else if plan.Environment.DiskEvidenceFor(expected.Name) == sbom.DiskInstalledPackages {
-		operation = "Inspect installed packages and package " + expected.Name
-	}
-	if err := reportGitHubDiskCompletion(ctx, options, operation, inspectionLog, func(ctx context.Context) error {
-		return CompleteHostedDiskPublication(ctx, plan, expected, owner, inspector)
+	operation := "Package disk evidence " + expected.Name
+	if err := reportGitHubDiskCompletion(ctx, options, operation, func(ctx context.Context) error {
+		return CompleteHostedDiskPublication(ctx, plan, expected, owner)
 	}); err != nil {
 		return err
 	}

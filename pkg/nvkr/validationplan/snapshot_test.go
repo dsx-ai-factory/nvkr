@@ -139,7 +139,7 @@ func TestGenerateReadsPlannerFilesFromTheSnapshotTakenBeforeTheRelease(t *testin
 		if err := os.WriteFile(file, []byte(`{"stream":"replaced"}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return described(reference, output("a", "a")), nil
+		return described(reference, output("a", "a"), cliOutput()), nil
 	}
 	planner := &readingPlanner{target: runnable("fake", "e2e/a")}
 	if _, err := generate(context.Background(), generateReq(dir), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read); err != nil {

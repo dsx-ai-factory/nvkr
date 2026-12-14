@@ -84,8 +84,8 @@ func lowerGitHubActions(plan *Plan, raw []byte, actions githubActionRefs) ([]byt
 			keep := !checkedOut || !githubCompositeSafeStep(step)
 			referenced := false
 			// A step's outputs may be consumed by a later inline diagnostic.
-			// Keep its ID in the job scope whenever any step refers to that ID.
-			if stepID := githubYAMLValue(step, "id"); stepID != "" && githubYAMLContains(steps, "steps."+stepID+".") {
+			// Keep its ID in job scope when a step or job output refers to it.
+			if stepID := githubYAMLValue(step, "id"); stepID != "" && githubYAMLContains(job, "steps."+stepID+".") {
 				keep = true
 				referenced = true
 			}

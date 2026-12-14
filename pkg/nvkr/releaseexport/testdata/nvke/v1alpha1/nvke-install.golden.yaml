@@ -1,0 +1,74 @@
+apiVersion: nvke.nvidia.com/v1alpha1
+kind: InstallManifest
+metadata:
+  name: nvke
+spec:
+  bootstrapInfraProvider: provisioned
+  seed:
+    deploymentTool: helmfile
+    location: oci://registry.example.com:5000/nvke/seed-bundle
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    installTimeSettings:
+      - from: builtin.seed.name
+        to:
+          component: spire
+          path: global.spire.clusterName
+      - from: spire.trustDomain
+        to:
+          component: spire
+          path: global.spire.trustDomain
+      - from: spire.trustDomain
+        to:
+          component: nvke-controller
+          path: spiffe.trustDomain
+      - from: spire.upstreamCA
+        to:
+          component: spire
+          path: spire-server.upstreamAuthority.disk.enabled
+      - from: builtin.seed.tpmAttestorEnabled
+        to:
+          component: spire
+          path: spire-server.nodeAttestor.tpmDirect.enabled
+      - from: builtin.managementPlane.tpmEkThumbprints
+        to:
+          component: spire
+          path: spire-server.nodeAttestor.tpmDirect.hashes
+      - from: cluster.nodeAgentPort
+        to:
+          component: nvke-controller
+          path: env[name=NODE_AGENT_PORT].value
+      - from: cluster.oidcProviders
+        to:
+          component: nvke-controller
+          path: oidc.providers
+  managementPlane:
+    deploymentTool: helmfile
+    location: oci://registry.example.com/nvke/site-bundle
+    digest: sha256:5555555555555555555555555555555555555555555555555555555555555555
+    installTimeSettings:
+      - from: builtin.managementPlane.name
+        to:
+          component: spire
+          path: global.spire.clusterName
+      - from: spire.trustDomain
+        to:
+          component: spire
+          path: global.spire.trustDomain
+      - from: spire.trustDomain
+        to:
+          component: nvke-controller
+          path: spiffe.trustDomain
+      - from: literal
+        type: quantity
+        value: 250m
+        to:
+          component: nvke-controller
+          path: resources.requests.cpu
+      - from: builtin.managementPlane.controlPlaneEndpoint
+        to:
+          component: nvke-controller
+          path: spiffe.spire.serverAddress
+      - from: spire.upstreamCA
+        to:
+          component: spire
+          path: spire-server.upstreamAuthority.disk.enabled

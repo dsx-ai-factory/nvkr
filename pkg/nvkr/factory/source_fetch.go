@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -184,9 +185,7 @@ func admitSourceFetchEnvironment(plan *Plan, node Node, environment []string) ([
 		if !ok {
 			continue
 		}
-		credential := key == "NVKR_CREDENTIAL" || key == "NVKR_REGISTRY_USER" || key == "GITHUB_TOKEN" || key == "GH_TOKEN" ||
-			key == "ACTIONS_RUNTIME_TOKEN" || key == "DOCKER_CONFIG" || key == "REGISTRY_AUTH_FILE" ||
-			strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
+		credential := credentialenv.Common(key) || key == "ACTIONS_RUNTIME_TOKEN" || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
 		if credential {
 			return nil, e.New(e.CodeEngineCapability, "source fetch received an unrelated credential scope %q", key)
 		}

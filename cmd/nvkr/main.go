@@ -95,12 +95,14 @@ func newApp() *cli.App {
 			hideCommand(cmdPublish()),
 			cmdCatalog(),
 			cmdRelease(),
+			cmdObserve(),
 			hideCommand(cmdFactory()),
 			// Hidden execution helpers retain their generated-workflow interfaces (ADR-17).
 			cmdExecNode(),
 			cmdTransportPack(),
 			cmdTransportUnpack(),
 			cmdSandboxExec(),
+			cmdRunValidationPlanner(),
 		},
 	}
 	for _, command := range app.Commands {

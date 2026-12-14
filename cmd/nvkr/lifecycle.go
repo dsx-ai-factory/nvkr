@@ -129,7 +129,7 @@ func cmdRun() *cli.Command {
 type localLifecycleExecutor func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error)
 
 func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
-	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (proposed; maintainer review pending)"})
+	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (unsigned; ADR-20 GitLab publication remains proposed)"})
 	command := &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
 		cmdRunFinalizeGitLab(),
 		{Name: "finalize", Hidden: true, Usage: "finalize one generated hosted Run from restored carriers", Flags: append(lifecycleInputFlags(),
@@ -216,12 +216,19 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			if err != nil {
 				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Generation failed; no execution or release acceptance."}, err)
 			}
+			notice, err := lifecycle.GenerationNoticeFiles(c.Context, c.String("definition"), c.String("environment"))
+			if err != nil {
+				return err
+			}
 			if view.tui {
 				state := "written"
 				if c.Bool("check") {
 					state = "current"
 				}
-				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Static generation; no execution or release acceptance.", Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: strings.TrimSpace("Static generation; no execution or release acceptance. " + notice), Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+			}
+			if notice != "" {
+				fmt.Println(notice)
 			}
 			if c.Bool("check") {
 				fmt.Printf("generated run is current: %s\n", digest)

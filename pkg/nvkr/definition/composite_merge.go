@@ -46,6 +46,9 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 	}
 	for i, member := range members {
 		source := member.Definition.Clone()
+		if len(source.Exports) != 0 {
+			return Definition{}, nil, e.New(e.CodeInvalidCatalog, "composite member %q cannot declare exports", member.Name)
+		}
 		if source.SBOMTool == "" {
 			source.SBOMTool = shared
 		}
@@ -95,8 +98,8 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 			effective.Outputs = append(effective.Outputs, output)
 		}
 	}
-	sort.Slice(effective.InternalTools, func(i, j int) bool { return effective.InternalTools[i].Name < effective.InternalTools[j].Name })
 	sort.Slice(effective.Outputs, func(i, j int) bool { return effective.Outputs[i].Name < effective.Outputs[j].Name })
+	sort.Slice(effective.InternalTools, func(i, j int) bool { return effective.InternalTools[i].Name < effective.InternalTools[j].Name })
 	attribution := make([]OutputAttribution, 0, len(effective.Outputs))
 	for _, output := range effective.Outputs {
 		attribution = append(attribution, OutputAttribution{Output: output.Name, Member: owners[output.Name]})

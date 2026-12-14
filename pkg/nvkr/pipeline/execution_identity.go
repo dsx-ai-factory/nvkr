@@ -26,6 +26,25 @@ import (
 
 const qualifiedRuntimeEndpoint = "unix:///var/run/docker.sock"
 
+var dockerRuntimeEnvironment = []string{
+	"HOME=/dev/null",
+	"PATH=/nonexistent",
+	"LANG=C",
+	"LC_ALL=C",
+	"TZ=UTC",
+	// Procfs owns this directory and permits only numeric descriptor entries.
+	// config.json and contexts cannot exist here. Docker treats their absence as
+	// empty configuration, unlike /dev/null/config.json (ENOTDIR and a warning).
+	"DOCKER_CONFIG=/proc/self/fd",
+	"DOCKER_HOST=" + qualifiedRuntimeEndpoint,
+}
+
+// PackerDockerEnvironment returns an independent copy of the Docker environment
+// used by Packer's Linux runtime, including its fixed endpoint and empty config.
+func PackerDockerEnvironment() []string {
+	return append([]string(nil), dockerRuntimeEnvironment...)
+}
+
 // heldRuntimeExecutable is an executable capability, not a pathname. On Linux it
 // owns a sealed anonymous file descriptor and every admitted runtime subprocess is
 // execve'd through an inherited descriptor referring to that exact inode.

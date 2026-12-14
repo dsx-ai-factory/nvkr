@@ -327,10 +327,10 @@ func TestGitLabSubstitutedEndpointRefusesBeforeCredentialTransport(t *testing.T)
 	}))
 	defer server.Close()
 	root, original := gitlabFixture(t, 1)
-	if _, err := Generate(t.Context(), original, EngineGitLab, root, false); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("include:\n - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("include:\n - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
+	if _, err := Generate(t.Context(), original, EngineGitLab, root, false); err != nil {
 		t.Fatal(err)
 	}
 	git := func(args ...string) string {

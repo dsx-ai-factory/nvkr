@@ -25,7 +25,7 @@ func TestAnAdmissionHoldsTheValuesItAdmitted(t *testing.T) {
 	// A caller that changes its map after admission changes nothing that runs.
 	vars["fake"]["x"] = "changed"
 	vars["fake"]["extra"] = "added"
-	if _, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission}); err != nil {
+	if _, err := Build(context.Background(), Request{Release: fixtureRelease(), Admission: admission}); err != nil {
 		t.Fatal(err)
 	}
 	if got := planner.got.Vars; len(got) != 1 || got["x"] != "admitted" {
@@ -47,7 +47,7 @@ func TestBuildRefusesAnAdmissionThatIsNotLive(t *testing.T) {
 	}
 	for name, admission := range map[string]*Admission{"none": nil, "a zero value": {}, "a closed one": closed} {
 		t.Run(name, func(t *testing.T) {
-			plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission})
+			plan, err := Build(context.Background(), Request{Release: fixtureRelease(), Admission: admission})
 			if err == nil || codeOf(t, err) != e.CodeUsage {
 				t.Fatalf("plan = %+v, err = %v, want a usage error", plan, err)
 			}
@@ -129,7 +129,7 @@ func TestAPlannerNameMustBeOneSafeFileName(t *testing.T) {
 }
 
 func TestReleaseFromBuildMatchesTheWholeReference(t *testing.T) {
-	build := described(reference, output("a", "a"))
+	build := described(reference, output("a", "a"), cliOutput())
 	if _, err := ReleaseFromBuild(build, reference); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestReleaseFromBuildMatchesTheWholeReference(t *testing.T) {
 
 func TestGenerateStillPlansWhenTheReaderReturnsTheRequestedReference(t *testing.T) {
 	read := func(_ context.Context, ref, _ string, _ lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
-		return described(ref, output("a", "a")), nil
+		return described(ref, output("a", "a"), cliOutput()), nil
 	}
 	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
 	if _, err := generate(context.Background(), generateReq(writePlanners(t, oneE2E)), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read); err != nil {
@@ -170,7 +170,7 @@ func TestClosingAnAdmissionSpendsItsCopies(t *testing.T) {
 	if err := admission.Close(); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: &copied})
+	plan, err := Build(context.Background(), Request{Release: fixtureRelease(), Admission: &copied})
 	if err == nil || codeOf(t, err) != e.CodeUsage {
 		t.Fatalf("plan = %+v, err = %v, want a usage error for a copy of a closed admission", plan, err)
 	}
@@ -191,7 +191,7 @@ func TestBuildRunsThePlannerThatWasAdmitted(t *testing.T) {
 	}
 	defer func() { _ = admission.Close() }()
 	planners["fake"] = substitute
-	plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission})
+	plan, err := Build(context.Background(), Request{Release: fixtureRelease(), Admission: admission})
 	if err != nil {
 		t.Fatal(err)
 	}

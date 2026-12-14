@@ -30,7 +30,7 @@ func CaptureCompileDefaultLocal(ctx context.Context, root, definitionPath, gener
 	if definitionPath == DefaultLocalEnvironmentPath {
 		return nil, InputSnapshot{}, e.New(e.CodeUsage, "Definition cannot use the reserved built-in Environment path")
 	}
-	plan, inputs, err := captureCompileFiles(ctx, root, definitionPath, DefaultLocalEnvironmentPath, generatorVersion, &environment, nil)
+	plan, inputs, err := captureCompileFiles(ctx, root, definitionPath, DefaultLocalEnvironmentPath, generatorVersion, &environment, nil, CompileOptions{refuseExports: true})
 	if err != nil {
 		return nil, InputSnapshot{}, err
 	}

@@ -19,7 +19,6 @@ func TestDeferredDiskEvidenceRejectsInspectionDiagnosticUpload(t *testing.T) {
 			base := arcTestPlan(t, platform)
 			environment := base.Environment.Clone()
 			environment.DiskEvidence = sbom.DiskBuildProvenance
-			environment.DiskInspectionProfiles = nil
 			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 			if err != nil {
 				t.Fatal(err)
@@ -59,7 +58,7 @@ func TestDeferredDiskEvidenceRejectsInspectionDiagnosticUpload(t *testing.T) {
 					}
 				}
 				job := document.Jobs[stage.ID]
-				job.Steps = append(job.Steps, githubInspectionDiagnosticStep(plan, testActionRefs(t, plan), stage.DiskOutput))
+				job.Steps = append(job.Steps, githubStep{Name: "Retired inspection diagnostics", Uses: testActionRefs(t, plan).Upload, With: map[string]string{"if-no-files-found": "ignore"}})
 				document.Jobs[stage.ID] = job
 				injected++
 			}

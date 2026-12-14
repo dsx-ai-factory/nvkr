@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:9a204196bc83f207d5e2436802541bfffec47b79e44c0d02dea066f2e93d04d4",
-  "catalogDigest": "sha256:a9e946d425072574a1107b67462aafde5461c72547a9cd591b8184bb4ddc65f0",
   "components": [
     "nico-core-image"
   ],

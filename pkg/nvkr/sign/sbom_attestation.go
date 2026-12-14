@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
@@ -87,60 +88,19 @@ func (s *CosignOCISigner) createSBOMBundle(ctx context.Context, digest string, p
 	if s.keyTrust != nil {
 		environment = keyCosignEnvironment(environment)
 	}
-	for attempt := 1; attempt <= 3; attempt++ {
-		if err := contextError(ctx); err != nil {
-			return "", err
-		}
-		output := filepath.Join(workspace, fmt.Sprintf("bundle-%d.json", attempt))
-		args := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", output, "--type", "cyclonedx", "--predicate", input, "--hash", strings.TrimPrefix(digest, "sha256:"), "artifact"}
-		args, err := s.keySigningArguments(ctx, args, workspace)
-		if err != nil {
-			return "", err
-		}
-		var stdout, stderr cosignOutputBuffer
-		runErr := s.run(ctx, args, environment, &stdout, &stderr)
-		predicateErr := assertPrivateFileUnchanged(input, predicate)
-		if err := contextError(ctx); err != nil {
-			return "", err
-		}
-		if predicateErr != nil {
-			return "", predicateErr
-		}
-		if stdout.exceeded || stderr.exceeded {
-			return "", e.New(e.CodeSignatureInvalid, "cosign attest-blob produced an oversized report")
-		}
-		if runErr == nil {
-			return output, nil
-		}
-		if s.keyTrust != nil {
-			return "", e.Wrap(e.CodeSignatureInvalid, runErr, "explicit-key SBOM signing failed")
-		}
-		if attempt == 3 || !sbomRekorEntryConflict(stderr.String()) {
-			return "", e.Wrap(e.CodeSignatureInvalid, runErr,
-				"cosign attest-blob failed after %d attempt(s): %s", attempt, strings.TrimSpace(stderr.String()))
-		}
-		timer := time.NewTimer(time.Duration(attempt) * time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return "", contextError(ctx)
-		case <-timer.C:
-		}
-	}
-	return "", e.New(e.CodeInternal, "SBOM attestation exhausted its attempt bound")
-}
-
-func sbomRekorEntryConflict(stderr string) bool {
-	const prefix = "creating bundle: signing bundle: error signing bundle: [POST /api/v1/log/entries][409] createLogEntryConflict "
-	for _, line := range strings.Split(stderr, "\n") {
-		line = strings.TrimSpace(line)
-		line = strings.TrimPrefix(line, "Error: ")
-		line = strings.TrimPrefix(line, "error during command execution: ")
-		if strings.HasPrefix(line, prefix) {
-			return true
-		}
-	}
-	return false
+	return cosignrun.CreateBundle(ctx, cosignrun.BundleOptions{
+		Run:         s.run,
+		Environment: environment,
+		Arguments: func(attempt int) ([]string, string, error) {
+			output := filepath.Join(workspace, fmt.Sprintf("bundle-%d.json", attempt))
+			args := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", output, "--type", "cyclonedx", "--predicate", input, "--hash", strings.TrimPrefix(digest, "sha256:"), "artifact"}
+			args, err := s.keySigningArguments(ctx, args, workspace)
+			return args, output, err
+		},
+		Unchanged:    func(ctx context.Context) error { return recheckSBOMPredicate(ctx, input, predicate) },
+		Keyed:        s.keyTrust != nil,
+		KeyedFailure: "explicit-key SBOM signing failed",
+	})
 }
 
 func (s *CosignOCISigner) VerifySBOM(ctx context.Context, digest string, bundle []byte) error {
@@ -212,6 +172,22 @@ func (s *CosignOCISigner) admitSBOM(ctx context.Context, digest string) error {
 	}
 	if !canonical.IsDigest(digest) {
 		return e.New(e.CodeUnpinnedSource, "SBOM attestation requires an exact subject digest")
+	}
+	return nil
+}
+
+func recheckSBOMPredicate(ctx context.Context, input string, predicate []byte) error {
+	held, err := heldfile.OpenContext(ctx, input, heldfile.Options{Label: "SBOM predicate recheck", MaxBytes: int64(len(predicate))})
+	if err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "opening private SBOM predicate recheck")
+	}
+	defer func() { _ = held.Close() }()
+	got, err := held.ReadAllContext(ctx, int64(len(predicate)))
+	if err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private SBOM predicate")
+	}
+	if !bytes.Equal(got, predicate) {
+		return e.New(e.CodeSignatureInvalid, "private SBOM predicate changed while cosign was running")
 	}
 	return nil
 }
