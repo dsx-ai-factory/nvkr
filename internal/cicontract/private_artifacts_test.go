@@ -68,6 +68,11 @@ func publicUploadAllowed(step storageWorkflowStep) bool {
 	included := false
 	for line := range strings.SplitSeq(paths, "\n") {
 		line = strings.TrimSpace(line)
+		// Actions expands expressions before splitting patterns. Even a
+		// comment or exclusion can insert additional lines at runtime.
+		if strings.Contains(line, "${{") && (strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!")) {
+			return false
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -104,9 +109,16 @@ func publicArtifactPath(name string) bool {
 		"${{ runner.temp }}/candidate", "${{ runner.temp }}/tekton-evidence", "${{ runner.temp }}/zizmor-report":
 		return true
 	}
-	name = strings.TrimPrefix(name, "${{ runner.temp }}/")
-	name = strings.TrimPrefix(name, "${{ github.workspace }}/")
+	if rest, ok := strings.CutPrefix(name, "${{ runner.temp }}/"); ok {
+		name = rest
+	} else {
+		name = strings.TrimPrefix(name, "${{ github.workspace }}/")
+	}
 	name = strings.ReplaceAll(name, "${{ github.run_attempt }}", "1")
+	// Only workspace-relative paths or paths below one explicit root.
+	if path.IsAbs(name) || strings.HasPrefix(name, "~") || strings.Contains(name, ":") {
+		return false
+	}
 	// Only match simple, single-level globs. A run-specific prefix like
 	// e2e-quick-* cannot select a product directory, but * or out* can.
 	// Remaining braces indicate an unknown expression or brace expansion.
@@ -115,6 +127,9 @@ func publicArtifactPath(name string) bool {
 	}
 	dir, base := path.Split(name)
 	for part := range strings.SplitSeq(strings.ToLower(dir), "/") {
+		if part == ".." {
+			return false
+		}
 		for _, product := range []string{"out", "packages", "oci-layout", "blobs"} {
 			if match, err := path.Match(part, product); err != nil || match {
 				return false
@@ -135,6 +150,7 @@ func TestPublicUploadAllowed(t *testing.T) {
 	}{
 		{"output", "out/", false},
 		{"nested output", "${{ github.workspace }}/out/image/report.json", false},
+		{"mixed-case output", "build/Out/x.json", false},
 		{"escaped output", `o\ut/index.json`, false},
 		{"packages", "build/packages/digest.txt", false},
 		{"layout marker", "image/oci-layout", false},
@@ -171,14 +187,23 @@ func TestPublicUploadAllowed(t *testing.T) {
 		{"only exclusions", "!out/**", false},
 		{"dynamic path", "${{ steps.build.outputs.path }}", false},
 		{"dynamic directory", "${{ steps.build.outputs.dir }}/report.json", false},
+		{"expression in comment", "report.json\n# ${{ steps.build.outputs.list }}", false},
+		{"expression in exclusion", "report.json\n!${{ steps.build.outputs.list }}", false},
+		{"absolute path", "/tmp/report.json", false},
+		{"drive path", "C:/tmp/report.json", false},
+		{"home path", "~/report.json", false},
+		{"parent of runner temp", "${{ runner.temp }}/../x.json", false},
+		{"parent component", "build/../x.json", false},
+		{"multiple roots", "${{ runner.temp }}/${{ github.workspace }}/report.json", false},
 		{"unreviewed directory", "reports/", false},
 		{"comment", "# note\nreport.json", true},
+		{"workspace metadata", "${{ github.workspace }}/report.json", true},
 		{"run diagnostics", ".nvkr/e2e-quick-*/logs/*.log\n.nvkr/e2e-quick-*/qualification.txt", true},
 		{"logs and reports", "${{ runner.temp }}/build.log\nreports/*.xml\nreport.json\n!out/**\n", true},
 		{"digest and run record", "image.tar.sha256\n.nvkr/run.json", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			step := storageWorkflowStep{Uses: "actions/upload-artifact@v4", With: map[string]any{"path": test.paths}}
+			step := storageWorkflowStep{Uses: "Actions/Upload-Artifact@v4", With: map[string]any{"path": test.paths}}
 			if got := publicUploadAllowed(step); got != test.want {
 				t.Fatalf("publicUploadAllowed(%q) = %t, want %t", test.paths, got, test.want)
 			}
