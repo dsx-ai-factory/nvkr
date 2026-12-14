@@ -272,8 +272,8 @@ producer before reserving an attempt. Fetching sources or downloading tools alon
 operation failure still fails the Run. A retained partial Run has no content subject and cannot pass release,
 qualification or validation paths that require `complete`. Separate hosts' partial Runs cannot be joined or
 resumed. Use a hosted Run to build and assemble the full platform set. Older NVKR binaries reject the new
-`partial` status. Without the flag, execution and completion rules are unchanged; Linux foreign-platform
-refusals now suggest `--native-only`.
+`partial` status. Without the flag, execution and completion rules are unchanged. Linux foreign-platform
+refusals suggest `--native-only` when the Plan admits a native selection on that host.
 
 The [native selection contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 states the contract-test coverage and remaining external acceptance work.
@@ -335,8 +335,10 @@ The deprecated `--json` and `--json=false` forms remain accepted for two minor r
 notices go to stderr. Do not combine the old and new selectors.
 
 `run local --format json` emits one deterministic, safe final-result document on stdout
-under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
-membership, status, lane, code, exit status and record/cleanup availability.
+under `nvkr.dev/local-run-result/v1`. Invalid flags, arguments or presentation choices can fail
+before that document is available. Native-only option or host refusals emit `not-started`
+with the capability error and no attempt, Plan or selection. A prepared result includes frozen required
+outputs, observed membership, status, lane, code, exit status and record/cleanup availability.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
