@@ -336,9 +336,24 @@ notices go to stderr. Do not combine the old and new selectors.
 
 `run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. Invalid flags, arguments or presentation choices can fail
-before that document is available. Native-only option or host refusals emit `not-started`
-with the capability code and no attempt, Plan or selection. A prepared result includes frozen required
-outputs, observed membership, status, lane, code, exit status and record/cleanup availability.
+before that document is available. Native-only admission rejects `--publish` and hosts other than
+`linux/amd64` or `linux/arm64` before preparing inputs. VM/disk and no-native-producer refusals require
+the prepared Plan.
+
+The JSON result distinguishes these failure stages:
+
+- Native-only option or host refusals and input-preparation failures emit `status: not-started`.
+  The result omits `attempt`, `planDigest` and `nativeSelection`; `requiredOutputs` and
+  `observedOutputs` are empty arrays.
+- If a Plan is prepared but execution returns no Run, the result uses `status: unavailable`.
+  This includes Plan-dependent native-only admission refusals. It contains the requested `attempt`,
+  `planDigest` and frozen `requiredOutputs`, with empty `observedOutputs` and no `nativeSelection`.
+  The attempt name does not establish that an attempt was reserved or recorded.
+
+Both cases omit `lane` and have `recordAvailable: false` and `cleanupIncomplete: false`.
+Failures use `failureCode` and `exitCode` for the coded error and command exit status;
+capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
+A returned Run supplies its status, lane, observed membership and record/cleanup availability.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
