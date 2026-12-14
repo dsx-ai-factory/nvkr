@@ -94,7 +94,7 @@ func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 						if stage.DiskOutput != "" || node.RunsOn != githubBootstrapRunner(githubARCRunner(platform)) {
 							t.Fatal("helper source fetch entered native disk group")
 						}
-						if _, err := admitExecutionNode(t.Context(), plan, node.ID); err != nil {
+						if _, err := admitExecutionNode(t.Context(), plan, node.ID, false); err != nil {
 							t.Fatal(err)
 						}
 					} else {
@@ -102,7 +102,7 @@ func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 						if stage.DiskOutput != "node-image" || node.RunsOn != githubARCRunner(platform) || jobs[node.ID] != stage.ID {
 							t.Fatal("helper evidence escaped original native owner")
 						}
-						_, err := admitOperation(t.Context(), plan, node.ID)
+						_, err := admitOperation(t.Context(), plan, node.ID, false)
 						assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 					}
 				}

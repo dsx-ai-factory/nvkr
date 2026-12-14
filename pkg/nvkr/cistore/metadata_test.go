@@ -6,11 +6,14 @@ package cistore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -43,6 +46,66 @@ func TestPublicMetadataAdmission(t *testing.T) {
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
 				t.Fatalf("want verify-failed, got %v", err)
+			}
+		})
+	}
+}
+
+func TestPublicMetadataTransportBounds(t *testing.T) {
+	if MaxMetadataRecordBytes != 128<<20 || MaxGitHubLocatorZIPBytes != 129<<20 || MaxGitHubIndexBytes != 256<<20 {
+		t.Fatalf("ADR-18 byte limits: record=%d ZIP=%d index=%d", MaxMetadataRecordBytes, MaxGitHubLocatorZIPBytes, MaxGitHubIndexBytes)
+	}
+}
+
+func TestPublicMetadataEncodedRecordBound(t *testing.T) {
+	l := publicMetadataFixture()
+	l.Metadata.Entries[0].Text = `"` + strings.Repeat(`\"`, 1024) + `"`
+	raw, err := canonical.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.validateMetadata(testRequest, len(raw)); err != nil {
+		t.Fatalf("exact encoded limit: %v", err)
+	}
+	err = l.validateMetadata(testRequest, len(raw)-1)
+	assertCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), "exceeds its record bound") {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicMetadataTextBound(t *testing.T) {
+	// Reuse a single 2 MiB JSON document across the release inventory.
+	text := "0" + strings.Repeat(" ", (2<<20)-1)
+	for _, tc := range []struct {
+		name  string
+		total int
+		valid bool
+	}{
+		{"release with guest SBOMs", 22 << 20, true},
+		{"one byte over", (64 << 20) + 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := publicMetadataFixture()
+			const root = "metadata/release"
+			l.Metadata = &MetadataContent{Root: root, Entries: []MetadataEntry{{Path: root, Directory: true, Mode: 0o755}}}
+			for offset := 0; offset < tc.total; offset += len(text) {
+				l.Metadata.Entries = append(l.Metadata.Entries, MetadataEntry{
+					Path: fmt.Sprintf("%s/%02d.json", root, len(l.Metadata.Entries)),
+					Mode: 0o644,
+					Text: text[:min(len(text), tc.total-offset)],
+				})
+			}
+			err := l.Validate(testRequest)
+			if tc.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), "public metadata exceeds its text bound") {
+				t.Fatal(err)
 			}
 		})
 	}

@@ -171,11 +171,50 @@ The first slice covers build and observation only, with no boot-asset publicatio
 remains unsigned. Regeneration is byte-for-byte. The disk route is implemented, with synthetic tests for generation,
 admission and the workspace probe. Real GitLab KVM runner evidence is required before any claim that this route works
 on GitLab. That evidence must include an end-to-end case that successfully completes finalization using the original
-job's uploaded QCOW2 payload and producer-result carrier. The evidence case selects a KVM-enabled execution binding,
-because a `preferred` build can select a class without KVM, build under emulation and still finalize successfully.
-Record the original disk job, the successful finalizer and the matching disk output. The finalizer and its artifact
-upload also run on failure, so an uploaded Run record alone does not establish a successful handoff. A successful
-build alone does not exercise the finalizer's provider authentication and restoration.
+job's uploaded QCOW2 payload and producer-result carrier. The evidence case uses a `required` KVM build, so it selects
+a KVM-enabled execution binding and exercises the route's device check; a `preferred` build can select a class without
+KVM, build under emulation and still finalize successfully. Record the pipeline and exact original disk-job and
+successful finalizer job IDs or links, and the completed Run's named disk output and payload digest. The named output
+must be the output the original job was planned to build, and the payload digest must equal the digest in the original
+job's producer-result record, which covers the raw QCOW2 payload and not its carrier archive. The finalizer and its
+artifact upload also run on failure, so an uploaded Run record alone does not establish a successful handoff. A
+successful build alone does not exercise the finalizer's provider authentication and restoration. Preserve evidence
+connecting the finalizer's actual carrier download to the recorded original disk-job ID, and describe how that evidence
+was captured.
+
+One way to connect the finalizer's carrier download to the original disk job needs no request trace. Within one day,
+before the generated job artifacts expire, collect the original disk job's outcome records, under
+`.nvkr/gitlab/outcomes/` in its job artifacts, and its producer-result carrier, under `.nvkr/gitlab/carriers/`. Each
+outcome record names its pipeline, its own job ID and each carrier's digest and size. Find the producer-result carrier's
+entry in the outcome record and check that the collected carrier `.tar` member's SHA-256 digest and byte size equal that
+entry before using it. The enclosing job-artifacts archive is not the file to hash. The producer-result record in that
+carrier then holds the payload digest to compare with the completed Run. After the finalizer finishes, match its job ID,
+project and pipeline to the completed Run, then capture the provider's job list for the pipeline, with each job's status
+and its creation, start and finish times. Request retried jobs, which the provider's job list omits by default, and
+follow all pages. An incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID
+against the captured job list. The finalizer downloads a carrier only from the provider's current job for that
+operation, refuses an outcome record that names a different job ID, and refuses carrier bytes that differ from the
+recorded digest or size. A successful finalizer therefore consumed the disk job that was current through its last check
+of the acquired jobs. That check runs before the finalizer writes the Run record and before the provider marks it
+finished. The job history identifies the attempt only when no attempt of that disk job was created between the
+finalizer's start time and its finish time, inclusive. The consumed attempt is then the newest attempt of that disk job
+created before the finalizer started, and it must have finished successfully before that start. The collected outcome
+record must name that attempt's job ID before its producer-result record is used. A missing or tied timestamp needed for
+these comparisons, or an attempt of that disk job created inside that window, requires separate sanitized download
+evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on a provider record
+of the download.
+
+Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
+remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep the
+request timestamp, the target job ID, the artifact path, the response status and a sanitized record of how the capture
+point ties the request to the finalizer job ID, such as a capture inside the finalizer's container, or evidence that a
+runner-level capture is exclusive to that job. The timestamp places the request inside the successful finalizer's
+execution window, which separates it from a later download of the same artifact. It does not separate it from another
+request for the same artifact made inside that window. Without that attribution to the finalizer job, the attempt stays
+unproven. Provider debug tracing prints job variables to the job log, so it cannot be used to capture this evidence. The
+generated workflow rules refuse a pipeline when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation
+and set to a value other than the literal `false`. They cannot see a variable set only in the runner's configuration, so
+do not enable debugging there.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
@@ -511,8 +550,8 @@ private snapshot that must be cleaned up before export. Single-record and SBOM-s
 Only validated text bytes, paths and modes enter the record; TAR headers, padding and opaque archives do not.
 
 Metadata records retain exact file bytes (including signed predicate terminators), one factory carrier
-member and its exact inner root. A record permits at most 4,096 entries, 8 MiB per file, 16 MiB total text
-and 32 MiB serialized JSON. Larger metadata is refused, not truncated or silently sent through another lane.
+member and its exact inner root. A record permits at most 4,096 entries, 8 MiB per file, 64 MiB total text
+and 128 MiB serialized JSON. Larger metadata is refused, not truncated or silently sent through another lane.
 Metadata and staged payloads confer no release or qualification authority. Signer separation, consumer signatures,
 exact artifact digests, source closure checks and finalizer completeness remain mandatory.
 
@@ -536,7 +575,13 @@ bounded retained metadata candidates from the same successful source run before 
 original attempt per control name.
 Consumer Plan, invocation, signature and completeness checks still own acceptance under ADR-20.
 Private locators retain their 32 KiB decoded limit;
-public metadata uses the bounds above. ZIPs are bounded to 33 MiB and the aggregate decoded candidate bytes to 128 MiB, including unselected candidates.
+public metadata uses the bounds above. Each downloaded ZIP is limited to 129 MiB. When parsing its
+footer and central directory, the reader may request at most 1 MiB in total. Repeated requests for
+the same bytes count each time. This read budget does not increase the archive size limit.
+Actions acquisition limits the serialized records extracted from
+all candidate ZIPs to 256 MiB per selection, including unselected retries. For each control name,
+development qualification separately limits the combined ZIP sizes and the combined extracted
+record sizes to 256 MiB each, including unselected retries.
 Provider digests and all selected records are checked before publishing the fresh index. Actions acquisition
 uses the repository workflow token; metadata-only restoration needs no registry credential or package API
 request. Mixed stage batches admit their complete selection and private credentials before transfer. Private
@@ -621,10 +666,29 @@ profile and generated bytes. Local, GitLab and Tekton execution refuse this sele
 plain-HTTP publication and non-GHCR OCI repository prefixes are refused with `NVKR-E-ENGINE-CAPABILITY`.
 Object-store destinations are validated separately by
 [ADR-20's S3 file delivery policy](0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract).
-The exact `ghcr.io/<owner>/<repository>/ci-artifacts` package must be private/internal and linked to
-the authenticated publishing repository by both ID and full name. The source repository and reported
-linked repository must also be private/internal. Public, unlinked, differently linked,
-unknown or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before payload access.
+The source repository must be authenticated as private/internal. The exact
+`ghcr.io/<owner>/<repository>/ci-artifacts` package must be read with the job token (`GITHUB_TOKEN`) and
+authenticated with the exact package name, type, owner and `private`/`internal` visibility. For a `private`
+package, a successful job-token read is treated as the grant evidence under the assumption that `GITHUB_TOKEN`
+can read only private packages granted to this repository (GitHub documents that isolation for registry
+downloads, not specifically for the Packages REST API read NVKR performs); `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim. Absent or `null` `repository` link
+fields stay admitted. A present `repository` link must carry a nonzero repository ID and canonical `owner/name`
+full name and name a `private` or `internal` repository; it need not be the publishing repository, so a link to
+another private/internal repository is admitted. Any other present link (malformed, invalid identity, or
+non-private) fails with `NVKR-E-TRUST-POLICY-MISSING`.
+Limits: a `private` package granted to several repositories is readable from each, so the read proves
+"granted to this repository", not "owned by it", and shows read access only, not a write role (a read-only
+grant is not detected by admission); `internal` packages are readable enterprise-wide and carry
+no repository-grant claim. `NVKR_CI_CARRIER_TOKEN` must be the workflow job token (`GITHUB_TOKEN`): generated
+workflows pass `${{ github.token }}` from the calling job to the generated composite transfer action as its
+credential input, which the transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN`
+to the step's own `${{ github.token }}`. NVKR refuses missing or unequal values before contacting GitHub
+(relying on the caller-supplied and step `github.token` values being identical; hosted equality is unproven).
+NVKR does not verify the token's type, issuer, claims, or scopes with GitHub, and cannot prove that an operator
+or modified workflow did not supply a broader credential (such as a personal access token) in both bindings.
+Public, unknown, wrong-identity or inaccessible metadata fails with `NVKR-E-TRUST-POLICY-MISSING` before
+payload access.
 Provider availability failures, including connection refusal and response-body reset, retain
 `NVKR-E-UNAVAILABLE`. Cancellation and request deadlines, including the HTTP client timeout before
 headers or during metadata or 403 diagnostic body reads, retain `NVKR-E-TIMEOUT` (ADR-03).
@@ -632,34 +696,81 @@ The 403 diagnostic body is capped at 1 MiB. For a 403 response, primary-quota an
 after a complete body within that cap identifies a secondary rate limit. HTTP 429 and 5xx responses also use these headers.
 Whenever they are evaluated, more than one `X-RateLimit-Remaining` header value (even identical
 values), a single value exactly equal to `0`, a repeated or invalid `Retry-After` value, or a resulting
-delay over 120 seconds returns `NVKR-E-UNAVAILABLE` before any wait.
+delay over 120 seconds returns `NVKR-E-UNAVAILABLE` before waiting for that response.
 The primary-quota guard does not parse a singleton as a
 number: a single `0, 1`, another malformed value, or a missing value does not itself trigger it.
-Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait. Ordinary or oversized
+Eligible retries are bounded to four total requests per metadata GET and at most 120 seconds per wait.
+A retryable error code does not itself trigger another metadata request; transport and body-read
+failures return to the caller.
+The delay cap also applies to defaults without `Retry-After`, indexed by the request attempt
+within the GET.
+HTTP 429 and secondary-limit 403 default to 60, 120, then 240 seconds across attempts 1–3;
+5xx defaults are 2, 4, then 8 seconds. A third-attempt rate-limit response without `Retry-After` returns
+`NVKR-E-UNAVAILABLE` before waiting, even if earlier responses had different statuses.
+A valid `Retry-After` replaces the default before the retry minimum (1, 2, then 4 seconds
+across attempts 1–3) and delay cap apply. Ordinary or oversized
 403 bodies return permanent `NVKR-E-FETCH-FAILED` errors from the shared metadata reader regardless of those headers.
 Diagnostic read errors instead retain their classified timeout, availability or permanent cause
 and the known HTTP status in a sanitized message.
-Certificate-verification failures, TLS protocol alerts before headers or during body reads, redirect
-refusals, HTTP scheme mismatches and unrecognized protocol errors return permanent
-`NVKR-E-FETCH-FAILED` errors from the shared metadata reader. Within the classifier's traversal
-bounds, an exposed `context.DeadlineExceeded` or `context.Canceled` sentinel takes precedence over
-a joined TLS alert in either sibling order and retains `NVKR-E-TIMEOUT`. This requires the sentinel
-itself, directly or through unwrapping. Coded errors and terminal typed errors (certificate-verification,
+With a live context, individual certificate-verification failures, TLS protocol alerts
+before headers or during body reads, redirect refusals, HTTP scheme mismatches and bare unrecognized
+errors return `NVKR-E-FETCH-FAILED` from the shared metadata reader.
+A non-alert `net.OpError` converts only an inner `unknown` classification to `NVKR-E-UNAVAILABLE`
+while preserving any TLS-alert flag; text-fallback matches (messages over 4 KiB, `http2: ` or
+`stream error: stream ID ` prefixes, or anchored digest/size mismatches) are not `unknown`.
+An unrecognized leaf is `unknown`; oversized and HTTP/2 text fallbacks return
+`NVKR-E-FETCH-FAILED`, while anchored digest and size mismatches return `NVKR-E-VERIFY-FAILED`.
+For an inner `unknown` classification, a `net.OpError` reporting `remote error` or `local error`
+is also classified `NVKR-E-UNAVAILABLE` and sets the TLS-alert flag.
+The classifier shares a 32-node traversal budget across the error tree. A node past budget, an
+empty multi-error join, or a join wider than the remaining budget classifies that node as
+`NVKR-E-FETCH-FAILED`. Within the traversal bounds, an exposed
+`context.DeadlineExceeded` or `context.Canceled` sentinel takes precedence over
+any joined sibling, including a TLS alert, in either order and retains `NVKR-E-TIMEOUT`.
+This requires the sentinel itself, directly or through unwrapping. Coded errors and terminal typed errors (certificate-verification,
 TLS-record-header, filesystem, and registry transport errors) are classified without unwrapping.
-An `errors.Is` match alone does not grant that precedence: a `net/http` `Client.Timeout` error
-retains `NVKR-E-TIMEOUT` alone, but returns `NVKR-E-FETCH-FAILED` when joined with a TLS alert in
-either order. Among HTTP/2 stream errors, only typed resets received from the
+These boundaries hide their own causes, not a separately traversed sibling context sentinel.
+Otherwise, a join keeps its first sibling's classification unless that classification carries
+the transient marker; the first later sibling without that marker then replaces it.
+A completed join clears the transient marker before it participates in an outer join; actual
+chunk-read retry also requires a reading operation.
+The join also carries the TLS-alert flag from any traversed sibling. Admission maps any
+`NVKR-E-UNAVAILABLE` result with that flag to `NVKR-E-FETCH-FAILED`. A connection refusal joined
+with a TLS alert classified within the traversal budget returns `NVKR-E-FETCH-FAILED` in either order.
+A later coded limit or traversal-budget failure without a TLS-alert flag does not replace the refusal's
+`NVKR-E-UNAVAILABLE`.
+An arbitrary wrapper's `errors.Is` match alone does not grant context precedence.
+Separately, a `net/http` `Client.Timeout` error is classified as a transient timeout and
+retains `NVKR-E-TIMEOUT` alone. When joined with a traversed TLS alert in either order, the classifier
+produces an `NVKR-E-UNAVAILABLE` result with the TLS-alert flag; admission maps that result to
+`NVKR-E-FETCH-FAILED`. Among HTTP/2 stream errors, only typed resets received from the
 peer on a nonzero stream with `PROTOCOL_ERROR`, `INTERNAL_ERROR` or `REFUSED_STREAM` retain the availability
 classification above; local stream errors and other stream reset categories remain permanent.
-Dedicated-credential storage and direct GHCR publication metadata lookups return these errors unchanged.
-Under the platform token, direct lookups are the initial source and package lookups and the final
-recheck of a destination that existed at entry.
-Platform-token carrier admission and every platform-token publication seed-policy check wrap permanent
-`NVKR-E-FETCH-FAILED` errors as `NVKR-E-TRUST-POLICY-MISSING` while the context is live. For each
-package missing at entry, these checks are the pre-seed check, post-write seed confirmation, and
-that package's final recheck.
-Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate private/internal
-visibility and exact repository linkage before payload access. Exhausted upload seed confirmation
+The shared metadata error mapper applies the TLS-alert mapping to direct metadata reads and
+platform-token seed-write errors; the platform-token policy caller applies the separate wrapper
+described below. Dedicated-credential storage and direct GHCR publication metadata lookups return
+the mapped errors unchanged.
+Under the platform token, direct lookups are the initial source and package lookups, the publishing-repository
+refresh before the final recheck of destinations that existed at entry, and the final package recheck of each
+such destination.
+Platform-token carrier admission and every platform-token publication seed-policy check wrap
+non-retryable lookup errors, such as `NVKR-E-FETCH-FAILED`, as `NVKR-E-TRUST-POLICY-MISSING`
+only while the operation context is live. Once it is canceled or expired, lookup errors return
+unchanged without the policy wrapper. Cancellation checks return `NVKR-E-TIMEOUT`; an error
+produced before a check keeps its own code. During carrier admission or a seed-policy check,
+a source 404 received as the context ends stays `NVKR-E-FETCH-FAILED`; a malformed 200 response
+already has `NVKR-E-TRUST-POLICY-MISSING` before the wrapper and retains that code.
+With a live context at the seed-write error boundary, platform-token seed-write errors return their
+admission-mapped code without the lookup policy wrapper and dedicated-credential seed-write errors
+return `NVKR-E-FETCH-FAILED`; a done context returns `NVKR-E-TIMEOUT` in either profile.
+For each package missing at entry, seed-policy checks are the pre-seed check, post-write seed
+confirmation if this invocation wrote a seed, and that package's final recheck. If the pre-seed
+check observes an admissible package created by another uploader, this invocation skips the seed
+write and post-write confirmation. The final recheck still uses seed policy because the package
+was missing at entry, comparing the freshly authenticated source repository ID with the entry ID
+to reject replacement by a different repository with the same name.
+Uploads initialize a missing carrier through ADR-20's metadata-only seed, then authenticate package identity,
+private/internal visibility, and link policy with the job token before payload access. Exhausted upload seed confirmation
 fails with `NVKR-E-TRUST-POLICY-MISSING`. Downloads never seed; a missing package fails with the same code.
 Admission repeats immediately before the first payload write and before each private download.
 
@@ -933,6 +1044,22 @@ six-hour cap. These configured allowances provide neither per-step transfer budg
 proof, nor a measurement of remaining provider-job time. Near the ceiling, slow image pulls or successful
 carrier transfers can exhaust the shared reserves; fifteen minutes is an allowance, not evidence that those
 transfers fit. Runner capacity and transfer headroom require separate operational evidence.
+
+The maintained NVKE native plain and FDE producers declare a 359-minute (21,540-second) VM deadline,
+instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` contract. This is a
+one-minute producer-deadline contract change, not an adapter budget exception. The sysconfig material
+keeps its own default 60-minute Build allowance and its independently pinned source; its unvendored
+fetch stays outside the disk job. All other material/runtime producer allowances and the shared completion
+hour remain unchanged. With that closure, the helper budget is 1,379 minutes. Development destination
+staging adds its existing one-minute writer preflight and 35-minute push allowance to the 25 minutes
+of provider, cleanup and failure-diagnostic reserves: the complete job is exactly 1,440 minutes.
+Without destination staging it is 1,404 minutes. The class ceiling remains 360 minutes; the authored
+producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
+selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
+minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
+transfers fit these bounds. There is no timeout-only non-VM requirement admission or receipt handoff
+between jobs; a different scheduling contract requires its own design and evidence.
+
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads
 only that bounded route, with one-day retention (14 days for the dispatch-frozen multi-source lane)
 and a five-minute upload limit; early admission or failed

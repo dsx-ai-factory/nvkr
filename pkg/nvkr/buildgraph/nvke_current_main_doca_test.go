@@ -95,6 +95,19 @@ func TestNightlyDOCAAcquisitionFeedsOfflineImageComposition(t *testing.T) {
 	if !producer.FromSource || producer.Tag != producer.Commit || !reflect.DeepEqual(producer.Materials, priorMaterials) {
 		t.Fatal("current-main recipe lost its exact source descriptor or original material closure")
 	}
+	_, loop, found := strings.Cut(producer.BuildCommand[2], "for binding in ")
+	if !found {
+		t.Fatal("missing material copy loop")
+	}
+	bindings, _, found := strings.Cut(loop, "; do\n")
+	if !found {
+		t.Fatal("invalid material copy loop")
+	}
+	for binding := range producer.Materials {
+		if !strings.Contains(" "+bindings+" ", " "+binding+" ") {
+			t.Errorf("material %q is missing from the copy loop", binding)
+		}
+	}
 	staging, _, found := strings.Cut(prior.Catalog.Components["nvke-image-inputs"].BuildCommand[2], "python3 ")
 	if !found || !strings.Contains(staging, "dhcp-identifier: mac") || !strings.HasPrefix(producer.BuildCommand[2], staging) ||
 		!strings.Contains(producer.BuildCommand[2], `--source-files-dir "$files"`) {
@@ -141,7 +154,7 @@ func TestNightlyDOCAAcquisitionFeedsOfflineImageComposition(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			selected, err := buildgraph.Resolve(stack.Catalog, buildgraph.Selection{Platform: "linux/" + arch, Components: []string{
-				"dsx-imds-node-attestor-agent", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-image-inputs", "nvke-kubeadm-distro", "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
+				"dsx-imds-node-attestor-agent", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-image-inputs", "nvke-kubeadm-distro", "nvke-node-sysconfig", "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
 			}})
 			if err != nil {
 				t.Fatal(err)

@@ -41,8 +41,13 @@ substitute for it. An explicit OCI representation selects construction before pa
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
-may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
-and exact repository linkage before payload access, retaining the publishing repository's initial ID
+may initialize missing packages with fixed metadata alone, then authenticate package identity,
+private/internal visibility, and link policy with the job token before payload access
+(for `private` packages, a successful job-token read is treated as grant evidence under the assumed
+`GITHUB_TOKEN` isolation, proving "granted to this repository", not "owned by it"; `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null` links stay admitted
+across seeding and later runs, while present non-private links fail closed),
+retaining the publishing repository's initial ID
 through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
 workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
@@ -324,6 +329,11 @@ unavailable or invalid, without changing producer identities or Build Digests.
 Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
+Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
+360-minute execution-class ceiling (ADR-18 §8). The helper's 1,379 minutes retain every material/runtime
+allowance and the shared completion hour; all development staging and cleanup reserves bring the job
+to exactly 1,440 minutes. This one-minute producer-deadline contract change also affects local selections
+of those recipes and does not establish hosted completion or capacity.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
@@ -370,8 +380,11 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
-carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+The opt-in `githubCarrier: platform-token-v1` uses the job token with a private/internal
+publishing repository and a private/internal carrier readable by that job token (for `private` packages, the
+read is treated as grant evidence under the assumed `GITHUB_TOKEN` isolation, proving "granted to this
+repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, and present non-private links fail closed). Uploads may initialize a missing
 carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
 It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
