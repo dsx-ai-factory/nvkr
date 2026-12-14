@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:352b73efea08d73ed4fd59208bfbb4faa63690df9948b9d7645cfacc0d916b90",
+  "components": [
+    "management-nktp-lgtm-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "grafana/otel-lgtm:0.41.0",
+        "component": "management-nktp-lgtm-image",
+        "digest": "sha256:2eaa85712929a46b996769ac62cce63eca92e999fd0d2590cdfc2344631b9980",
+        "id": "pull-management-nktp-lgtm-image",
+        "imageParentDigest": "sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.3.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-management-nktp-lgtm-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "management-nktp-lgtm-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "management-nktp-lgtm-image",
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:f6bbca33a4ffc36f496f74df0866eaed1814ca9f6cd6e3ac1e1490427c2afdef",
+          "arm64": "sha256:2eaa85712929a46b996769ac62cce63eca92e999fd0d2590cdfc2344631b9980"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "grafana/otel-lgtm:0.41.0",
+        "imageParentDigest": "sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    }
+  ]
+}

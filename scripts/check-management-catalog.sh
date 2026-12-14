@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
 trap 'fail "management catalog check failed at line $LINENO"' ERR
-[[ $# -ge 2 && $# -le 3 ]] || fail 'usage: check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT]'
+[[ $# -ge 2 && $# -le 4 ]] || fail 'usage: check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT] [AICR_PIN]'
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 aicr=$(cd -- "$(dirname -- "$1")" && printf '%s/%s' "$PWD" "$(basename -- "$1")")
 charts=$(cd -- "$2" && pwd -P)
@@ -15,7 +15,7 @@ catalog_root=${3:-"$script_dir/../inputs/catalogs"}
 catalog_root=$(cd -- "$catalog_root" && pwd -P)
 root="$catalog_root/management-clusters"
 for tool in helm jq yq sha256sum tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
-expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
+expected_version=$(AICR_PIN="${4:-management-aicr}" yq -er '.pins[strenv(AICR_PIN)].tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
 expected_helm=$(yq -r '.pins.helm.tag' "$catalog_root/tools/pins.lock.yaml")
 [[ $(helm version --template '{{.Version}}') == "$expected_helm" ]] || fail 'Helm release differs from the catalog pin'

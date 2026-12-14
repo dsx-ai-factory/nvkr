@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
 trap 'fail "management catalog check failed at line $LINENO"' ERR
-[[ $# -ge 1 && $# -le 2 ]] || fail 'usage: prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT]'
+[[ $# -ge 1 && $# -le 3 ]] || fail 'usage: prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT] [AICR_PIN]'
 [[ $(uname -s) == Linux ]] || fail 'native management CI checks require Linux'
 case $(uname -m) in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'unsupported native architecture' ;; esac
 for tool in jq yq curl git sha256sum tar timeout patch; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
@@ -42,7 +42,7 @@ fetch_tool() {
   chmod 700 "$out/bin/$name"
   printf 'verified native tool: %s linux/%s %s\n' "$name" "$arch" "$(jq -r '.executableDigest' <<< "$pin")"
 }
-fetch_tool aicr management-clusters management-aicr
+fetch_tool aicr management-clusters "${3:-management-aicr}"
 fetch_tool helm tools helm
 export PATH="$out/bin:$PATH"
 for pair in 'postgres postgresql-chart' 'spire spire-chart' 'spire-crds spire-crds-chart' 'temporal temporal-chart' 'cert-manager cert-manager-chart'; do

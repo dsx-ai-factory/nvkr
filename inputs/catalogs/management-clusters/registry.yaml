@@ -18,6 +18,24 @@ sources:
       - linux/arm64
       executablePath: aicr
       url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
+  management-aicr-amd64:
+    repo: https://github.com/NVIDIA/aicr
+    constraint: v1.4.0
+    tool:
+      format: tar-gzip
+      platforms:
+      - linux/amd64
+      executablePath: aicr
+      url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
+  management-aicr-arm64:
+    repo: https://github.com/NVIDIA/aicr
+    constraint: v1.4.0
+    tool:
+      format: tar-gzip
+      platforms:
+      - linux/arm64
+      executablePath: aicr
+      url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
   management-runtime:
     repo: https://github.com/dsx-ai-factory/nvkr
 components:
@@ -47,6 +65,22 @@ components:
     platforms:
     - linux/amd64
     - linux/arm64
+    prebuilt:
+      releaseExecutable: true
+      evidence:
+        none: true
+  management-aicr-amd64:
+    source: management-aicr-amd64
+    outputType: host-package
+    platforms: [linux/amd64]
+    prebuilt:
+      releaseExecutable: true
+      evidence:
+        none: true
+  management-aicr-arm64:
+    source: management-aicr-arm64
+    outputType: host-package
+    platforms: [linux/arm64]
     prebuilt:
       releaseExecutable: true
       evidence:
@@ -101,7 +135,7 @@ components:
       temporal-ui-image: temporal-ui-image
   site-capnico-recipe-amd64:
     builderType: pinned-tool
-    tool: management-aicr
+    tool: management-aicr-amd64
     toolchainTool: management-runtime-amd64
     platforms: &1
     - linux/amd64
@@ -123,7 +157,7 @@ components:
     - "{{.Output}}/recipe.yaml"
   site-capnico-amd64:
     builderType: pinned-tool
-    tool: management-aicr
+    tool: management-aicr-amd64
     toolchainTool: management-runtime-amd64
     platforms: *1
     files: *2
@@ -192,7 +226,7 @@ components:
       temporal-ui-image: temporal-ui-image
   site-capnico-recipe-arm64:
     builderType: pinned-tool
-    tool: management-aicr
+    tool: management-aicr-arm64
     toolchainTool: management-runtime-arm64
     platforms: &3
     - linux/arm64
@@ -214,7 +248,7 @@ components:
     - "{{.Output}}/recipe.yaml"
   site-capnico-arm64:
     builderType: pinned-tool
-    tool: management-aicr
+    tool: management-aicr-arm64
     toolchainTool: management-runtime-arm64
     platforms: *3
     files: *4
