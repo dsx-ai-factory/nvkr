@@ -72,12 +72,18 @@ The maintained v0.24.1 release predates both
 This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
 and that only those three producers consume it. The exact revision lives in `pins.lock.yaml`.
-When changing this pin, run the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md)
-and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
-on both native Linux platforms. Omit `--dry-run` to execute packaging.
+
+When changing `nvke-provisioned-provider`, check `version` in
+`controller/deploy/charts/postgresql/Chart.yaml` at the selected commit, independently of
+the default image digest. If the chart version advances, update `sourceRecipe.commitVersion`
+for `seed-postgresql-chart` in `inputs/catalogs/nvke/registry.yaml` and the matching
+`TestNVKEReleasePinsStayAligned` expectation together. Update the `TestSeedPostgreSQLPackaging`
+fixtures to the new version, keeping the wrong-stream case on a different version.
+Refresh documentation that names the current chart version.
 
 Moving `nvke-provisioned-provider` does not move `nvke-deployment-selection`. If the seed
-chart's default image digest changes, check whether the pinned deployment revision declares
+chart's default image digest is unchanged, skip to overlay and Run regeneration below.
+If the digest changes, check whether the pinned deployment revision declares
 the new digest. Build `bin/nvkr-exec` with `make workflow-generator` for the pin commands
 below. If the deployment revision declares the digest, keep the existing source and skip
 directly to the recipe and image reference update.
@@ -102,12 +108,7 @@ and retain the check that the artifact tag matches the source pin.
 
 Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
 the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
-together. Check `version` in `controller/deploy/charts/postgresql/Chart.yaml` at the selected
-`nvke-provisioned-provider` commit. A digest change alone does not change the chart version.
-If `version` advances, update the recipe's `sourceRecipe.commitVersion` and the matching
-`TestNVKEReleasePinsStayAligned` expectation together. In that same change, refresh the
-`TestSeedPostgreSQLPackaging` fixtures so the wrong-stream case still tests a mismatch.
-
+together. A digest change alone does not change the chart version.
 Regenerate the artifact lock using the selected source pin:
 
 ```sh
@@ -115,8 +116,10 @@ bin/nvkr-exec catalog pin-artifacts --catalog inputs/catalogs/runtime-dependenci
 ```
 
 Review the parent and both native digests and update the seed expectations
-in `TestMaintainedNVKEDeploymentImageMembership` to match. Regenerate the overlays and maintained
-Run bundles with `make producer-overlays-generate` and `make workflows-generate`, in that order,
+in `TestMaintainedNVKEDeploymentImageMembership` to match.
+
+Regenerate the overlays and maintained Run bundles with
+`make producer-overlays-generate` and `make workflows-generate`, in that order,
 then run `make workflows-check` for drift. Check image membership, pin alignment and packaging separately,
 and render the chart with the management catalog check on both native Linux platforms:
 
@@ -125,6 +128,10 @@ go test ./pkg/nvkr/buildgraph -run '^TestMaintainedNVKEDeploymentImageMembership
 go test ./pkg/nvkr/catalog -run '^(TestNVKEReleasePinsStayAligned|TestSeedPostgreSQLPackaging)$' -count=1
 make management-catalog-check
 ```
+
+When changing `nvke-provisioned-provider`, run the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md)
+and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
+on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
 Before retiring the independent pin, migrate all three consumers and update the alignment test.
 Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
