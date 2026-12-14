@@ -84,6 +84,10 @@
     "mutation": ".controller += [.controller[] | select(.kind == \"Deployment\")]"
   },
   {
+    "label": "missing NKTP operator test hooks",
+    "mutation": ".nktp |= map(select(.metadata.annotations[\"helm.sh/hook\"] != \"test\"))"
+  },
+  {
     "label": "lost collector",
     "mutation": ".nktp |= map(select(.metadata.name != \"nktp-gateway-logs\"))"
   },

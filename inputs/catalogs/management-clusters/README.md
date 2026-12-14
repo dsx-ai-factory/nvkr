@@ -116,16 +116,20 @@ on each resource using the exception. Every other image still needs an inventory
 digest reference. This exception permits mutable tags; it does not authenticate
 the deployed Temporal image bytes. Remove it when issue 644 supplies digest support.
 
-NKTP image values are generated from the NVKR producer catalog and image-index
-pins. Run `bash scripts/generate-management-image-values.sh --write` after
-changing those pins; `--check` detects stale generated values. The chart's
-helpers receive `tag@sha256:digest` or their native digest field. Both native
-child pins and the parent image-index digest are required. The generated
-`pinned-images.yaml` supplies the matching inventory only for NKTP render checks.
-NKTP pulls these pinned indexes directly from docker.io, ghcr.io, quay.io and
-registry.k8s.io. Its generated values bypass the copies published by the NVKR
-Release; inventory bindings do not relocate NKTP repositories. Operators must
-provide pull access to those upstream registries.
+NKTP uses the same Release inventory as the other components. AICR writes one
+published image-index reference per image for both Linux architectures. The
+collector and target allocator bindings also set the operator's image arguments.
+The operator's three Helm test Pods share SPIRE's BusyBox image. The bundle
+does not use the OpAMP bridge or auto-instrumentation, so the operator keeps
+its compiled-in image defaults for those features.
+
+The NKTP catalog patch lets the chart and its locked subcharts accept a full
+`repository@sha256:digest` in their `repository` fields without adding a registry
+or tag. For these references the patched helpers ignore `global.imageRegistry`;
+change the Release publication prefix to relocate the images.
+The cleanup job uses its native repository and digest fields. The catalog
+check renders the bundle with these bindings and rejects an upstream repository
+even when its digest matches.
 
 Controller chart 0.24.1 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.

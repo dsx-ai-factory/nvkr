@@ -73,44 +73,44 @@ artifacts:
   archiveDigest: sha256:c8acaaddf3bab0834dcfd9e269f6e6a74d6ad9f77c29044ceda94196ff3969d1
 - name: nktp-collector-image
   type: image
-  reference: oci://docker.io/otel/opentelemetry-collector-k8s
-  version: 0.164.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-collector-image
+  version: fixture
+  manifestDigest: sha256:67830fb547270364ebe1374ebf972a1390e3d865533ad3734e67adce8351255b
 - name: nktp-kube-state-metrics-image
   type: image
-  reference: oci://registry.k8s.io/kube-state-metrics/kube-state-metrics
-  version: v2.20.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-kube-state-metrics-image
+  version: fixture
+  manifestDigest: sha256:fb2a2dff81a965cf7baff6b40306e86d2cfc6a70f8cab6d62ca6fa541f78211e
 - name: nktp-kubectl-image
   type: image
-  reference: oci://registry.k8s.io/kubectl
-  version: v1.35.10
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-kubectl-image
+  version: fixture
+  manifestDigest: sha256:241e7b3ff7de829ff731b40bbf251f186f204bbba1ae390cbc0e7a6ee060a523
 - name: nktp-lgtm-image
   type: image
-  reference: oci://docker.io/grafana/otel-lgtm
-  version: 0.41.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-lgtm-image
+  version: fixture
+  manifestDigest: sha256:fe82a29acc76312c82ea1ba0ae9ea48e1f6a7b6f271078934e2a1c37bb61f397
 - name: nktp-metrics-server-image
   type: image
-  reference: oci://registry.k8s.io/metrics-server/metrics-server
-  version: v0.9.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-metrics-server-image
+  version: fixture
+  manifestDigest: sha256:5560f7e713988f3f3711cdf4d6dde4df6565177f40ccb9b8f2367192d3e463bc
 - name: nktp-node-exporter-image
   type: image
-  reference: oci://quay.io/prometheus/node-exporter
-  version: v1.12.1
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-node-exporter-image
+  version: fixture
+  manifestDigest: sha256:5e4589777f1e10879cd1e08812f0882e208a9888bbfaf455cd66e752fc08d114
 - name: nktp-operator-image
   type: image
-  reference: oci://ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator
-  version: 0.162.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-operator-image
+  version: fixture
+  manifestDigest: sha256:06ad7dc051202f5320d802537eb3896ccf25b19fae61d49069ea598c8374ed4d
 - name: nktp-target-allocator-image
   type: image
-  reference: oci://ghcr.io/open-telemetry/opentelemetry-operator/target-allocator
-  version: 0.162.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-target-allocator-image
+  version: fixture
+  manifestDigest: sha256:0f1be8b1090df95b3b0c446766414808ffe8c6e8b71634865dde122be0c76f13
 - name: nvke-controller
   type: image
   reference: oci://registry.invalid/images/nvke-controller

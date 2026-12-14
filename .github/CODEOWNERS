@@ -74,8 +74,6 @@
 /Makefile                               @dsx-ai-factory/nvke-write
 /scripts/prepare-management-check-inputs.sh @bmcadams1 @njhensley @xdu31
 /scripts/check-management-*.sh          @bmcadams1 @njhensley @xdu31
-/scripts/generate-management-image-values.sh @bmcadams1 @njhensley @xdu31
-/scripts/management-image-values.jq      @bmcadams1 @njhensley @xdu31
 /scripts/management-render-contracts.jq   @bmcadams1 @njhensley @xdu31
 
 # Dependency surface. CONTRIBUTING names Apache-cleanliness a load-bearing

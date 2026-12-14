@@ -48,6 +48,8 @@ def exporters: .exporters | map_values(.endpoint);
     manager: (.spire | configs("controller-manager-config.yaml") | map(.documents |= map({trustDomain, className, watchClassless, filterByClassName}))),
     oidc: (.spire | configs("oidc-discovery-provider.conf") | map(.documents |= map(.workload_api | {trust_domain})))
   },
+  # A chart-wide tests/ ignore rule can silently drop the unpacked operator's hooks.
+  nktpTestHooks: (.nktp | hooks | map(select(.hook == "test"))),
   nktp: [.nktp[] | select(.kind == "OpenTelemetryCollector") | identity + {
     clusterEnv: (.spec.env | cluster_env),
     exporters: (.spec.config | exporters),

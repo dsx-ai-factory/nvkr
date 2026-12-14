@@ -982,6 +982,29 @@
       ]
     }
   ],
+  "nktpTestHooks": [
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "kind": "Pod",
+      "name": "nktp-operator-cert-manager",
+      "namespace": "nktp"
+    },
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "kind": "Pod",
+      "name": "nktp-operator-metrics-test",
+      "namespace": "nktp"
+    },
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "kind": "Pod",
+      "name": "nktp-operator-webhook-test",
+      "namespace": "nktp"
+    }
+  ],
   "spire": {
     "agent": [
       {

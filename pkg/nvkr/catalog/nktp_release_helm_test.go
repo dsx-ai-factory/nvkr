@@ -8,10 +8,61 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 )
+
+func TestManagementNKTPImageIndexes(t *testing.T) {
+	const root = "../../../inputs/catalogs/"
+	management, err := LoadContext(t.Context(), Dir(root+"management-clusters"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		catalog, prefix string
+		images          []string
+	}{
+		{"nvke", "management-", []string{
+			"nktp-collector-image", "nktp-kube-state-metrics-image", "nktp-kubectl-image",
+			"nktp-lgtm-image", "nktp-metrics-server-image", "nktp-node-exporter-image",
+			"nktp-operator-image", "nktp-target-allocator-image",
+		}},
+		{"runtime-dependencies", "", []string{"spire-test-busybox-image"}},
+	} {
+		entries, err := InventoryContext(t.Context(), root+tc.catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		producers := make(map[string]ComponentDescription)
+		for _, entry := range entries {
+			if entry.Path == "." {
+				for _, producer := range entry.Components {
+					producers[producer.Name] = producer
+				}
+			}
+		}
+		for _, image := range tc.images {
+			t.Run(image, func(t *testing.T) {
+				output := tc.prefix + image
+				for _, arch := range []string{"amd64", "arm64"} {
+					if got := management.Components["management-inventory-"+arch].Materials[image]; got != output {
+						t.Fatalf("%s inventory selects %q, want %q", arch, got, output)
+					}
+				}
+				c := producers[output]
+				if !slices.Equal(c.Platforms, []string{"linux/amd64", "linux/arm64"}) ||
+					c.Acquisition == nil || !canonical.IsDigest(c.Acquisition.ImageParentDigest) ||
+					!canonical.IsDigest(c.Acquisition.Digests["amd64"]) || !canonical.IsDigest(c.Acquisition.Digests["arm64"]) {
+					t.Fatalf("%s requires a pinned two-platform image index", output)
+				}
+			})
+		}
+	}
+}
 
 // Exercise the authored release vendor/build pair without acquiring sources or
 // tools. Acquisition and checksum stubs do not prove upstream byte integrity.

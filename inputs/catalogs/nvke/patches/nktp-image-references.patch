@@ -1,0 +1,116 @@
+diff --git a/nktp/.helmignore b/nktp/.helmignore
+--- a/nktp/.helmignore
++++ b/nktp/.helmignore
+@@ -1,2 +1,2 @@
+ .DS_Store
+-tests/
++/tests/
+diff --git a/nktp/charts/metrics-server/templates/_helpers.tpl b/nktp/charts/metrics-server/templates/_helpers.tpl
+--- a/nktp/charts/metrics-server/templates/_helpers.tpl
++++ b/nktp/charts/metrics-server/templates/_helpers.tpl
+@@ -76,6 +76,10 @@ The image to use
+ */}}
+ {{- define "metrics-server.image" -}}
++{{- if contains "@sha256:" .Values.image.repository }}
++{{- .Values.image.repository }}
++{{- else }}
+ {{- printf "%s:%s" .Values.image.repository (default (printf "v%s" .Chart.AppVersion) .Values.image.tag) }}
+ {{- end }}
++{{- end }}
+
+ {{/*
+diff --git a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/_helpers.tpl b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/_helpers.tpl
+--- a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/_helpers.tpl
++++ b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/_helpers.tpl
+@@ -172,5 +172,12 @@ The image to use for opentelemetry-operator.
+ */}}
+ {{- define "opentelemetry-operator.image" -}}
+-{{- printf "%s:%s" .Values.manager.image.repository (default .Chart.AppVersion .Values.manager.image.tag) }}
++{{- include "opentelemetry-operator.imageRef" (dict "repository" .Values.manager.image.repository "tag" (default .Chart.AppVersion .Values.manager.image.tag)) }}
++{{- end }}
++{{- define "opentelemetry-operator.imageRef" -}}
++{{- if contains "@sha256:" .repository }}
++{{- .repository }}
++{{- else }}
++{{- printf "%s:%s" .repository .tag }}
++{{- end }}
+ {{- end }}
+
+diff --git a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/deployment.yaml b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/deployment.yaml
+--- a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/deployment.yaml
++++ b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/deployment.yaml
+@@ -73,12 +73,12 @@ spec:
+             - --config-file=/etc/opentelemetry-operator/config.yaml
+             {{- end }}
+-            {{- if and .Values.manager.collectorImage.repository .Values.manager.collectorImage.tag }}
+-            - --collector-image={{ .Values.manager.collectorImage.repository }}:{{ .Values.manager.collectorImage.tag }}
++            {{- if and .Values.manager.collectorImage.repository (or .Values.manager.collectorImage.tag (contains "@sha256:" .Values.manager.collectorImage.repository)) }}
++            - --collector-image={{ include "opentelemetry-operator.imageRef" .Values.manager.collectorImage }}
+             {{- end }}
+             {{- if and .Values.manager.opampBridgeImage.repository .Values.manager.opampBridgeImage.tag }}
+             - --operator-opamp-bridge-image={{ .Values.manager.opampBridgeImage.repository }}:{{ .Values.manager.opampBridgeImage.tag }}
+             {{- end }}
+-            {{- if and .Values.manager.targetAllocatorImage.repository .Values.manager.targetAllocatorImage.tag }}
+-            - --target-allocator-image={{ .Values.manager.targetAllocatorImage.repository }}:{{ .Values.manager.targetAllocatorImage.tag }}
++            {{- if and .Values.manager.targetAllocatorImage.repository (or .Values.manager.targetAllocatorImage.tag (contains "@sha256:" .Values.manager.targetAllocatorImage.repository)) }}
++            - --target-allocator-image={{ include "opentelemetry-operator.imageRef" .Values.manager.targetAllocatorImage }}
+             {{- end }}
+             {{- if and .Values.manager.autoInstrumentationImage.java.repository .Values.manager.autoInstrumentationImage.java.tag }}
+diff --git a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-certmanager-connection.yaml b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-certmanager-connection.yaml
+--- a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-certmanager-connection.yaml
++++ b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-certmanager-connection.yaml
+@@ -13,5 +13,5 @@ spec:
+   containers:
+     - name: wget
+-      image: "{{ .Values.testFramework.image.repository }}:{{ .Values.testFramework.image.tag }}"
++      image: {{ include "opentelemetry-operator.imageRef" .Values.testFramework.image | quote }}
+       env:
+         {{- toYaml .Values.testFramework.certManager.env | nindent 8 }}
+diff --git a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-service-connection.yaml b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-service-connection.yaml
+--- a/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-service-connection.yaml
++++ b/nktp/charts/opentelemetry-kube-stack/charts/opentelemetry-operator/templates/tests/test-service-connection.yaml
+@@ -13,5 +13,5 @@ spec:
+   containers:
+     - name: wget
+-      image: "{{ .Values.testFramework.image.repository }}:{{ .Values.testFramework.image.tag }}"
++      image: {{ include "opentelemetry-operator.imageRef" .Values.testFramework.image | quote }}
+       env:
+         - name: MANAGER_METRICS_SERVICE_CLUSTERIP
+@@ -77,5 +77,5 @@ spec:
+   containers:
+     - name: wget
+-      image: "{{ .Values.testFramework.image.repository }}:{{ .Values.testFramework.image.tag }}"
++      image: {{ include "opentelemetry-operator.imageRef" .Values.testFramework.image | quote }}
+       env:
+         - name: WEBHOOK_SERVICE_CLUSTERIP
+diff --git a/nktp/charts/prometheus-node-exporter/templates/_helpers.tpl b/nktp/charts/prometheus-node-exporter/templates/_helpers.tpl
+--- a/nktp/charts/prometheus-node-exporter/templates/_helpers.tpl
++++ b/nktp/charts/prometheus-node-exporter/templates/_helpers.tpl
+@@ -78,4 +78,6 @@ The image to use
+ {{- if .Values.image.sha }}
+ {{- fail "image.sha forbidden. Use image.digest instead" }}
++{{- else if contains "@sha256:" .Values.image.repository }}
++{{- .Values.image.repository }}
+ {{- else if .Values.image.digest }}
+ {{- if .Values.global.imageRegistry }}
+diff --git a/nktp/templates/_helpers.tpl b/nktp/templates/_helpers.tpl
+--- a/nktp/templates/_helpers.tpl
++++ b/nktp/templates/_helpers.tpl
+@@ -12,7 +12,9 @@ The tag must be a string: YAML reads an unquoted 1.0 as a number.
+ */}}
+ {{- define "nktp.image" -}}
+-{{- if not (kindIs "string" .image.tag) -}}
++{{- if contains "@sha256:" .image.repository -}}
++{{- .image.repository -}}
++{{- else if not (kindIs "string" .image.tag) -}}
+ {{- fail (printf "image tag %v for %s must be a quoted string" .image.tag .image.repository) -}}
+-{{- end -}}
++{{- else -}}
+ {{- $registry := .image.registry -}}
+ {{- if .imageRegistry -}}
+@@ -25,4 +27,5 @@ The tag must be a string: YAML reads an unquoted 1.0 as a number.
+ {{- end -}}
+ {{- end -}}
++{{- end -}}
+
+ {{/*
