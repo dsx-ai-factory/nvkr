@@ -1,7 +1,8 @@
 export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
+# The source-owned charts module has no dependencies or go.sum.
 test ! -e controller/deploy/charts/go.sum
 # Follow the CLI's local replace lines; Go validates the module file during download.
-local_modules="$(awk '$1 != "//" { for (i = 1; i < NF; i++) if ($i == "=>" && $(i+1) ~ /^\.\.\//) print $(i+1) }' cli/go.mod)"
+local_modules="$(awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^\/\//) break; if ($i == "=>") { if (i == NF || $(i+1) !~ /^\.\.\/[A-Za-z0-9._\/-]+$/) { print "unsupported CLI replace target at " FILENAME ":" NR > "/dev/stderr"; exit 1 } print $(i+1) } } }' cli/go.mod)"
 test -n "$local_modules" || { echo 'CLI has no local replace targets' >&2; exit 1; }
 set -- cli/go.mod cli/go.sum
 while IFS= read -r module; do
