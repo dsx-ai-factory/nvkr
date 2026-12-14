@@ -16,7 +16,7 @@ import (
 // not select the first class lexically when the disk runs on another arch.
 func matchBuildExecution(node ir.Node, env definition.Environment) (*execution.Binding, error) {
 	options := matchOptionsForVM(node.BuilderType, node.Platform, node.Requirements)
-	if env.GitHubARC == "native-kvm-v1" && node.BuilderType != ir.BuilderVMImage && githubDiskTimeoutOnly(node.Requirements) {
+	if env.GitHubARC == "native-kvm-v1" && node.BuilderType != ir.BuilderVMImage && producerTimeoutOnly(node.Requirements) {
 		options.RequiredHostPlatform = execution.HostPlatform(node.Platform)
 	}
 	return execution.Match(node.Requirements, env.ExecutionClasses, options)

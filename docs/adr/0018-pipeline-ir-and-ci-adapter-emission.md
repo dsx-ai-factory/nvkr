@@ -1034,7 +1034,7 @@ root producer. On `native-kvm-v1`, a non-VM build in the disk job may declare
 The timeout must fit the native runner's class. Without a declaration the build gets 3,600 seconds,
 as do acquisitions and internal tool SBOMs. The disk helper enforces each producer's budget under
 the shared deadline. The generator sums seconds before rounding the complete job up to minutes.
-Other routes reject the non-VM declaration.
+The local Run owner enforces the same declared limit so both routes can use one catalog.
 Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
@@ -1312,8 +1312,10 @@ deterministic selection from the exact Environment inventory and
 rejects a substituted class, route, request, or binding. The class inventory affects Environment and Plan identities; the selected binding affects full-IR bytes and Plan identity. Neither
 enters logical build identity.
 
-Execution-class declarations are planning input, not runtime proof. Ordinary adapters reject requirements;
-local direct-Packer execution and the explicit native ARC disk route perform the VM admission described here.
+Execution-class declarations are planning input, not runtime proof. Local execution and the native ARC
+disk job enforce timeout-only non-VM builds under the earlier of the caller's deadline and the declared
+limit. Ordinary GitHub jobs, GitLab (including disks) and Tekton reject these declarations. Local
+direct-Packer execution and the explicit native ARC disk route perform the VM admission described here.
 A runtime adapter must authenticate the realized host platform, capacity, capability exposure, and enforced
 deadline before work; a provider's outer job timeout must permit the authored executor budget.
 

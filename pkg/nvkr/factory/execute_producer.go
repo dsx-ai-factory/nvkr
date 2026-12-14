@@ -57,7 +57,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
 		defer cancel()
 	}
-	launch, err := producerLaunch(ctx, plan, node, instruction)
+	launch, launchGraph, err := producerLaunch(ctx, plan, node, build.Graph, instruction)
 	if err != nil {
 		return err
 	}
@@ -66,18 +66,6 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
-	if selectedTool && instruction.Requirements != nil {
-		// In-Run tool launchers select the instruction from the graph. Give
-		// them the same launch view without changing the Plan or evidence.
-		graph := *build.Graph
-		graph.Nodes = slices.Clone(graph.Nodes)
-		for i := range graph.Nodes {
-			if graph.Nodes[i].ID == launch.ID {
-				graph.Nodes[i] = launch
-			}
-		}
-		build.Graph = &graph
-	}
 	if selectedTool && (owner == nil || tool.Format != "executable" && tool.Format != definition.OutputOCI) {
 		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
 	}
@@ -169,11 +157,11 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		}
 	}
 	if selectedTool && tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) {
-		result, image, err = (pipeline.Local{}).ExecuteProducedImage(build.Graph, build.BuildDigest, instruction.Component, opts)
+		result, image, err = (pipeline.Local{}).ExecuteProducedImage(launchGraph, build.BuildDigest, instruction.Component, opts)
 	} else if selectedTool && tool.Format == definition.OutputOCI {
-		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(build.Graph, build.BuildDigest, instruction.Component, opts)
+		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(launchGraph, build.BuildDigest, instruction.Component, opts)
 	} else if selectedTool {
-		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(build.Graph, build.BuildDigest, instruction.Component, opts)
+		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(launchGraph, build.BuildDigest, instruction.Component, opts)
 	} else {
 		result, err = run(launch, opts)
 	}
@@ -255,19 +243,32 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 }
 
 // The generic launcher rejects execution requirements. Consume only the
-// native disk deadline already enforced around this entire operation, and
+// deadline already enforced around this entire operation, and
 // only on a copy. A missing or more permissive context cannot launch work.
-func producerLaunch(ctx context.Context, plan *Plan, node Node, instruction ir.Node) (ir.Node, error) {
+func producerLaunch(ctx context.Context, plan *Plan, node Node, graph *ir.Graph, instruction ir.Node) (ir.Node, *ir.Graph, error) {
 	if instruction.Requirements == nil {
-		return instruction, nil
+		return instruction, graph, nil
 	}
 	deadline, bounded := ctx.Deadline()
-	if !githubDiskTimedBuild(plan, node, instruction) || !bounded ||
+	if !(githubDiskTimedBuild(plan, node, instruction) || localTimedBuild(plan, instruction)) || !bounded ||
 		time.Until(deadline) > time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second {
-		return ir.Node{}, e.New(e.CodeEngineCapability, "producer %q lacks an enforced native disk deadline", node.ID)
+		return ir.Node{}, nil, e.New(e.CodeEngineCapability, "producer %q lacks an enforced local or native disk deadline", node.ID)
 	}
 	instruction.Requirements, instruction.ExecutionBinding = nil, nil
-	return instruction, nil
+	// In-Run tool launchers select the instruction from the graph. Give
+	// them the same launch view without changing the Plan or evidence.
+	if tool, internal := plan.internalToolForTarget(node.BuildTarget); internal && instruction.Component == tool.Component {
+		projected := *graph
+		projected.Nodes = slices.Clone(graph.Nodes)
+		for i := range projected.Nodes {
+			if projected.Nodes[i].ID == instruction.ID {
+				projected.Nodes[i] = instruction
+				return instruction, &projected, nil
+			}
+		}
+		return ir.Node{}, nil, e.New(e.CodePipelineDrift, "tool producer %q is absent from its graph", node.ID)
+	}
+	return instruction, graph, nil
 }
 
 // Probe all nested producers in this native build before any of its source
