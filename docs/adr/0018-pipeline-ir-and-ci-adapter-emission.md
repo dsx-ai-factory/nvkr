@@ -1978,16 +1978,25 @@ signing, publication verification, release assembly) runs only NVKR's own code i
 environment. A source fetch that holds a source credential, an object publication and the explicit native
 ARC disk group above each keep their own job.
 
-An operation joins an existing job only when it has the same class, runner label and native platform,
+An ordinary operation joins an existing job only when it has the same class, runner label and native platform,
 serves the same Build target (producer) or publication route (release), and adds no prerequisite: every input comes from that
 job, from a job it already awaits, or from an independent root tool acquisition (`pipeline-tool` produced by
 `NodeAcquire` with no BuildTarget, IR instruction or inputs). Input-free operations of one Build target on
 one runner start in one job. A root tool acquisition never gains members; a job that uses the tool waits
 for it and restores it first, and a failed acquisition prevents that job. Contraction therefore cannot
 create a cycle or make one output wait for another, and the projected provider graph must remain acyclic.
-A job holds at most sixteen operations, and the sum of each operation's declared or default 60-minute budget
+An ordinary job holds at most sixteen operations, and the sum of each operation's declared or default 60-minute budget
 must fit the provider ceiling; an operation that does not fit starts a new job. Ordinary producer membership
 does not depend on adjacency in the global topological order.
+
+For Run-built runtimes (ADR-34 §6), each named producer, its evidence and every use of its live receipt
+must share one credential-free native process. GitHub keeps one job per platform when these operations
+and all operations on paths between them fit within sixteen operations. Otherwise it schedules each
+indivisible group separately: treating operations that share a receipt as mutually dependent, each
+strongly connected component containing a runtime owner forms one job. This keeps intervening work on
+return paths with its owner. One-way dependencies use ordinary artifact transport; receipts never cross
+jobs. A group larger than sixteen operations fails generation. Each runtime job shares one six-hour
+deadline across its operations, which also retain their individual timeouts.
 
 Single-platform OCI image publication operations may additionally share a release job across output
 routes when their runner, platform and publication credential reference match. A batch contains at most
