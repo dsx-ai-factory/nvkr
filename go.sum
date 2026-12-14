@@ -76,8 +76,8 @@ github.com/docker/cli v29.7.2+incompatible h1:dlkwallR8XqfeVnA2ELEhdwvb4lsSwuB4I
 github.com/docker/cli v29.7.2+incompatible/go.mod h1:JLrzqnKDaYBop7H2jaqPtU4hHvMKP+vjCwu2uszcLI8=
 github.com/docker/docker-credential-helpers v0.9.3 h1:gAm/VtF9wgqJMoxzT3Gj5p4AqIjCBS4wrsOh9yRqcz8=
 github.com/docker/docker-credential-helpers v0.9.3/go.mod h1:x+4Gbw9aGmChi3qTLZj8Dfn0TD20M/fuWy0E5+WDeCo=
-github.com/dsx-ai-factory/nvke/release v0.0.0-20261214155030-282e0dd360b3 h1:MQyCgDxh2grFTxceIrLheHZqJZTe+KR3SLq7X6WMZWU=
-github.com/dsx-ai-factory/nvke/release v0.0.0-20261214155030-282e0dd360b3/go.mod h1:Yq5f6otINDkTm40ihzOQY6LbrcNPQzlCCvNcc6ejeOo=
+github.com/dsx-ai-factory/nvke/release v0.0.0-20261214182054-f3c5fd6235bb h1:8sI6b747qazYCp1I6Q7UZLii5gEGsosoRmGfMnqwaGs=
+github.com/dsx-ai-factory/nvke/release v0.0.0-20261214182054-f3c5fd6235bb/go.mod h1:Yq5f6otINDkTm40ihzOQY6LbrcNPQzlCCvNcc6ejeOo=
 github.com/emicklei/go-restful/v3 v3.13.0 h1:C4Bl2xDndpU6nJ4bc1jXd+uTmYPVUwkD6bFY/oTyCes=
 github.com/emicklei/go-restful/v3 v3.13.0/go.mod h1:6n3XBCmQQb25CM2LCACGz8ukIrRry+4bhvbpWn3mrbc=
 github.com/envoyproxy/go-control-plane v0.14.0 h1:hbG2kr4RuFj222B6+7T83thSPqLjwBIfQawTkC++2HA=
