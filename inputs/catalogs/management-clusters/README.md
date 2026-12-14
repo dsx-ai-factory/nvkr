@@ -49,9 +49,9 @@ make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
 
 The chart directory contains `COMPONENT.tgz` for each component in
 `recipes/registry.yaml` plus `seed-postgres.tgz` for a separate seed chart check.
-That check renders the NVKE archive with a synthetic image reference and Secret
-name, without site values. It checks the Service, Secret keys, image, `PGDATA`
-mount and default `emptyDir` before the site config runs.
+Before checking any catalog config, the script renders `seed-postgres.tgz` with
+a synthetic image reference and Secret name, without site values. It checks the
+Service and its target port, Secret keys, image, writable `PGDATA` mount and default `emptyDir`.
 Use AICR v1.4.0 and Helm v4.2.4; both versions are checked.
 Archive and executable
 hashes are verified only by the prepared Linux path. The check resolves,
