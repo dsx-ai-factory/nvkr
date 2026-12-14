@@ -340,7 +340,7 @@ func (s capturedSubtype) decodeWorkloadImages() (workloadImages, error) {
 		err = json.Unmarshal(s.raw, &w)
 	}
 	if err != nil {
-		return workloadImages{}, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err,
+		return workloadImages{}, nvkrerrors.New(nvkrerrors.CodeUnsupported,
 			"observation: workload-images subtype is malformed")
 	}
 	return w, nil
@@ -374,15 +374,15 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 		}
 	}
 	if err != nil {
-		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: snapshot is malformed")
+		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported, "observation: snapshot is malformed")
 	}
 	if snap.Kind != "" && snap.Kind != snapshotKind {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: document kind %q is not a %q", snap.Kind, snapshotKind)
+			"observation: document kind is not %q", snapshotKind)
 	}
 	if snap.APIVersion != snapshotAPIVersion {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: snapshot apiVersion %q is not supported; expected %q", snap.APIVersion, snapshotAPIVersion)
+			"observation: snapshot apiVersion is not supported; expected %q", snapshotAPIVersion)
 	}
 	usable := 0
 	for _, m := range snap.Measurements {
@@ -436,7 +436,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	case 1:
 	default:
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: snapshot carries %d workload-images measurements; expected at most one", len(found))
+			"observation: snapshot carries multiple workload-images measurements; expected at most one")
 	}
 
 	st, err := found[0].decodeWorkloadImages()
@@ -457,24 +457,24 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		out.Gaps = append(out.Gaps, Gap{Code: GapCoverageUnavailable, Detail: "collector could not read workload images"})
 	default:
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: unrecognized workload-images coverage %q", coverage)
+			"observation: unrecognized workload-images coverage")
 	}
 	out.Coverage = Coverage(coverage)
 
 	if len(st.Items) > MaxContainers {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: %d workload image rows exceed the %d row limit", len(st.Items), MaxContainers)
+			"observation: workload image rows exceed the %d row limit", MaxContainers)
 	}
 	seen := make(map[[5]string]bool, len(st.Items))
-	for i, item := range st.Items {
+	for _, item := range st.Items {
 		row, err := projectRow(item)
 		if err != nil {
-			return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: workload image row %d", i)
+			return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: workload image row")
 		}
 		key := [5]string{row.Namespace, row.Pod, row.PodUID, string(row.ContainerType), row.Container}
 		if seen[key] {
 			return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"observation: duplicate workload image row for %s/%s container %q", row.Namespace, row.Pod, row.Container)
+				"observation: duplicate workload image row")
 		}
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
@@ -534,7 +534,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	case ContainerRegular, ContainerInit, ContainerEphemeral:
 		row.ContainerType = ct
 	default:
-		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type %q", ctx("container-type"))
+		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type")
 	}
 
 	var err error
@@ -552,7 +552,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	case RowObserved, RowStatusMissing, RowStatusAmbiguous, RowImageIDMissing:
 		row.Status = s
 	default:
-		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized row status %q", status)
+		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized row status")
 	}
 
 	imageID, err := optionalText(item.Data, "runtime-image-id")
@@ -565,7 +565,7 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	}
 	if row.Status != RowObserved {
 		if imageID != "" || raw != "" {
-			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "status %q must not carry a runtime identity", status)
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "non-observed status must not carry a runtime identity")
 		}
 		return row, nil
 	}
@@ -577,15 +577,15 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	if raw != "" {
 		d, perr := digest.Parse(raw)
 		if perr != nil {
-			return row, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, perr, "runtime digest is not a valid OCI digest")
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "runtime digest is not a valid OCI digest")
 		}
 		if derived == "" {
 			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"runtime digest is present but runtime image ID %q yields none", imageID)
+				"runtime digest is present but runtime image ID yields none")
 		}
 		if d.String() != derived {
 			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-				"runtime digest %s differs from the digest %s derived from runtime image ID", d.String(), derived)
+				"runtime digest differs from the digest derived from runtime image ID")
 		}
 	}
 	if derived != "" && !isBareImageID(imageID) {

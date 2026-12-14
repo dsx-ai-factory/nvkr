@@ -97,6 +97,9 @@ func GenerateFiles(ctx context.Context, definitionPath, environmentPath, policyP
 	if err != nil {
 		return "", err
 	}
+	if err := admitQualificationCarrier(environment.GitHubCarrier); err != nil {
+		return "", err
+	}
 	expectedProducer := factory.GitHubWorkflowPath
 	if environment.GitHubBundle != "" {
 		expectedProducer = ".github/workflows/nvkr-run-" + environment.GitHubBundle + ".yml"
@@ -163,6 +166,13 @@ func generationContext(ctx context.Context) error {
 	return nil
 }
 
+func admitQualificationCarrier(profile string) error {
+	if profile != "" {
+		return e.New(e.CodeEngineCapability, "qualification generation does not support githubCarrier; its reader requires the dedicated unlinked carrier")
+	}
+	return nil
+}
+
 var qualificationRelativePath = regexp.MustCompile(`^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$`)
 
 func qualificationInputPath(value string) bool {
@@ -213,6 +223,9 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 	}
 	if plan == nil {
 		return nil, e.New(e.CodeUsage, "qualification generation requires a producer Plan")
+	}
+	if err := admitQualificationCarrier(plan.Environment.GitHubCarrier); err != nil {
+		return nil, err
 	}
 	if err := plan.Validate(); err != nil {
 		return nil, err

@@ -51,7 +51,7 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 		t.Fatal("maintained family boundary changed")
 	}
 	// Consolidated source identities include their diagnostic and local consumers.
-	// Separately pinned local Helm and NKTP sources remain outside this family.
+	// Separately pinned local Helm and management NKTP sources remain outside this family.
 	selected := map[string]bool{}
 	count := 0
 	for _, member := range config.Family.Catalogs {
@@ -73,7 +73,7 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 		{"inputs/catalogs/nvke:nvke-controller", true},
 		{"inputs/catalogs/node-images:nvke-os", true},
 		{"inputs/catalogs/nvke:nvke-controller-helm", false},
-		{"inputs/catalogs/nvke:nvke-nktp-helm", false},
+		{"inputs/catalogs/nvke:management-nktp", false},
 		{"inputs/catalogs/nvke:nvke-controller-helm-nightly-site", false},
 	} {
 		if selected[tc.source] != tc.included {

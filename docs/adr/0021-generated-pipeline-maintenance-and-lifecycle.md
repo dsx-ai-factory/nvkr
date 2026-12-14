@@ -1,7 +1,7 @@
 # ADR-21 — Generated-pipeline maintenance & lifecycle
 
 - **Decision status:** Accepted (2026-11-14); Phase 2 storage and merge-queue decision accepted
-  by njhensley (2026-12-04). GitLab extension below proposed for maintainer review.
+  by njhensley (2026-12-04). GitLab extension below accepted by njhensley (2026-12-09).
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -40,7 +40,7 @@ workflow are removed. Cluster-composition files and nodes are also removed; rege
 owned members through the same prior-manifest checks described below. Changed graph/plan and lifecycle records use their new schema majors; old records
 cannot be relabeled into current identities.
 
-The GitLab extension remains proposed for maintainer review. Existing ADR acceptance does not ratify it.
+njhensley accepted the GitLab extension on 2026-12-09.
 GitLab uses the fixed `.gitlab/nvkr-run/` namespace containing `pipeline.yml`, canonical `plan.json` and
 `manifest.json`. The manifest binds the complete generated payload inventory and is written last through
 the same owned-file writer, drift and retirement rules. The writer never generates, adopts or retires the
@@ -92,7 +92,7 @@ ADR-18 owns native invocation, authenticated current-job/original-carrier admiss
 ADR-20 owns its bounded publication exception. Named GitHub bundles, GitHub runtime Plan/source refresh,
 qualification generation, catalog maintenance and the projection pilot do not extend this GitLab profile.
 
-The proposed GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
+The GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
 
 In production mode, Environment's optional `githubBundle` selects an independent generated GitHub namespace.
 Empty preserves `.github/workflows/nvkr-run.yml` and `.github/nvkr-run/{plan,manifest}.json`
@@ -798,30 +798,15 @@ maintenance regenerates a candidate by invoking the existing owners (`run genera
 generator); it renders none of their files itself. Conflating two "CI" artifacts under one verb is
 disallowed; that ambiguity is what makes forgotten-regen drift possible.
 
-Native Packer/inspector maintenance is a separate authored hosted workflow. It reuses native preparation,
-retains exact source/archive/image/executable measurements, and requires a reviewed main-branch per-image
-candidate exception with approver, scope, expiry and license/security review references before publication.
-Candidate description and native publication require the image label
-`dev.nvkr.toolchain.ubuntu-source=snapshot`; missing, empty, archive and unknown values
-fail with `NVKR-E-GATE-UNMET`. This native maintenance gate is implemented; admission
-by other release or production consumers remains deferred. A snapshot mirror is secret
-transport, with URL-free use recorded in a retained preparation source log; Ubuntu signatures
-do not prove the mirror served the locked snapshot. Archive mode is local diagnostic only.
-Publication rejects changed build inputs between the preparation commit and the current main revision.
-The guarded set is the union of the static inspector's module-local Go dependency package directories
-at both revisions, resolved with `go list -deps` for Linux AMD64 and ARM64 with CGO disabled, plus
-`.go-version`, `go.mod`, `go.sum`, workspace/vendor selectors, both image-source directories and the preparation script. Whole package
-directories include embedded assets and non-Go inputs; ancestor Git attribute files are also guarded
-because checkout transformations can change embedded or copied bytes. Unrelated packages do not stale a candidate.
-Workspace-based or vendored builds, missing revisions, unresolved closures, local replacement modules outside the main module and source
-archive transformations refuse admission. The check neither rebuilds nor executes the candidate;
-retained exact subject digests and all other publication gates remain mandatory.
-Both architectures and all subjects are admitted before the first write. Publication is limited to the
-existing internal candidate packages inside the protected publication environment. Independent-reader
-registry read-back and native pulls precede a review-only catalog/overlay/Environment pin change; the existing
-owners regenerate all dependent bundles. Exceptions grant no general approval or qualification, and ordinary
-producer Runs never rebuild toolchains implicitly. The operational owner, cadence, retention and rollback
-procedure live in the maintenance guide.
+Native disk jobs build their selected Packer runtime from the repository Dockerfile with the existing
+rootless BuildKit handler. The produced archive and computed image digest are admitted by the original
+Run owner and loaded into the job daemon before consumers execute. Both architectures use this graph;
+there is no native-image publication workflow, exception record, published native pin or private reader
+credential dependency. The runtime producer is an explicit internal dependency with its own Build identity.
+Local unsigned diagnostics may prepare that same Dockerfile and lock before the Run through the existing
+local preparation owner. This exception does not admit in-Run image execution on Darwin.
+Generated bundles and composite pins remain owned by their existing generators. Runtime selection,
+guest scanner and template changes must regenerate their complete affected dependency closure.
 
 ## Consequences
 

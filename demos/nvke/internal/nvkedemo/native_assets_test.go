@@ -413,8 +413,9 @@ func TestNativeInstallerRejectsMissingOrChangedCAPISelectionAtExtraction(t *test
 					entries = append(entries, assetEntry{nativeControllerSourceFiles[index], tar.TypeReg, raw, 0})
 				}
 			}
-			// NVKE releases before the in-tree chart's removal install it by path
-			// from the archive; later ones name NKTP's published chart instead.
+			// A by-path release is admitted only when the archive carries its chart.
+			// Installers built here no longer do; selected releases name NKTP's
+			// published chart instead.
 			release := "chart:\n  name: nktp\n  path: ../../nktp/deploy/charts/nktp\n"
 			if scenario == "published NKTP chart" {
 				release = "chart:\n  name: nktp\n  version: \"0.2.0\"\n  repository: https://helm.ngc.nvidia.com/nvidia\n"

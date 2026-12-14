@@ -5,6 +5,7 @@ package cistore
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -29,7 +30,7 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		}
 		response, err := b.client.Do(req)
 		if err != nil {
-			return nil, safeIOError(ctx, e.CodeFetchFailed, "CI storage admission request failed")
+			return nil, safeIOError(ctx, admissionFailureCode(err), "CI storage admission request failed")
 		}
 		if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusNotModified || response.StatusCode == http.StatusNotFound {
 			return response, nil
@@ -44,6 +45,10 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 			}
 		}
 		_ = response.Body.Close()
+		if err != nil {
+			return nil, safeIOError(ctx, admissionFailureCode(err),
+				fmt.Sprintf("reading CI storage admission HTTP %d diagnostic", response.StatusCode))
+		}
 		if ctx.Err() != nil {
 			return nil, safeIOError(ctx, e.CodeTimeout, "CI storage admission response canceled")
 		}
@@ -71,4 +76,15 @@ func (b *backend) admissionGET(ctx context.Context, req *http.Request, key admis
 		}
 	}
 	return nil, e.New(e.CodeInternal, "CI storage admission retry state invalid")
+}
+
+// Admission rejects TLS protocol alerts before headers and during body reads.
+// Chunk transfers retain their separate retry rule.
+func admissionFailureCode(err error) e.Code {
+	budget := maxChunkDiagnosticNodes
+	diagnostic := classifyChunkCause(err, &budget)
+	if diagnostic.code == e.CodeUnavailable && diagnostic.tlsAlert {
+		return e.CodeFetchFailed
+	}
+	return diagnostic.code
 }

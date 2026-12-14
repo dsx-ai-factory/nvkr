@@ -5,6 +5,7 @@ package heldfile
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,10 @@ func TestSnapshotBoundError(t *testing.T) {
 			var held *File
 			var err error
 			if tc.stream {
-				held, err = FromReaderContext(t.Context(), strings.NewReader(strings.Repeat("x", tc.size)), options)
+				raw := strings.Repeat("x", tc.size)
+				// A second read crosses the bound, as when a file grows after Stat.
+				source := io.MultiReader(strings.NewReader(raw[:4]), strings.NewReader(raw[4:]))
+				held, err = FromReaderContext(t.Context(), source, options)
 			} else {
 				path := filepath.Join(t.TempDir(), "input")
 				if err := os.WriteFile(path, []byte(strings.Repeat("x", tc.size)), 0o600); err != nil {
@@ -36,6 +40,13 @@ func TestSnapshotBoundError(t *testing.T) {
 			if tc.size > int(options.MaxBytes) {
 				if !errors.Is(err, ErrTooLarge) || held != nil {
 					t.Fatalf("held=%v error=%v, want ErrTooLarge and no capability", held, err)
+				}
+				want := "size 5 bytes exceeds its 4-byte bound"
+				if tc.stream {
+					want = "input size is at least 5 bytes, exceeds 4-byte bound"
+				}
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("size refusal %v does not contain %q", err, want)
 				}
 				return
 			}

@@ -23,12 +23,12 @@ func (owner *LocalRunResult) retainInternalRuntime(ctx context.Context, plan *Pl
 	if err != nil {
 		return err
 	}
-	if selected.Format != "oci" || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
+	if selected.Format != "oci" || plan.usesProducedImage(selected.Name) || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
 		return e.New(e.CodeVerifyFailed, "runtime differs from its selected producer")
 	}
 	owner.diskMu.Lock()
 	defer owner.diskMu.Unlock()
-	if owner.diskClosed || owner.diskClosing || owner.internalRuntimes[selected.Name] != nil {
+	if owner.diskClosed || owner.diskClosing || owner.internalRuntimes[selected.Name] != nil || owner.internalImages[selected.Name] != nil || owner.internalExecutables[selected.Name] != nil {
 		return e.New(e.CodeGateUnmet, "runtime production owner is closed or already populated")
 	}
 	if owner.internalRuntimes == nil {
@@ -125,7 +125,7 @@ func runtimeProducerSelections(definition definition.Definition, builds []BuildP
 			return nil, err
 		}
 		for _, node := range selected.Graph.Nodes {
-			if node.ToolchainProducer != nil {
+			if node.ToolchainProducer != nil || node.ProducedToolchain != nil {
 				return nil, e.New(e.CodeEngineCapability, "runtime construction cannot consume another Run-built runtime")
 			}
 		}
@@ -139,7 +139,7 @@ func runtimeProducerSelections(definition definition.Definition, builds []BuildP
 func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 	targets := map[string]string{}
 	for _, tool := range plan.InternalTools {
-		if tool.Format != "oci" {
+		if tool.Format != "oci" || plan.usesProducedImage(tool.Name) {
 			continue
 		}
 		if plan.Environment.Tekton != nil {

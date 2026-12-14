@@ -23,11 +23,7 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, err := catalog.LoadOverlayContext(t.Context(), root+"/../../catalogs/node-images/variants/native-toolchains.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stack, err := catalog.ApplyStack(base, native)
+	stack, err := catalog.ApplyStack(base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +34,21 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 	for _, output := range authored.Outputs {
 		if output.Format != definition.OutputDiskImage {
 			continue
+		}
+		var siblingSelection Selection
+		for _, sibling := range authored.Outputs {
+			if sibling.Format == definition.OutputDiskImage && sibling.Platform != output.Platform {
+				siblingSelection = Selection{Components: sibling.Components, Platform: sibling.Platform, OutputFormat: sibling.Format}
+				break
+			}
+		}
+		if siblingSelection.Platform == "" {
+			t.Fatal("fixture requires the other architecture")
+		}
+		siblingBefore := compileCustomerDisk(t, stack.Catalog, siblingSelection, nil)
+		siblingBeforeDigest, err := siblingBefore.Digest()
+		if err != nil {
+			t.Fatal(err)
 		}
 		for _, supplier := range []string{"source", "prebuilt"} {
 			t.Run(output.Platform+"/"+supplier, func(t *testing.T) {
@@ -70,11 +81,37 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 					t.Fatal(err)
 				}
 				selection := Selection{Components: output.Components, Platform: output.Platform, OutputFormat: output.Format}
-				before := compileCustomerDisk(t, stack.Catalog, selection)
-				after := compileCustomerDisk(t, changed.Catalog, selection)
+				before := compileCustomerDisk(t, stack.Catalog, selection, nil)
+				runtimeTools := map[string]ir.ProducedToolchain{}
+				for _, node := range before.Nodes {
+					if node.Kind == ir.KindBuild && node.Component != "" && node.ProducedToolchain != nil {
+						runtimeTools[node.Component] = *node.ProducedToolchain
+					}
+				}
+				if supplier == "prebuilt" {
+					resolved, err := Resolve(changed.Catalog, selection)
+					if err != nil {
+						t.Fatal(err)
+					}
+					root, err := DiskRootName(resolved.Components)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, err = CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(selection.Platform)}, runtimeTools)
+					if code(err) != e.CodeEngineCapability {
+						t.Fatalf("acquired supplier retained stale runtime selection: %v", err)
+					}
+					delete(runtimeTools, "nvke-cni-calico")
+				}
+				after := compileCustomerDisk(t, changed.Catalog, selection, runtimeTools)
+				sibling := compileCustomerDisk(t, stack.Catalog, siblingSelection, nil)
 				beforeDigest, err := before.Digest()
 				if err != nil {
 					t.Fatal(err)
+				}
+				siblingDigest, err := sibling.Digest()
+				if err != nil || siblingDigest != siblingBeforeDigest {
+					t.Fatal("supplier replacement changed the unchanged sibling's runtime selection", err)
 				}
 				afterDigest, err := after.Digest()
 				if err != nil || afterDigest == beforeDigest {
@@ -83,6 +120,9 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 				producer := ""
 				for _, node := range after.Nodes {
 					if node.Component == "nvke-cni-calico" && node.Kind == wantKind {
+						if supplier == "prebuilt" && node.ProducedToolchain != nil {
+							t.Fatal("acquisition retains a build runtime")
+						}
 						if producer != "" {
 							t.Fatal("replacement selected more than one Calico producer")
 						}
@@ -139,7 +179,7 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 	}
 }
 
-func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection) *ir.Graph {
+func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection, runtimeTools map[string]ir.ProducedToolchain) *ir.Graph {
 	t.Helper()
 	resolved, err := Resolve(cat, selection)
 	if err != nil {
@@ -149,7 +189,10 @@ func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(selection.Platform)})
+	if runtimeTools == nil {
+		runtimeTools = fixtureRuntimeTools(resolved)
+	}
+	graph, err := CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(selection.Platform)}, runtimeTools)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,4 +200,16 @@ func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection
 		t.Fatal(err)
 	}
 	return graph
+}
+
+// These compiler descriptions exercise runtime dependency identity; they do not
+// authorize execution or replace the factory's selected runtime producer.
+func fixtureRuntimeTools(resolved *Resolved) map[string]ir.ProducedToolchain {
+	tools := map[string]ir.ProducedToolchain{}
+	for _, component := range resolved.Components {
+		if component.ToolchainFromRun {
+			tools[component.Name] = ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime"}
+		}
+	}
+	return tools
 }

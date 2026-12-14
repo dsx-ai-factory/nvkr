@@ -121,9 +121,9 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildgraph.CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{
+	if _, err := buildgraph.CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{
 		"nvke-node-image": execution.HostPlatformLinuxARM64,
-	}); err != nil {
+	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))

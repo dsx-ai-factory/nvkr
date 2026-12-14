@@ -72,7 +72,8 @@ records successful committed-code ARM64 and AMD64 Docker/KVM builds, boot smoke 
 earlier ARM64 Podman/TCG bake.
 The standalone Docker/KVM validation workflow is an unqualified integration path. It does not publish or sign
 these disks. [NVKE](../nvke/README.md) separately selects ADR-18's admitted native ARC generated route and
-build-provenance publication scope. Neither route establishes FDE support or qualified reproduction.
+guest-inventory publication scope. The plain-image diagnostic does not establish FDE support; neither route
+establishes qualified reproduction.
 The local image-ID check binds loaded bytes to the attempt's Plan; it does not authenticate toolchain provenance.
 
 ## Validate on native CI runners

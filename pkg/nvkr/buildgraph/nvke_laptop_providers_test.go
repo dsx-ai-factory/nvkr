@@ -73,7 +73,7 @@ func TestNativeHelmVendoringBindsTargetArchitecture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, component := range []string{"nvke-controller-chart-native-site", "nktp-chart-native-site"} {
+	for _, component := range []string{"nvke-controller-chart-native-site"} {
 		t.Run(component, func(t *testing.T) {
 			identities := map[string]bool{}
 			for _, arch := range target.Arches() {

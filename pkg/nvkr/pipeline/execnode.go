@@ -29,6 +29,34 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
 	}
+	if n.ProducedToolchain != nil {
+		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
+			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
+		}
+		projected, binding, release, err := opts.RuntimeImage.acquireToolchain(opts.Ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if withDefaults(opts).Runtime != opts.RuntimeImage.state.runtime {
+			return nil, e.New(e.CodeVerifyFailed, "consumer changes its produced runtime daemon")
+		}
+		opts.RuntimeImage, opts.ImageAccess = nil, ImagePreparedOnly
+		if n.Kind == ir.KindFetch {
+			if opts.SourceWorkspace == nil || opts.SourceSeed != nil {
+				return nil, e.New(e.CodeEngineCapability, "produced vendor requires its held original source workspace")
+			}
+			return l.execNodeLaunch(projected, withDefaults(opts))
+		}
+		result, err := l.ExecNode(projected, opts)
+		if err == nil && result != nil {
+			result.Toolchain, result.RuntimeImage = n.Toolchain, &binding
+		}
+		return result, err
+	}
+	if opts.RuntimeImage != nil {
+		return nil, e.New(e.CodeEngineCapability, "runtime image capability supplied to an undeclared consumer")
+	}
 	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
 		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
 	}

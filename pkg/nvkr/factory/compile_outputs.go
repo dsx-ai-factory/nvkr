@@ -56,7 +56,7 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 			if !debianPublication {
 				return e.New(e.CodeEngineCapability, "Debian dependency inspection is not supported for local raw package outputs")
 			}
-			if _, exists := environment.DiskInspectionProfiles[environment.UtilityPlatform]; !exists {
+			if _, exists := environment.PackageInspectionProfiles[environment.UtilityPlatform]; !exists {
 				return e.New(e.CodeEngineCapability, "Debian payload inspection requires an explicit pinned reader/scanner tooling profile")
 			}
 		}

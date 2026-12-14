@@ -570,6 +570,7 @@ func TestCollectLiveKubeconfigAdmission(t *testing.T) {
 			switch name {
 			case "unpinned":
 				api.opts.KubeconfigDigest = ""
+				code = e.CodeUsage
 			case "changed-bytes":
 				if err := os.WriteFile(api.opts.KubeconfigPath, []byte("changed"), 0600); err != nil {
 					t.Fatal(err)
@@ -1066,7 +1067,7 @@ func TestLiveRoundTripperAllowlist(t *testing.T) {
 		{"unknown-query", "GET", "/api/v1/nodes?limit=1&secret=x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			o, err := admitLiveOptions(context.Background(), LiveOptions{KubeconfigPath: "unused", Context: "test", Scope: LiveScope{Namespaces: []string{"ns-a"}, PodLabelSelector: "app=test"}})
+			o, err := admitLiveOptions(context.Background(), LiveOptions{KubeconfigPath: "unused", KubeconfigDigest: digestA, Context: "test", Scope: LiveScope{Namespaces: []string{"ns-a"}, PodLabelSelector: "app=test"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1307,6 +1308,7 @@ func TestCollectLiveBadOptions(t *testing.T) {
 		{"selector", func(o *LiveOptions) { o.Scope.PodLabelSelector = "app===" }},
 		{"timeout", func(o *LiveOptions) { o.Budgets.Timeout = maxLiveTimeout + 1 }},
 		{"requests", func(o *LiveOptions) { o.Budgets.MaxRequests = maxLiveRequests + 1 }},
+		{"digest syntax", func(o *LiveOptions) { o.KubeconfigDigest = "not-a-digest" }},
 		{"bytes", func(o *LiveOptions) { o.Budgets.MaxBytes = maxLiveBytes + 1 }},
 		{"page-size", func(o *LiveOptions) { o.Budgets.PageSize = maxLivePageSize + 1 }},
 		{"pages", func(o *LiveOptions) { o.Budgets.MaxPages = maxLivePages + 1 }},

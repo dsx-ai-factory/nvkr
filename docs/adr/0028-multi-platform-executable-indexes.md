@@ -2,14 +2,16 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Multi-platform tool declarations, complete `tools` locks, native utility selection
-  and release-executable graph projection are implemented under ADR-22. Executable `platforms` outputs,
-  executable-index identity, packaging and publication remain unimplemented.
+  and release-executable graph projection are implemented under ADR-22. The executable aggregate identity
+  and held packaging owner are implemented. Executable `platforms` output admission, lifecycle integration,
+  generation, publication, consumption and qualification remain unimplemented.
 - **Acceptance-test maturity:** Catalog and buildgraph contract tests cover declaration and lock admission,
-  all-platform acquisition failure, exact platform selection and native graph equivalence. No hosted Run or
+  all-platform acquisition failure, exact platform selection and native graph equivalence. Identity and
+  delivery tests cover the aggregate vector, standard child images and held file membership. No hosted Run or
   consumer verification exercises an executable index.
 - **Deciders:** njhensley
 - **Index:** ADR-28 in the consolidated NVKR ADR set. The tool companion and native multi-platform catalog contracts are implemented under ADR-22.
-  Executable-index implementation is tracked in #296 and the remaining retrofit in #297.
+  Executable-index implementation and the remaining retrofit are tracked in #296; #297 was closed as a duplicate.
 - **Relates to:** ADR-01 (`nvkr.build` schemas), ADR-02 §2 (aggregate logical projection), ADR-03 (coded errors),
   ADR-04 (signing), ADR-11 §1–§2 (direct selection, no sibling reuse), ADR-12 §1 (concrete targets and the
   executable platform-set admission), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
@@ -203,17 +205,49 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   platform delivers today: every selected executable and its declared companions, with the same names and
   modes. It reuses the Binary Bundle layer encoding: PAX regular-file headers, owner 0:0 with empty names, the
   bundle's fixed modification time, and gzip with a zeroed header time. The one difference is that files
-  sit at the layer root instead of under `files/`. No directory, link or special entry is written. Equal inputs
+  sit at the layer root instead of under `files/`. Names beginning `.wh.` are refused because OCI reserves
+  them for whiteouts. No directory, link or special entry is written. Equal inputs
   give equal child bytes. The layer carries an `org.opencontainers.image.title`, so `oras pull` saves it as one
   tarball.
 - **The file record is unchanged.** The canonical document that the Binary Bundle stores as its config lists
   OS, architecture, purpose and each file's name, install suggestion, mode, SHA-256 and size. It becomes each
   child's semantic record, bound in the signed release metadata and named by the child descriptor's
   `dev.nvkr.semantic.digest` annotation. Verification recomputes it from the layer; the image config stays
-  standard.
+  standard. Signed output metadata must also bind each child's sorted, nonempty selected executable names
+  separately from its file record, in `executableIndex.description.children[].executables`. Consumers must
+  authenticate that per-child selection and use it in the expected description for held verification.
+  File modes and OCI bytes alone do not establish selected roles; different multi-executable selections
+  can share both the file record and OCI bytes. Publication and consumption integration remain deferred.
 - **The index is plain.** It is a standard OCI image index with one descriptor per platform, in sorted order,
-  each carrying its `platform`. It has no NVKR media type. The signed release metadata identifies the output's
+  each carrying its `platform`. Neither the index nor a child manifest sets `artifactType`, and their config
+  and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
+- **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
+  to the output name. When all selected executable producers share the same pinned source repository, tag,
+  commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
+  and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
+  is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
+  tag omits version. These values never come from the packaging clock, host, registry tag or first component.
+  For a bundle with distinct source identities, omit the source, version, revision and created annotations;
+  signed per-component records retain those identities. Description, URL, vendor and licenses are omitted
+  until an authored, validated source for each is admitted; do not infer them from repository ownership or
+  file names. The image config remains free of creation time.
+- **Payload type annotation.** The index, each child descriptor and each child manifest carry
+  `com.nvidia.artifact.type: binary`. This annotation describes executable payloads without changing OCI media
+  types or setting `artifactType`; it does not select a verifier or grant execution authority.
+- **Binary path annotation.** If a child contains exactly one selected executable, its descriptor and manifest
+  carry `com.nvidia.binary.path` with the absolute layer path `/<file-name>`. Declared companions do not count
+  as selected executables. The value describes the delivered file, not its installation suggestion. A child
+  with several executables, including operator-tools, omits this singular annotation; its signed semantic
+  record lists every file. Do not choose a primary executable or encode a list in this value. The index has
+  no binary path annotation, because paths belong to individual children.
+- **Annotation binding and admission.** Annotation bytes affect OCI digests but stay outside the aggregate
+  Build Digest (§5). They remain descriptive claims until the containing index or manifest is authenticated;
+  child descriptor and manifest values must agree with the frozen output and file membership. Publication
+  selects the source-annotation policy before packaging. The independent-credential GHCR profile omits only
+  `org.opencontainers.image.source`, preserving every other applicable annotation. Other profiles retain the
+  source annotation when the shared-source rule above applies. This deterministic packaging choice preserves
+  ADR-20's repository-linkage rule without refusing publication or changing already identified bytes.
 - **Release metadata.** PublicationRoot and Release metadata bind the aggregate Build Digest, the required
   platforms and each child's platform, native Build Digest, manifest digest and semantic record, as they do for
   image indexes. Adding this output kind follows ADR-01 versioning: a reader that does not know the kind
@@ -271,7 +305,7 @@ Verification Policy.
 
 ### 10. Retrofit inventory
 
-The catalog consolidation implements the native selection part of this inventory. #297 tracks the remaining
+The catalog consolidation implements the native selection part of this inventory. #296 tracks the remaining
 output and consumer migrations; those require the index units below before changing existing Definitions.
 
 | Delivery | Current form | Remaining migration |
@@ -315,7 +349,7 @@ The decision reuses existing ADR-03 codes.
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
 | Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; qualified lane | `engine-capability` |
-| Held child whose layer, file record, config platform or media types differ from the frozen expectation; missing or extra child; a child with NVKR media types | `verify-failed` |
+| Reserved whiteout file name; held index, child descriptor or child whose contents differ from the frozen expectation, including layer, file record, config platform, media types, annotations or semantic digest; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
 ## Implementation plan
@@ -327,7 +361,7 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 | E1 Catalog and lock | `pkg/nvkr/catalog`, `internal/releaseasset` | `platforms` declaration and exclusivity; `{{.OS}}` and `{{.Arch}}` in URL, member and companion paths; distinct-asset rule; `tools` entries with an exact platform key set; all-platform atomic pin, bump and `--check`; per-platform tool selection |
 | E2 Identity | `pkg/nvkr/buildgraph`, `pkg/nvkr/ir` | Per-platform node filled from its entry; unchanged node bytes for a migrated pin (AICR ARM64 fixture); `nvkr.dev/executable-index-build/v1` vector with an independently measured digest |
 | E3 Definition and compilation | `pkg/nvkr/definition`, `pkg/nvkr/factory` | Executable `platforms` admission, including a singleton set producing a one-child index; Darwin-set and simultaneous `platform`/`platforms` refusal with `invalid-catalog`; per-platform native closures plus one index package node; Plan and artifact-graph membership |
-| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms and NVKR child media types |
+| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms, NVKR child media types and annotation or semantic-digest mismatches |
 | E5 Evidence and publication | `pkg/nvkr/factory`, `pkg/nvkr/delivery`, `pkg/nvkr/releasemanifest` | Index and child signatures and provenance; child SBOM referrers; PublicationRoot and Release binding; reader rejection of the unknown kind |
 | E6 Consumption | `pkg/nvkr/delivery`, `pkg/nvkr/lifecycle` | `release pull` per-platform projection; artifact verification and retention for index outputs |
 | E7 Qualification and smoke | `pkg/nvkr/qualification`, `pkg/nvkr/lifecycle` | Per-child native smoke from the child's files; until it lands, index outputs fail qualification admission |
@@ -399,12 +433,20 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 - **ADR-12 §1:** owns the accepted target contract; executable `platforms` output admission remains unimplemented.
 - **ADR-22:** native declarations, exact per-platform locks and selection from §1–§2 are implemented there;
   executable-index publication remains governed by this accepted decision.
-- **ADR-01/02:** add `nvkr.dev/executable-index-build/v1` beside the image-index projection.
+- **ADR-01/02:** record `nvkr.dev/executable-index-build/v1` beside the image-index projection; the pure projection is implemented.
 - **ADR-20:** add the executable index publication form, its metadata binding and its `release pull` projection.
 - **ADR-13:** child SBOM referrers; verified upstream evidence referrers once #287 lands.
 - **ADR-27 §3:** concrete pinned-tool producers select the exact native entry from the ADR-22 lock set.
-- **Retrofit:** #297 tracks §10.
+- **Retrofit:** #296 tracks §10.
 
 ## Acceptance evidence
 
-None yet. No executable index has been built, published, signed or consumed.
+Package contract evidence is in `pkg/nvkr/ir/executable_index_test.go` and
+`pkg/nvkr/delivery/executable_index_test.go`. It covers an independently computed aggregate digest,
+Linux singleton and two-platform sets, standard OCI reader access, deterministic packaging, source omission,
+multi-binary path omission, semantic file checks, held ownership, cancellation and no-replace layout writes.
+Malformed platform, file, config, layer, annotation and semantic bindings fail with coded errors.
+
+This is local contract evidence only. Public executable-platform admission remains disabled; no hosted
+executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,
+BuildKit, ORAS and Kubernetes acceptance remain unexercised for this format.

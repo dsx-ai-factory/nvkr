@@ -360,22 +360,21 @@ payload transport, and all `NVKR_CI_STORAGE_*` settings remain required for thos
 This maintained lane retains its explicit scoped accounts; the adopter platform-token default is a
 separate migration step.
 
+Packer runtimes are built and loaded inside each disk job; they need no private runtime-package reader.
 Configure repository secret `NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for the
-shared private toolchain and smoke images as well. These are additional prerequisites to the development
-output credentials above; see [registry reader setup](docs/generate-pipeline.md) for scopes and package
-access requirements.
-
-Source-fetch/catalog-validation steps read the public repositories anonymously. Verify that the
-`NVKR_REGISTRY_READ_USER` account can read the retained native Packer toolchain package. Do not grant the
-source repository Actions access to that package; see [registry reader setup](docs/generate-pipeline.md).
-The temporary toolchain read credential
-is removed before producer execution. Branch code participates in these operations, so run reviewed branches;
-the workflow is not an untrusted-code sandbox. The generator does not provision or attest provider access policy.
+private smoke images used by `nvkr-dev-smoke.yml`; development output credentials do not replace that reader.
+Source-fetch/catalog-validation steps read the public repositories anonymously. If another selected
+execution image uses a private root, configure the Environment's scoped reader as described in
+[execution image access](docs/generate-pipeline.md#declare-execution-image-access).
+Its temporary read credential is removed before producer execution. Branch code participates in these
+operations, so run reviewed branches; the workflow is not an untrusted-code sandbox. The generator does
+not provision or attest provider access policy.
 
 The development signing policy accepts this repository's `nvkr-dev.yml` branch identities only, using the
 GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run-nvke.yml` do not accept those identities.
-A real signed development result is `pipeline-attested` under that development policy, with the same explicit
-producer-only disk-evidence scope as NVKE; it is neither production acceptance nor qualified reproduction.
+A real signed development result is `pipeline-attested` under that development policy, with the same
+`guest-inventory-v1` disk-evidence scope as maintained NVKE: producer-reported inventory before shutdown,
+without independent final-filesystem inspection. It establishes neither production acceptance nor qualified reproduction.
 Keyless signatures use the existing transparency services, whose records are not erased by registry cleanup.
 
 ### Inspect results and repeat
@@ -539,25 +538,8 @@ and a rendered synthetic image digest. The signed case uses a generic registry a
 it retains the standard Sigstore envelope without claiming old GitLab acceptance or real signing.
 Keep the command output with the installed Helm version as local interoperability evidence.
 
-The Linux [public disk-issuer fixture](pkg/nvkr/factory/disk_evidence_runtime_linux_test.go) uses a controlled
-native ELF daemon protocol and synthetic capture/disk bytes. On a native host with sufficient observed
-composition capacity, explicitly request its issuer and memory-profile checks:
-
-```sh
-NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
-  -run '^TestDiskEvidencePublicRuntime(Issuer|RejectsMemoryProfile)$' -count=1 -v
-```
-
-An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
-owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-
-The independent Debian inspector API regression requires native Linux amd64 or arm64.
-For the catalog's Syft v1.57.2, use the matching `syft-amd64` or `syft-arm64` entry in
-[`inputs/catalogs/tools/disk-inspector/pins.lock.yaml`](inputs/catalogs/tools/disk-inspector/pins.lock.yaml):
-`archiveDigest` authenticates the downloaded archive and `executableDigest` authenticates the extracted
-`syft` executable. The separate diagnostic appliance source in
-[`toolchains/nvkr-disk-inspect`](toolchains/nvkr-disk-inspect/README.md) still selects Syft v1.57.1;
-its executable measurement procedure applies to the bytes actually installed in that runtime.
+The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
+archive and executable pins in the selected catalog as the source for the selected tools.
 Export `NVKR_SBOM_SCANNER` with the selected Syft executable path and `NVKR_SBOM_SCANNER_DIGEST` with
 its measured `sha256:` executable digest. `NVKR_SBOM_PACKAGE_READER_DIGEST` must match the actual
 `/usr/bin/dpkg-deb` executable in the test runtime, not a compressed archive hash. The diagnostic toolchain
@@ -580,8 +562,8 @@ inspection, payload dependency coverage, installation, signing or publication.
 See [the dependency SBOM reference](docs/dependency-sboms.md). A
 [Linux ARM64 review run](https://github.com/dsx-ai-factory/nvkr/pull/698#discussion_r4796653218)
 reports this regression passing with Syft v1.57.2 and `dpkg-deb`; native amd64 execution
-has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
-Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
+has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
+record which native executable was exercised.
 
 ## Repository layout
 

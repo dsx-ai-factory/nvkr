@@ -26,7 +26,12 @@ type MemberReleaseView = lifecycle.MemberReleaseView
 type DefinitionPinReport = lifecycle.DefinitionPinReport
 
 const (
-	DiskEvidenceStrict          = lifecycle.DiskEvidenceStrict
+	DiskEvidenceGuestInventory = lifecycle.DiskEvidenceGuestInventory
+	// DiskEvidenceStrict is retained for the deferred qualified lane. Pipeline
+	// consumers must use DiskEvidenceGuestInventory for guest package evidence.
+	DiskEvidenceStrict = lifecycle.DiskEvidenceStrict
+	// DiskEvidencePackages is a legacy spelling rejected by current policies.
+	// Migrate package-inventory requirements to DiskEvidenceGuestInventory.
 	DiskEvidencePackages        = lifecycle.DiskEvidencePackages
 	DiskEvidenceBuildProvenance = lifecycle.DiskEvidenceBuildProvenance
 )

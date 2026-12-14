@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/urfave/cli/v2"
@@ -158,9 +159,17 @@ func factoryCIContext() (cistore.Request, cistore.Options, error) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("GITHUB_SERVER_URL") != "https://github.com" {
 		return cistore.Request{}, cistore.Options{}, e.New(e.CodeEngineCapability, "private CI transfer requires the GitHub runner context")
 	}
-	if strings.TrimSpace(os.Getenv("NVKR_CI_STORAGE_USER")) == "" {
+	profile := os.Getenv("NVKR_CI_CARRIER_PROFILE")
+	if err := (definition.Environment{GitHubCarrier: profile}).ValidateGitHubCarrier("github"); err != nil {
+		return cistore.Request{}, cistore.Options{}, err
+	}
+	token, username := os.Getenv("NVKR_CI_STORAGE_TOKEN"), os.Getenv("NVKR_CI_STORAGE_USER")
+	if profile != "" {
+		token, username = os.Getenv("NVKR_CI_CARRIER_TOKEN"), os.Getenv("NVKR_CI_CARRIER_USER")
+	}
+	if strings.TrimSpace(username) == "" {
 		return cistore.Request{}, cistore.Options{}, e.New(e.CodeTrustPolicyMissing, "CI transfer requires its configured storage username")
 	}
 	return cistore.Request{Repository: os.Getenv("GITHUB_REPOSITORY"), RunID: os.Getenv("GITHUB_RUN_ID"), Attempt: os.Getenv("GITHUB_RUN_ATTEMPT")},
-		cistore.Options{Token: os.Getenv("NVKR_CI_STORAGE_TOKEN"), RepositoryToken: os.Getenv("NVKR_CI_REPOSITORY_TOKEN"), Username: os.Getenv("NVKR_CI_STORAGE_USER")}, nil
+		cistore.Options{Token: token, RepositoryToken: os.Getenv("NVKR_CI_REPOSITORY_TOKEN"), Username: username, PlatformTokenCarrier: profile != ""}, nil
 }

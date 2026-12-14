@@ -73,7 +73,7 @@ func TestRenderEscapesUntrustedLabels(t *testing.T) {
 }
 
 func TestRenderShowsDiskEvidenceWithoutPolicyAuthority(t *testing.T) {
-	for _, mode := range []string{"", "build-provenance-v1"} {
+	for _, mode := range []string{"", "build-provenance-v1", "guest-inventory-v1"} {
 		for _, format := range []string{"text", "json", "mermaid"} {
 			t.Run(mode+"/"+format, func(t *testing.T) {
 				description := delivery.PublicationDescription{Outputs: []delivery.PublicationOutput{{Output: delivery.Output{Name: "disk", Kind: "disk-image", Disk: &delivery.DiskOutput{EvidenceMode: mode}}}}}
@@ -83,7 +83,7 @@ func TestRenderShowsDiskEvidenceWithoutPolicyAuthority(t *testing.T) {
 				}
 				want := mode
 				if mode == "" {
-					want = "inspected"
+					want = "unspecified"
 				}
 				if format != "json" && !strings.Contains(string(raw), want) {
 					t.Fatalf("disk evidence mode hidden: %s", raw)
