@@ -65,6 +65,9 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 			continue
 		}
 		uploads++
+		if step.If != "always() && steps.admission.outcome == 'success'" {
+			t.Fatal("diagnostic retention must require admission and retain later failure records")
+		}
 		paths, ok := step.With["path"].(string)
 		if !ok || strings.TrimSpace(paths) == "" {
 			t.Fatal("diagnostic upload has no explicit record paths")
