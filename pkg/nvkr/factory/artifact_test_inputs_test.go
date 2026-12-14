@@ -90,7 +90,6 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 		other.Name = "other-cli"
 		if mode == "mixed-platforms" {
 			other.Platform = "darwin/arm64"
-			environment.RunsOn, environment.UtilityPlatform = "ubuntu-24.04-arm", "linux/arm64"
 		}
 		definition.Outputs = append([]authored.DefinitionOutput{other}, definition.Outputs...)
 	}
@@ -177,7 +176,7 @@ func TestCLIArtifactTestMixedPlatformSelection(t *testing.T) {
 		code   e.Code
 		hints  []string
 	}{
-		{"ambiguous", "", e.CodeUsage, []string{"multiple CLI build targets", "matching Plan targets", "other-cli", "renamed-cli", "support is checked after selection"}},
+		{"ambiguous", "", e.CodeUsage, []string{"multiple CLI build targets", "matching Plan targets", "other-cli", "renamed-cli", "a listed target may still be refused by artifact-test checks"}},
 		{"supported Linux target", "renamed-cli", "", nil},
 		{"unsupported Darwin target", "other-cli", e.CodeEngineCapability, []string{"CLI artifact tests require Linux AMD64 or ARM64"}},
 	} {
