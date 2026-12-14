@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -42,14 +43,57 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 				t.Fatal("refused mode reached executor")
 				return nil, nil
 			}
-			app := localPresentationTestApp(execute, &out, defaultRunPresentationServices())
 			args := []string{"nvkr", "run", "local", "--definition", "missing", "--environment", "missing", "--attempt", "native-test"}
-			err := app.RunContext(t.Context(), append(args, tc.flags...))
-			assertLifecycleCommandCode(t, err, e.CodeEngineCapability)
-			if !strings.Contains(err.Error(), tc.reason) || out.Len() != 0 {
-				t.Fatalf("wrong refusal: %v, output %q", err, out.String())
+			for _, mode := range []struct {
+				name  string
+				flags []string
+				json  bool
+			}{
+				{name: "text", flags: []string{"--format=text"}},
+				{name: "json", flags: []string{"--format=json"}, json: true},
+				{name: "legacy json", flags: []string{"--json"}, json: true},
+			} {
+				t.Run(mode.name, func(t *testing.T) {
+					out.Reset()
+					app := localPresentationTestApp(execute, &out, defaultRunPresentationServices())
+					err := app.RunContext(t.Context(), append(append(args, tc.flags...), mode.flags...))
+					assertLifecycleCommandCode(t, err, e.CodeEngineCapability)
+					if !strings.Contains(err.Error(), tc.reason) {
+						t.Fatalf("wrong refusal: %v", err)
+					}
+					if !mode.json {
+						if out.Len() != 0 {
+							t.Fatalf("text refusal emitted output: %q", out.String())
+						}
+						return
+					}
+					var result localRunResult
+					if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+						t.Fatal(err)
+					}
+					if result.SchemaVersion != lifecycle.LocalRunResultSchemaVersion || result.Authority != "description-only" ||
+						result.Status != "not-started" || result.FailureCode != string(e.CodeEngineCapability) ||
+						result.ExitCode != factory.GitHubStepExitCode(err) || result.RecordAvailable || result.Attempt != "" ||
+						result.PlanDigest != "" || result.Lane != "" || result.NativeSelection != nil ||
+						len(result.RequiredOutputs) != 0 || len(result.ObservedOutputs) != 0 {
+						t.Fatalf("admission refusal invented execution: %+v", result)
+					}
+				})
 			}
 		})
+	}
+}
+
+func TestLocalNativeAdmissionJSONWriteFailurePreservesCode(t *testing.T) {
+	execute := func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error) {
+		t.Fatal("refused mode reached executor")
+		return nil, nil
+	}
+	app := localPresentationTestApp(execute, failingRunWriter{err: io.ErrClosedPipe}, defaultRunPresentationServices())
+	err := app.RunContext(t.Context(), []string{"nvkr", "run", "local", "--definition", "missing", "--attempt", "native-test", "--native-only", "--publish", "--format=json"})
+	assertLifecycleCommandCode(t, err, e.CodeEngineCapability)
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("reporting error was lost: %v", err)
 	}
 }
 

@@ -101,6 +101,10 @@ func runLocalCommand(c *cli.Context, execute localLifecycleExecutor) error {
 // failures preserve the owning code and any retained complete Run.
 func runLocalCommandWithServices(c *cli.Context, execute localLifecycleExecutor, services runPresentationServices) error {
 	if err := factory.AdmitLocalSelection(factory.LocalRunOptions{NativeOnly: c.Bool("native-only"), DryRun: c.Bool("dry-run"), Publish: c.Bool("publish")}); err != nil {
+		if c.Bool("json") {
+			defer checkedOutputSignals()()
+			return preserveRunError(err, writeLocalRunJSON(commandOutput(c), nil, nil, err, c.Bool("dry-run"), false))
+		}
 		return err
 	}
 	view, err := selectRunPresentationWithEligibility(c, !c.Bool("dry-run"), services.eligible)
