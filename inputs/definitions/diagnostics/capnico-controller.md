@@ -25,7 +25,7 @@ not install emulation. The workflow retains these results for 14 days:
 - The controller OCI archive's exact-byte SHA-256.
 - The Run record, captured compiler inputs and executor Plan.
 - Producer results, source receipts, terminal observation and SBOM.
-- Build logs, CLI result and host/commit descriptions, including available diagnostics on failure.
+- Build logs, CLI result and host/commit descriptions, including available diagnostics on failure after admission.
 
 On the runner, the archive is beneath
 `.nvkr/runs/<attempt>/capnico-controller-amd64/out/capnico-controller/`;

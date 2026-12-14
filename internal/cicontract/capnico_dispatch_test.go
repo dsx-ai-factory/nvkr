@@ -52,15 +52,21 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	for _, path := range []string{
 		"*.txt", "*.json", "*.log", "*.sha256",
 		attempt + "lifecycle.json", attempt + "compile-inputs.json", attempt + ".runner/plan.json",
-		attempt + "capnico-controller-amd64/results/**",
-		attempt + "capnico-controller-amd64/source-receipts/**",
+		attempt + "capnico-controller-amd64/results/*.json",
+		attempt + "capnico-controller-amd64/source-receipts/*.json",
 		attempt + "capnico-controller-amd64/terminal-observation.json",
-		attempt + "capnico-controller-amd64/sbom/**",
+		attempt + "capnico-controller-amd64/sbom/*.json",
 	} {
 		allowed[root+path] = true
 	}
 	uploads := 0
 	for _, step := range job.Steps {
+		action, _, _ := strings.Cut(step.Uses, "@")
+		switch action {
+		case "", "actions/checkout", "actions/setup-go", "actions/upload-artifact":
+		default:
+			t.Fatalf("unapproved action %q in CAPNICo diagnostic", step.Uses)
+		}
 		if !strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 			continue
 		}

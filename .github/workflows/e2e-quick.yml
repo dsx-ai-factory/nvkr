@@ -188,10 +188,10 @@ jobs:
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/lifecycle.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/compile-inputs.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/.runner/plan.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/results/**
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/source-receipts/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/results/*.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/source-receipts/*.json
             ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/terminal-observation.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/sbom/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/sbom/*.json
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
