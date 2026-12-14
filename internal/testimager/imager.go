@@ -23,6 +23,8 @@ func UKI(arch string) []byte {
 	put16(150, 2)
 	put16(152, 0x20b)
 	put32(168, 0x1000)
+	put32(184, 4096) // SectionAlignment
+	put32(188, 512)  // FileAlignment
 	put32(208, 0x4000)
 	put32(212, 512)
 	put16(220, 10)

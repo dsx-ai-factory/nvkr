@@ -78,6 +78,19 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 	if binary.LittleEndian.Uint16(optional[:2]) != 0x20b || binary.LittleEndian.Uint16(optional[68:70]) != pe.IMAGE_SUBSYSTEM_EFI_APPLICATION {
 		return e.New(e.CodeVerifyFailed, "imager requires a PE32+ EFI application")
 	}
+	if binary.LittleEndian.Uint32(optional[108:112]) > uint32((len(optional)-112)/8) {
+		return e.New(e.CodeVerifyFailed, "imager PE data directories exceed the optional header")
+	}
+	sectionAlignment := uint64(binary.LittleEndian.Uint32(optional[32:36]))
+	fileAlignment := uint64(binary.LittleEndian.Uint32(optional[36:40]))
+	// PE permits sub-page alignment when file and memory layouts coincide.
+	// The admitted amd64/arm64 EFI images use a 4 KiB page boundary.
+	if sectionAlignment == 0 || sectionAlignment&(sectionAlignment-1) != 0 ||
+		fileAlignment == 0 || fileAlignment&(fileAlignment-1) != 0 || fileAlignment > 65536 ||
+		sectionAlignment < fileAlignment || (sectionAlignment < 4096 && fileAlignment != sectionAlignment) ||
+		(sectionAlignment >= 4096 && fileAlignment < 512) {
+		return e.New(e.CodeVerifyFailed, "imager PE alignment fields are invalid")
+	}
 	sectionOffset := peOffset + 24 + int64(coff.SizeOfOptionalHeader)
 	table, err := read(sectionOffset, int(coff.NumberOfSections)*40)
 	if err != nil {
@@ -88,6 +101,9 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 	entry := uint64(binary.LittleEndian.Uint32(optional[16:20]))
 	if headerSize < uint64(sectionOffset)+uint64(len(table)) || headerSize > uint64(file.Size()) {
 		return e.New(e.CodeVerifyFailed, "imager PE header size does not contain its section table")
+	}
+	if headerSize%fileAlignment != 0 || imageSize%sectionAlignment != 0 {
+		return e.New(e.CodeVerifyFailed, "imager PE header or image size violates alignment")
 	}
 	type span struct{ start, end uint64 }
 	var rawSpans, virtualSpans []span
@@ -112,6 +128,10 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 			if raw.start < headerSize || raw.end > uint64(file.Size()) {
 				return e.New(e.CodeVerifyFailed, "imager section %q exceeds captured payload bytes", name)
 			}
+			if raw.start%fileAlignment != 0 || uint64(section.SizeOfRawData)%fileAlignment != 0 ||
+				(sectionAlignment < 4096 && raw.start != virtual.start) {
+				return e.New(e.CodeVerifyFailed, "imager PE section %q violates file alignment", name)
+			}
 			for _, previous := range rawSpans {
 				if raw.start < previous.end && previous.start < raw.end {
 					return e.New(e.CodeVerifyFailed, "imager PE raw sections overlap")
@@ -122,6 +142,9 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 		if virtual.end > virtual.start {
 			if virtual.start < headerSize || virtual.end > imageSize {
 				return e.New(e.CodeVerifyFailed, "imager PE section exceeds its image address range")
+			}
+			if virtual.start%sectionAlignment != 0 {
+				return e.New(e.CodeVerifyFailed, "imager PE section %q violates virtual alignment", name)
 			}
 			for _, previous := range virtualSpans {
 				if virtual.start < previous.end && previous.start < virtual.end {

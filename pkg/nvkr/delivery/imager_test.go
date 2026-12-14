@@ -4,8 +4,12 @@
 package delivery
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +118,104 @@ func TestBuildImagerBundleAdmissionBeforeCapture(t *testing.T) {
 	}
 }
 
+func TestImagerDataDirectoryBounds(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			for _, tc := range []struct {
+				name        string
+				headerSize  uint16
+				directories uint32
+				valid       bool
+			}{
+				{"no directories", 112, 0, true},
+				{"missing directory bytes", 112, 1, false},
+				{"count overflow", 112, 0xffffffff, false},
+				{"partial directory", 119, 1, false},
+				{"one directory", 120, 1, true},
+				{"one directory too many", 120, 2, false},
+				{"sixteen directories", 240, 16, true},
+				{"seventeen directories", 240, 17, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					raw := testimager.UKI(arch)
+					sections := append([]byte(nil), raw[264:384]...)
+					clear(raw[264:512])
+					copy(raw[152+int(tc.headerSize):], sections)
+					binary.LittleEndian.PutUint16(raw[148:], tc.headerSize)
+					binary.LittleEndian.PutUint32(raw[260:], tc.directories)
+					message := "data directories exceed"
+					if tc.valid {
+						message = ""
+					}
+					checkImagerLayout(t, raw, arch, message)
+				})
+			}
+		})
+	}
+}
+
+func TestImagerAlignment(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, message string
+				fields        map[int]uint32
+			}{
+				{"page aligned", "", nil},
+				{"zero section alignment", "alignment fields", map[int]uint32{184: 0}},
+				{"zero file alignment", "alignment fields", map[int]uint32{188: 0}},
+				{"non power of two section alignment", "alignment fields", map[int]uint32{184: 6144}},
+				{"non power of two file alignment", "alignment fields", map[int]uint32{188: 768}},
+				{"file alignment too large", "alignment fields", map[int]uint32{184: 131072, 188: 131072}},
+				{"file alignment too small", "alignment fields", map[int]uint32{188: 256}},
+				{"section alignment below file", "alignment fields", map[int]uint32{184: 256}},
+				{"unequal subpage alignments", "alignment fields", map[int]uint32{184: 1024}},
+				{"unaligned headers", "header or image size", map[int]uint32{212: 511}},
+				{"unaligned image size", "header or image size", map[int]uint32{208: 0x4001}},
+				{"unaligned initrd RVA", "virtual alignment", map[int]uint32{356: 0x3001}},
+				{"unaligned raw offset", "file alignment", map[int]uint32{364: 2049}},
+				{"unaligned raw size", "file alignment", map[int]uint32{360: 511}},
+				{"subpage layout mismatch", "file alignment", map[int]uint32{184: 512}},
+				{"subpage identical layouts", "", map[int]uint32{184: 512, 168: 512, 276: 512, 316: 1024, 356: 2048, 208: 2560}},
+				{"small identical layouts", "", map[int]uint32{184: 128, 188: 128, 168: 512, 276: 512, 316: 1024, 356: 2048, 208: 2560}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					// Leave room for the misaligned raw offset without overlap or
+					// truncation masking the alignment refusal.
+					raw := append(testimager.UKI(arch), 0)
+					for offset, value := range tc.fields {
+						binary.LittleEndian.PutUint32(raw[offset:], value)
+					}
+					checkImagerLayout(t, raw, arch, tc.message)
+				})
+			}
+		})
+	}
+}
+
+func checkImagerLayout(t *testing.T, raw []byte, arch, message string) {
+	t.Helper()
+	input := filepath.Join(t.TempDir(), "imager")
+	if err := os.WriteFile(input, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "bundle")
+	_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, arch))
+	if message == "" {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	assertRegistryCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), message) {
+		t.Fatalf("wrong refusal: %v; want %q", err, message)
+	}
+	if _, err := os.Lstat(out); !os.IsNotExist(err) {
+		t.Fatalf("refusal exposed output: %v", err)
+	}
+}
+
 func TestImagerInspectionAndPackagingUseSameCapture(t *testing.T) {
 	raw := testimager.UKI("amd64")
 	input := filepath.Join(t.TempDir(), "imager")
@@ -125,14 +227,49 @@ func TestImagerInspectionAndPackagingUseSameCapture(t *testing.T) {
 		if err := inspectImager(ctx, held, arch); err != nil {
 			return err
 		}
-		return os.WriteFile(input, []byte("substituted after inspection"), 0o600)
+		// Keep the replacement length unchanged so a reopened path would still
+		// produce a complete archive and matching descriptor, but wrong bytes.
+		return os.WriteFile(input, bytes.Repeat([]byte("x"), len(raw)), 0o600)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	bundle, _, err := InspectBinaryBundle(t.Context(), out)
 	if err != nil || bundle.Entries[0].SHA256 != digestBytes(raw) {
-		t.Fatalf("packaging reopened mutable path: %+v, %v", bundle, err)
+		t.Fatalf("config lost captured digest: %+v, %v", bundle, err)
+	}
+	index, _, err := readIndex(t.Context(), out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestRaw, err := readBlob(t.Context(), out, index.Manifests[0], 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := readBinaryBundleConfig(t.Context(), out, manifestRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer, err := readBlob(t.Context(), out, manifest.Layers[0], 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(layer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gz.Close() }()
+	archive := tar.NewReader(gz)
+	header, err := archive.Next()
+	if err != nil || header.Name != "files/qcow-imager.efi" {
+		t.Fatalf("wrong archived member: %+v, %v", header, err)
+	}
+	payload, err := io.ReadAll(archive)
+	if err != nil || !bytes.Equal(payload, raw) {
+		t.Fatalf("archived member differs from inspected capture: %v", err)
+	}
+	if _, err := archive.Next(); err != io.EOF {
+		t.Fatalf("unexpected archive member: %v", err)
 	}
 }
 
@@ -163,7 +300,7 @@ func TestImagerRefusalGuards(t *testing.T) {
 				{"embedded NUL section name", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".a\x00b") }},
 				{"raw overlaps headers", "captured payload bytes", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[284:], 480); return b }},
 				{"virtual overlaps headers", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[356:], 480); return b }},
-				{"virtual exceeds image", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[208:], 0x3100); return b }},
+				{"virtual exceeds image", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[208:], 0x3000); return b }},
 				{"entry before text", "executable stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0xfff); return b }},
 				{"entry in executable payload section", "executable stub", func(b []byte) []byte {
 					binary.LittleEndian.PutUint32(b[340:], 0x60000020)
@@ -347,14 +484,15 @@ func TestImagerZbootHeaderBounds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Keep the complete nested header file-backed, including for the
 			// cap case: a later read error must not mask the intended guard.
-			rawSize := max(tc.virtualSize, 1024)
+			rawSize := (max(tc.virtualSize, 1024) + 511) &^ 511
 			raw := make([]byte, 1024+rawSize+512)
 			copy(raw, testimager.UKI("arm64"))
 			binary.LittleEndian.PutUint32(raw[312:], tc.virtualSize)
 			binary.LittleEndian.PutUint32(raw[320:], rawSize)
 			binary.LittleEndian.PutUint32(raw[364:], 1024+rawSize)
-			binary.LittleEndian.PutUint32(raw[356:], 0x2000+rawSize)
-			binary.LittleEndian.PutUint32(raw[208:], 0x2000+rawSize+512)
+			initrdRVA := (0x2000 + rawSize + 4095) &^ 4095
+			binary.LittleEndian.PutUint32(raw[356:], initrdRVA)
+			binary.LittleEndian.PutUint32(raw[208:], initrdRVA+4096)
 			kernel := raw[1024 : 1024+rawSize]
 			clear(kernel)
 			copy(kernel, "MZ\x00\x00zimg")
