@@ -35,7 +35,7 @@ var selectedBuilderImages = map[string]string{
 // selection. It is accepted only at the listed uses, each exactly once, so
 // copying it into another file or moving it to another component or field of
 // the same file fails. A use is a file and, for YAML and JSON, the field path
-// that holds the pin (see builderPinFieldPaths).
+// that holds the pin (see structuredBuilderPins).
 type builderPinException struct {
 	reason string
 	uses   []string
@@ -46,9 +46,10 @@ type builderPinException struct {
 // be listed here.
 var builderPinExceptions = map[string]builderPinException{
 	"golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b": {
-		reason: "Go 1.27.3 local AMD64 KVM utility Environment and built-in local Environment",
+		reason: "Go 1.27.3 multi-platform utility index kept by the local AMD64 KVM Environment, the built-in local Environment and the NICO simulator's arm64 vendor toolchain",
 		uses: []string{
 			builtinLocalEnvironmentUse,
+			"inputs/catalogs/tools/registry.yaml#sources.nvke-nicosim-nicosim.toolchainImagesByArch.arm64",
 			"inputs/environments/local-amd64-kvm.json#utilityContainer",
 		},
 	},
@@ -126,8 +127,9 @@ const (
 // builderPinReference is a Docker Hub Go or BuildKit reference, tagged or not.
 // The library/ shorthand belongs to the official Go image only. The digest
 // runs to the next delimiter, so a malformed or empty digest is captured whole
-// and reported instead of matching a valid prefix or nothing at all.
-const builderPinReference = `(?:(?:index\.)?docker\.io/)?((?:library/)?golang|moby/buildkit)(?::([0-9A-Za-z_][0-9A-Za-z_.-]{0,127}))?@sha256:([^\s"'` + "`" + `,;)\]}>\\]*)`
+// and reported instead of matching a valid prefix or nothing at all. Shell
+// control operators end it too, as they end the word in an unquoted command.
+const builderPinReference = `(?:(?:index\.)?docker\.io/)?((?:library/)?golang|moby/buildkit)(?::([0-9A-Za-z_][0-9A-Za-z_.-]{0,127}))?@sha256:([^\s"'` + "`" + `,;&|)\]}>\\]*)`
 
 // builderPinPattern finds references in text. The leading boundary keeps other
 // registries' images, such as quay.io/projectquay/golang, out.
@@ -216,13 +218,19 @@ func checkBuilderPin(pin builderImagePin) (excepted bool, image string, err erro
 }
 
 // checkBuilderPinExceptionUses requires every declared exception use to be
-// seen exactly once, so an exception cannot be dropped from its use or copied
-// into a second component at the same place.
+// declared once and seen exactly once, so an exception cannot be dropped from
+// its use or copied into a second component at the same place.
 func checkBuilderPinExceptionUses(exceptions map[string]builderPinException, seen map[string]map[string]int) []error {
 	var errs []error
 	for _, reference := range slices.Sorted(maps.Keys(exceptions)) {
 		exception := exceptions[reference]
+		declared := map[string]bool{}
 		for _, use := range exception.uses {
+			if declared[use] {
+				errs = append(errs, fmt.Errorf("%s is declared more than once for %s", use, reference))
+				continue
+			}
+			declared[use] = true
 			if got := seen[reference][use]; got != 1 {
 				errs = append(errs, fmt.Errorf("%s pins %s %d times, want once for %q", use, reference, got, exception.reason))
 			}
@@ -280,19 +288,19 @@ func TestCheckBuilderPin(t *testing.T) {
 func TestCheckBuilderPinExceptionUses(t *testing.T) {
 	reference := "golang@sha256:" + strings.Repeat("c", 64)
 	use := "inputs/catalogs/x/registry.yaml#sources.x.toolchainImage"
-	exceptions := map[string]builderPinException{reference: {reason: "test", uses: []string{use}}}
 	for _, tc := range []struct {
-		seen    int
-		wantErr bool
-	}{{0, true}, {1, false}, {2, true}} {
+		declared, seen int
+		wantErr        bool
+	}{{1, 0, true}, {1, 1, false}, {1, 2, true}, {2, 1, true}} {
+		exceptions := map[string]builderPinException{reference: {reason: "test", uses: slices.Repeat([]string{use}, tc.declared)}}
 		errs := checkBuilderPinExceptionUses(exceptions, map[string]map[string]int{reference: {use: tc.seen}})
 		if gotErr := len(errs) > 0; gotErr != tc.wantErr {
-			t.Errorf("one declared use seen %d times: errors %v, want error %v", tc.seen, errs, tc.wantErr)
+			t.Errorf("use declared %d times and seen %d times: errors %v, want error %v", tc.declared, tc.seen, errs, tc.wantErr)
 		}
 	}
 }
 
-func TestBuilderPinFieldPaths(t *testing.T) {
+func TestStructuredBuilderPins(t *testing.T) {
 	registry := strings.Join([]string{
 		"sources:",                     // 1
 		"  a:",                         // 2
@@ -300,30 +308,54 @@ func TestBuilderPinFieldPaths(t *testing.T) {
 		"      amd64: golang@sha256:1", // 4
 		"  b:",                         // 5
 		"    toolchainImagesByArch:",   // 6
-		"      amd64: golang@sha256:1", // 7
+		"      amd64: golang@sha256:2", // 7
 		"    buildCommand:",            // 8
 		"    - |",                      // 9
-		"      FROM golang@sha256:1",   // 10
+		"      FROM golang@sha256:3",   // 10
+		"",
 	}, "\n")
-	lock := "{\n  \"routes\": [\n    {\"goImage\": \"golang@sha256:1\"},\n    {\"goImage\": \"golang@sha256:1\"}\n  ]\n}\n"
+	lock := "{\n  \"routes\": [\n    {\"goImage\": \"golang@sha256:1\"},\n    {\"goImage\": \"golang@sha256:2\"}\n  ]\n}\n"
 	for _, tc := range []struct {
-		name, content string
-		line          int
-		want          string
+		name, file, content string
+		want                []string // use@digest:line
 	}{
-		{"registry.yaml", registry, 4, "sources.a.toolchainImagesByArch.amd64"},
-		{"registry.yaml", registry, 7, "sources.b.toolchainImagesByArch.amd64"},
-		{"registry.yaml", registry, 10, "sources.b.buildCommand[0]"},
-		{"lock.json", lock, 3, "routes[0].goImage"},
-		{"lock.json", lock, 4, "routes[1].goImage"},
+		{"fields and a block scalar", "r.yaml", registry, []string{
+			"r.yaml#sources.a.toolchainImagesByArch.amd64@1:4",
+			"r.yaml#sources.b.toolchainImagesByArch.amd64@2:7",
+			"r.yaml#sources.b.buildCommand[0]@3:10",
+		}},
+		{"json array", "l.json", lock, []string{"l.json#routes[0].goImage@1:3", "l.json#routes[1].goImage@2:4"}},
+		// A comment is not the field's value, so it cannot stand in for a use.
+		{"comment beside a field", "e.yaml", "utilityContainer: golang@sha256:1 # was golang@sha256:2\n", []string{"e.yaml#utilityContainer@1:1"}},
+		{"comment below a field", "e.yaml", "toolchainImage: golang@sha256:1\n# was golang@sha256:2\nname: x\n", []string{"e.yaml#toolchainImage@1:1"}},
+		// Two fields on one line keep their own paths.
+		{"flow mapping", "r.yaml", "{a: golang@sha256:1, b: golang@sha256:2}\n", []string{"r.yaml#a@1:1", "r.yaml#b@2:1"}},
+		// An alias reuses the anchored pin, so it is a use of its own.
+		{"alias", "r.yaml", "a: &img golang@sha256:1\nb: *img\n", []string{"r.yaml#a@1:1", "r.yaml#b@1:2"}},
+		{"merge key", "r.yaml", "base: &base {toolchainImage: golang@sha256:1}\nc:\n  <<: *base\n", []string{"r.yaml#base.toolchainImage@1:1", "r.yaml#c.<<.toolchainImage@1:3"}},
+		{"second document", "r.yaml", "a: x\n---\nb: golang@sha256:1\n", []string{"r.yaml#document1.b@1:3"}},
 	} {
-		paths := builderPinFieldPaths(tc.name, []byte(tc.content))
-		if tc.line >= len(paths) || paths[tc.line] != tc.want {
-			t.Errorf("%s line %d: field paths %q, want %q", tc.name, tc.line, paths, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			pins, ok := structuredBuilderPins(tc.file, []byte(tc.content))
+			if !ok {
+				t.Fatal("not parsed")
+			}
+			var got []string
+			for _, pin := range pins {
+				got = append(got, fmt.Sprintf("%s@%s:%d", pin.use, strings.TrimPrefix(pin.digest, "sha256:"), pin.line))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("pins %q, want %q", got, tc.want)
+			}
+		})
 	}
-	if paths := builderPinFieldPaths("build.sh.tmpl", []byte("sdk=golang@sha256:1\n")); paths != nil {
-		t.Errorf("a shell template has field paths %q, want none", paths)
+	for _, tc := range []struct{ file, content string }{
+		{"build.sh.tmpl", "sdk=golang@sha256:1\n"},
+		{"broken.yaml", "a: [golang@sha256:1\n"},
+	} {
+		if pins, ok := structuredBuilderPins(tc.file, []byte(tc.content)); ok {
+			t.Errorf("%s parsed with pins %v, want it scanned as text", tc.file, pins)
+		}
 	}
 }
 
@@ -348,6 +380,9 @@ func TestBuilderImagePinPattern(t *testing.T) {
 		// The whole digest token is captured so that checkBuilderPin rejects it.
 		{"golang:1.27.4@" + digest + "a", "golang:1.27.4", digest + "a"},
 		{"golang:1.27.4@" + digest + "_x", "golang:1.27.4", digest + "_x"},
+		// A shell control operator ends the word without a space.
+		{"docker pull golang:1.27.5@" + digest + "&& echo ok", "golang:1.27.5", digest},
+		{"docker pull golang:1.27.5@" + digest + "|| exit 1", "golang:1.27.5", digest},
 		{"utilityContainer: golang@sha256:", "golang", "sha256:"},
 		{"docker.io/library/moby/buildkit:v0.35.1-rootless@" + digest, "", ""},
 		{"BUILDER_IMAGE=quay.io/projectquay/golang@" + digest, "", ""},
@@ -455,15 +490,16 @@ func builderImagePins(t *testing.T) []builderImagePin {
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			paths := builderPinFieldPaths(rel, content)
+			if !builderPinPattern.Match(content) {
+				return nil
+			}
+			if structured, ok := structuredBuilderPins(rel, content); ok {
+				pins = append(pins, structured...)
+				return nil
+			}
 			for i, text := range strings.Split(string(content), "\n") {
-				line := i + 1
-				use := rel
-				if paths != nil {
-					use += "#" + paths[line]
-				}
 				for _, match := range builderPinPattern.FindAllStringSubmatch(text, -1) {
-					pins = append(pins, newBuilderImagePin(rel, use, line, match))
+					pins = append(pins, newBuilderImagePin(rel, rel, i+1, match))
 				}
 			}
 			return nil
@@ -478,18 +514,20 @@ func builderImagePins(t *testing.T) []builderImagePin {
 	return pins
 }
 
-// builderPinFieldPaths maps each line of a YAML or JSON file to the field path
-// of the last value that starts on or before it, such as
-// sources.nvsentinel.toolchainImagesByArch.amd64 or routes[0].goImage. A pin
-// inside a block scalar belongs to that scalar. It returns nil for other files
+// structuredBuilderPins finds the pins in the values of a YAML or JSON file and
+// identifies each by the field path that holds it, such as
+// sources.nvsentinel.toolchainImagesByArch.amd64 or routes[0].goImage. Only
+// decoded scalar values are scanned, so a comment never counts as a field's
+// pin and two fields on one line keep their own paths. An alias is a use of
+// the anchored value at the alias's own path. It reports false for other files
 // and for files that do not parse, whose pins are identified by file alone.
-func builderPinFieldPaths(name string, content []byte) []string {
-	switch filepath.Ext(name) {
+func structuredBuilderPins(file string, content []byte) ([]builderImagePin, bool) {
+	switch filepath.Ext(file) {
 	case ".yaml", ".yml", ".json":
 	default:
-		return nil
+		return nil, false
 	}
-	paths := make([]string, bytes.Count(content, []byte("\n"))+2)
+	var pins []builderImagePin
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	for document := 0; ; document++ {
 		var node yaml.Node
@@ -498,27 +536,25 @@ func builderPinFieldPaths(name string, content []byte) []string {
 			break
 		}
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		prefix := ""
 		if document > 0 {
 			prefix = fmt.Sprintf("document%d", document)
 		}
-		recordBuilderPinFieldPaths(&node, prefix, paths)
+		collectBuilderPins(file, &node, prefix, 0, nil, &pins)
 	}
-	for line := 1; line < len(paths); line++ {
-		if paths[line] == "" {
-			paths[line] = paths[line-1]
-		}
-	}
-	return paths
+	return pins, true
 }
 
-func recordBuilderPinFieldPaths(node *yaml.Node, path string, paths []string) {
+// collectBuilderPins walks node at path. at is the line of the alias being
+// followed, or 0, and aliases are the anchors followed so far, which stop a
+// recursive alias.
+func collectBuilderPins(file string, node *yaml.Node, path string, at int, aliases []*yaml.Node, pins *[]builderImagePin) {
 	switch node.Kind {
 	case yaml.DocumentNode:
 		for _, child := range node.Content {
-			recordBuilderPinFieldPaths(child, path, paths)
+			collectBuilderPins(file, child, path, at, aliases, pins)
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
@@ -526,15 +562,37 @@ func recordBuilderPinFieldPaths(node *yaml.Node, path string, paths []string) {
 			if path != "" {
 				field = path + "." + field
 			}
-			recordBuilderPinFieldPaths(node.Content[i+1], field, paths)
+			collectBuilderPins(file, node.Content[i+1], field, at, aliases, pins)
 		}
 	case yaml.SequenceNode:
 		for i, child := range node.Content {
-			recordBuilderPinFieldPaths(child, fmt.Sprintf("%s[%d]", path, i), paths)
+			collectBuilderPins(file, child, fmt.Sprintf("%s[%d]", path, i), at, aliases, pins)
 		}
+	case yaml.AliasNode:
+		if node.Alias == nil || slices.Contains(aliases, node.Alias) {
+			return
+		}
+		if at == 0 {
+			at = node.Line
+		}
+		collectBuilderPins(file, node.Alias, path, at, append(aliases, node.Alias), pins)
 	case yaml.ScalarNode:
-		if node.Line > 0 && node.Line < len(paths) {
-			paths[node.Line] = path
+		for _, index := range builderPinPattern.FindAllStringSubmatchIndex(node.Value, -1) {
+			match := make([]string, len(index)/2)
+			for group := range match {
+				if index[2*group] >= 0 {
+					match[group] = node.Value[index[2*group]:index[2*group+1]]
+				}
+			}
+			line := at
+			if line == 0 {
+				// A block scalar's text starts on the line after its indicator.
+				line = node.Line + strings.Count(node.Value[:index[0]], "\n")
+				if node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+					line++
+				}
+			}
+			*pins = append(*pins, newBuilderImagePin(file, file+"#"+path, line, match))
 		}
 	}
 }
