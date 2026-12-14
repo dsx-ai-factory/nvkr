@@ -40,36 +40,35 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 }
 
 func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
-	const directory = "../../.github/workflows"
-	files, err := os.ReadDir(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
-			continue
-		}
-		t.Run(file.Name(), func(t *testing.T) {
-			raw, err := os.ReadFile(path.Join(directory, file.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow struct {
-				Jobs map[string]struct {
-					Steps []storageWorkflowStep `json:"steps"`
-				} `json:"jobs"`
-			}
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+	for _, workflow := range readWorkflowSteps(t) {
+		t.Run(workflow.Filename, func(t *testing.T) {
 			for id, job := range workflow.Jobs {
 				for i, step := range job.Steps {
 					if !publicUploadAllowed(step) {
-						t.Errorf("%s step %d (%s): use private storage for upload path %q", id, i+1, step.Name, step.With["path"])
+						t.Errorf("%s step %d (%s): use private storage for upload path %#v", id, i+1, step.Name, step.With["path"])
 					}
 				}
 			}
 		})
+	}
+}
+
+func TestUploadCheckWithScalarPermissions(t *testing.T) {
+	const raw = `jobs:
+  compute:
+    permissions: read-all
+    steps:
+      - uses: " actions/upload-artifact@v4 "
+        with:
+          path: out/
+`
+	var workflow workflowSteps
+	if err := yaml.Unmarshal([]byte(raw), &workflow); err != nil {
+		t.Fatal(err)
+	}
+	steps := workflow.Jobs["compute"].Steps
+	if len(steps) != 1 || publicUploadAllowed(steps[0]) {
+		t.Fatal("expected the product upload to be decoded and rejected")
 	}
 }
 
@@ -247,6 +246,7 @@ func TestPagesUploadAllowed(t *testing.T) {
 		{"metadata suffix", map[string]any{"path": "report.json"}, false},
 		{"multiple paths", map[string]any{"path": "docs/\nfern/"}, false},
 		{"docs", map[string]any{"path": "docs/"}, true},
+		{"padded directory", map[string]any{"path": " docs/ \n"}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := storageWorkflowStep{Uses: "actions/upload-pages-artifact@v3", With: test.with}
