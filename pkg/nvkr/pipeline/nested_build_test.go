@@ -202,7 +202,13 @@ func TestNestedNamespaceProbeCancellation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			// Only the deadline case waits out this budget. Allow slower process
+			// startup in the cancellation and live-failure cases.
+			budget := 10 * time.Second
+			if scenario == "deadline" {
+				budget = 2 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			done := make(chan struct{})
 			var probeErr error
 			go func() {
@@ -234,6 +240,9 @@ func TestNestedNamespaceProbeCancellation(t *testing.T) {
 			}
 			if code(probeErr) != e.CodeTimeout || e.ExitCode(probeErr) != 31 || !errors.Is(probeErr, ctx.Err()) {
 				t.Fatalf("probe lost timeout classification or cause: %v; context = %v", probeErr, ctx.Err())
+			}
+			if !strings.Contains(probeErr.Error(), "nested-build namespace probe canceled") {
+				t.Fatalf("timeout diagnostic lost the probe name: %v", probeErr)
 			}
 		})
 	}

@@ -81,7 +81,7 @@ func probeNestedNamespaces(ctx context.Context, runtime string, image *PreparedI
 		// preserve caller cancellation and the probe's own deadline alike.
 		var coded *e.Error
 		if errors.As(err, &coded) && coded.Code == e.CodeTimeout {
-			return err
+			return e.Wrap(e.CodeTimeout, err, "nested-build namespace probe canceled")
 		}
 		return e.Wrap(e.CodeEngineCapability, err, "nested-build user/mount namespace probe failed")
 	}
