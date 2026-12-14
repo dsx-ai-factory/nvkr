@@ -9,12 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -122,61 +119,6 @@ func TestProducedHelperStreamRejectsMutablePaths(t *testing.T) {
 				if code(err) != want || output.Len() != 0 {
 					t.Fatalf("invalid capability streamed bytes: %v", err)
 				}
-			}
-		})
-	}
-}
-func TestProducedHelperArgumentsPreserveContainment(t *testing.T) {
-	tool, _ := producedToolStreamFixture(t)
-	selection := testDiskInspectionSelection(t)
-	selection.Tool, selection.ToolName = tool, "helper"
-	selection.BootstrapInterpreterDigest, selection.BootstrapProgramDigest = selection.CodecDigest, InspectionBootstrapProgramDigest()
-	var err error
-	selection.streamBinding, err = tool.BindingContext(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject, err := heldfile.FromBytesContext(t.Context(), []byte("subject"), heldfile.Options{Label: "fixture", MaxBytes: 64})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer subject.Close()
-	args := diskInspectionCreateArgs(selection, selection.Image, "container", "attempt", subject)
-	for _, want := range []string{"--network=none", "--read-only", "--user=65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=/usr/bin/perl", inspectionBootstrapProgram, selection.streamBinding.Digest, subject.Digest()} {
-		if !slices.Contains(args, want) {
-			t.Fatalf("missing argument %q", want)
-		}
-	}
-	if slices.Contains(args, "--mount") || slices.Contains(args, "--volume") {
-		t.Fatal("helper selected a host mount")
-	}
-}
-func TestProducedHelperResourceAccounting(t *testing.T) {
-	for _, variant := range []string{"exact", "host memory", "workspace", "container memory", "declared storage"} {
-		t.Run(variant, func(t *testing.T) {
-			selection := DiskInspectionSelection{Platform: "linux/amd64", helperBytes: 1 << 20,
-				Resources: execution.ResourceRequest{CPUMillis: 1000, MemoryMiB: 2051, EphemeralStorageMiB: 1}}
-			facts := execution.ObservedHostFacts{Platform: execution.HostPlatformLinuxAMD64,
-				Resources: execution.ResourceCapacity{CPUMillis: 1000, MemoryMiB: 2053, EphemeralStorageMiB: 2}}
-			switch variant {
-			case "host memory":
-				facts.Resources.MemoryMiB--
-			case "workspace":
-				facts.Resources.EphemeralStorageMiB--
-			case "container memory":
-				selection.Resources.MemoryMiB--
-			case "declared storage":
-				selection.Resources.EphemeralStorageMiB = 0
-			}
-			err := validateDiskInspectionResources(selection, facts, 1<<20, false)
-			if variant == "exact" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			if code(err) != e.CodeEngineCapability {
-				t.Fatalf("capacity error=%v", err)
 			}
 		})
 	}

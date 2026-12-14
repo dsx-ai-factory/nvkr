@@ -63,9 +63,6 @@ func admitGitLabDiskRequirements(plan *Plan) error {
 	if plan.Environment.DiskEvidence != "" || len(plan.Environment.DiskEvidenceOverrides) != 0 {
 		return e.New(e.CodeEngineCapability, "GitLab disks do not support diskEvidence modes or overrides")
 	}
-	if len(plan.Environment.DiskInspectionProfiles) != 0 {
-		return e.New(e.CodeEngineCapability, "GitLab disks do not support diskInspectionProfiles")
-	}
 	if plan.Environment.RuntimeBinary() != "docker" {
 		return e.New(e.CodeEngineCapability, "GitLab disks require the Docker runtime")
 	}

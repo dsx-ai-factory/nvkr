@@ -1,6 +1,6 @@
 ---
 name: nvkr-operator
-description: Acquire and build the NVKR CLI, author customer inputs, and operate supported workflows. Use when a user gives the NVKR repository URL, asks to inspect, download or verify a release, or asks to plan, build, pin, or change NVKE or AICR Definitions, Environments, catalogs or producers (recipes).
+description: Acquire and build the NVKR CLI, author customer inputs, and operate supported workflows. Use when a user gives the NVKR repository URL, asks to inspect, download or verify a release, asks to observe a Kubernetes cluster, or asks to plan, build, pin, or change NVKE or AICR Definitions, Environments, catalogs or producers (recipes).
 ---
 
 # Operate NVKR for a customer
@@ -50,6 +50,16 @@ selected payload integrity; signature and policy acceptance require explicit ver
 To see which outputs were added, removed or changed between two releases, use `release diff` as described in
 [release navigation](../../../docs/release-navigation.md#compare-two-releases).
 
+For scoped cluster facts, follow [cluster observation](../../../docs/cluster-observation-and-artifact-attribution.md#run-the-operator-command)
+and `observe --help`. Use a local `--snapshot` or an explicitly pinned static kubeconfig, context and
+namespace scope. Collection needs no Release. Comparison requires `--release` and `--profile` together,
+with the operator's signer policy; lifecycle authenticates the baseline. Reports are unsigned private
+diagnostics with lane none. A completed mismatched or unverified comparison exits zero; collection
+failures retain partial facts and their coded nonzero status. Never treat these reports as qualification,
+a release gate or real-cluster acceptance. Export only through the observation owner; never copy raw
+snapshots, kubeconfigs, credentials or API payloads into reports. The command is implemented and
+contract-tested; real-cluster acceptance remains unrecorded.
+
 ## Execution and evidence boundaries
 
 Check platforms, tools, source access, runtime, destinations and evidence lane. A Plan or dry-run is
@@ -66,6 +76,13 @@ perform unrelated cleanup.
 
 Linux-only authority paths must remain Linux-only. Explain capability errors and supported alternatives
 without silently substituting a platform, provider, builder or evidence lane.
+
+For a request to check only the Linux host's operations of a multi-platform Definition, follow
+[native-only local execution](../../../docs/lifecycle.md#run-this-hosts-native-operations). Preview with
+`--native-only --dry-run`, preserve both platforms and the full inputs, and inspect per-platform
+`utilityContainers` before execution. Report successful execution as `partial`, with skipped operations and
+unobserved outputs; require `complete` for downstream qualification or release. Separate hosts' partial Runs
+cannot be joined. Preserve the documented publication, VM/disk and non-Linux refusals.
 
 For GitLab generation, follow the [native GitLab guide](../../../docs/generate-pipeline.md#native-gitlab-execution).
 Require explicit native runner/bootstrap and API-reader policy. Keep same-project registry job-token access

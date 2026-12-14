@@ -5,6 +5,7 @@ package factory
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +15,26 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
+
+func TestGitHubDebianBudgetHasNoPackerDiagnosticReserve(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []uint64{0, 1} {
+		t.Run((time.Duration(extra) * time.Second).String(), func(t *testing.T) {
+			seconds := uint64((githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes)*60) + extra
+			stage := githubStage{ID: "package", DiskOutput: "agent", Nodes: []Node{{Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}}}}
+			_, minutes, err := githubDiskStageBudget(plan, stage)
+			if extra != 0 {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil || minutes != githubMaximumDiskJobTimeoutMinutes {
+				t.Fatalf("package-only provider boundary: %d, %v", minutes, err)
+			}
+		})
+	}
+}
 
 func TestGitHubDiskStepTimeoutRespectsProviderMaximum(t *testing.T) {
 	for _, test := range []struct {
@@ -101,7 +122,7 @@ func TestGitHubLongDiskStepKeepsHelperAndJobBudgets(t *testing.T) {
 	}
 }
 
-func TestGitHubDiskBudgetRejectsSummedAndInspectionBounds(t *testing.T) {
+func TestGitHubDiskBudgetRejectsSummedBounds(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		for _, test := range []struct {
 			name, wantMessage string
@@ -110,15 +131,9 @@ func TestGitHubDiskBudgetRejectsSummedAndInspectionBounds(t *testing.T) {
 			materialSeconds   []uint64
 		}{
 			{"summed producers under individual caps", `GitHub disk stage "disk" exceeds its job duration bound`, false, 600, []uint64{21600, 21600, 21600}},
-			{"strict inspection pushes bounded producer sum over maximum", `GitHub disk stage "disk" inspection exceeds its job duration bound`, true, 600, []uint64{60600}},
-			{"strict inspection profile exceeds owning bound", "disk evidence join requires its selected bounded inspection timeout", true, 601, []uint64{60}},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
-				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance,
-					DiskInspectionProfiles: map[string]definition.DiskInspectionProfile{platform: {TimeoutSeconds: test.profileSeconds}}}}
-				if test.strict {
-					plan.Environment.DiskEvidence = ""
-				}
+				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{{ID: "root", Kind: NodeBuild,
 					Requirements:     &execution.Requirements{TimeoutSeconds: 21600},
 					ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}}}}
@@ -149,7 +164,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 			wantCode    e.Code
 		}{
 			{"producer provenance", nil, 505, ""},
-			{"strict scans each member plus acquisitions once", func(p *Plan, _ *githubStage) { p.Environment.DiskEvidence = "" }, 540, ""},
 			// This is a scheduling projection only. The owning VM runtime
 			// admission still requires a positive authored producer timeout.
 			{"scheduling-only zero timeout uses class ceiling", func(_ *Plan, s *githubStage) { s.Nodes[0].Requirements.TimeoutSeconds = 0 }, 505, ""},
@@ -158,10 +172,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 			{"missing ceiling", func(_ *Plan, s *githubStage) { s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = 0 }, 0, e.CodeEngineCapability},
 			{"missing root", func(_ *Plan, s *githubStage) { s.Nodes[0].ExecutionBinding = nil }, 0, e.CodeEngineCapability},
 			{"two roots", func(_ *Plan, s *githubStage) { s.Nodes = append(s.Nodes, s.Nodes[0]) }, 0, e.CodeEngineCapability},
-			{"missing strict profile", func(p *Plan, _ *githubStage) {
-				p.Environment.DiskEvidence = ""
-				p.Environment.DiskInspectionProfiles = nil
-			}, 0, e.CodeEngineCapability},
 			{"provider exact maximum", func(_ *Plan, s *githubStage) {
 				s.Nodes = s.Nodes[:1]
 				s.Nodes[0].Requirements.TimeoutSeconds = (githubMaximumDiskJobTimeoutMinutes - githubDefaultStageTimeoutMinutes - githubDiskProviderOverheadMinutes - githubDiskCleanupHeadroomMinutes - githubDiskDiagnosticUploadMinutes) * 60
@@ -172,26 +182,12 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 				s.Nodes[0].Requirements.TimeoutSeconds = (githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes-githubDiskDiagnosticUploadMinutes)*60 + 1
 				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
 			}, 0, e.CodeEngineCapability},
-			// One root and its acquisition carrier each receive ten minutes of
-			// inspection; both optional diagnostic uploads need separate bounds.
-			{"strict provider exact maximum", func(p *Plan, s *githubStage) {
-				p.Environment.DiskEvidence = ""
-				s.Nodes = s.Nodes[:1]
-				s.Nodes[0].Requirements.TimeoutSeconds = 1330 * 60
-				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
-			}, 1440, ""},
-			{"strict provider lacks upload headroom", func(p *Plan, s *githubStage) {
-				p.Environment.DiskEvidence = ""
-				s.Nodes = s.Nodes[:1]
-				s.Nodes[0].Requirements.TimeoutSeconds = 1330*60 + 1
-				s.Nodes[0].ExecutionBinding.Class.MaxTimeoutSeconds = s.Nodes[0].Requirements.TimeoutSeconds
-			}, 0, e.CodeEngineCapability},
 			{"overflow", func(_ *Plan, s *githubStage) {
 				s.Nodes[1].Requirements = &execution.Requirements{TimeoutSeconds: ^uint64(0)}
 			}, 0, e.CodeEngineCapability},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
-				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance, DiskInspectionProfiles: map[string]definition.DiskInspectionProfile{platform: {TimeoutSeconds: 600}}}}
+				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{
 					{ID: "root", Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: 21600}, ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}},
 					{ID: "material", Kind: NodeAcquire},
@@ -216,9 +212,6 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 					t.Fatal("helper deadline leaves no cleanup headroom")
 				}
 				boundedSteps := int((budget+time.Minute-1)/time.Minute) + githubDiskProviderOverheadMinutes + githubDiskCleanupHeadroomMinutes + githubDiskDiagnosticUploadMinutes
-				if !diskBuildProvenance(plan, stage.DiskOutput) {
-					boundedSteps += githubDiskDiagnosticUploadMinutes
-				}
 				if boundedSteps > minutes {
 					t.Fatalf("bounded preparation/run/upload steps %d exceed job timeout %d", boundedSteps, minutes)
 				}
@@ -228,5 +221,112 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Exercise the maintained compiler and scheduler at the development provider
+// boundary. Restoring the former VM deadline must fail, not consume a reserve.
+func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	for _, family := range []string{"disks", "disks-ubuntu24"} {
+		t.Run(family, func(t *testing.T) {
+			definitionPath := "inputs/definitions/nvke/" + family + ".yaml"
+			environmentPath := "inputs/environments/github-development.yaml"
+			d, err := definition.LoadDefinition(t.Context(), definitionPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env, err := definition.LoadEnvironment(t.Context(), environmentPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := CompileDocuments(t.Context(), definitionPath, d, environmentPath, env, "dev (unknown)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stages, jobs, err := githubStages(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			disks := 0
+			for _, stage := range stages {
+				if stage.DiskOutput == "" {
+					continue
+				}
+				disks++
+				if stage.diskExecutionBudget != 1379*time.Minute || stage.diskJobTimeoutMinutes != 1440 {
+					t.Fatalf("%s: helper %s/job %d; want 1379m/1440m", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes)
+				}
+				sysconfig, root := false, -1
+				for i, node := range stage.Nodes {
+					if node.ExecutionBinding != nil {
+						root = i
+						if node.Requirements.TimeoutSeconds != 21540 || node.ExecutionBinding.Class.MaxTimeoutSeconds != 21600 {
+							t.Fatalf("%s changed producer deadline or class ceiling", node.ID)
+						}
+					}
+					if node.IRNode == "build-nvke-node-sysconfig" {
+						sysconfig = true
+						seconds, err := githubDiskProducerTimeoutSeconds(node)
+						if err != nil || seconds != 3600 {
+							t.Fatalf("sysconfig allowance: %d, %v", seconds, err)
+						}
+					}
+				}
+				if !sysconfig || root < 0 {
+					t.Fatalf("%s lacks sysconfig or VM root", stage.ID)
+				}
+				// No source coalescing or new cross-job runtime receipt is introduced.
+				for _, node := range plan.Graph.Nodes {
+					if node.BuildTarget != stage.DiskOutput || node.Kind != NodeBuild || node.IRNode != "build-nvke-node-sysconfig" {
+						continue
+					}
+					_, instruction, err := plan.producerInstruction(node)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if instruction.ProducedToolchain == nil || instruction.SourceCommit == "" {
+						t.Fatal("sysconfig lost its original runtime or pinned source")
+					}
+					for _, source := range plan.Graph.Nodes {
+						if source.BuildTarget != node.BuildTarget || source.Kind != NodeFetch {
+							continue
+						}
+						_, fetch, err := plan.producerInstruction(source)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if fetch.Commit == instruction.SourceCommit && jobs[source.ID] == stage.ID {
+							t.Fatal("unvendored sysconfig fetch entered the disk stage")
+						}
+					}
+				}
+				// Copy the mutable timeout so this probe cannot alter the admitted Plan.
+				previous := stage
+				previous.Nodes = append([]Node(nil), stage.Nodes...)
+				previous.Nodes[root].Requirements = execution.Clone(stage.Nodes[root].Requirements)
+				previous.Nodes[root].Requirements.TimeoutSeconds = 21600
+				_, _, err = githubDiskStageBudget(plan, previous)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				// One additional second beyond the new whole-minute boundary still fails.
+				previous.Nodes[root].Requirements.TimeoutSeconds = 21541
+				_, _, err = githubDiskStageBudget(plan, previous)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				production := *plan
+				production.Environment = plan.Environment.Clone()
+				production.Environment.GitHubDevelopment = false
+				budget, minutes, err := githubDiskStageBudget(&production, stage)
+				if err != nil || budget != 1379*time.Minute || minutes != 1404 {
+					t.Fatalf("production helper %s/job %d: %v", budget, minutes, err)
+				}
+			}
+			if disks != 4 {
+				t.Fatalf("got %d native disk stages, want four", disks)
+			}
+		})
 	}
 }

@@ -11,19 +11,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func bootImagerPublicationFixture(t *testing.T) (string, string) {
 	t.Helper()
-	request := releasePublicationRequestFixture(t, "linux", "amd64")
+	request := releasePublicationRequestWithPayload(t, "linux", "amd64", "", testimager.UKI("amd64"))
 	input := filepath.Join(t.TempDir(), "imager")
-	if err := os.WriteFile(input, []byte("exact executable"), 0o600); err != nil {
+	if err := os.WriteFile(input, testimager.UKI("amd64"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	bundleRoot := filepath.Join(t.TempDir(), "bundle")
-	bundle, err := BuildBinaryBundle(t.Context(), bundleRoot, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "tools",
+	bundle, err := BuildImagerBundle(t.Context(), bundleRoot, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "tools",
 		Boot:  &BinaryBootBinding{Member: "cli", Profile: "test-profile-v1"},
 		Files: []BinaryFileInput{{Name: "cli", Path: input, InstallPath: "/efi/imager.efi", Mode: 0o644}}})
 	if err != nil {
@@ -72,9 +73,9 @@ func TestBootAssetStreamsRawBytesAndRevokesCopies(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				// Synthetic metadata/raw-byte fixture; no PE or compatibility claim.
+				// Structurally inspected synthetic UKI; no boot compatibility claim.
 				root, pin = bootImagerPublicationFixture(t)
-				raw = []byte("exact executable")
+				raw = testimager.UKI("amd64")
 				publication, err = OpenPublication(t.Context(), root, pin)
 			}
 			if err != nil {

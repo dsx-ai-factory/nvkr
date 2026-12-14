@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/diskinspect"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -25,7 +24,7 @@ func (tool *ProducedExecutable) AuthenticateResultContext(ctx context.Context, r
 		return err
 	}
 	s := tool.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
@@ -164,7 +163,7 @@ func captureExecutedTool(ctx context.Context, platform, buildDigest string, prod
 		return nil, e.New(e.CodeVerifyFailed, "produced executable size changed during capture")
 	}
 	image, err := elf.NewFile(file)
-	if err != nil || !diskinspect.NativeELF(image) || image.Class != elf.ELFCLASS64 || image.Data != elf.ELFDATA2LSB ||
+	if err != nil || !nativeExecutableELF(image) || image.Class != elf.ELFCLASS64 || image.Data != elf.ELFDATA2LSB ||
 		(image.OSABI != elf.ELFOSABI_NONE && image.OSABI != elf.ELFOSABI_LINUX) {
 		return nil, e.New(e.CodeEngineCapability, "produced tool is not a native Linux ELF executable")
 	}
@@ -215,7 +214,7 @@ func (tool *ProducedExecutable) BindingContext(ctx context.Context) (ProducedExe
 		return ProducedExecutableBinding{}, e.New(e.CodeVerifyFailed, "produced executable receipt is absent")
 	}
 	s := tool.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedExecutableBinding{}, err
 	}
 	defer s.mu.Unlock()
@@ -266,4 +265,19 @@ func validateProducedExecutableGraph(g *ir.Graph, buildDigest string) error {
 			"pipeline buildDigest %q does not match validated graph digest %s", buildDigest, digest)
 	}
 	return nil
+}
+
+// Header validation does not authenticate executable identity.
+func nativeExecutableELF(image *elf.File) bool {
+	if image == nil || image.Entry == 0 || (image.Type != elf.ET_EXEC && image.Type != elf.ET_DYN) {
+		return false
+	}
+	switch runtime.GOARCH {
+	case "amd64":
+		return image.Machine == elf.EM_X86_64
+	case "arm64":
+		return image.Machine == elf.EM_AARCH64
+	default:
+		return false
+	}
 }

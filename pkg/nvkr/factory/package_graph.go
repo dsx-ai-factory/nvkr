@@ -171,6 +171,13 @@ func packageProducerResults(inputs []string, nodes map[string]Node, artifacts ma
 		producer := nodes[input.Producer]
 		for _, memberID := range producer.Inputs {
 			member := artifacts[memberID]
+			internal := false
+			for _, tool := range producer.InternalTools {
+				internal = internal || member.BuildTarget == "internal/"+tool
+			}
+			if internal {
+				continue
+			}
 			if member.Kind == string(TierTerminalObservation) {
 				continue
 			}
@@ -208,6 +215,16 @@ func publicationSBOMInputs(inputs []string, nodes map[string]Node, artifacts map
 		}
 		set := "sbom/" + artifact.BuildTarget
 		result = append(result, set)
+		// Runtime producers are required build inputs as well as evidence-time
+		// inputs. Carry their original records through both packaging boundaries.
+		producer := nodes[artifact.Producer]
+		for _, input := range producer.Inputs {
+			for _, tool := range producer.InternalTools {
+				if artifacts[input].BuildTarget == "internal/"+tool {
+					result = append(result, input)
+				}
+			}
+		}
 		consumer := nodes[artifacts[set].Producer]
 		for _, input := range consumer.Inputs {
 			if artifacts[input].Kind == "producer-result" {

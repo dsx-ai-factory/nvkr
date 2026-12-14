@@ -43,7 +43,8 @@ type Output struct {
 // decoded RAW reproduction identity, compatibility, inspection, SBOM, or
 // publication authority.
 type DiskOutput struct {
-	// EvidenceMode is signed release metadata; empty retains the inspected contract.
+	// EvidenceMode is the explicit signed producer-evidence contract. A raw
+	// build-only observation may omit it and makes no SBOM or publication claim.
 	EvidenceMode string `json:"evidenceMode,omitempty"`
 	// PayloadDigest always identifies raw QCOW2 bytes. Output.Digest separately
 	// identifies the observed deliverable: raw locally, its manifest when wrapped.
@@ -57,13 +58,13 @@ type DiskOutput struct {
 	Outcome       string `json:"outcome"`
 }
 
-// Published LUKS2 is limited to producer-provenance evidence. The transport
+// Published LUKS2 supports producer provenance and guest inventory. The transport
 // declaration never establishes inspection, key hygiene or confidentiality.
 // Raw diagnostic outputs may omit evidence; release boundaries may not.
 func (disk *DiskOutput) validatePublicationEncryption() error {
 	if disk == nil || !supportedDiskEncryption(disk.Encryption) ||
-		(disk.Encryption == "luks2" && disk.EvidenceMode != "build-provenance-v1") {
-		return e.New(e.CodeVerifyFailed, "published disk encryption requires plain or producer-provenance LUKS2 evidence")
+		(disk.EvidenceMode != "build-provenance-v1" && disk.EvidenceMode != "guest-inventory-v1") {
+		return e.New(e.CodeVerifyFailed, "published disks require plain or LUKS2 encryption and explicit producer evidence")
 	}
 	return nil
 }
@@ -119,6 +120,10 @@ func (output Output) Validate() error {
 		}
 		return nil
 	}
+	// ADR-14 also records raw build-only delivery bytes before publication.
+	// An omitted evidence mode is valid only for that exact payload identity;
+	// wrapped outputs still require one of the explicit producer evidence modes.
+	rawObservation := output.Disk != nil && output.Disk.EvidenceMode == "" && output.Digest == output.Disk.PayloadDigest
 	if output.Disk == nil || !canonical.IsDigest(output.BuildDigest) ||
 		!outputNamePattern.MatchString(output.Disk.Producer) ||
 		!outputNamePattern.MatchString(output.Disk.Component) ||
@@ -126,7 +131,7 @@ func (output Output) Validate() error {
 		(output.Disk.Encryption != "none" && output.Disk.Encryption != "luks2") ||
 		output.Disk.Size <= 0 || !canonical.IsDigest(output.Disk.PlanDigest) ||
 		!canonical.IsDigest(output.Disk.PayloadDigest) ||
-		(output.Disk.EvidenceMode != "" && output.Disk.EvidenceMode != "build-provenance-v1" && output.Disk.EvidenceMode != "installed-packages-v1") ||
+		(!rawObservation && output.Disk.EvidenceMode != "build-provenance-v1" && output.Disk.EvidenceMode != "guest-inventory-v1") ||
 		output.Disk.Outcome != "succeeded" || !slices.Contains(output.Components, output.Disk.Component) {
 		return e.New(e.CodeVerifyFailed, "disk artifact %q lacks an exact successful QCOW2 producer binding", output.Name)
 	}

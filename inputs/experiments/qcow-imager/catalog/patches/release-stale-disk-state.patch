@@ -1,0 +1,170 @@
+diff --git a/pxe/common_files/disk_imaging.sh b/pxe/common_files/disk_imaging.sh
+--- a/pxe/common_files/disk_imaging.sh
++++ b/pxe/common_files/disk_imaging.sh
+@@ -485,8 +485,24 @@ function get_root_dev() {
+ 		efi_dev=$(resolve_esp_partition "$image_disk")
+ 	fi
+ 	return 0
+ }
++function release_existing_disk_state() {
++	# A log line only, so it runs without pipefail and its status is not checked.
++	echo "Releasing existing storage state on $image_disk" | tee "$log_output"
++
++	# This environment runs from its initramfs. It does not need volume groups
++	# from the disk that it is about to replace. Active mappings can keep the
++	# old partition table busy and can expose stale filesystem identifiers after
++	# the new image is written.
++	# Keep pipeline failure handling local to the required cleanup commands.
++	(set -o pipefail; vgchange -an 2>&1 | tee "$log_output") || return 1
++	(set -o pipefail; udevadm settle 2>&1 | tee "$log_output") || return 1
++	(set -o pipefail; wipefs --all --force "$image_disk" 2>&1 | tee "$log_output") || return 1
++	partprobe "$image_disk" 2>&1 | tee "$log_output" || true
++	(set -o pipefail; udevadm settle 2>&1 | tee "$log_output") || return 1
++}
++
+
+ function is_port_in_list() {
+ 	my_test_port=$1
+ 	my_port_list=$2
+@@ -1635,8 +1651,9 @@ function main() {
+ 		return 1;
+ 	fi
+ 	image_disk=$resolved_image_disk
+ 	precheck_image_identifiers || return 1
++	release_existing_disk_state || return 1
+
+ 	write_image_to_disk || return $?
+
+ 	local status
+diff --git a/pxe/common_files/disk_imaging_test.sh b/pxe/common_files/disk_imaging_test.sh
+--- a/pxe/common_files/disk_imaging_test.sh
++++ b/pxe/common_files/disk_imaging_test.sh
+@@ -32,8 +32,10 @@ log_output="$temp_dir/disk-imaging.log"
+ configure_curl_args
+ mock_blkid_status=0
+ mock_blkid_stdout=
+ mock_blkid_stderr=
++storage_calls_file="$temp_dir/storage-calls"
++: >"$storage_calls_file"
+ mock_lsblk_scan=
+ mock_lsblk_esp_disk=
+
+ fail() {
+@@ -160,8 +162,75 @@ lsblk() {
+ 			return 1
+ 			;;
+ 	esac
+ }
++vgchange() {
++	printf 'vgchange %s\n' "$*" >>"$storage_calls_file"
++	return "${mock_vgchange_status:-0}"
++}
++
++udevadm() {
++	printf 'udevadm %s\n' "$*" >>"$storage_calls_file"
++	# Tells the first settle from the last by counting the calls so far, so this
++	# depends on the cleanup's call order.
++	if [ "$(grep -c '^udevadm ' "$storage_calls_file")" -eq 1 ]; then
++		return "${mock_first_settle_status:-0}"
++	fi
++	return "${mock_final_settle_status:-0}"
++}
++
++wipefs() {
++	printf 'wipefs %s\n' "$*" >>"$storage_calls_file"
++	return "${mock_wipefs_status:-0}"
++}
++
++partprobe() {
++	printf 'partprobe %s\n' "$*" >>"$storage_calls_file"
++	return "${mock_partprobe_status:-0}"
++}
++
++image_disk=/dev/target
++release_existing_disk_state >/dev/null || fail "existing disk state was not released"
++assert_eq "storage cleanup calls" $'vgchange -an\nudevadm settle\nwipefs --all --force /dev/target\npartprobe /dev/target\nudevadm settle' "$(cat "$storage_calls_file")"
++
++mock_vgchange_status=19
++: >"$storage_calls_file"
++if release_existing_disk_state >/dev/null; then
++	fail "failed LVM deactivation was ignored"
++fi
++assert_eq "stop after failed LVM deactivation" 'vgchange -an' "$(cat "$storage_calls_file")"
++mock_vgchange_status=0
++
++mock_wipefs_status=23
++: >"$storage_calls_file"
++if release_existing_disk_state >/dev/null; then
++	fail "failed signature cleanup was ignored"
++fi
++assert_eq "stop after failed signature cleanup" $'vgchange -an\nudevadm settle\nwipefs --all --force /dev/target' "$(cat "$storage_calls_file")"
++mock_wipefs_status=0
++
++mock_first_settle_status=17
++: >"$storage_calls_file"
++if release_existing_disk_state >/dev/null; then
++	fail "failed initial device settling was ignored"
++fi
++assert_eq "stop after failed initial device settling" $'vgchange -an\nudevadm settle' "$(cat "$storage_calls_file")"
++mock_first_settle_status=0
++
++mock_final_settle_status=29
++: >"$storage_calls_file"
++if release_existing_disk_state >/dev/null; then
++	fail "failed final device settling was ignored"
++fi
++assert_eq "failed final device settling calls" $'vgchange -an\nudevadm settle\nwipefs --all --force /dev/target\npartprobe /dev/target\nudevadm settle' "$(cat "$storage_calls_file")"
++mock_final_settle_status=0
++
++mock_partprobe_status=31
++: >"$storage_calls_file"
++release_existing_disk_state >/dev/null || fail "best-effort partition probing failure stopped cleanup"
++assert_eq "settle after failed partition probing" $'vgchange -an\nudevadm settle\nwipefs --all --force /dev/target\npartprobe /dev/target\nudevadm settle' "$(cat "$storage_calls_file")"
++mock_partprobe_status=0
++
+
+ declare -a devices
+
+ echo "no match"
+@@ -704,8 +773,9 @@ stub_main_host_operations() {
+ 	get_serial_port() { :; }
+ 	readlink() { printf '%s\n' /dev/test; }
+ 	lsblk() { printf '%s\n' disk; }
+ 	precheck_image_identifiers() { :; }
++	release_existing_disk_state() { :; }
+ 	write_image_to_disk() { :; }
+ 	curl_url() { :; }
+ 	sgdisk() { :; }
+ 	partprobe() { :; }
+@@ -718,8 +788,31 @@ stub_main_host_operations() {
+ 	umount() { printf '%s\n' "$*" >>"$temp_dir/unmounts"; }
+ 	add_testing_user() { touch "$temp_dir/provisioning-continued"; }
+ }
+
++echo "cleanup failure stops main before the image write"
++run_cleanup_failure_test() (
++	local calls="$temp_dir/main-cleanup-calls" status
++	stub_main_host_operations
++	read() {
++		kernel_arguments=(image_url=https://images.example/image.qcow2 image_disk=/dev/test
++			update_grub_template=no update_grub_cfg=no)
++	}
++	release_existing_disk_state() { echo release >>"$calls"; return 37; }
++	# Fail immediately if reached, so even a regressed main cannot run later host operations.
++	write_image_to_disk() { echo write >>"$calls"; return 1; }
++	image_sha=
++	image_auth_token=
++	distro_name=
++	cloud_init_url=
++	: >"$calls"
++	(main) >/dev/null 2>&1
++	status=$?
++	assert_eq "cleanup failure main status" 1 "$status"
++	assert_eq "cleanup failure stops before image write" release "$(cat "$calls")"
++)
++run_cleanup_failure_test || exit $?
++
+ # Exercise main's cloud-init failure branch with all disk operations replaced.
+ # Keep the real cloud-init downloader and its curl/tee status handling.
+ echo "required cloud-init failures stop provisioning; optional network-config failures are skipped"
+ run_cloud_init_failure_tests() (

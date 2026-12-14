@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -90,6 +91,9 @@ func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig
 			component = "kubectl"
 		}
 		payload := []byte("opaque synthetic " + name + " bytes")
+		if name == "imager" {
+			payload = testimager.UKI(arch)
+		}
 		input := filepath.Join(t.TempDir(), "input")
 		if err := os.WriteFile(input, payload, 0600); err != nil {
 			t.Fatal(err)
@@ -112,8 +116,10 @@ func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig
 			binary := delivery.BinaryBundleRequest{OS: "linux", Arch: arch, Purpose: name, Files: []delivery.BinaryFileInput{{Name: component, Path: input, InstallPath: "/boot/" + name, Mode: 0644}}}
 			if name == "imager" {
 				binary.Boot = &delivery.BinaryBootBinding{Member: component, Profile: "synthetic-v1"}
+				built, err = delivery.BuildImagerBundle(t.Context(), artifactPath, binary)
+			} else {
+				built, err = delivery.BuildBinaryBundle(t.Context(), artifactPath, binary)
 			}
-			built, err = delivery.BuildBinaryBundle(t.Context(), artifactPath, binary)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -267,9 +273,6 @@ func compiledBootMembershipPlan(t *testing.T, selection definition.BootSelection
 		{Name: "imager", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
 		{Name: "unused", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
 	}
-	if profile, ok := environment.DiskInspectionProfiles["linux/amd64"]; ok {
-		environment.DiskInspectionProfiles[platform] = profile
-	}
 	environment.APIVersion, environment.GitHubARC = definition.EnvironmentBootAPIVersion, "native-kvm-v1"
 	environment.Runtime.Runtime = "docker"
 	if platform == "linux/arm64" {
@@ -330,16 +333,20 @@ func (f *bootMembershipFixture) read(t *testing.T) bootMetadataReader {
 }
 
 func TestBootMembershipAuthenticatesOnlySelectedOriginalProofs(t *testing.T) {
-	f := newBootMembershipFixture(t)
-	got, err := authenticateBootMembership(t.Context(), f.expected, f.expectation, f.policy, f.verifier, f.read(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.uses) != 2 || len(got.proofs) != 5 || len(got.publications) != 3 || len(f.reads) != 3 || len(f.verifier.seen) != 5 {
-		t.Fatal("selected closure expanded or omitted originals")
-	}
-	if got.uses[0].Binding.Output != "disk" || got.uses[1].Binding.Member != "kubectl" || got.uses[1].SignedInvocation != objectOriginInvocation("2") {
-		t.Fatal("raw member or retained invocation lost")
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			f := newBootMembershipFixture(t, bootFixtureOn(platform))
+			got, err := authenticateBootMembership(t.Context(), f.expected, f.expectation, f.policy, f.verifier, f.read(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.uses) != 2 || len(got.proofs) != 5 || len(got.publications) != 3 || len(f.reads) != 3 || len(f.verifier.seen) != 5 {
+				t.Fatal("selected closure expanded or omitted originals")
+			}
+			if got.uses[0].Binding.Output != "disk" || got.uses[1].Binding.Member != "kubectl" || got.uses[1].SignedInvocation != objectOriginInvocation("2") {
+				t.Fatal("raw member or retained invocation lost")
+			}
+		})
 	}
 }
 
@@ -373,7 +380,7 @@ func TestBootMembershipRejectsChangedExpectationsAndMissingOriginals(t *testing.
 				}
 			}
 		}, e.CodeProvenanceMissing},
-		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceStrict }, e.CodeGateUnmet},
+		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceGuestInventory }, e.CodeGateUnmet},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := *base

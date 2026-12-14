@@ -154,7 +154,7 @@ func readNestedIndex(ctx context.Context, request Request, index string, selecti
 			return nil, marshalErr
 		}
 		totalBytes += len(raw)
-		if totalBytes > maxGitHubIndexBytes {
+		if totalBytes > MaxGitHubIndexBytes {
 			return nil, e.New(e.CodeVerifyFailed, "nested CI metadata index exceeds its aggregate bound")
 		}
 		locators[name] = locator

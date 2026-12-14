@@ -61,9 +61,6 @@ func TestGitLabDiskAdmissionReasons(t *testing.T) {
 		{"merge request", "merge_request_event", func(p *Plan) { p.Environment.GitLab.PipelineSources = []string{"merge_request_event"} }},
 		{"runtime", "Docker runtime", func(p *Plan) { p.Environment.Runtime.Runtime = "podman" }},
 		{"evidence", "diskEvidence", func(p *Plan) { p.Environment.DiskEvidence = "build-provenance-v1" }},
-		{"inspection", "diskInspectionProfiles", func(p *Plan) {
-			p.Environment.DiskInspectionProfiles = map[string]authored.DiskInspectionProfile{"linux/amd64": {}}
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := gitlabDiskPlan(t, "linux/amd64", false, nil)
@@ -680,28 +677,6 @@ func TestRunGitLabDiskContract(t *testing.T) {
 				t.Fatal("unexpected restore request")
 			}
 		})
-	}
-}
-
-func TestGitLabDiskInspectionProfilesBeforeCompileOrOutput(t *testing.T) {
-	base := gitlabDiskPlan(t, "linux/amd64", false, nil)
-	env := base.Environment.Clone()
-	env.DiskInspectionProfiles = diskPublicationPlanFixture(t, "linux/amd64").Environment.DiskInspectionProfiles
-	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Compile(t.Context(), base.Definition, env, stack, base.GeneratorVersion)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if !strings.Contains(err.Error(), "diskInspectionProfiles") {
-		t.Fatal(err)
-	}
-	base.Environment = env
-	dest := filepath.Join(t.TempDir(), "absent")
-	_, err = Generate(t.Context(), base, EngineGitLab, dest, false)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
-		t.Fatalf("generated root exists after inspection-profile refusal: %v", err)
 	}
 }
 

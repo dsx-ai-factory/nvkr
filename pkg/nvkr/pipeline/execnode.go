@@ -4,16 +4,23 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+// nestedBuildDeadline caps source materialization, private-volume preparation,
+// build execution and output collection after the nested admission probe.
+// Cleanup retains its independent bounded context.
+const nestedBuildDeadline = 90 * time.Minute
 
 // ExecNode executes one validated producer instruction. Launch selects the same
 // pinned-container mechanics used by the factory executor; otherwise the instruction runs in
@@ -28,6 +35,39 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
+	}
+	if n.ProducedToolchain != nil {
+		// Produced-runtime fetches launch directly below; reject unrelated
+		// nested-build receipts before acquiring the runtime image.
+		if err := admitBuildKit(n, opts); err != nil {
+			return nil, err
+		}
+		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
+			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
+		}
+		projected, binding, release, err := opts.RuntimeImage.acquireToolchain(opts.Ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if withDefaults(opts).Runtime != opts.RuntimeImage.state.runtime {
+			return nil, e.New(e.CodeVerifyFailed, "consumer changes its produced runtime daemon")
+		}
+		opts.RuntimeImage, opts.ImageAccess = nil, ImagePreparedOnly
+		if n.Kind == ir.KindFetch {
+			if opts.SourceWorkspace == nil || opts.SourceSeed != nil {
+				return nil, e.New(e.CodeEngineCapability, "produced vendor requires its held original source workspace")
+			}
+			return l.execNodeLaunch(projected, withDefaults(opts))
+		}
+		result, err := l.ExecNode(projected, opts)
+		if err == nil && result != nil {
+			result.Toolchain, result.RuntimeImage = n.Toolchain, &binding
+		}
+		return result, err
+	}
+	if opts.RuntimeImage != nil {
+		return nil, e.New(e.CodeEngineCapability, "runtime image capability supplied to an undeclared consumer")
 	}
 	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
 		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
@@ -54,6 +94,16 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, e.New(e.CodeEngineCapability, "rootless BuildKit requires launched OCI export execution")
 	}
 	opts = withDefaults(opts)
+	if err := admitBuildKit(n, opts); err != nil {
+		return nil, err
+	}
+	if opts.NestedBuild != nil {
+		// Bound the build and source materialization; cleanup is independently bounded.
+		var cancel context.CancelFunc
+		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, nestedBuildDeadline)
+		defer cancel()
+		opts.preparedImage = opts.NestedBuild.image
+	}
 	if err := opts.ctx().Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "exec-node %q canceled", n.ID)
 	}
@@ -94,7 +144,7 @@ func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, erro
 			return nil, err
 		}
 	}
-	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
+	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil && opts.preparedImage == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {
 			image, platform = n.VendorImage, "linux/"+runtime.GOARCH

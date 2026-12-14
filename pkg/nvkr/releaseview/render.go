@@ -223,7 +223,7 @@ func renderText(selected view) string {
 		if output.Disk != nil {
 			mode := output.Disk.EvidenceMode
 			if mode == "" {
-				mode = "inspected"
+				mode = "unspecified"
 			}
 			fmt.Fprintf(&out, "  Declared disk evidence: %s (metadata; consumer policy not applied)\n", terminal(mode))
 		}
@@ -280,7 +280,7 @@ func renderMermaid(selected view) string {
 		if output.Disk != nil {
 			mode := output.Disk.EvidenceMode
 			if mode == "" {
-				mode = "inspected"
+				mode = "unspecified"
 			}
 			label += " | declared disk evidence: " + mode
 		}

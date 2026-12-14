@@ -99,7 +99,7 @@ func (graph ArtifactGraph) Validate() error {
 				}
 			}
 			if node.Network == ir.NetworkNone && node.Kind != NodeBuild &&
-				(node.Container == "" || node.Platform == "") {
+				(node.Container == "" && !(node.Kind == NodeSBOM && len(node.InternalTools) == 1) || node.Platform == "") {
 				return e.New(e.CodeEngineCapability,
 					"artifact graph isolated node %q lacks exact utility container/platform execution inputs", node.ID)
 			}
