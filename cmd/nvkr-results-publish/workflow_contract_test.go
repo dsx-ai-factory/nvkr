@@ -4,22 +4,28 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationoutcome"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/resultspublish"
 	yaml "go.yaml.in/yaml/v3"
 )
 
-// committedQualifier is the generated release qualifier whose publish job runs this helper.
-const committedQualifier = "../../.github/workflows/nvkr-qualify.yml"
+const committedQualifier = "../../.github/workflows/nvkr-qualify-nvke.yml"
 
-// committedCommand returns the helper invocation in the named step of the committed
-// publish job, as argv after the program name, expanding the job's variables.
-func committedCommand(t *testing.T, step string, vars map[string]string) []string {
+// Extract the trusted generated script; Bash owns its parsing and expansion.
+func committedScript(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(committedQualifier)
 	if err != nil {
@@ -36,94 +42,126 @@ func committedCommand(t *testing.T, step string, vars map[string]string) []strin
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	for _, candidate := range workflow.Jobs["publish"].Steps {
-		if candidate.Name != step {
-			continue
-		}
-		for line := range strings.SplitSeq(candidate.Run, "\n") {
-			if command, ok := strings.CutPrefix(strings.TrimSpace(line), "./nvkr-results-publish "); ok {
-				command, _, _ = strings.Cut(command, " >> ")
-				return shellWords(t, command, vars)
-			}
+	for _, step := range workflow.Jobs["publish"].Steps {
+		if step.Name == name && step.Run != "" {
+			return step.Run
 		}
 	}
-	t.Fatalf("the committed publish job has no %q step running the helper", step)
-	return nil
+	t.Fatalf("committed publish job has no script for %q", name)
+	return ""
 }
 
-// shellWords splits the rendered command as bash would for the forms the
-// generator emits: bare words, single-quoted literals and double-quoted $NAME
-// expansions. The generator quotes every expansion.
-func shellWords(t *testing.T, command string, vars map[string]string) []string {
-	t.Helper()
-	expand := func(s string) string {
-		return os.Expand(s, func(name string) string {
-			value, ok := vars[name]
-			if !ok {
-				t.Fatalf("the committed command uses $%s, which the job does not set", name)
-			}
-			return value
-		})
+// The subprocess runs the real CLI with a local store, without cloud credentials.
+func TestResultsPublishWorkflowHelper(t *testing.T) {
+	if os.Getenv("NVKR_TEST_PUBLISH_HELPER") != "1" {
+		return
 	}
-	var words []string
-	var word strings.Builder
-	inWord := false
-	for i := 0; i < len(command); i++ {
-		switch c := command[i]; c {
-		case ' ':
-			if inWord {
-				words, inWord = append(words, word.String()), false
-				word.Reset()
-			}
-		case '\'', '"':
-			end := strings.IndexByte(command[i+1:], c)
-			if end < 0 {
-				t.Fatalf("unterminated quote in %q", command)
-			}
-			quoted := command[i+1 : i+1+end]
-			if c == '"' {
-				quoted = expand(quoted)
-			}
-			word.WriteString(quoted)
-			inWord, i = true, i+1+end
-		default:
-			word.WriteByte(c)
-			inWord = true
-		}
+	separator := slices.Index(os.Args, "--")
+	if separator < 0 {
+		os.Exit(2)
 	}
-	if inWord {
-		words = append(words, word.String())
+	open := func(context.Context, string) (resultspublish.ObjectStore, func() error, error) {
+		return localStore{root: os.Getenv("NVKR_TEST_STORE")}, func() error { return nil }, nil
 	}
-	return words
+	os.Exit(run(t.Context(), os.Args[separator+1:], os.Stdout, os.Stderr, os.LookupEnv, func() time.Time { return now }, open))
 }
 
-// The committed publish job's select and publish commands must parse and run
-// against this helper: a renamed flag or a mismatched path fails here, not on a
-// hosted Run, where continue-on-error would hide it.
 func TestResultsPublishCommittedWorkflowCommands(t *testing.T) {
-	outcomes := filepath.Join(t.TempDir(), "nvkr-qualification-outcomes")
-	if err := os.Mkdir(outcomes, 0o700); err != nil {
+	work := t.TempDir()
+	outcomes := filepath.Join(work, "outcomes with 'quotes' and $literal")
+	binary, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	// A failed producer: the qualify job was skipped, so its report is empty.
-	vars := map[string]string{"OUTCOMES": outcomes, "GITHUB_EVENT_PATH": producerEvent(t, "failure", "push"), "GITHUB_RUN_ATTEMPT": "1",
-		"QUALIFY_RESULT": "skipped", "QUALIFY_ATTEMPT": "", "OUTCOME_WRITTEN": ""}
-	selected := runCLI(t, jobEnvironment(nil), nil, committedCommand(t, "Select the outcomes to publish", vars)...)
-	if selected.status != 0 || selected.stdout != "built=true\n" {
-		t.Fatalf("committed select: %+v", selected)
+	wrapper := "#!/usr/bin/env bash\nexec \"$NVKR_TEST_PUBLISH_BINARY\" -test.run='^TestResultsPublishWorkflowHelper$' -- \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(work, "nvkr-results-publish"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(outcomes, "built-1.json")); err != nil {
-		t.Fatalf("select did not write the outcome where the committed upload step reads it: %v", err)
+	event := producerEvent(t, "failure", "push")
+	raw, err := os.ReadFile(event)
+	if err != nil {
+		t.Fatal(err)
 	}
-	store := t.TempDir()
-	open := func(context.Context, string) (resultspublish.ObjectStore, func() error, error) {
-		return localStore{root: store}, func() error { return nil }, nil
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
 	}
-	published := runCLI(t, jobEnvironment(nil), open, committedCommand(t, "Publish the outcomes", vars)...)
-	if published.status != 0 || !strings.Contains(published.stderr, "published 1 outcome(s)") {
-		t.Fatalf("committed publish: %+v", published)
+	payload["workflow_run"].(map[string]any)["path"] = ".github/workflows/nvkr-run-nvke.yml"
+	raw, err = json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(store, "results", "nvke", "nvke-m2", "101-1")); err != nil {
-		t.Fatalf("committed publish did not write the canonical record: %v", err)
+	if err := os.WriteFile(event, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, output := t.TempDir(), filepath.Join(work, "github-output")
+	vars := map[string]string{
+		"OUTCOMES": outcomes, "GITHUB_EVENT_PATH": event, "GITHUB_OUTPUT": output,
+		"GITHUB_REPOSITORY": "example/nvkr", "GITHUB_SHA": strings.Repeat("b", 40),
+		"GITHUB_WORKFLOW_REF": "example/nvkr/.github/workflows/nvkr-qualify-nvke.yml@refs/heads/main",
+		"GITHUB_RUN_ID":       "202", "GITHUB_RUN_ATTEMPT": "1", "QUALIFY_RESULT": "skipped",
+		"QUALIFY_ATTEMPT": "", "OUTCOME_WRITTEN": "", bucketEnv: sentinelBucket,
+		"NVKR_TEST_PUBLISH_HELPER": "1", "NVKR_TEST_PUBLISH_BINARY": binary, "NVKR_TEST_STORE": store,
+	}
+	runStep := func(name string) ([]byte, error) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-c", committedScript(t, name))
+		cmd.Dir = work
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		for name, value := range vars {
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
+		return cmd.CombinedOutput()
+	}
+	if log, err := runStep("Select the outcomes to publish"); err != nil {
+		t.Fatalf("committed select: %v\n%s", err, log)
+	}
+	if raw, err := os.ReadFile(output); err != nil || string(raw) != "built=true\n" {
+		t.Fatalf("GITHUB_OUTPUT: %q, %v", raw, err)
+	}
+	built, err := os.ReadFile(filepath.Join(outcomes, "built-1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log, err := runStep("Publish the outcomes"); err != nil || !strings.Contains(string(log), "published 1 outcome(s)") {
+		t.Fatalf("committed publish: %v\n%s", err, log)
+	}
+	record := filepath.Join(store, "results", "nvke", "nvke-release", "101-1", "202-1", "outcome.json")
+	if raw, err := os.ReadFile(record); err != nil || !bytes.Equal(raw, built) {
+		t.Fatalf("committed publish must write the exact source/qualifier attempt record: %v", err)
+	}
+	// Equal relative filenames must remain separate so collection sees conflicts.
+	for _, artifact := range []string{"original", "conflict"} {
+		dir := filepath.Join(outcomes, artifact)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		raw := built
+		if artifact == "conflict" {
+			outcome, err := qualificationoutcome.Decode(built)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, finished, err := outcome.Times()
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome.FinishedAt = qualificationoutcome.FormatTime(finished.Add(time.Minute))
+			raw, err = outcome.Marshal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Equal(raw, built) {
+				t.Fatal("conflicting-record control did not change the outcome")
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "outcome.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := runStep("Select the outcomes to publish")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != e.ExitCode(e.New(e.CodeVerifyFailed, "")) || !strings.Contains(string(log), "two different outcomes") {
+		t.Fatalf("conflicting artifact filenames were not refused with the CLI's exit status: %v\n%s", err, log)
 	}
 }

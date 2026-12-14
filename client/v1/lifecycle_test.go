@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
@@ -23,12 +24,12 @@ func TestSDKLifecyclePreparationIsOpaqueAndDryRunHasNoOutput(t *testing.T) {
 	t.Chdir(repo)
 	sdk := client.New()
 	ctx := context.Background()
-	prepared, err := sdk.PrepareLifecycleRun(ctx, "docs/examples/nvke-tutorial/definition.yaml", "docs/examples/nvke-tutorial/environment-local.yaml", "test", "sdk-attempt")
+	prepared, err := sdk.PrepareLifecycleRun(ctx, "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "sdk-attempt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	original := prepared.Description()
-	definition, err := sdk.LoadDefinition(ctx, "docs/examples/nvke-tutorial/definition.yaml")
+	definition, err := sdk.LoadDefinition(ctx, "docs/examples/nvke-module-tags/definition.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,14 +90,14 @@ func TestSDKRejectsUnsupportedGenerationBeforeInputsAndUnconfiguredConsumer(t *t
 }
 
 func TestSDKExposesTypedDiskEvidencePolicy(t *testing.T) {
-	runtimeValue := string(client.DiskEvidenceBuildProvenance)
+	runtimeValue := string(client.DiskEvidenceGuestInventory)
 	policy := client.VerificationPolicy{Lane: "pipeline-attested", Scope: "artifact-publication",
 		IdentityRegexp: "^builder$", Issuer: "issuer", MinimumDiskEvidence: client.DiskEvidenceRequirement(runtimeValue)}
 	if err := policy.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if client.DiskEvidenceStrict != "strict" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
-		t.Fatalf("disk evidence policy constants = %q, %q", client.DiskEvidenceStrict, client.DiskEvidenceBuildProvenance)
+	if client.DiskEvidenceGuestInventory != "guest-inventory-v1" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
+		t.Fatalf("disk evidence policy constants = %q, %q", client.DiskEvidenceGuestInventory, client.DiskEvidenceBuildProvenance)
 	}
 }
 
@@ -105,5 +106,54 @@ func requireLifecycleCode(t *testing.T, err error, expected nvkrerr.Code) {
 	var coded *nvkrerr.Error
 	if !errors.As(err, &coded) || coded.Code != expected {
 		t.Fatalf("error = %v; want %s", err, expected)
+	}
+}
+
+func TestSDKLocalRuntimeInheritsEnvironmentAndRejectsConflicts(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	raw, err := os.ReadFile("docs/examples/nvke-module-tags/environment-local.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, path := range []string{"docs/examples/nvke-module-tags", "inputs/catalogs/nvke", "inputs/catalogs/shared"} {
+		if err := os.CopyFS(filepath.Join(root, path), os.DirFS(filepath.Join(repo, path))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	environment := "environment.yaml"
+	if !strings.Contains(string(raw), "runtime: docker") {
+		t.Fatal("fixture must explicitly select Docker")
+	}
+	if err := os.WriteFile(environment, []byte(strings.ReplaceAll(string(raw), "runtime: docker", "runtime: podman")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, runtime string
+		conflict      bool
+	}{
+		{name: "inherit"}, {name: "match", runtime: "podman"}, {name: "conflict", runtime: "docker", conflict: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sdk := client.New()
+			if tc.runtime != "" {
+				sdk = client.New(client.WithRuntime(tc.runtime))
+			}
+			prepared, err := sdk.PrepareLifecycleRun(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", environment, "test", "runtime-selection")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = sdk.ExecuteLifecycleRun(t.Context(), prepared, client.LocalRunOptions{DryRun: true})
+			if tc.conflict {
+				requireLifecycleCode(t, err, nvkrerr.CodeEngineCapability)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

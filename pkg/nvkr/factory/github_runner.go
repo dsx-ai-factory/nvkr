@@ -87,6 +87,10 @@ func githubOperationSession(plan *Plan, options GitHubStepOptions) *operationSes
 // launchGitHubUtility runs one hosted utility in its pinned container within
 // the operation's provider stage budget.
 func launchGitHubUtility(ctx context.Context, plan *Plan, node Node, options GitHubStepOptions) error {
+	return launchGitHubUtilityOwned(ctx, plan, node, options, nil)
+}
+
+func launchGitHubUtilityOwned(ctx context.Context, plan *Plan, node Node, options GitHubStepOptions, owner *LocalRunResult) error {
 	bounded, cancel, err := githubUtilityContext(ctx, plan, node.ID)
 	if err != nil {
 		return err
@@ -115,11 +119,18 @@ func launchGitHubUtility(ctx context.Context, plan *Plan, node Node, options Git
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err, "resolve GitHub utility workspace")
 	}
+	_, internal := plan.internalToolForTarget(node.BuildTarget)
+	internalSBOM := internal && node.Kind == NodeSBOM
+	if internalSBOM {
+		if err := validateInternalToolSBOMNode(plan, node); err != nil {
+			return err
+		}
+	}
 	developmentContext := plan.Environment.GitHubDevelopment && plan.Environment.Publication != nil
 	location := utilityRunnerLocation{runtime: plan.Environment.RuntimeBinary(), mountSource: root, mountTarget: "/workspace",
 		helper: "/workspace/nvkr-exec", plan: planPath, planDigest: expected,
 		publicationRunContext: developmentContext || (PerOutputPublication(plan) && node.PackageKind == PackageOCI),
-		developmentRunContext: developmentContext}
+		developmentRunContext: developmentContext, internalToolSBOM: internalSBOM}
 	if location.runtime == "docker" {
 		location.user, location.home = localContainerUser(), true
 	}
@@ -127,13 +138,28 @@ func launchGitHubUtility(ctx context.Context, plan *Plan, node Node, options Git
 	if err != nil {
 		return err
 	}
+	if tool, ok := plan.runtimeToolForNode(node); ok {
+		location.runtimeImage, err = owner.borrowInternalImage(ctx, plan, tool.Name)
+		if err != nil {
+			return err
+		}
+		if node.Kind == NodeSBOM && plan.debianPublicationTarget(node.BuildTarget) {
+			profile, err := debianPublicationInspectionProfile(plan)
+			if err != nil {
+				return err
+			}
+			location.packageProfile = &profile
+		}
+	}
 	err = executeUtilityNode(ctx, node, location, options.Stdout, options.Stderr)
 	return githubUtilityError(ctx, err)
 }
 
-// githubUtilityContext bounds a hosted utility by its existing provider stage
-// budget. An earlier caller deadline still wins; this is not a measurement of
-// the job's remaining time. Local and producer-owned deadlines are unchanged.
+// githubUtilityContext bounds a hosted utility by its own share of its job's
+// budget, so sharing a job neither shortens nor extends an operation's time. A
+// disk group keeps its one shared budget. An earlier caller deadline still
+// wins; this is not a measurement of the job's remaining time. Local and
+// producer-owned deadlines are unchanged.
 func githubUtilityContext(ctx context.Context, plan *Plan, nodeID string) (context.Context, context.CancelFunc, error) {
 	stages, _, err := githubStages(plan)
 	if err != nil {
@@ -147,6 +173,9 @@ func githubUtilityContext(ctx context.Context, plan *Plan, nodeID string) (conte
 			minutes, err := githubStageTimeoutMinutes(stage)
 			if err != nil {
 				return nil, nil, err
+			}
+			if stage.DiskOutput == "" {
+				minutes = int(githubNodeTimeoutMinutes(node))
 			}
 			bounded, cancel := context.WithTimeout(ctx, time.Duration(minutes)*time.Minute)
 			return bounded, cancel, nil
@@ -230,6 +259,9 @@ func admitGitHubPlan(ctx context.Context, plan *Plan) error {
 		return e.New(e.CodeUsage, "GitHub execution requires a Plan")
 	}
 	if err := plan.Validate(); err != nil {
+		return err
+	}
+	if err := admitInternalToolExecution(plan); err != nil {
 		return err
 	}
 	if err := admitRuntimeSourcesExecution(plan); err != nil {

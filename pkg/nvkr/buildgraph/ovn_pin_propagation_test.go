@@ -39,6 +39,13 @@ func ovnFixtureGraph(t *testing.T, cat *catalog.Catalog, arch string) *ir.Graph 
 // gzip payload are produced by the actual shell. It makes no build/runtime claim.
 func runOVNPackageFixture(t *testing.T, cat *catalog.Catalog, arch, chartStream string) (string, error) {
 	t.Helper()
+	return runOVNPackageFixtureWithSource(t, cat, arch, chartStream, "")
+}
+
+// With a source fixture, execute the compiled chart producer as well. The fixture
+// contains the complete pinned chart and its checked-in dependencies, unchanged.
+func runOVNPackageFixtureWithSource(t *testing.T, cat *catalog.Catalog, arch, chartStream, sourceFixture string) (string, error) {
+	t.Helper()
 	root := t.TempDir()
 	tools := filepath.Join(root, "tools")
 	inputs := filepath.Join(root, "inputs")
@@ -76,16 +83,23 @@ exec /usr/bin/tar "${args[@]}"
 `,
 		"touch":     "#!/bin/sh\nexit 0\n",
 		"sha256sum": "#!/bin/sh\nprintf '%064d  %s\\n' 0 \"$1\"\n",
-		"dpkg-deb":  "#!/bin/bash\nprintf '%s\\n' \"$@\" >>\"$TEST_DEB_ARGS\"\n: >\"${@: -1}\"\n",
+		"dpkg-deb": `#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$@" >>"$TEST_DEB_ARGS"
+case "$1" in
+  --fsys-tarfile) cat "$2" ;;
+  --field)
+    tar -xOf "$2" ./DEBIAN/control | sed -n "s/^$3: //p"
+    ;;
+  *) tar -cf "${@: -1}" -C "${@: -2:1}" . ;;
+esac
+`,
 	} {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, node := range ovnFixtureGraph(t, cat, arch).Nodes {
-		if node.Kind != ir.KindBuild || node.Component != "nvke-cni-ovn" {
-			continue
-		}
+	run := func(node ir.Node) error {
 		command := strings.NewReplacer("/src", root, "/nvkr/inputs/materials", inputs).Replace(node.Command[2])
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
@@ -97,9 +111,43 @@ exec /usr/bin/tar "${args[@]}"
 		cmd.WaitDelay = time.Second
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			return root, fmt.Errorf("package fixture: %w: %s", err, out)
+			return fmt.Errorf("%s fixture: %w: %s", node.Component, err, out)
 		}
-		return root, nil
+		return nil
+	}
+	graph := ovnFixtureGraph(t, cat, arch)
+	if sourceFixture != "" {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "tar", "-xzf", sourceFixture, "-C", root)
+		cmd.WaitDelay = time.Second
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("extract pinned chart fixture: %v: %s", err, out)
+		}
+		produced := false
+		for _, node := range graph.Nodes {
+			if node.Kind == ir.KindBuild && node.Component == "ovn-kubernetes-chart" {
+				if err := run(node); err != nil {
+					return root, err
+				}
+				produced = true
+			}
+		}
+		if !produced {
+			t.Fatal("missing chart producer")
+		}
+		raw, err := os.ReadFile(filepath.Join(root, "nvkr-output/ovn-kubernetes-chart.tar"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inputs, "ovn-chart"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, node := range graph.Nodes {
+		if node.Kind == ir.KindBuild && node.Component == "nvke-cni-ovn" {
+			return root, run(node)
+		}
 	}
 	t.Fatal("missing package producer")
 	return "", nil
@@ -147,7 +195,10 @@ func TestOVNLockOnlyPropagation(t *testing.T) {
 	for _, flavor := range []string{"nvidia", "upstream"} {
 		t.Run(flavor, func(t *testing.T) {
 			directory := t.TempDir()
-			original := "../../../inputs/catalogs/ovn-" + flavor
+			original := "../../../inputs/catalogs/ovn/" + flavor
+			if err := os.CopyFS(directory, os.DirFS(original)); err != nil {
+				t.Fatal(err)
+			}
 			registry, err := os.ReadFile(filepath.Join(original, catalog.RegistryFile))
 			if err != nil {
 				t.Fatal(err)
@@ -158,13 +209,6 @@ func TestOVNLockOnlyPropagation(t *testing.T) {
 			}
 			registry = []byte(strings.ReplaceAll(string(registry), sourceRepo, "https://pin-propagation.example.invalid/ovn"))
 			if err := os.WriteFile(filepath.Join(directory, catalog.RegistryFile), registry, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			lock, err := os.ReadFile(filepath.Join(original, catalog.LockFile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(directory, catalog.LockFile), lock, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var previous string

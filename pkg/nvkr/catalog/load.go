@@ -41,7 +41,13 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 	if err := validateDerivedPins(ctx, reg, lock); err != nil {
 		return nil, err
 	}
+	return resolveRecordedCatalog(ctx, p, reg, lock)
+}
 
+// resolveRecordedCatalog resolves locally checked declarations and recorded pins.
+// Executable loading must first authenticate derived pins in load. Offline
+// inspection and inventory use this helper privately and return descriptions only.
+func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDoc, lock *PinLock) (*Catalog, error) {
 	cat := &Catalog{
 		APIVersion:        reg.APIVersion,
 		Kind:              reg.Kind,
@@ -50,7 +56,9 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 		Components:        map[string]Component{},
 		Tools:             map[string]ToolPin{},
 		Actions:           map[string]ActionPin{},
+		exportFiles:       cloneExportFiles(lock.ExportFiles),
 		sourcePins:        make(map[string]Pin, len(lock.Pins)),
+		sourceNames:       make(map[string]string, len(reg.Components)),
 		stampDeclarations: make(map[string]sourceStampDeclaration, len(reg.Components)),
 	}
 
@@ -62,6 +70,12 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 				return nil, err
 			}
 			cat.Actions[name] = action
+		}
+		if len(pin.Tools) != 0 {
+			if cat.ToolPlatforms == nil {
+				cat.ToolPlatforms = map[string][]ToolPin{}
+			}
+			cat.ToolPlatforms[name] = cloneToolPins(pin.Tools)
 		}
 		if pin.Tool != nil {
 			cat.Tools[name] = pin.Tool.clone()
@@ -75,6 +89,9 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
+		if err := requireCatalogContext(ctx, "catalog resolution"); err != nil {
+			return nil, err
+		}
 		c, err := resolveComponent(name, reg.Components[name], reg.Sources, lock)
 		if err != nil {
 			return nil, err
@@ -82,8 +99,25 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 		if err := resolvePatches(p, name, &c, reg.Components[name].Patches); err != nil {
 			return nil, err
 		}
+		if c.FromSource && reg.Components[name].Source != "" {
+			c.SourcePreparation, err = resolveSourcePreparation(p, reg.Sources, lock, reg.Components[name].Source, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if c.Bindings != "" {
+			bindings, err := readArtifactBindings(p, c.Bindings)
+			if err != nil {
+				return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+			}
+			c.BindingsContent = bindings.content
+		}
+		if err := resolveFiles(p, &c, reg.Components[name].Files); err != nil {
+			return nil, err
+		}
 		cat.Components[name] = c
 		if c.FromSource {
+			cat.sourceNames[name] = reg.Components[name].Source
 			cat.stampDeclarations[name] = sourceStampDeclarationFor(c, reg.Components[name].VersionStamp)
 		}
 	}
@@ -95,6 +129,7 @@ func load(ctx context.Context, p DataProvider) (*Catalog, error) {
 }
 
 func clonePin(pin Pin) Pin {
+	pin.Tools = cloneToolPins(pin.Tools)
 	if pin.Tool != nil {
 		tool := pin.Tool.clone()
 		pin.Tool = &tool
@@ -129,6 +164,10 @@ func readRegistry(p DataProvider) (*registryDoc, error) {
 }
 
 func decodeRegistry(raw []byte, where string, providers ...DataProvider) (*registryDoc, error) {
+	raw, err := expandCommandFiles(raw, RegistryFile, providers)
+	if err != nil {
+		return nil, err
+	}
 	var reg registryDoc
 	// Strict decode: an unknown or misplaced field is a coded error, never silently
 	// dropped. Removed authoring fields and misspelled producer fields fail closed.

@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 
@@ -22,7 +23,29 @@ func cmdFactory() *cli.Command {
 	return &cli.Command{
 		Name:  "factory",
 		Usage: "execute generated internal plan nodes",
-		Subcommands: []*cli.Command{cmdLocalToolchainPreparation(), cmdToolchainMaintenance(), cmdRegistryCheck(), {
+		Subcommands: []*cli.Command{cmdFactoryGitLab(), cmdLocalToolchainPreparation(), cmdRegistryCheck(), {
+			Name:   "plan-digest",
+			Hidden: true,
+			Usage:  "read the typed identity of a retained executable Plan",
+			Flags:  []cli.Flag{&cli.StringFlag{Name: "plan", Required: true}},
+			Action: func(c *cli.Context) error {
+				if c.Args().Present() {
+					return e.New(e.CodeUsage, "plan-digest does not accept positional arguments")
+				}
+				plan, err := factory.LoadPlanContext(c.Context, c.String("plan"))
+				if err != nil {
+					return err
+				}
+				digest, err := plan.IdentityDigest()
+				if err != nil {
+					return err
+				}
+				if _, err := fmt.Fprintln(c.App.Writer, digest); err != nil {
+					return e.Wrap(e.CodeInternal, err, "writing Plan identity")
+				}
+				return nil
+			},
+		}, {
 			Name:   "execute-node",
 			Hidden: true,
 			Usage:  "execute one node from an exact generated plan",
@@ -31,6 +54,9 @@ func cmdFactory() *cli.Command {
 				&cli.StringFlag{Name: "node"},
 				&cli.StringFlag{Name: "plan-digest"},
 				&cli.StringFlag{Name: "workspace", Value: ".nvkr/factory"},
+				&cli.BoolFlag{Name: "internal-tool-sbom", Hidden: true},
+				// Set only by a local Run for the helpers it launches.
+				&cli.BoolFlag{Name: "local", Hidden: true},
 			},
 			Action: func(c *cli.Context) error {
 				if c.String("plan") == "" || c.String("node") == "" {
@@ -50,6 +76,15 @@ func cmdFactory() *cli.Command {
 					if err := factory.VerifyPlanDigest(plan, expected); err != nil {
 						return err
 					}
+				}
+				if c.Bool("internal-tool-sbom") {
+					if c.String("plan-digest") == "" {
+						return e.New(e.CodeUsage, "internal tool SBOM requires --plan-digest")
+					}
+					return factory.ComputeInternalToolSBOM(c.Context, plan, c.String("node"), c.Bool("local"), os.Stdout)
+				}
+				if c.Bool("local") {
+					return factory.ExecuteLocalNode(c.Context, plan, c.String("node"), os.Stdout, os.Stderr)
 				}
 				return factory.ExecuteNode(c.Context, plan, c.String("node"), os.Stdout, os.Stderr)
 			},
@@ -188,10 +223,18 @@ func factoryGeneratorVersion() string { return factory.GeneratorVersion(version,
 func cmdFactoryGitHub() *cli.Command {
 	return &cli.Command{Name: "github", Hidden: true, Usage: "execute exact generated GitHub steps", Subcommands: []*cli.Command{
 		cmdFactoryCIUpload(),
+		cmdReleaseExportPush(),
+		cmdReleaseExportHosted(),
+		githubFactoryCommand("release-export-reference", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
+			return factory.WriteGitHubReleaseExportReference(c.Context, plan, os.Getenv("GITHUB_OUTPUT"))
+		}),
 		cmdFactoryCIFetchLocators(),
 		cmdFactoryCIDownload(),
-		githubFactoryCommand("check-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
-			return factory.CheckGitHubRuntimeInputs(c.Context, plan, ".")
+		githubFactoryCommand("stage-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
+			return factory.StageGitHubRuntimeInputs(c.Context, plan, ".")
+		}),
+		githubFactoryCommand("install-stage-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
+			return factory.InstallGitHubStageRuntimeInputs(c.Context, plan, ".")
 		}),
 		githubFactoryCommand("install-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
 			return factory.InstallGitHubRuntimeInputs(c.Context, plan, ".")
@@ -213,8 +256,14 @@ func cmdFactoryGitHub() *cli.Command {
 		githubFactoryCommand("prepare-images", "stage", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
 			return factory.PrepareGitHubImages(c.Context, plan, c.String("stage"), options)
 		}),
+		githubFactoryCommand("run-runtime", "stage", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
+			return factory.RunGitHubRuntime(c.Context, plan, c.String("stage"), options)
+		}),
 		githubFactoryCommand("run-disk", "output", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
 			return factory.RunGitHubDisk(c.Context, plan, c.String("output"), options)
+		}),
+		githubFactoryCommand("stage-disk", "output", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
+			return factory.StageGitHubDisk(c.Context, plan, c.String("output"), options)
 		}),
 		githubFactoryCommand("run-node", "node", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
 			if factory.IsObjectPublicationNode(plan, c.String("node")) {

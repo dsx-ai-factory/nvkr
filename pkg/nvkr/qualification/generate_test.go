@@ -6,6 +6,8 @@ package qualification
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -15,36 +17,53 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	yaml "go.yaml.in/yaml/v3"
+	sigsyaml "sigs.k8s.io/yaml"
 )
 
 func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPolicy) {
 	t.Helper()
-	plan, err := factory.LoadPlanContext(t.Context(), "../../../.github/nvkr-run/plan.json")
+	plan, err := factory.LoadPlanContext(t.Context(), "../../../.github/nvkr-run-nvke/plan.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy := workerPolicyFixture()
 	policy.Source.Repository = "dsx-ai-factory/nvkr"
+	// Generic ownership tests exercise the unnamed layout on an in-memory fixture.
+	// The maintained named composite pair has its own production contract test.
+	plan.Environment.GitHubBundle = ""
+	plan.Environment.QualificationResults = nil
+	plan.Environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
+	plan.EnvironmentDigest, err = plan.Environment.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	policy.Source.Workflow = factory.GitHubWorkflowPath
 	policy.Cosign = lifecycle.QualificationCosignPolicy{Version: "v3.0.2", PlatformDigests: map[string]string{"linux/amd64": "sha256:" + strings.Repeat("a", 64), "linux/arm64": "sha256:" + strings.Repeat("b", 64)}}
 	policy.Smoke.Images = map[string]string{"linux/amd64": "ghcr.io/dsx-ai-factory/smoke@sha256:" + strings.Repeat("c", 64), "linux/arm64": "ghcr.io/dsx-ai-factory/smoke@sha256:" + strings.Repeat("d", 64)}
 	// Synthetic independent trust pins are test-only. Scope deliberately names
 	// the real maintained Plan's exact members; no payload or authority is faked.
-	policy.Smoke.Tools = map[string]string{"nvkectl": "nvkectl-version-json", "helm": "helm-version", "kubectl": "kubectl-client-version-json"}
+	policy.Smoke.Tools = map[string]string{"nvkectl-module-tags": "nvkectl-version-json", "helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}
 	for _, output := range plan.LifecycleOutputs {
+		if output.Derived != nil {
+			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: []string{}, Reason: "derived-inventory"})
+		} else if output.Kind == lifecycle.OutputBundle {
+			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "bundle-archive"})
+		}
 		if output.Kind == lifecycle.OutputOCI {
 			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "deployment-image"})
 		}
 	}
-	if len(policy.Smoke.NonToolOutputs) != 56 {
-		t.Fatal("maintained candidate fixture changed its declared OCI membership")
+	if len(policy.Smoke.NonToolOutputs) != 40 {
+		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 40", len(policy.Smoke.NonToolOutputs))
 	}
 	return plan, policy
 }
@@ -135,9 +154,9 @@ func TestQualificationGeneratedCommandsOwnStepProcess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, command := range []struct{ workflow, job, name string }{
-				{policy.QualificationWorkflow, "qualify", "qualify"},
-				{policy.Smoke.Workflow, "native", "smoke-worker"},
+			for _, command := range []struct{ workflow, job, name, policyFlag string }{
+				{policy.QualificationWorkflow, "qualify", "qualify", "--qualification-policy"},
+				{policy.Smoke.Workflow, "native", "smoke-worker", "--policy"},
 			} {
 				workflow := decodeQualificationWorkflow(t, bundle.files[command.workflow])
 				if workflow.Jobs[command.job].Timeout != 90 {
@@ -145,12 +164,12 @@ func TestQualificationGeneratedCommandsOwnStepProcess(t *testing.T) {
 				}
 				found := 0
 				for _, step := range workflow.Jobs[command.job].Steps {
-					if !strings.Contains(step.Run, "./nvkr-exec run "+command.name+" --policy ") {
+					if !strings.Contains(step.Run, "./nvkr-exec run "+command.name+" "+command.policyFlag+" ") {
 						continue
 					}
 					found++
 					lines := strings.Split(strings.TrimSpace(step.Run), "\n")
-					want := "exec ./nvkr-exec run " + command.name + " --policy 'qualification.yaml'"
+					want := "exec ./nvkr-exec run " + command.name + " " + command.policyFlag + " 'qualification.yaml'"
 					if !policy.Source.Development && command.name == "qualify" {
 						want += ` --issue-manifest --out ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json"`
 					}
@@ -183,6 +202,9 @@ func TestQualificationGenerationOutcomeUpload(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan, policy := tc.fixture(t)
+			if !policy.Source.Development {
+				setQualificationResults(t, plan, testQualificationResults())
+			}
 			bundle, err := RenderWorkflows(t.Context(), plan, policy, "qualification.yaml")
 			if err != nil {
 				t.Fatal(err)
@@ -208,7 +230,7 @@ func TestQualificationGenerationOutcomeUpload(t *testing.T) {
 				t.Fatal("the outcome steps must directly follow the owner command and end the job")
 			}
 			lines := strings.Split(strings.TrimSpace(qualify.Steps[owner].Run), "\n")
-			if lines[len(lines)-1] != `exec ./nvkr-exec run qualify --policy 'qualification.yaml' --issue-manifest --out "`+file+`"` {
+			if lines[len(lines)-1] != `exec ./nvkr-exec run qualify --qualification-policy 'qualification.yaml' --issue-manifest --out "`+file+`"` {
 				t.Fatalf("owner command is %q", lines[len(lines)-1])
 			}
 			presence, upload := qualify.Steps[owner+1], qualify.Steps[owner+2]
@@ -320,7 +342,7 @@ func TestQualificationGenerationWorkflowContract(t *testing.T) {
 			}
 			if _, ok := step.Env["NVKR_PIN_SOURCE_TOKEN_0"]; ok {
 				scoped++
-				if !strings.Contains(step.Run, "./nvkr-exec run ") || !strings.Contains(step.Run, "--policy 'qualification.yaml'") {
+				if !strings.Contains(step.Run, "./nvkr-exec run ") || !(strings.Contains(step.Run, "run qualify --qualification-policy 'qualification.yaml'") || strings.Contains(step.Run, "run smoke-worker --policy 'qualification.yaml'")) {
 					t.Fatal("source credential escaped owner invocation")
 				}
 				if step.Env["GIT_CONFIG_GLOBAL"] != "/dev/null" || step.Env["GIT_CONFIG_NOSYSTEM"] != "1" {
@@ -343,7 +365,7 @@ func TestQualificationGenerationWorkflowContract(t *testing.T) {
 	for _, step := range final.Steps {
 		if strings.Contains(step.Run, "./nvkr-exec run qualify ") {
 			manifestCalls++
-			if !strings.Contains(step.Run, "--policy 'qualification.yaml' --issue-manifest") || step.ContinueOnError {
+			if !strings.Contains(step.Run, "--qualification-policy 'qualification.yaml' --issue-manifest") || step.ContinueOnError {
 				t.Fatal("production qualification must require manifest issuance under the same independent policy")
 			}
 		}
@@ -474,6 +496,15 @@ func TestQualificationProductionRegistryCredentialAdmission(t *testing.T) {
 }
 
 func TestQualificationGenerationAdmission(t *testing.T) {
+	imageRule := func(p *lifecycle.QualificationPolicy) int {
+		for i, scope := range p.Smoke.NonToolOutputs {
+			if scope.Kind == lifecycle.OutputOCI {
+				return i
+			}
+		}
+		t.Fatal("fixture has no deployment image rule")
+		return -1
+	}
 	for _, tc := range []struct {
 		name string
 		edit func(*factory.Plan, *lifecycle.QualificationPolicy, *string)
@@ -485,15 +516,18 @@ func TestQualificationGenerationAdmission(t *testing.T) {
 		{"missing selected architecture", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
 			delete(p.Smoke.Images, "linux/arm64")
 		}, e.CodeReleaseIncomplete},
-		{"missing tool", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) { delete(p.Smoke.Tools, "kubectl") }, e.CodeGateUnmet},
+		{"missing tool", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
+			delete(p.Smoke.Tools, "kubectl-operator")
+		}, e.CodeGateUnmet},
 		{"extra tool", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
 			p.Smoke.Tools["unselected"] = "helm-version"
 		}, e.CodeReleaseIncomplete},
 		{"missing image exemption", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
-			p.Smoke.NonToolOutputs = p.Smoke.NonToolOutputs[1:]
+			i := imageRule(p)
+			p.Smoke.NonToolOutputs = append(p.Smoke.NonToolOutputs[:i], p.Smoke.NonToolOutputs[i+1:]...)
 		}, e.CodeGateUnmet},
 		{"wrong image membership", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
-			p.Smoke.NonToolOutputs[0].Components = []string{"unselected"}
+			p.Smoke.NonToolOutputs[imageRule(p)].Components = []string{"unselected"}
 		}, e.CodeGateUnmet},
 		{"extra image exemption", func(_ *factory.Plan, p *lifecycle.QualificationPolicy, _ *string) {
 			p.Smoke.NonToolOutputs = append(p.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: "unselected", Kind: lifecycle.OutputOCI, Components: []string{"image"}, Reason: "deployment-image"})
@@ -542,6 +576,10 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 		t.Fatal("missing maintained operator-tools catalog")
 	}
 	inputs := maintained.Definition.Clone()
+	// This synthetic fixture acquires operator tools from one captured stack.
+	// It has no consumers of the maintained chart or disk runtimes.
+	inputs.InternalTools = nil
+	inputs.Catalogs = nil
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
 			output.Catalog = nil
@@ -553,6 +591,12 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	base.Tools = maps.Clone(base.Tools)
 	for name, pin := range maintained.CatalogSnapshot.Tools {
 		base.Tools[name] = pin
+	}
+	base.ToolPlatforms = maps.Clone(maintained.CatalogSnapshot.ToolPlatforms)
+	base.Sources = maps.Clone(base.Sources)
+	for name := range base.ToolPlatforms {
+		delete(base.Tools, name)
+		base.Sources[name] = maintained.CatalogSnapshot.Sources[name]
 	}
 	base.Actions = maps.Clone(maintained.Actions)
 	stack, err := catalog.ApplyStack(&base)
@@ -569,22 +613,47 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy.Smoke.Tools = map[string]string{"helm": "helm-version", "kubectl": "kubectl-client-version-json"}
+	policy.Smoke.Tools = map[string]string{"helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}
 	policy.Smoke.NonToolOutputs = nil
 	delete(policy.Smoke.Images, "linux/arm64")
 	delete(policy.Cosign.PlatformDigests, "linux/arm64")
 	return plan, policy
 }
 
-func TestQualificationGenerationRequiresPerOutputHandoff(t *testing.T) {
+func TestQualificationGenerateFilesRequiresPerOutputHandoff(t *testing.T) {
 	for _, tc := range []struct {
-		name, publicationMode string
-		code                  e.Code
+		name, publicationMode       string
+		code                        e.Code
+		exports, check, missingPlan bool
 	}{
-		{"legacy aggregate", "", e.CodeEngineCapability},
-		{"per-output publication", "per-output-v1", ""},
+		{name: "legacy aggregate", code: e.CodeEngineCapability},
+		{name: "per-output publication", publicationMode: "per-output-v1"},
+		{name: "exports write fetches", exports: true, code: e.CodeFetchFailed},
+		{name: "offline exports check", exports: true, check: true},
+		{name: "missing producer exports write fetches", exports: true, missingPlan: true, code: e.CodeFetchFailed},
+		{name: "missing producer exports check", exports: true, check: true, missingPlan: true, code: e.CodePipelineDrift},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.exports {
+				plan := qualificationExportGenerationFixture(t, !tc.missingPlan)
+				// Rewrite the synthetic HTTPS repository to an absent local path:
+				// write mode must attempt a fetch, but this test never uses network.
+				t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+				t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+				t.Setenv("GIT_CONFIG_COUNT", "1")
+				t.Setenv("GIT_CONFIG_KEY_0", "url."+filepath.Join(t.TempDir(), "absent")+".insteadOf")
+				t.Setenv("GIT_CONFIG_VALUE_0", "https://unreachable.invalid/export-owner")
+				got, err := GenerateFiles(t.Context(), plan.DefinitionPath, plan.EnvironmentPath, "qualification.yaml", plan.GeneratorVersion, factory.EngineGitHub, ".", tc.check)
+				if tc.code != "" {
+					requireCode(t, err, tc.code)
+					return
+				}
+				want, digestErr := plan.Digest()
+				if err != nil || digestErr != nil || got != want {
+					t.Fatalf("offline qualification generation changed Plan: %s / %s: %v / %v", got, want, err, digestErr)
+				}
+				return
+			}
 			// Compile each supported producer mode from its authored inputs. The
 			// legacy Plan is valid for production; only qualification is unsupported.
 			plan, policy := generationOperatorToolsFixture(t, tc.publicationMode)
@@ -604,6 +673,128 @@ func TestQualificationGenerationRequiresPerOutputHandoff(t *testing.T) {
 			}
 		})
 	}
+}
+
+func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory.Plan {
+	t.Helper()
+	// Select only independent tool/action pins. Loading the maintained release
+	// catalog here would validate unrelated pin sets through Git acquisition.
+	read := func(name string, value any) {
+		t.Helper()
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sigsyaml.UnmarshalStrict(raw, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var toolsRegistry map[string]any
+	read("../../../inputs/catalogs/tools/registry.yaml", &toolsRegistry)
+	nvkeSources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolsSources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir("../../../inputs/catalogs/tools"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var nvkeLock, toolsLock catalog.PinLock
+	read("../../../inputs/catalogs/nvke/pins.lock.yaml", &nvkeLock)
+	read("../../../inputs/catalogs/tools/pins.lock.yaml", &toolsLock)
+	environment, err := definition.LoadEnvironment(t.Context(), "../../../inputs/environments/github-nvke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]catalog.Source{}
+	lock := catalog.PinLock{APIVersion: nvkeLock.APIVersion, Kind: nvkeLock.Kind, Pins: map[string]catalog.Pin{}}
+	for _, name := range []string{"checkout", "setup-go", "download-artifact", "upload-artifact", "cosign-module-tags", "syft-module-tags", "helm-operator", "kubectl-operator"} {
+		source, pin := nvkeSources[name], nvkeLock.Pins[name]
+		if source.Repo == "" {
+			source, pin = toolsSources[name], toolsLock.Pins[name]
+		}
+
+		if source.Repo == "" || source.PinSet != nil || source.PinnedBy != "" || pin.DerivedFrom != "" {
+			t.Fatalf("fixture requires an independent local pin for %s", name)
+		}
+		sources[name], lock.Pins[name] = source, pin
+	}
+	const repository = "https://unreachable.invalid/export-owner"
+	sources["export-owner"] = catalog.Source{Repo: repository}
+	lock.Pins["export-owner"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1}
+	registry := map[string]any{"apiVersion": "nvkr.dev/catalog/v3", "kind": "SourceBuildRegistry", "sources": sources,
+		"components": map[string]any{"helm-operator": toolsRegistry["components"].(map[string]any)["helm-operator"], "kubectl-operator": toolsRegistry["components"].(map[string]any)["kubectl-operator"]}}
+	root := t.TempDir()
+	t.Chdir(root)
+	write := func(name string, value any) {
+		t.Helper()
+		raw, err := canonical.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeQualificationTestFile(t, root, name, raw)
+	}
+	lock.ExportFiles = map[string]catalog.ExportFilePin{}
+	capture := factory.ExportPlan{Name: "install"}
+	for _, row := range []struct {
+		name   string
+		data   []byte
+		target *factory.ExportFilePlan
+	}{
+		{"install-spec", []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate: {digest: {$from: /outputs/operator-tools/digest}}\n"), &capture.Spec},
+		{"install-schema", []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`), &capture.Schema},
+	} {
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: lock.Pins["export-owner"].Commit, Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data))}
+		lock.ExportFiles[row.name] = pin
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Data: row.data}
+	}
+	registry["exportFiles"] = map[string]catalog.ExportFileDeclaration{
+		capture.Spec.Pin:   {Source: capture.Spec.Source, Path: capture.Spec.Path},
+		capture.Schema.Pin: {Source: capture.Schema.Source, Path: capture.Schema.Path},
+	}
+	write("catalog/"+catalog.RegistryFile, registry)
+	write("catalog/"+catalog.LockFile, lock)
+	member := definition.Definition{APIVersion: definition.DefinitionAPIVersion, Kind: definition.DefinitionKind,
+		Metadata: definition.Metadata{Name: "export-tools"}, Catalog: definition.Catalog{Base: "catalog"},
+		CosignTool: "cosign-module-tags", SBOMTool: "syft-module-tags",
+		Outputs: []definition.DefinitionOutput{{Name: "operator-tools", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"helm-operator", "kubectl-operator"}}}}
+	memberDigest, err := member.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("member.json", member)
+	write("definition.json", definition.CompositeDefinition{APIVersion: definition.CompositeAPIVersion, Kind: definition.CompositeKind, Metadata: member.Metadata,
+		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: memberDigest}},
+		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}})
+	environment.GitHubBundle, environment.GitHubARC, environment.DiskEvidence = "", "", ""
+	environment.ExecutionClasses, environment.SourceAccess = nil, nil
+	// This synthetic export fixture has no results coordinates or publisher.
+	environment.QualificationResults = nil
+	environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
+	write("environment.json", environment)
+	policy := workerPolicyFixture()
+	policy.Source.Repository, policy.Source.Workflow = "dsx-ai-factory/nvkr", factory.GitHubWorkflowPath
+	policy.Cosign = lifecycle.QualificationCosignPolicy{Version: "v3.0.2", PlatformDigests: map[string]string{"linux/amd64": "sha256:" + strings.Repeat("a", 64)}}
+	policy.Smoke.Tools = map[string]string{"helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}
+	write("qualification.yaml", policy)
+	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", "definition.json", "environment.json", "test (deadbeef)", factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed {
+		if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := RenderWorkflows(t.Context(), plan, policy, "qualification.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteWorkflows(t.Context(), ".", bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return plan
 }
 
 func TestQualificationGenerationSelectsExactWorkerPlatforms(t *testing.T) {

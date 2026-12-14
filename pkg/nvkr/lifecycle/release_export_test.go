@@ -204,11 +204,11 @@ func exportReleaseFixture(t *testing.T) (string, map[string]bool, []Artifact, ma
 	subjects := map[string]string{}
 	payloads := map[string]bool{}
 	sources := map[string]*delivery.PublicationSource{}
-	for i, spec := range []struct{ name, arch, repository, commit string }{
-		{"alpha", "amd64", "https://example.test/one", repeat("a", 40)},
-		{"beta", "arm64", "https://example.test/one", repeat("b", 40)},
-		{"gamma", "amd64", "https://example.test/two", repeat("c", 40)},
-		{"omega", "arm64", "", ""},
+	for i, spec := range []struct{ name, arch, repository, commit, tag string }{
+		{"alpha", "amd64", "https://example.test/one", repeat("a", 40), "v1.0.0"},
+		{"beta", "arm64", "https://example.test/one", repeat("b", 40), "v1.0.1"},
+		{"gamma", "amd64", "https://example.test/two", repeat("c", 40), "cli/v2.0.0"},
+		{"omega", "arm64", "", "", ""},
 	} {
 		payload := []byte("synthetic binary: " + spec.name)
 		source := filepath.Join(root, spec.name)
@@ -234,7 +234,7 @@ func exportReleaseFixture(t *testing.T) (string, map[string]bool, []Artifact, ma
 			Layout: true, ArtifactType: delivery.MediaBinaryBundle, SemanticDigest: bundle.SemanticDigest, BlobDigest: bundle.RootDigest})
 		subjects[spec.name] = pipeline.FileDigest(payload)
 		if spec.repository != "" {
-			sources[spec.name] = &delivery.PublicationSource{Repo: spec.repository, Commit: spec.commit}
+			sources[spec.name] = &delivery.PublicationSource{Repo: spec.repository, Tag: spec.tag, Commit: spec.commit, TreeHash: repeat(string(rune('5'+i)), 40)}
 		}
 		var manifest struct {
 			Layers []struct {
@@ -270,6 +270,8 @@ func exportReleaseFixture(t *testing.T) (string, map[string]bool, []Artifact, ma
 			{Name: "nvkr:commit", Value: source.Commit},
 			{Name: "nvkr:fromSource", Value: "true"},
 			{Name: "nvkr:repo", Value: source.Repo},
+			{Name: "nvkr:tag", Value: source.Tag},
+			{Name: "nvkr:treeHash", Value: source.TreeHash},
 		}
 		var err error
 		object.Bytes, err = bom.Marshal()

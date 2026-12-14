@@ -10,6 +10,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -50,7 +53,7 @@ func TestSBOMAttestationCreationRequiresExactPredicateAndVerification(t *testing
 		padding          int
 		code             e.Code
 	}{
-		{name: "verified"}, {name: "substituted subject", substitute: true, code: e.CodeVerifyFailed}, {name: "verification failure", fail: true, code: e.CodeSignatureInvalid},
+		{name: "verified"}, {name: "symlink predicate", code: e.CodeSignatureInvalid}, {name: "directory predicate", code: e.CodeSignatureInvalid}, {name: "substituted subject", substitute: true, code: e.CodeVerifyFailed}, {name: "verification failure", fail: true, code: e.CodeSignatureInvalid},
 		{name: "large complete inventory", padding: 25 << 20},
 		{name: "large inventory signed and verified", padding: sbom.MaxDocumentBytes - 4096},
 		{name: "inventory over document limit", padding: sbom.MaxDocumentBytes, code: e.CodeVerifyFailed},
@@ -87,12 +90,30 @@ func TestSBOMAttestationCreationRequiresExactPredicateAndVerification(t *testing
 				}
 				switch args[0] {
 				case "attest-blob":
+					golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", flag("--bundle"), "--type", "cyclonedx", "--predicate", flag("--predicate"), "--hash", strings.TrimPrefix(ociTestDigest, "sha256:"), "artifact"}
+					if !slices.Equal(args, golden) {
+						t.Fatalf("SBOM signing argv changed: got %q want %q", args, golden)
+					}
 					if flag("--type") != "cyclonedx" || flag("--hash") != strings.TrimPrefix(ociTestDigest, "sha256:") || !strings.Contains(strings.Join(args, " "), "--new-bundle-format") {
 						t.Fatal("wrong signing arguments", args)
 					}
 					raw, err := os.ReadFile(flag("--predicate"))
 					if err != nil {
 						return err
+					}
+					if tc.name == "symlink predicate" || tc.name == "directory predicate" {
+						input := flag("--predicate")
+						saved := input + ".original"
+						if err := os.Rename(input, saved); err != nil {
+							t.Fatal(err)
+						}
+						if tc.name == "symlink predicate" {
+							if err := os.Symlink(saved, input); err != nil {
+								t.Fatal(err)
+							}
+						} else if err := os.Mkdir(input, 0700); err != nil {
+							t.Fatal(err)
+						}
 					}
 					digest := ociTestDigest
 					if tc.substitute {
@@ -343,6 +364,76 @@ func TestSBOMAttestationRekorConflictRecovery(t *testing.T) {
 					t.Fatalf("attempts=%d verification=%d elapsed=%v; want %d, %d, %v", attempts, verifies, time.Since(started), tc.attempts, tc.verifies, tc.elapsed)
 				}
 			})
+		})
+	}
+}
+
+// A nil context is a coded usage error for keyless and explicit-key signers alike.
+func TestSBOMVerificationRefusesANilContext(t *testing.T) {
+	key := testOCIKeyTrust(t)
+	path := filepath.Join(t.TempDir(), "key.pem")
+	if err := os.WriteFile(path, []byte("SYNTHETIC-PRIVATE-KEY-BYTES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	runner := EnvRunnerFunc(func(context.Context, string, []string, []string, io.Writer, io.Writer) error { calls++; return nil })
+	for _, tc := range []struct {
+		name    string
+		options CosignOCIOptions
+	}{
+		{name: "keyless", options: CosignOCIOptions{Identity: ociTestIdentity, Issuer: ociTestIssuer, Runner: runner}},
+		{name: "keyed", options: CosignOCIOptions{KeyTrust: key, PrivateKeyPath: path, Identity: "^" + regexp.QuoteMeta(key.Identity) + "$", Issuer: "https://cluster.example.invalid", Runner: runner}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			signer, err := NewCosignOCISigner(tc.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls = 0
+			//nolint:staticcheck // The nil context is the input under test.
+			err = signer.VerifySBOM(nil, ociTestDigest, []byte("{}"))
+			requireSignCode(t, err, e.CodeUsage)
+			if calls != 0 {
+				t.Fatal("nil-context verification reached cosign")
+			}
+		})
+	}
+}
+
+func TestSBOMPredicateRecheckFileKinds(t *testing.T) {
+	for _, kind := range []string{"exact", "symlink", "directory", "canceled"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			input := filepath.Join(dir, "sbom.json")
+			predicate := []byte(`{"inventory":"synthetic"}`)
+			if err := os.WriteFile(input, predicate, 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if kind == "canceled" {
+				cancel()
+			} else if kind != "exact" {
+				saved := filepath.Join(dir, "original.json")
+				if err := os.Rename(input, saved); err != nil {
+					t.Fatal(err)
+				}
+				if kind == "symlink" {
+					if err := os.Symlink(saved, input); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.Mkdir(input, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := recheckSBOMPredicate(ctx, input, predicate)
+			if kind == "exact" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				requireSignCode(t, err, e.CodeSignatureInvalid)
+			}
 		})
 	}
 }

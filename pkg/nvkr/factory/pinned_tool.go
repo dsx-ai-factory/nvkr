@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -85,6 +86,15 @@ func requirePinnedToolDependencies(plan *Plan, dependencies []provenance.Depende
 	for _, dependency := range dependencies {
 		recorded[dependency.URI] = dependency.Digest["sha256"]
 	}
+	files, err := authoredFileDependencies(plan)
+	if err != nil {
+		return err
+	}
+	for _, want := range files {
+		if got, ok := recorded[want.URI]; !ok || got != want.Digest["sha256"] {
+			return e.New(e.CodeProvenanceMissing, "production provenance omits or alters authored file manifest %q", want.URI)
+		}
+	}
 	for _, build := range plan.Builds {
 		if build.Graph == nil {
 			continue
@@ -107,9 +117,16 @@ func requirePinnedToolDependencies(plan *Plan, dependencies []provenance.Depende
 }
 
 // admitLocalPinnedTools refuses a local Run whose host cannot execute every selected
-// pinned-tool build, before any acquisition or staging (ADR-27 §8).
+// pinned-tool build, before acquisition or staging (ADR-27 §8).
 func admitLocalPinnedTools(plan *Plan) error {
+	return admitLocalPinnedToolsFor(plan, nil)
+}
+
+func admitLocalPinnedToolsFor(plan *Plan, selection *localNativeSelection) error {
 	for _, node := range plan.Graph.Nodes {
+		if !selection.includes(node.ID) {
+			continue
+		}
 		if node.Kind != NodeBuild || node.IRNode == "" {
 			continue
 		}
@@ -121,7 +138,7 @@ func admitLocalPinnedTools(plan *Plan) error {
 			continue
 		}
 		if err := pipeline.AdmitPinnedToolHost(instruction); err != nil {
-			return err
+			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s%s", node.ID, instruction.Platform, nativeSelectionHintFor(plan, runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil

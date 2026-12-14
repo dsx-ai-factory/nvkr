@@ -125,6 +125,11 @@ func observeProducerPayload(ctx context.Context, plan *Plan, input Artifact, art
 	if err != nil {
 		return pipeline.ArtifactResult{}, err
 	}
+	if instruction.BuilderType == ir.BuilderReleaseInventory {
+		if err := observeInventoryProducer(ctx, plan, instruction, result, artifacts); err != nil {
+			return pipeline.ArtifactResult{}, err
+		}
+	}
 	if instruction.BuilderType == ir.BuilderPinnedTool && instruction.OutputType == ir.OutputOCILayout {
 		if err := observeAICRValidation(ctx, instruction, input.Path, result); err != nil {
 			return pipeline.ArtifactResult{}, err
@@ -144,6 +149,9 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 	node := planNode(plan, artifact.Producer)
 	if node.ID == "" {
 		return LifecyclePayloadObservation{}, e.New(e.CodeReleaseIncomplete, "lifecycle output %q has no package producer", expected.Name)
+	}
+	if expected.Derived != nil {
+		return observeDerivedInventory(ctx, plan, expected, artifact, artifacts)
 	}
 	if expected.ImageIndex != nil {
 		if artifact.Kind != PackageImage {
@@ -212,6 +220,9 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 	verifyRawResults := func() error {
 		seen := map[string]bool{}
 		for _, inputID := range node.Inputs {
+			if containsString(node.InventoryInputs, inputID) {
+				continue
+			}
 			input := artifacts[inputID]
 			if input.BuildTarget == "" || input.Component == "" || input.Kind == "producer-result" || input.Kind == ArtifactReleaseCompanion {
 				continue
@@ -397,7 +408,8 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 			return nil, e.New(e.CodeVerifyFailed, "lifecycle output %q payload differs from its exact plan binding", expected.Name)
 		}
 		bound := delivery.Output{Name: expected.Name, Kind: expected.Kind,
-			Digest: payloadDigest, BuildDigest: expected.BuildDigest, ImageIndex: observation.ImageIndex.Clone(), Components: append([]string(nil), components...)}
+			Derived: expected.Derived.Clone(),
+			Digest:  payloadDigest, BuildDigest: expected.BuildDigest, ImageIndex: observation.ImageIndex.Clone(), Components: append([]string(nil), components...)}
 		outputs = append(outputs, bound)
 	}
 	sort.Slice(outputs, func(i, j int) bool { return outputs[i].Name < outputs[j].Name })
@@ -463,7 +475,7 @@ func ValidateLifecycleOutputs(expected []LifecycleOutputPlan, observed []Lifecyc
 	outputs := make(map[string]LifecycleBoundOutput, len(observed))
 	for _, output := range observed {
 		if _, exists := outputs[output.Name]; exists || lifecyclePackageKind(output.Kind) == "" || !canonical.IsDigest(output.Digest) ||
-			!canonical.IsDigest(output.BuildDigest) || (output.Kind != "helm-oci" && len(output.Components) == 0) {
+			!canonical.IsDigest(output.BuildDigest) || (output.Kind != "helm-oci" && output.Derived == nil && len(output.Components) == 0) {
 			return e.New(e.CodeVerifyFailed, "lifecycle outputs are not unique exact payload bindings")
 		}
 		if err := output.Validate(); err != nil {
@@ -496,7 +508,7 @@ func ValidateLifecycleOutputs(expected []LifecycleOutputPlan, observed []Lifecyc
 				}
 			}
 		}
-		if !ok || got.Kind != want.Kind || got.BuildDigest != want.BuildDigest || !equalFactoryStrings(got.Components, want.Components) {
+		if !ok || got.Kind != want.Kind || got.BuildDigest != want.BuildDigest || !equalFactoryStrings(got.Components, want.Components) || !reflect.DeepEqual(got.Derived, want.Derived) {
 			return e.New(e.CodeVerifyFailed, "lifecycle output %q changes its build or component binding", want.Name)
 		}
 	}

@@ -16,6 +16,7 @@ package catalog
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // From-source builder types (ADR-10). Executable builders mirror ir.Builder*;
@@ -28,6 +29,8 @@ const (
 	BuilderNativeGo    = "native-go"
 	// BuilderPinnedTool runs one pinned release executable with no source fetch (ADR-27).
 	BuilderPinnedTool = "pinned-tool"
+	// BuilderReleaseInventory projects authenticated packages from the same Run.
+	BuilderReleaseInventory = "release-inventory"
 )
 
 // DiskSpec describes the disk payload emitted by a component. It is required
@@ -66,6 +69,10 @@ type PackerConfig struct {
 	// of guest package capture bytes. It does not assert complete acquisition
 	// coverage or authenticate the package metadata reported inside the carrier.
 	AcquisitionArchive string `json:"acquisitionArchive,omitempty"`
+	// GuestSBOMFile is the output-relative report downloaded by the final guest
+	// inventory provisioner. GuestScannerBinding names its pinned material.
+	GuestSBOMFile       string `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding string `json:"guestScannerBinding,omitempty"`
 	// Variables are public, literal string values passed to source-owned Packer
 	// variables. They are build inputs, not a secret channel; future lowering must
 	// expose them in the invocation record and let the pinned Packer executable
@@ -89,12 +96,16 @@ type Metadata struct {
 // source's .go-version at the pinned tag, so the toolchain tracks the Go version a
 // bump requires without a hand edit (ADR-22 §2).
 type Source struct {
-	PinSet     *PinSet     `json:"pinSet,omitempty"`
-	PinnedBy   string      `json:"pinnedBy,omitempty"`
-	Kind       string      `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
-	Tool       *ToolSource `json:"tool,omitempty"`
-	Repo       string      `json:"repo"`
-	Constraint string      `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
+	// ToolchainFromRun requires an explicit Definition runtime producer.
+	ToolchainFromRun bool               `json:"toolchainFromRun,omitempty"`
+	Submodules       map[string]string  `json:"submodules,omitempty"`
+	Patches          []patchDeclaration `json:"patches,omitempty"`
+	PinSet           *PinSet            `json:"pinSet,omitempty"`
+	PinnedBy         string             `json:"pinnedBy,omitempty"`
+	Kind             string             `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
+	Tool             *ToolSource        `json:"tool,omitempty"`
+	Repo             string             `json:"repo"`
+	Constraint       string             `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
 	// TagPrefix is the module-scoped tag prefix a monorepo publishes its releases under
 	// (e.g. "cli/" for github.com/dsx-ai-factory/nvke's cli/v0.1.0-rc.2). When set, `catalog pin`
 	// resolves refs/tags/<prefix><tag>, `catalog bump` considers ONLY tags carrying the
@@ -116,14 +127,15 @@ type Source struct {
 // GoVersion and ToolchainImage are populated when the source resolves its toolchain
 // from .go-version.
 type Pin struct {
-	DerivedFrom     string   `json:"derivedFrom,omitempty"`
-	Tool            *ToolPin `json:"tool,omitempty"`
-	Tag             string   `json:"tag"`
-	Commit          string   `json:"commit"`
-	TreeHash        string   `json:"treeHash"`
-	SourceDateEpoch int64    `json:"sourceDateEpoch"`
-	GoVersion       string   `json:"goVersion,omitempty"`
-	ToolchainImage  string   `json:"toolchainImage,omitempty"`
+	DerivedFrom     string    `json:"derivedFrom,omitempty"`
+	Tool            *ToolPin  `json:"tool,omitempty"`
+	Tools           []ToolPin `json:"tools,omitempty"`
+	Tag             string    `json:"tag"`
+	Commit          string    `json:"commit"`
+	TreeHash        string    `json:"treeHash"`
+	SourceDateEpoch int64     `json:"sourceDateEpoch"`
+	GoVersion       string    `json:"goVersion,omitempty"`
+	ToolchainImage  string    `json:"toolchainImage,omitempty"`
 }
 
 // ArtifactPin is the machine-managed digest pin for a prebuilt component in the
@@ -143,13 +155,29 @@ type ArtifactPin struct {
 	Digests           map[string]string `json:"digests"` // arch -> sha256:<64-hex>
 }
 
+// ExportFileDeclaration selects a consumer-owned file at its source's pinned commit.
+type ExportFileDeclaration struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+}
+
+// ExportFilePin records the exact bytes of a declared file at its source's pinned commit.
+type ExportFilePin struct {
+	Type   string `json:"type"`
+	Source string `json:"source"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
 // PinLock is the machine-generated lockfile: source name -> resolved pin, plus
 // component name -> resolved artifact digests for the prebuilt lane.
 type PinLock struct {
-	APIVersion string                 `json:"apiVersion"`
-	Kind       string                 `json:"kind"`
-	Pins       map[string]Pin         `json:"pins"`
-	Artifacts  map[string]ArtifactPin `json:"artifacts,omitempty"`
+	APIVersion  string                   `json:"apiVersion"`
+	Kind        string                   `json:"kind"`
+	Pins        map[string]Pin           `json:"pins"`
+	Artifacts   map[string]ArtifactPin   `json:"artifacts,omitempty"`
+	ExportFiles map[string]ExportFilePin `json:"exportFiles,omitempty"`
 
 	// revision is the exact-byte snapshot observed by LoadLock. It is deliberately
 	// unexported: callers may edit semantic pins, but cannot forge the compare-and-swap
@@ -196,6 +224,7 @@ type Prebuilt struct {
 	ReleaseExecutable bool `json:"releaseExecutable,omitempty"`
 	// Executable is loader-resolved only; registries must not author it.
 	Executable        *ToolPin          `json:"executable,omitempty"`
+	Executables       []ToolPin         `json:"executables,omitempty"`
 	OCIArchive        string            `json:"ociArchive,omitempty"` // resolved OCI layer reference, never an OCI image
 	Chart             *HelmChart        `json:"chart,omitempty"`      // authored acquisition; resolved catalogs contain URL instead
 	URL               string            `json:"url,omitempty"`
@@ -238,8 +267,16 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
-	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
-	Helm   *HelmPackaging      `json:"helm,omitempty"`
+	ToolchainFromRun bool `json:"toolchainFromRun,omitempty"`
+	// Bindings names the inventory producer's catalog-local ArtifactBindings file.
+	// BindingsContent retains its exact captured bytes in the catalog snapshot.
+	// Registries cannot author BindingsContent directly.
+	Bindings        string              `json:"bindings,omitempty"`
+	BindingsContent string              `json:"bindingsContent,omitempty"`
+	Embeds          *EmbeddedComponents `json:"embeds,omitempty"`
+	Helm            *HelmPackaging      `json:"helm,omitempty"`
+	Schema          string              `json:"schema,omitempty"`
+	Files           []material.FileTree `json:"files,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.
 	Platforms  []string `json:"platforms"`
 	FromSource bool     `json:"fromSource"`
@@ -247,6 +284,9 @@ type Component struct {
 	// BuilderType selects the from-source build substrate (ADR-10). It is a
 	// build-semantic input and flows into buildDigest.
 	BuilderType string `json:"builderType,omitempty"`
+	// BuildKitProfile requests a versioned rootless inner-build privilege profile.
+	// The Environment must independently allow it; this is not execution proof.
+	BuildKitProfile string `json:"buildKitProfile,omitempty"`
 	// BuildNetwork declares whether the producer needs network access while its
 	// build command runs. Omission means none. The selected Environment must
 	// independently admit any non-none request before compilation can succeed.
@@ -259,14 +299,17 @@ type Component struct {
 	Flake *FlakePin `json:"flake,omitempty"`
 
 	// from-source pins (populated by the loader from the source + lock)
-	Repo     string  `json:"repo,omitempty"`
-	Tag      string  `json:"tag,omitempty"`
-	Commit   string  `json:"commit,omitempty"`   // authoritative full SHA
-	TreeHash string  `json:"treeHash,omitempty"` // expected source tree hash
-	Patches  []Patch `json:"patches,omitempty"`
+	Repo              string                   `json:"repo,omitempty"`
+	Tag               string                   `json:"tag,omitempty"`
+	Commit            string                   `json:"commit,omitempty"`   // authoritative full SHA
+	TreeHash          string                   `json:"treeHash,omitempty"` // expected source tree hash
+	Patches           []Patch                  `json:"patches,omitempty"`
+	SourcePreparation *sourceinput.Preparation `json:"sourcePreparation,omitempty"`
 	// ToolchainImage is the pinned compiler. Native Go and Darwin Packer use a
 	// local semantic digest here and retain Linux vendoring images in the map.
 	ToolchainImage string `json:"toolchainImage,omitempty"`
+	// ToolchainTool selects a required internal OCI producer, never an image ID.
+	ToolchainTool string `json:"toolchainTool,omitempty"`
 	// ToolchainImages is the resolved per-execution-arch toolchain set. Ordinary
 	// compilation selects the target arch. Linux VM compilation selects the host
 	// architecture independently from the guest. Native Darwin VM preparation
@@ -305,6 +348,8 @@ type Component struct {
 	// SourceMetadata holds opt-in NVKR_SOURCE_* templates, rendered against this
 	// component's owning pin at every compilation, including resolved overlays.
 	SourceMetadata map[string]string `json:"sourceMetadata,omitempty"`
+	// SourceRecipe retains opt-in release-derived argv/path declarations.
+	SourceRecipe *SourceRecipe `json:"sourceRecipe,omitempty"`
 
 	// prebuilt (the no-compile lane): set when this component is acquired, not built.
 	// The URL/Image templates are already version-rendered (only {{.Arch}} may remain);
@@ -318,19 +363,24 @@ type Component struct {
 // Catalog is the loaded, fully resolved registry and lock. Producer selection is
 // explicit in each Definition output; the catalog contains no authored groups.
 type Catalog struct {
-	Actions    map[string]ActionPin
-	Tools      map[string]ToolPin
-	APIVersion string
-	Kind       string
-	Metadata   Metadata
-	Sources    map[string]Source
-	Components map[string]Component
+	Actions       map[string]ActionPin
+	Tools         map[string]ToolPin
+	ToolPlatforms map[string][]ToolPin `json:",omitempty"`
+	APIVersion    string
+	Kind          string
+	Metadata      Metadata
+	Sources       map[string]Source
+	Components    map[string]Component
 
 	// sourcePins is populated only by the validated registry-and-lock loader.
 	// Keeping it private prevents callers from treating an authored PinLock as a
 	// resolved catalog while still allowing read-only projections from the exact
 	// snapshot that produced this Catalog.
-	sourcePins map[string]Pin
+	exportFiles map[string]ExportFilePin
+	sourcePins  map[string]Pin
+	// sourceNames retains the loader's component-to-source declarations for
+	// read-only inspection; it is not part of the resolved build identity.
+	sourceNames map[string]string
 	// stampDeclarations retains loader-issued templates across defensive stack
 	// copies. Serialized resolved components cannot recreate this provenance.
 	stampDeclarations map[string]sourceStampDeclaration

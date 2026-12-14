@@ -50,6 +50,12 @@ func TestExitCodeContract(t *testing.T) {
 		}
 	}
 
+	for _, status := range []int{12, 40, 44, 50} {
+		if code, ok := byStatus[status]; ok {
+			t.Errorf("retired status %d reused by %s", status, code)
+		}
+	}
+
 	// Banding: each code sits in the band ADR-03 assigns it.
 	band := func(status int) string {
 		switch {
@@ -61,6 +67,8 @@ func TestExitCodeContract(t *testing.T) {
 			return "build/verify/trust/disk"
 		case status >= 30 && status <= 31:
 			return "retryable"
+		case status >= 57 && status <= 59:
+			return "observation"
 		case status >= 40 && status <= 56:
 			return "release/lifecycle"
 		default:
@@ -71,7 +79,7 @@ func TestExitCodeContract(t *testing.T) {
 		CodeInternal: "semantic", CodeUsage: "semantic", CodeDiff: "semantic",
 
 		CodeNoMatch: "resolve/input/preflight/crypto", CodeAmbiguous: "resolve/input/preflight/crypto",
-		CodeReservedAxis: "resolve/input/preflight/crypto", CodeUnsupported: "resolve/input/preflight/crypto",
+		CodeUnsupported:    "resolve/input/preflight/crypto",
 		CodeUnpinnedSource: "resolve/input/preflight/crypto", CodeTagToolchain: "resolve/input/preflight/crypto",
 		CodeInvalidCatalog: "resolve/input/preflight/crypto", CodePreflightFailed: "resolve/input/preflight/crypto",
 		CodeBuilderNotProvided: "resolve/input/preflight/crypto", CodeSignatureInvalid: "resolve/input/preflight/crypto",
@@ -84,14 +92,15 @@ func TestExitCodeContract(t *testing.T) {
 
 		CodeUnavailable: "retryable", CodeTimeout: "retryable",
 
-		CodeVectorUnpinned: "release/lifecycle", CodeReleaseIncomplete: "release/lifecycle",
-		CodeGateUnmet: "release/lifecycle", CodeUnverifiedRef: "release/lifecycle",
-		CodeCompatMismatch: "release/lifecycle", CodeProvenanceMissing: "release/lifecycle",
+		CodeReleaseIncomplete: "release/lifecycle",
+		CodeGateUnmet:         "release/lifecycle", CodeUnverifiedRef: "release/lifecycle",
+		CodeProvenanceMissing: "release/lifecycle",
 		CodeInventoryUnpinned: "release/lifecycle", CodeImmutableViolation: "release/lifecycle",
 		CodeWithdrawn: "release/lifecycle", CodeUnpinnedInput: "release/lifecycle",
-		CodeMirrorMismatch: "release/lifecycle", CodePipelineDrift: "release/lifecycle",
+		CodePipelineDrift:  "release/lifecycle",
 		CodePinSetMismatch: "release/lifecycle", CodeStatusCheckpoint: "release/lifecycle", CodeWriteConflict: "release/lifecycle",
 		CodeRegistryAuthFailed: "release/lifecycle", CodeRegistryRejected: "release/lifecycle",
+		CodeObservationDenied: "observation", CodeObservationNotFound: "observation", CodeObservationBudgetExceeded: "observation",
 	}
 	for c, status := range exitCodes {
 		got := band(status)
@@ -115,6 +124,9 @@ func TestExitCode(t *testing.T) {
 		{"wrapped-coded", fmt.Errorf("outer: %w", New(CodeVerifyFailed, "y")), 22},
 		{"registry-auth", New(CodeRegistryAuthFailed, "denied"), 55},
 		{"registry-rejected", New(CodeRegistryRejected, "manifest rejected"), 56},
+		{"observation-denied", New(CodeObservationDenied, "read denied"), 57},
+		{"observation-not-found", New(CodeObservationNotFound, "read missing"), 58},
+		{"observation-budget-exceeded", New(CodeObservationBudgetExceeded, "read budget exhausted"), 59},
 		{"plain", stderrors.New("boom"), 1},
 		{"unmapped-code", &Error{Code: "NVKR-E-NOPE", Msg: "z"}, 1},
 	}
@@ -138,6 +150,9 @@ func TestRetryable(t *testing.T) {
 		{"build-failed", New(CodeBuildFailed, "nonzero"), false},
 		{"registry-auth", New(CodeRegistryAuthFailed, "denied"), false},
 		{"registry-rejected", New(CodeRegistryRejected, "manifest rejected"), false},
+		{"observation-denied", New(CodeObservationDenied, "read denied"), false},
+		{"observation-not-found", New(CodeObservationNotFound, "read missing"), false},
+		{"observation-budget-exceeded", New(CodeObservationBudgetExceeded, "read budget exhausted"), false},
 		{"plain", stderrors.New("boom"), false},
 	}
 	for _, tc := range cases {

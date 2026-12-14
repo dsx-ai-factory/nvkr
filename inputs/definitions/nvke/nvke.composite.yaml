@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Member digests are machine-maintained: run `nvkr definition pin --definition` on this file after a member edit.
+apiVersion: nvkr.dev/composite-definition/v1
+kind: CompositeDefinition
+metadata:
+  name: nvke
+  description: Build and publish NVKE as one Release from the four NVKE family Definitions and the GB200 AICR bundles.
+members:
+  - name: aicr-nvke-gb200
+    definition: ../accelerated-clusters/nvke-gb200.yaml
+    digest: sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6
+  - name: nvke-core
+    definition: core.yaml
+    digest: sha256:c2685e3466269c5756ea0df496ad59aa94f3ece82c57ef29dfdb0d5e63b61700
+  - name: nvke-disks
+    definition: disks.yaml
+    digest: sha256:da3f60f63d3c4d7058861739d9a897a881e9e631f6524f954597120dcd90e206
+  - name: nvke-disks-ubuntu24
+    definition: disks-ubuntu24.yaml
+    digest: sha256:373d9cda9f27d96c9f410ffd4737742e4c3a2e0aca3ba7146ad547bf6ab773fe
+  - name: nvke-services
+    definition: services.yaml
+    digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
+# The Ubuntu 24.04 overlay replaces these components, so the two disk families resolve different producers for them.
+variants:
+  - component: nvke-agent
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: nvke-doca-ovs
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: nvke-node-fde-amd64
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: nvke-node-fde-arm64
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: nvke-node-image
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: nvke-node-image-amd64
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: ubuntu-installer-iso
+    members: [nvke-disks, nvke-disks-ubuntu24]
+  - component: ubuntu-installer-iso-amd64
+    members: [nvke-disks, nvke-disks-ubuntu24]

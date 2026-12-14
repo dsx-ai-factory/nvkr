@@ -1,15 +1,14 @@
 # ADR-31 — Qualification results index
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
+- **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** The qualification outcome (ADR-17 §4), the selection of what a Run publishes,
   the publisher below, the generated publish job and its Environment declaration are implemented and
-  contract-tested. No hosted Run has run the job yet; see `reconciliation/README.md`.
+  contract-tested. No hosted Run has run the job yet.
 - **Acceptance-test maturity:** Contract tests only, against in-memory and local-directory stores, a scripted
   object-store client, and the SDK against a local fake of the object store and its token exchange. No hosted
   Run has published an outcome, and no TestGrid view has read one.
-- **Deciders:** Pending; release-engineering and qualification owners must be named before ratification.
-- **Index:** Proposed ADR-31 supplements ADR-01–22; it remains outside the consolidated contract set until
-  accepted. It is tracked in #279.
+- **Deciders:** njhensley
+- **Index:** ADR-31 in the consolidated NVKR ADR set. It is tracked in #279.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors and exit codes), ADR-16 §5 (the qualification
   evidence and release manifest an outcome points at), ADR-17 §4 (package ownership), ADR-18 (generated jobs),
   ADR-20 §6 (pipeline-attested publication, which this is not), ADR-21 (regeneration).
@@ -87,6 +86,10 @@ credential; they write through a create-only store interface. The object-store S
 the release CLI and is not shipped. A dependency boundary test keeps the SDK, its client libraries and gRPC out
 of `cmd/nvkr` and both packages.
 
+ADR-29 permits client-go `rest` in the release CLI for bounded observation reads. The cloud SDK
+remains excluded. `golang.org/x/oauth2` is allowed only through client-go and its own internal imports;
+other release dependencies must not import it directly.
+
 ### 6. Errors identify nothing internal
 
 The bucket name comes from the job environment, set from a GitHub Environment secret. Every error is coded,
@@ -95,6 +98,12 @@ bucket name, is never wrapped. A failed exchange through the auth step's credent
 HTTP status of its own last request, never by its text, which can name the identity pool; on a credential route
 that bypasses that client, such as a metadata server, a failed token fetch reports no usable credentials. Every
 message ends by saying the qualification verdict is unaffected.
+
+Before the auth action runs, the generated job requires all three configured values to be nonblank and
+single-line, and registers their individual resource-name components for runner masking. Whole-secret
+masking alone cannot cover a denied exchange that names only a project, pool, provider or account component.
+The auth action does not export project environment variables. Hosted masking and token exchange still need
+a recorded Run; the denied-exchange replay uses synthetic HTTP responses.
 
 | Condition | Code (exit status) |
 |---|---|
@@ -139,6 +148,11 @@ report a problem with the index, open an issue in this repository.
 
 - A build without `finished.json` shows as running for 24 hours, then freezes as failed. Re-running the publish
   job within 24 hours completes a partial publish.
+- A publish-only retry requires the original outcome artifacts to remain visible across hosted attempts.
+  Local fixtures supply them explicitly; a staged hosted publish-only retry remains an acceptance check.
+- A failed qualifier with no terminal attempt report is refused: no attempt identity can be inferred.
+  Re-running only the publisher cannot recover it; qualify must run again. A failed smoke job still permits
+  qualification after its prerequisites finish.
 - A build published after TestGrid has read a newer one can stay hidden.
 - A Definition with no qualification for longer than the dashboard's tab age drops off the dashboard until its
   next Run; its records remain under `results/`.

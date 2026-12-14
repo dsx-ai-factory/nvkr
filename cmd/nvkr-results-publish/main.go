@@ -34,9 +34,9 @@ import (
 // secret, so the name appears in neither the generated workflow nor its log.
 const bucketEnv = "NVKR_RESULTS_BUCKET"
 
-// verdictNote ends every error: publishing never changes the qualification. It names
-// the publish job alone, because re-running failed jobs can qualify again.
-const verdictNote = "Qualification verdict unaffected. Re-run this publish job alone within 24 hours; if it persists, open an issue."
+// verdictNote ends every error: publishing never changes the qualification. The
+// guide distinguishes a publish-only retry from recovery requiring qualification.
+const verdictNote = "Qualification verdict unaffected. See DEVELOPMENT.md, “Publish job failed”, for recovery; missing outcomes or attempt reports require running qualify again."
 
 // selectionRequired are the flags select and publish both require.
 var selectionRequired = []string{"outcomes", "event", "source-workflow", "source-branch", "qualify-workflow", "qualify-result"}

@@ -9,18 +9,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testresults"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validation"
 	"github.com/urfave/cli/v2"
 )
 
 func validationCLI(run validationRunner, writer io.Writer) *cli.App {
-	command := cmdValidateWithRunner(run)
+	command := cmdTestWithRunner(run)
 	configureCommandUsage(command)
 	return &cli.App{Commands: []*cli.Command{command}, Writer: writer, ErrWriter: io.Discard}
 }
@@ -39,7 +43,7 @@ func TestValidateCLIAdmissionBeforeRunner(t *testing.T) {
 				called = true
 				return nil, nil
 			}, &output)
-			err := app.RunContext(t.Context(), append([]string{"nvkr", "validate"}, args...))
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "test"}, args...))
 			if cliErrorCode(err) != e.CodeUsage || called || output.Len() != 0 {
 				t.Fatalf("invalid input reached work: called%v output%q error%v", called, output.String(), err)
 			}
@@ -47,6 +51,7 @@ func TestValidateCLIAdmissionBeforeRunner(t *testing.T) {
 	}
 }
 func TestValidateCLIForwardsConfiguredSelectionAndPartialOutputs(t *testing.T) {
+	type callerKey struct{}
 	for _, selected := range []string{"", "cluster-conformance"} {
 		t.Run(selected, func(t *testing.T) {
 			t.Setenv("NVKR_GITHUB_TOKEN", "explicit-token")
@@ -56,20 +61,28 @@ func TestValidateCLIForwardsConfiguredSelectionAndPartialOutputs(t *testing.T) {
 			original := validationOutput()
 			var runErr error
 			workspace := ".nvkr/validation"
-			args := []string{"nvkr", "validate", "--config", "profile.json"}
+			args := []string{"nvkr", "test", "--validation-config", "profile.json"}
 			if selected != "" {
 				runErr = e.New(e.CodeVerifyFailed, "upstream failed")
 				original.CaptureStatus = testresults.CapturePartial
 				workspace = "private-validation"
 				args = append(args, "--workspace", workspace, selected)
 			}
-			ctx := t.Context()
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), callerKey{}, true))
+			defer cancel()
 			calls := 0
 			var output bytes.Buffer
 			app := validationCLI(func(got context.Context, name, config string, options lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
 				calls++
-				if got != ctx || name != selected || config != "profile.json" || options.WorkspaceRoot != workspace || options.GitHubToken != "explicit-token" || options.Credential.Registry != "registry.example.test" || options.Registry.Password != "explicit-secret" || options.Registry.Anonymous {
+				if got.Value(callerKey{}) != true {
+					t.Fatal("runner context lost a caller value")
+				}
+				if got.Err() != nil || name != selected || config != "profile.json" || options.WorkspaceRoot != workspace || options.GitHubToken != "explicit-token" || options.Credential.Registry != "registry.example.test" || options.Registry.Password != "explicit-secret" || options.Registry.Anonymous {
 					t.Fatal("changed selection, context or explicit credentials")
+				}
+				cancel()
+				if !errors.Is(got.Err(), context.Canceled) {
+					t.Fatalf("runner context did not follow caller cancellation: %v", got.Err())
 				}
 				return []testresults.Output{original}, runErr
 			}, &output)
@@ -100,7 +113,7 @@ func TestValidateCLIUnsupportedSelectionRemainsOwnerError(t *testing.T) {
 		}
 		return nil, refused
 	}, &output)
-	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--config", "profile.json", "custom-check"})
+	err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json", "custom-check"})
 	if !errors.Is(err, refused) || output.Len() != 0 {
 		t.Fatalf("invented output or lost error: %v %q", err, output.String())
 	}
@@ -125,7 +138,7 @@ func TestValidateCLIPresentationFailurePreservesProducerError(t *testing.T) {
 				}
 				return []testresults.Output{output}, original
 			}, tc.writer)
-			err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--config", "profile.json"})
+			err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json"})
 			if !errors.Is(err, original) || e.ExitCode(err) != e.ExitCode(original) || tc.cause != nil && !errors.Is(err, tc.cause) {
 				t.Fatalf("lost primary producer failure: %v", err)
 			}
@@ -136,10 +149,10 @@ func TestValidateCLIRegisteredHelp(t *testing.T) {
 	app := newApp()
 	var output bytes.Buffer
 	app.Writer = &output
-	if err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--help"}); err != nil {
+	if err := app.RunContext(t.Context(), []string{"nvkr", "test", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[check-name]", "--config", "--workspace", ".nvkr/validation", "without qualification signing"} {
+	for _, want := range []string{"[check-name]", "--validation-config", "--config", "--workspace", ".nvkr/validation", "without qualification signing"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("missing help %q", want)
 		}
@@ -177,9 +190,192 @@ func TestValidateCLIExplicitRegistryAuthenticationMode(t *testing.T) {
 				}
 				return nil, ownerErr
 			}, &output)
-			err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--config", "profile.json"})
+			err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json"})
 			if !errors.Is(err, ownerErr) || output.Len() != 0 {
 				t.Fatalf("owner refusal changed: %v %q", err, output.String())
+			}
+		})
+	}
+}
+
+func TestValidateCLIProgressStaysOnStderrWithUnchangedJSON(t *testing.T) {
+	var output, diagnostics bytes.Buffer
+	app := validationCLI(func(ctx context.Context, _, _ string, _ lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+		reporter := validation.ReporterFrom(ctx)
+		if reporter == nil {
+			t.Fatal("runner context carried no progress reporter")
+		}
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: validation.PhaseRunning})
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: validation.PhaseCompleted})
+		return []testresults.Output{validationOutput()}, nil
+	}, &output)
+	app.ErrWriter = &diagnostics
+	err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := diagnostics.String(), "validation check cluster-conformance: running\nvalidation check cluster-conformance: completed\n"; got != want {
+		t.Fatalf("progress lines %q want %q", got, want)
+	}
+	requireCanonicalValidationOutput(t, output.Bytes())
+}
+
+func TestValidateCLIProgressPreservesOwnerFailure(t *testing.T) {
+	var output, diagnostics bytes.Buffer
+	original := e.New(e.CodeVerifyFailed, "producer failure with private /workspace/secret detail")
+	app := validationCLI(func(ctx context.Context, _, _ string, _ lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+		reporter := validation.ReporterFrom(ctx)
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: validation.PhaseRunning})
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: validation.PhaseFailed})
+		return []testresults.Output{validationOutput()}, original
+	}, &output)
+	app.ErrWriter = &diagnostics
+	err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json"})
+	if !errors.Is(err, original) || e.ExitCode(err) != e.ExitCode(original) {
+		t.Fatalf("owner failure changed: %v", err)
+	}
+	if got, want := diagnostics.String(), "validation check cluster-conformance: running\nvalidation check cluster-conformance: failed\n"; got != want {
+		t.Fatalf("progress lines %q want %q", got, want)
+	}
+	requireCanonicalValidationOutput(t, output.Bytes())
+}
+
+func TestValidateCLIProgressPreservesResultsWithClosedStderr(t *testing.T) {
+	const fixture = "NVKR_TEST_VALIDATE_CLOSED_STDERR"
+	if scenario := os.Getenv(fixture); scenario != "" {
+		var owner error
+		if scenario == "failure" {
+			owner = e.New(e.CodeVerifyFailed, "fixture owner error")
+		}
+		assertValidationProgressRetainsResult(t, os.Stderr, owner)
+		return
+	}
+	for _, scenario := range []string{"success", "failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestValidateCLIProgressPreservesResultsWithClosedStderr$")
+			cmd.Env = append(os.Environ(), fixture+"="+scenario)
+			cmd.Stderr = writer
+			if diagnostics, err := cmd.Output(); err != nil {
+				t.Fatalf("validation did not survive the closed stderr reader: %v\n%s", err, diagnostics)
+			}
+		})
+	}
+}
+
+func TestValidateCLIProgressPreservesResultsWithWriterError(t *testing.T) {
+	assertValidationProgressRetainsResult(t, failingWriter{}, e.New(e.CodeVerifyFailed, "fixture owner error"))
+}
+
+func assertValidationProgressRetainsResult(t *testing.T, writer io.Writer, owner error) {
+	t.Helper()
+	var output bytes.Buffer
+	app := validationCLI(func(ctx context.Context, _, _ string, _ lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+		reporter := validation.ReporterFrom(ctx)
+		if reporter == nil {
+			t.Fatal("runner context carried no progress reporter")
+		}
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: validation.PhaseRunning})
+		phase := validation.PhaseCompleted
+		if owner != nil {
+			phase = validation.PhaseFailed
+		}
+		reporter(validation.Progress{Check: "cluster-conformance", Phase: phase})
+		return []testresults.Output{validationOutput()}, owner
+	}, &output)
+	app.ErrWriter = writer
+	err := app.RunContext(t.Context(), []string{"nvkr", "test", "--validation-config", "profile.json"})
+	if !errors.Is(err, owner) || e.ExitCode(err) != e.ExitCode(owner) {
+		t.Fatalf("lost owner status: %v", err)
+	}
+	requireCanonicalValidationOutput(t, output.Bytes())
+}
+
+func requireCanonicalValidationOutput(t *testing.T, output []byte) {
+	t.Helper()
+	document, err := testresults.Encode(validationOutput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := canonical.Marshal([]json.RawMessage{document})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(output, append(want, '\n')) {
+		t.Fatalf("canonical stdout changed: %q", output)
+	}
+}
+
+func TestSuiteCommandCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code e.Code
+	}{
+		{"success", ""}, {"owner failure", e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, names := range []struct{ command, flag string }{
+				{"test", "--validation-config"}, {"validate", "--validation-config"},
+				{"test", "--config"}, {"validate", "--config"},
+			} {
+				t.Run(names.command+"/"+names.flag, func(t *testing.T) {
+					var output, diagnostics bytes.Buffer
+					var owner error
+					if tc.code != "" {
+						owner = e.New(tc.code, "fixture suite failure")
+					}
+					calls := 0
+					app := validationCLI(func(_ context.Context, name, config string, options lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+						calls++
+						if name != "selected-check" || config != "profile.json" || options.WorkspaceRoot != "suite-workspace" {
+							t.Fatal("alias changed selected inputs")
+						}
+						return []testresults.Output{validationOutput()}, owner
+					}, &output)
+					app.ErrWriter = &diagnostics
+					err := app.RunContext(t.Context(), []string{"nvkr", names.command, names.flag, "profile.json", "--workspace", "suite-workspace", "selected-check"})
+					if calls != 1 || !errors.Is(err, owner) || e.ExitCode(err) != e.ExitCode(owner) {
+						t.Fatalf("owner outcome changed: calls=%d err=%v", calls, err)
+					}
+					requireCanonicalValidationOutput(t, output.Bytes())
+					want := ""
+					if names.command == "validate" {
+						want = "nvkr: validate is deprecated; use test\n"
+					}
+					if names.flag == "--config" {
+						want += "nvkr: --config is deprecated; use --validation-config\n"
+					}
+					if diagnostics.String() != want {
+						t.Fatalf("notice = %q, want %q", diagnostics.String(), want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSuiteCommandRequiresProfileBeforeNotice(t *testing.T) {
+	for _, name := range []string{"test", "validate"} {
+		t.Run(name, func(t *testing.T) {
+			var output, stderr bytes.Buffer
+			app := validationCLI(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+				t.Fatal("missing profile reached runner")
+				return nil, nil
+			}, &output)
+			app.ErrWriter = &stderr
+			err := app.RunContext(t.Context(), []string{"nvkr", name})
+			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if output.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("missing profile output: stdout=%q stderr=%q", &output, &stderr)
 			}
 		})
 	}

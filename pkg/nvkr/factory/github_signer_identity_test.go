@@ -42,6 +42,32 @@ func TestGitHubCommittedSignerIdentitiesStayOnEntryWorkflow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if plan.Environment.Signing == nil {
+				// A committed bundle without a signer policy mints no OIDC token at
+				// all, so the entry-workflow identity invariant cannot apply. It
+				// must still mint nothing: no job in the entry workflow may request
+				// an OIDC token.
+				workflow := githubLayoutFor(plan).workflowPath
+				found := false
+				for _, candidate := range workflows {
+					name := ".github/workflows/" + path.Base(candidate)
+					if name != workflow {
+						continue
+					}
+					found = true
+					content, err := os.ReadFile(candidate)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if ids := githubOIDCJobs(t, content); len(ids) != 0 {
+						t.Fatalf("unsigned committed bundle %s mints OIDC in %s", planPath, ids)
+					}
+				}
+				if !found {
+					t.Fatalf("unsigned bundle entry workflow %s is missing", workflow)
+				}
+				return
+			}
 			entry := githubLayoutFor(plan).workflowPath
 			policy := plan.Environment.Signing.Identity
 			if !strings.HasPrefix(policy, "^") || !strings.HasSuffix(policy, "$") {
@@ -114,7 +140,26 @@ func TestGitHubPartitionForwardingResolvesExactMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !plan.Environment.GitHubExecutionPartitions {
-		t.Fatal("committed development bundle is not partitioned; replace this fixture rather than skipping")
+		t.Fatal("committed development Environment does not permit partitions; replace this fixture rather than skipping")
+	}
+	// The committed bundle fits one flat workflow, so render its permitted
+	// fallback and read the forwarding expressions from that projection.
+	engageGitHubPartitions(t)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root = t.TempDir()
+	for name, raw := range bundle.Files {
+		if !strings.HasPrefix(name, ".github/workflows/") {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	layout := githubLayoutFor(plan)
 	entry := githubForwardingJobs(t, filepath.Join(root, layout.workflowPath))

@@ -31,8 +31,8 @@ or authenticated internal records, inspectable without becoming independently au
 **Internal workflow:** Resolve output-selected pinned producers → freeze required outputs → compile → execute and observe →
 check completeness and evidence → publish → authenticate the selected closure under consumer policy.
 
-Two evidence lanes share this workflow. `qualified` requires exact-byte reproduction and authenticated
-runtime/evidence/release gates. `pipeline-attested` is the v1 hosted-workflow production claim (ADR-04/09/16/18).
+`pipeline-attested` is the v1 hosted-workflow production claim (ADR-04/09/16/18). The dormant
+`qualified` lane is retired; its reproduction and release contracts remain deferred design.
 Dry-run stays `static-unqualified`. Never infer qualification or operational acceptance from a plan or test.
 
 **Tech Stack:** Go (version in `.go-version`, `GOTOOLCHAIN=local`), go-containerregistry for OCI, cosign
@@ -41,10 +41,11 @@ paths; macOS builds and runs tests and diagnostics.
 
 ## Authority order
 
-1. Current ADR-01–22 contain the engineering contracts directly, pending named-decider ratification.
-   Each section states its lane and any deferred capability; proposed design is not organizational acceptance.
-2. `docs/adr/reconciliation/` (index: `README.md`) owns current implementation, evidence and disabled-path status.
-3. Code and tests establish implementation; unit tests do not prove external services or production workflows.
+1. Current ADR-01–31 contain the engineering contracts directly, accepted by njhensley on 2026-11-14.
+   Each section states its lane and any deferred capability; this is one maintainer's acceptance, not an
+   organizational one. Sections explicitly marked proposed, including ADR-20's GitLab publication extension,
+   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09.
+2. Code and tests establish implementation; unit tests do not prove external services or production workflows.
 
 `docs/sadd.md` explains architecture, `CONTEXT.md` defines vocabulary, `docs/milestones.md` is the outcome
 roadmap, and `docs/epics-v1-spec.md` owns detailed product acceptance. `docs/README.md` maps active documentation. Dated evidence
@@ -52,7 +53,7 @@ retains its original scope; superseded requirements and plans are available only
 
 ## Working contract
 
-- Read the relevant ADRs and their reconciliation rows before changing an authority-bearing path.
+- Read the relevant ADRs before changing an authority-bearing path.
 - Put each invariant in one deep module under `pkg/nvkr`; keep `cmd/nvkr` focused on flags, presentation, and
   error mapping. Existing command-layer orchestration is migration debt, not a model for new authority.
 - Represent authority with package-issued opaque receipts bound to exact bytes, subjects, policies, and
@@ -79,10 +80,13 @@ retains its original scope; superseded requirements and plans are available only
    errors, never warnings or silent defaults.
 4. **Never overclaim.** Distinguish implemented, contract-tested, and externally exercised. Mocks and unit tests
    do not prove registries, CI, signing services, or runners.
-5. **Generated CI defaults to generic hosted runners.** ADR-18 permits only the explicit `native-kvm-v1`
-   ARC disk route on `arc-amd64-kvm` and `arc-arm64-kvm`; no arbitrary self-hosted labels or qualified
-   claims. Execution targets are local, GitHub, and ADR-18's native Tekton route. Tekton publication and
-   signing require explicit cluster keys; external acceptance scope is recorded in reconciliation.
+5. **Generated GitHub CI defaults to generic hosted runners.** ADR-18 permits only the explicit `native-kvm-v1`
+   ARC disk route on `arc-amd64-kvm` and `arc-arm64-kvm`; no arbitrary GitHub self-hosted labels or qualified
+   claims. Execution targets are local, GitHub, ADR-18's native Tekton route and its bounded unsigned GitLab
+   route. GitLab has no hosted-runner default: operators provision runners selected by authored native tags.
+   Bootstrap images must be digest-pinned; GitLab grants no signing or qualification capability.
+   Tekton publication and signing require explicit cluster keys; external acceptance
+   scope is recorded in PR descriptions, Run links and release notes.
    ADR-31's unsigned qualification results index is a description, not publication.
 6. **Do not commit, push, tag, or open PRs unless explicitly asked.** Leave the working tree for the user to
    review.
@@ -102,7 +106,7 @@ make ci-check       # every merge-gate check that runs locally; CodeQL runs only
 make test           # fast default tests; matches PR checks
 make test-race      # opt-in race + coverage for the default suite
 make test-full      # opt-in extended fixtures, race + coverage
-make test-ci-tools  # CI timing report parser tests (requires python3)
+make test-ci-tools  # CI tooling contracts (requires Go, jq and shell tools)
 make lint           # golangci-lint v2 (.golangci.yml)
 make build          # build bin/nvkr
 make nvkr-exec-helper
@@ -123,7 +127,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 
 ## Architecture routing
 
-Read `docs/adr/reconciliation/README.md` for current support before claiming a capability. Read ADR-17 for public
+Read ADR-17 for public
 lifecycle/SDK ownership, ADR-18 for hosted execution/isolation, ADR-04/09/16 for evidence lanes, ADR-19 for
 artifact membership and downstream ownership, ADR-20 for publication, and ADR-21/22 for generated files and pins. `pkg/nvkr/lifecycle`
 owns the public workflow; `buildgraph` derives graphs from direct producer selections; `factory` owns
@@ -167,11 +171,11 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
 | Accept a caller-provided digest, path, or boolean as proof | Authenticate in the owning module and issue an opaque receipt bound to the bytes |
 | Raw `sha256.Sum256` as a structured identity | Use the canonical codec and an existing typed digest family |
 | Log a warning and continue on a validation, pin, or signature problem | Return a coded error; fail closed |
-| Emit an arbitrary self-hosted runner label or a `git tag` trigger in a generated workflow | Generic hosted runners, with only ADR-18's explicitly admitted native ARC disk exception; sign through the admitted default-branch workflow |
-| Hand-edit `.github/workflows/nvkr-run.yml` or `pins.lock.yaml` | Regenerate with `run generate` from the Definition and Environment, or `catalog pin`; edit authored inputs, not generated output |
-| Claim a feature works because a unit test with a fake passes | Cite the exact external Run or release artifact and its scope in reconciliation |
+| Emit an arbitrary GitHub self-hosted runner label or a `git tag` signing trigger | Generic GitHub hosted runners with ADR-18's native ARC disk exception; GitLab uses its separate authored native routes and stays unsigned |
+| Hand-edit `.github/workflows/nvkr-run-nvke.yml`, `.gitlab/nvkr-run/` members or `pins.lock.yaml` | Regenerate with `run generate` from the Definition and Environment, or `catalog pin`; edit authored inputs, not generated output. The operator-owned GitLab root follows the selected single-include or bridge layout below |
+| Claim a feature works because a unit test with a fake passes | Cite the exact external Run or release artifact and its scope |
 | Write repo paths, commands, or code identifiers into a product spec or epic | Specs use product nouns only; implementation detail belongs in ADRs and code |
-| Append an amendment chain for an existing decision | Update its owning ADR section and reconciliation directly; label lane and deferred behavior |
+| Append an amendment chain for an existing decision | Update its owning ADR section directly; label lane and deferred behavior |
 | Modify the NVKE checkout or catalog to make a local run work | Use the Git `insteadOf` override in the demo script; the catalog stays canonical |
 
 ## Git Configuration
@@ -191,8 +195,8 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
 - Guides, plans, and specifications go in `docs/`; guided presentations and demos go in `demos/`.
   Keep raw Run records and logs with CI or release artifacts; summarize deliverables in chat.
 - ADRs follow the header template in `docs/adr/0001-*.md`. Update the current owning decision directly; create
-  a new ADR only for a distinct decision. Update reconciliation and preserve lane-specific authority. Avoid
-  amendment/addendum histories while the design is pre-ratification.
+  a new ADR only for a distinct decision. Preserve lane-specific authority. Avoid
+  amendment/addendum histories when updating an accepted design.
 - Product specs and epics (`docs/epics-v1-spec.md`) describe production behavior in product terms. No repo
   paths, `nvkr` commands, code identifiers, or POC tactics.
 - Use auto-generated heading anchors; no tables of contents or explicit anchor markup, except where a document
@@ -204,7 +208,7 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
   App" section of `docs/catalog-maintenance.md` in the same change.
 - Put example-specific commands beside their Definition or toolchain. Before adding a user guide, consult
   `docs/README.md` and update the existing task or reference owner. Cite immutable external Run/artifact
-  references and their limits in reconciliation; historical investigations belong in Git history.
+  references and their limits in PR descriptions and release notes; historical investigations belong in Git history.
 
 ## Key files
 
@@ -213,11 +217,16 @@ Use `docs/README.md` for documentation, `demos/README.md` for presentations and 
 contains the retained three-output NVKE inputs; `inputs/definitions/nvke/` supplies the maintained release candidate,
 and `inputs/definitions/diagnostics/fde-amd64.yaml` supplies the build-only FDE selection. `make workflows-check` repeats the exact input
 paths in the committed Plan. A branch's selection is not a ratified canonical-product decision.
-`.github/workflows/nvkr-run.yml` and `.github/nvkr-run/manifest.json` are generated. `toolchains/` owns toolchain
+`.github/workflows/nvkr-run-nvke.yml`, `.github/nvkr-run-nvke/manifest.json` and `.gitlab/nvkr-run/` members
+are generated. The operator-owned GitLab root is selected by `gitlab.ciConfigPath` (default `.gitlab-ci.yml`).
+Create it before generation: `gitlab.rootLayout` defaults to `single-include`, containing only the exact generated
+local include; `bridge` allows repository jobs plus exactly one constrained child-pipeline bridge. Follow
+[the GitLab root rules](docs/generate-pipeline.md#native-gitlab-execution).
+`toolchains/` owns toolchain
 sources and helper pins. `CONTRIBUTING.md` owns contribution rules.
 
 `.agents/skills/nvkr-operator/` is the customer agent entry point; maintainers keep it consistent with
-`CONTEXT.md`, reconciliation, current task guides and CLI help when those contracts change.
+`CONTEXT.md`, current task guides and CLI help when those contracts change.
 
 After renaming a linked guide, audit the skill's relative links from each containing Markdown file.
 From the repository root, inventory links using standard `grep`:
@@ -249,7 +258,7 @@ make vulncheck
 git diff --check
 ```
 
-`make check` runs the code gate, including the license header check, shellcheck, Python report-tool tests
+`make check` runs the code gate, including the license header check, shellcheck, CI tooling contracts
 and the Go vulnerability scan. `make ci-check` adds the build, actionlint, notices, workflow drift and Fern
 checks; workflow drift needs network access to the public NVKE source. New source files need the two-line SPDX
 header; `make license` adds it. The direct commands above also include uncached tests and `git diff --check`. Tests that need local listeners may require execution

@@ -50,6 +50,7 @@ permissions:
 jobs:
   select:
     name: Select exact commit and native runners
+    if: github.event_name != 'push' || github.repository == 'dsx-ai-factory/nvkr'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -59,6 +60,7 @@ jobs:
       mirror_pr: ${{ steps.select.outputs.mirror_pr }}
       nvke_commit: ${{ steps.source.outputs.commit }}
       nvke_tree: ${{ steps.source.outputs.tree }}
+      nvke_sources: ${{ steps.source.outputs.sources }}
       retain_qcow2: ${{ steps.select.outputs.retain_qcow2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,7 +201,7 @@ jobs:
             fi
           } >>"${GITHUB_STEP_SUMMARY}"
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.select.outputs.mode == 'full'
         with:
           go-version-file: .go-version
@@ -300,24 +302,47 @@ jobs:
               'use toolchain mode or land reviewed pins first' >&2
             exit 1
           }
-          pin="$(bin/nvkr catalog source-pin \
-            --data .candidate-inputs/inputs/catalogs/node-images/diagnostic nvke-os)"
+          catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .candidate-inputs)"
+          pin="$(bin/nvkr catalog inspect --format json --catalog "${catalog_dir}" --source nvke-os)"
+          # Non-exempt producers must retain the trusted workflow's release pin.
+          trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
+          release_pin="$(bin/nvkr catalog inspect --format json \
+            --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
+          # Remove the nvke-os and nvke-spire-agent-source exceptions once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Sysconfig has an independent pin until the release source includes its package.
+          exceptions='{}'
+          for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
+            source_pin="$(bin/nvkr catalog inspect --format json --components \
+              --catalog "${catalog_dir}" --source "$source")"
+            exceptions="$(jq -cn --arg source "$source" \
+              --argjson pin "$source_pin" --argjson exceptions "$exceptions" \
+              '$exceptions + {($source):$pin}')"
+          done
+          pins="$(jq -cn --argjson release "$release_pin" \
+            --argjson exceptions "$exceptions" \
+            '{release:$release, exceptions:$exceptions}')"
           # One lock entry cannot establish the full component/overlay closure.
           # New input schemas must land in main before this trusted reader.
           for target_arch in "${required_arches[@]}"; do
             input_dir=.candidate-inputs/inputs
             plan="$(bin/nvkr run plan \
               --definition "${input_dir}/definitions/diagnostics/os-${target_arch}.yaml" \
-              --environment "${input_dir}/environments/local-linux-${target_arch}-kvm.yaml" --json)"
-            jq -L scripts -e --argjson pin "${pin}" \
-              'include "nvke-os-plan"; nvke_source_closure($pin)' <<<"${plan}" >/dev/null || {
+              --environment "${input_dir}/environments/local-linux-${target_arch}-kvm.yaml" --format json)"
+            jq -L scripts -e --argjson pins "${pins}" \
+              'include "nvke-os-plan"; nvke_source_closure($pins)' \
+              <<<"${plan}" >/dev/null || {
               echo "selected ${target_arch} NVKE source closure disagrees with the approved pin" >&2
               exit 1
             }
           done
+          source_pins="$(jq -c \
+            '[.release, .exceptions[] | {commit,treeHash}] | unique' \
+            <<<"${pins}")"
           {
             echo "commit=$(jq -er '.commit' <<<"${pin}")"
             echo "tree=$(jq -er '.treeHash' <<<"${pin}")"
+            echo "sources=${source_pins}"
           } >>"${GITHUB_OUTPUT}"
 
       # Main pushes use the pin from the merged catalog and validated Plans.
@@ -410,7 +435,7 @@ jobs:
           toolchains/nvkr-packer/build.sh --arch '${{ matrix.arch }}' \
             2>&1 | tee ".nvkr/evidence/toolchain-${{ matrix.arch }}.log"
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: always()
         with:
           go-version-file: .go-version
@@ -440,7 +465,7 @@ jobs:
 
       - name: Upload toolchain evidence
         if: always() && needs.select.outputs.commit == github.workflow_sha && steps.ci-helper.outcome == 'success'
-        uses: ./.github/nvkr-run/actions/ci-upload
+        uses: ./.github/nvkr-run-nvke/actions/ci-upload
         env:
           NVKR_CI_STORAGE_WRITE_USER: ${{ vars.NVKR_CI_STORAGE_WRITE_USER }}
         with:
@@ -470,7 +495,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -481,23 +506,46 @@ jobs:
       - name: Check out exact pinned NVKE source
         env:
           NVKE_REF: ${{ needs.select.outputs.nvke_commit }}
+          NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
           GIT_CONFIG_NOSYSTEM: '1'
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_COUNT: '0'
           GIT_TERMINAL_PROMPT: '0'
         run: |
           set -euo pipefail
+          source_rows="$(jq -L "${GITHUB_WORKSPACE}/scripts" -ers \
+            'include "nvke-os-plan"; nvke_source_pin_rows' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           git init .trusted/nvke
-          timeout 300 git -C .trusted/nvke -c credential.helper= fetch --depth=1 https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
-          git -C .trusted/nvke checkout --detach FETCH_HEAD
+          selected_ref="$NVKE_REF"
+          # The checked closure contains the release and the temporary IMDS pin.
+          # Keep each exact commit reachable through the credential-free clone.
+          # Remove this exception once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          while IFS=$'\t' read -r NVKE_REF tree; do
+            [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+            timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
+              --depth=1 https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
+            git -C .trusted/nvke checkout --detach FETCH_HEAD
+            test "$(git -C .trusted/nvke rev-parse HEAD)" = "$NVKE_REF"
+            test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "$tree"
+            git -C .trusted/nvke update-ref "refs/heads/nvkr-$NVKE_REF" "$NVKE_REF"
+          done <<<"$source_rows"
+          git -C .trusted/nvke checkout --detach "$selected_ref"
 
       - name: Authenticate and package credential-free source
         id: package
         env:
           NVKE_COMMIT: ${{ needs.select.outputs.nvke_commit }}
           NVKE_TREE: ${{ needs.select.outputs.nvke_tree }}
+          NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
         run: |
           set -euo pipefail
+          source_rows="$(jq -L "${GITHUB_WORKSPACE}/scripts" -ers \
+            'include "nvke-os-plan"; nvke_source_pin_rows' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
           mkdir -p .handoff
@@ -506,6 +554,12 @@ jobs:
           git -C .handoff/nvke remote remove origin
           test "$(git -C .handoff/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .handoff/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
+          # Remove the multi-pin exception once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          while IFS=$'\t' read -r commit tree; do
+            test "$(git -C .handoff/nvke rev-parse "$commit^{tree}")" = "$tree"
+            git -C .handoff/nvke update-ref "refs/heads/nvkr-$commit" "$commit"
+          done <<<"$source_rows"
           config_keys="$(git -C .handoff/nvke config --local --name-only --list)"
           while IFS= read -r key; do
             case "${key}" in
@@ -518,7 +572,7 @@ jobs:
           echo "archive_digest=${digest}" >>"${GITHUB_OUTPUT}"
 
       - name: Upload one-day NVKE source handoff
-        uses: ./.github/nvkr-run/actions/ci-upload
+        uses: ./.github/nvkr-run-nvke/actions/ci-upload
         env:
           NVKR_CI_STORAGE_WRITE_USER: ${{ vars.NVKR_CI_STORAGE_WRITE_USER }}
         with:
@@ -551,7 +605,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -561,7 +615,7 @@ jobs:
         run: CGO_ENABLED=0 go build -trimpath -o nvkr-exec ./cmd/nvkr
 
       - name: Download exact NVKE source handoff
-        uses: ./.github/nvkr-run/actions/ci-download
+        uses: ./.github/nvkr-run-nvke/actions/ci-download
         env:
           NVKR_CI_STORAGE_READ_USER: ${{ vars.NVKR_CI_STORAGE_READ_USER }}
         with:
@@ -573,9 +627,14 @@ jobs:
         env:
           NVKE_COMMIT: ${{ needs.select.outputs.nvke_commit }}
           NVKE_TREE: ${{ needs.select.outputs.nvke_tree }}
+          NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
           SOURCE_ARCHIVE_DIGEST: ${{ needs.fetch-nvke-source.outputs.archive_digest }}
         run: |
           set -euo pipefail
+          source_rows="$(jq -L "${GITHUB_WORKSPACE}/scripts" -ers \
+            'include "nvke-os-plan"; nvke_source_pin_rows' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           [[ "${SOURCE_ARCHIVE_DIGEST}" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "${SOURCE_ARCHIVE_DIGEST}" .trusted-transfer/nvke-source.tar \
             | sha256sum -c -
@@ -583,6 +642,11 @@ jobs:
           tar -xf .trusted-transfer/nvke-source.tar -C .trusted
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
+          # Remove the multi-pin exception once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          while IFS=$'\t' read -r commit tree; do
+            test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
+          done <<<"$source_rows"
 
       - name: Check out the selected NVKR candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -599,6 +663,7 @@ jobs:
           MIRROR_PR: ${{ needs.select.outputs.mirror_pr }}
           NVKE_COMMIT: ${{ needs.select.outputs.nvke_commit }}
           NVKE_TREE: ${{ needs.select.outputs.nvke_tree }}
+          NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           WORKFLOW_SHA: ${{ github.sha }}
@@ -617,6 +682,7 @@ jobs:
             --arg mirrorPR "${MIRROR_PR}" \
             --arg nvkeCommit "${NVKE_COMMIT}" \
             --arg nvkeTree "${NVKE_TREE}" \
+            --argjson nvkeSources "${NVKE_SOURCES}" \
             --arg runID "${RUN_ID}" \
             --arg runAttempt "${RUN_ATTEMPT}" \
             --arg workflowSHA "${WORKFLOW_SHA}" \
@@ -628,11 +694,12 @@ jobs:
               candidateCommit:$candidateCommit, candidateTree:$candidateTree,
               mirrorPR:$mirrorPR, workflowSHA:$workflowSHA,
               nvkeCommit:$nvkeCommit, nvkeTree:$nvkeTree,
+              nvkeSources:$nvkeSources,
               runID:$runID, runAttempt:$runAttempt, targetArch:$targetArch,
               runner:{name:$runnerName, os:$runnerOS, arch:$runnerArch}}' \
             >.nvkr/evidence/context.json
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .candidate/.go-version
           cache: false
@@ -714,21 +781,55 @@ jobs:
             echo "::notice::No executable Plan was recorded before lifecycle failure; no toolchain observation is available"
             exit 0
           fi
-          if ! image="$(jq -er '
-            [.builds[].executionGraph.nodes[] |
-              select(.kind == "build" and .builderType == "vm-image") | .toolchain] |
-            if length == 1 then .[0] else error("expected exactly one disk toolchain") end
+          if ! selection="$(jq -ce --arg platform "linux/${ARCH}" '
+            [.builds[] | .name as $build | .executionGraph.nodes[] |
+              select(.kind == "build" and .builderType == "vm-image") |
+              {build:$build, node:.}] |
+            if length == 1 then .[0] else error("expected exactly one disk producer") end |
+            if .node.producedToolchain == null or .node.toolchainPlatform != $platform
+              then error("disk must select its native in-Run runtime") else . end |
+            {output:.build, runtime:.node.producedToolchain, platform:$platform}
           ' "${plan}")"; then
-            echo "::error::Executable Plan must identify exactly one vm-image toolchain"
+            echo "::error::Executable Plan must identify exactly one native disk runtime result"
             exit 1
           fi
-          # Select the smoke image from the Plan, not a mutable development tag.
+          workspace=".nvkr/runs/${attempt}"
+          result="${workspace}/run.json"
+          if [[ ! -f "${result}" || -L "${result}" ]]; then
+            if [[ "${LIFECYCLE_OUTCOME}" == success ]]; then
+              echo "::error::Successful lifecycle did not retain its disk runtime observation"
+              exit 1
+            fi
+            echo "::notice::No disk runtime observation was recorded before lifecycle failure"
+            exit 0
+          fi
+          plan_digest="$(".nvkr/bootstrap/${attempt}/nvkr" factory plan-digest --plan "${plan}")"
+          if ! image="$(jq -er --argjson selection "${selection}" --arg workspace "${workspace}" --arg plan_digest "${plan_digest}" '
+            def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+            .diskRuntimeImages[$selection.output] as $runtime |
+            if .schemaVersion == "nvkr.dev/factory-local-run/v1" and .workspace == $workspace and
+              .planDigest == $plan_digest and ($plan_digest | digest) and
+              $runtime.buildDigest == $selection.runtime.buildDigest and
+              $runtime.component == $selection.runtime.component and
+              $runtime.platform == $selection.platform and
+              ([$runtime.buildDigest, $runtime.archiveDigest, $runtime.manifestDigest,
+                $runtime.configDigest, $runtime.localImageDigest] | all(digest)) and
+              ($runtime.localImageDigest == $runtime.configDigest or
+               $runtime.localImageDigest == $runtime.manifestDigest)
+            then $runtime.localImageDigest
+            else error("disk runtime observation differs from its Plan") end
+          ' "${result}")"; then
+            echo "::error::Disk runtime observation must match the exact Plan selection"
+            exit 1
+          fi
+          # This is diagnostic readback of the original producer observation;
+          # it does not restore a runtime capability or authorize publication.
           if ! observed="$(docker image inspect --format '{{.Id}}' "${image}")"; then
-            echo "::error::Executable Plan toolchain image is not available locally"
+            echo "::error::Observed disk runtime image is not available locally"
             exit 1
           fi
           test "${observed}" = "${image}" || {
-            echo "::error::Observed toolchain image does not match the executable Plan"
+            echo "::error::Docker image does not match the disk runtime observation"
             exit 1
           }
           printf '%s\n' "${image}" | tee ".nvkr/evidence/toolchain-${ARCH}.image-id"
@@ -772,7 +873,7 @@ jobs:
 
       - name: Upload full validation evidence
         if: always() && needs.select.outputs.commit == github.workflow_sha
-        uses: ./.github/nvkr-run/actions/ci-upload
+        uses: ./.github/nvkr-run-nvke/actions/ci-upload
         env:
           NVKR_CI_STORAGE_WRITE_USER: ${{ vars.NVKR_CI_STORAGE_WRITE_USER }}
         with:
@@ -785,12 +886,13 @@ jobs:
           path: |
             .candidate/.nvkr/evidence
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/.runner/plan.json
+            .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/run.json
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/diagnostics/packer
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/lifecycle.json
 
       - name: Upload retained QCOW2
         if: success() && needs.select.outputs.retain_qcow2 == 'true' && needs.select.outputs.commit == github.workflow_sha
-        uses: ./.github/nvkr-run/actions/ci-upload
+        uses: ./.github/nvkr-run-nvke/actions/ci-upload
         env:
           NVKR_CI_STORAGE_WRITE_USER: ${{ vars.NVKR_CI_STORAGE_WRITE_USER }}
         with:

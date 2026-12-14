@@ -22,8 +22,8 @@ func rejectUnsupportedNodeRequirements(node Node, adapter string) error {
 // helper a producer, disk observation, publication or signing route.
 func admitExecuteNodeRequirements(plan *Plan, nodeID string) error {
 	const adapter = "factory execute-node"
-	if plan.Qualification != TierStaticUnqualified || plan.Environment.GitHubARC != "" ||
-		plan.Environment.Publication != nil || plan.Environment.Signing != nil || !hasLocalVMBuild(plan) {
+	unpublished := plan.Qualification == TierStaticUnqualified && plan.Environment.Publication == nil && plan.Environment.Signing == nil
+	if plan.Environment.GitHubARC != "" || !hasLocalVMBuild(plan) || !unpublished && !localBootMock(plan) {
 		if plan.Environment.GitHubARC != "" || len(plan.Environment.GitHubRunners) > 0 {
 			return admitGitHubRequirements(plan, adapter)
 		}
@@ -38,19 +38,26 @@ func admitExecuteNodeRequirements(plan *Plan, nodeID string) error {
 	if !ok {
 		return e.New(e.CodeInvalidCatalog, "factory plan has no node %q", nodeID)
 	}
-	if node.IRNode != "" || node.Network != ir.NetworkNone || node.Requirements != nil ||
+	// A mock-disk Run also admits its networked publication operations; producers
+	// and disk operations stay with the Run owner.
+	mock := localBootMock(plan)
+	if node.IRNode != "" || node.Network != ir.NetworkNone && !mock || node.Requirements != nil ||
 		node.ExecutionBinding != nil || plan.hasCompiledDiskTarget(node.BuildTarget, artifacts) {
 		return e.New(e.CodeEngineCapability, "%s mixed local utility admission excludes producers, disks, network utility nodes and execution-bound nodes: %q", adapter, nodeID)
 	}
 	switch node.Kind {
 	case NodeVerify, NodeSBOM:
 	case NodePackage:
-		if node.PackageKind != PackageBinaryBundle && node.PackageKind != PackageImage &&
+		// A mock-disk Run also packages its non-disk output-local publications here.
+		publication := localBootMock(plan) && node.PackageKind == PackageOCI
+		if node.PackageKind != PackageBinaryBundle && node.PackageKind != PackageImage && !publication &&
 			node.PackageKind != PackageHelm && node.PackageKind != PackageBundle && node.PackageKind != PackageAPT {
 			return e.New(e.CodeEngineCapability, "%s cannot package disk or release output %q", adapter, nodeID)
 		}
 	default:
-		return e.New(e.CodeEngineCapability, "%s cannot execute mixed-Plan operation %q", adapter, nodeID)
+		if !mock {
+			return e.New(e.CodeEngineCapability, "%s cannot execute mixed-Plan operation %q", adapter, nodeID)
+		}
 	}
 	if plan.Environment.GitHubDevelopment || len(plan.Environment.SourceAccess) != 0 || len(plan.Environment.GitHubDispatchBranches) != 0 {
 		return e.New(e.CodeEngineCapability, "%s local utilities cannot admit hosted credentials or dispatch policy", adapter)

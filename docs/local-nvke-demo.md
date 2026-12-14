@@ -1,5 +1,8 @@
 # Build and run NVKE locally
 
+The demo/site implementation is a [separate Go module](../demos/nvke/README.md).
+`make demo` still builds `bin/nvke-demo` from the repository root.
+
 ## Native Linux and Mac path
 
 The Go demo runs `nvkr`, `nvke-demo`, `nvkectl` and NICoSim on the execution
@@ -62,8 +65,7 @@ matching 1.36.3 suite image and tools.
 
 Site installation adds a controller startup probe through the source installer's
 Helm extension point so migrations can finish before HTTP liveness checks start.
-Its allowance follows the remaining operation budget; see the
-[implementation and evidence limits](adr/reconciliation/local-arm64-demo-presentation.md#local-arm64-demo-presentation).
+Its allowance follows the remaining operation budget.
 
 The native path remains a local diagnostic.
 Ordinary `build` and `e2e` select the host-matched Definition and Environment
@@ -85,8 +87,7 @@ creation. An ordinary Run without those outputs is rejected at admission.
 Local qualification retains its separate ARM64 evidence lane. Architecture contract tests and Plan compilation do not
 establish a completed AMD64 KVM deployment.
 A complete fresh Mac/Linux build, deployment and cleanup result has not yet been
-established for this candidate. See [current implementation and evidence](adr/reconciliation/README.md)
-and [remaining source-build gaps](full-nvke-source-build.md).
+established for this candidate. See [remaining source-build gaps](full-nvke-source-build.md).
 
 ## 1. Choose your Linux execution host
 
@@ -167,7 +168,7 @@ docker buildx version
 ```
 
 The Linux native runtime also requires Bash, Git, jq, GNU coreutils/timeout,
-Python 3.12+, OpenSSH, curl, OpenSSL, QEMU/firmware, session libvirt, cloud image
+Python 3 for the pinned NVKE deployment scripts, OpenSSH, curl, OpenSSL, QEMU/firmware, session libvirt, cloud image
 utilities, software TPM tools, dnsmasq, iptables/iproute2 and capability tools.
 On an Ubuntu installation with the appropriate package repositories, the runtime
 prerequisite package selection is:
@@ -234,7 +235,7 @@ For the native Mac workflow, install:
 - A seed ISO builder on `PATH`: `cloud-localds`, `mkisofs` or `genisoimage`.
   Homebrew `cdrtools` supplies `mkisofs`. The CLI checks this prerequisite before deployment work; it does not install the tool.
 - Homebrew `swtpm` and its installed `libtpms` dependency. The Mac site uses a real software TPM through the supported NICoSim QEMU executable override; NVKE sources stay unchanged. These dynamically linked dependencies remain installed on the host.
-- The matched vmnet client/helper from the [shared native catalog](../inputs/catalogs/tools/native/README.md), installed at the paths required there. Private tool extraction alone does not install these prerequisites.
+- The matched vmnet client/helper from the [shared native catalog](../inputs/catalogs/tools/notes/tools-native-README.md), installed at the paths required there. Private tool extraction alone does not install these prerequisites.
 - Packer **1.15.4** and the installed QEMU plugin **1.1.6**. `packer plugins installed`
   must identify `packer-plugin-qemu_v1.1.6_x5.0_darwin_arm64` and its sibling
   `_SHA256SUM` file. BUILD discovers and captures this installation; it does not install it.
@@ -445,8 +446,9 @@ bash scripts/nvke-full-arm64-local.sh --build-accelerator tcg \
 ```
 
 Add `--network upstream-ovn` before the attempt for the matched upstream
-selection. These TCG Definitions use the refreshed NVKE `v0.23.0` product pins
-while retaining their separate build and network selections.
+selection. These TCG Definitions retain their NVKE `v0.23.0` host/site and frozen
+VM source selections. Their SPIRE package uses the merged IMDS source revision
+listed below; their build and network selections remain separate.
 For the maintained native Mac workflow, `--accelerator tcg` explicitly selects
 software execution for the existing 64K image; it does not select these historical
 Definitions or change source pins. Native Linux still requires KVM. Do not edit
@@ -472,7 +474,7 @@ for the exact source and dependency transformations.
 
 Conformance requires exactly one Ready control plane and two Ready schedulable
 workers in one worker pool. The per-node host cloud-init gate checks all three;
-OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr validate` against that same tenant. It binds the observed OVN image to the
+OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr test` against that same tenant. It binds the observed OVN image to the
 held artifact and checks before/after deployment identities. Original JUnit is
 retained under `runtime/conformance`; `runtime/conformance-output.json` describes
 the capture. Run capture uses a private `runtime/conformance-tmp` directory on
@@ -697,17 +699,19 @@ retains its dependent controls.
 
 The environment-only example below is for Ubuntu ARM64 or AMD64 with KVM. It
 selects the host's default local build inputs. The test needs
-`bin/nvke-demo` from the same reviewed NVKR revision for its private host helpers;
+`bin/nvke-demo` from the same reviewed NVKR revision for its private host helpers
+and the same NVKR executable used to build the Runs for live observation assertions;
 it does not launch the `nvke-demo e2e` CLI. From the NVKR checkout, use fresh
 attempt and output paths:
 
 ```sh
+make build demo
 export NVKR_NVKE_E2E=1
 export NVKR_NVKE_E2E_REPO="$(pwd -P)"
 export NVKR_NVKE_E2E_OUT="$PWD/.nvkr/native-test-01"
 export NVKR_NVKE_E2E_ATTEMPT=native-test-01
 # Optional: NVKR_NVKE_E2E_BINARY selects the same-revision helper at another path.
-GOTOOLCHAIN=local go test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -timeout 10h
+GOTOOLCHAIN=local go -C demos/nvke test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -timeout 10h
 ```
 
 On Mac, use `NVKR_NVKE_E2E_CONFIG` with `run.accelerator: tcg` for the retained
@@ -720,7 +724,7 @@ existing `run` mapping. Then run:
 ```sh
 export NVKR_NVKE_E2E=1
 export NVKR_NVKE_E2E_CONFIG=/absolute/path/to/native-mac.yaml
-GOTOOLCHAIN=local go test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -timeout 10h
+GOTOOLCHAIN=local go -C demos/nvke test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -timeout 10h
 ```
 
 The optional selections are:
@@ -757,7 +761,7 @@ Go flow on public hosted AMD64; its exact-run evidence is recorded separately.
 
 ### Reuse a native site from Go tests
 
-Go tests in NVKE or a separate customer module can import `pkg/nvkr/demo` and call
+Go tests in NVKE or a separate customer module can import `demos/nvke/pkg/nvkr/demo` and call
 `demo.WithSite` with the same descriptive native configuration and
 completed artifact/tool Runs used by the CLI. This provisional diagnostic facade
 delegates to the existing owner; it adds no NVKR lifecycle or qualification API.
@@ -768,11 +772,16 @@ requests one control plane and two workers independently of suite selection.
 Select `Config.Conformance` before opening the site to admit the conformance
 tool outputs; it requires two workers.
 
+For local development in another Go module, replace both modules with the matching
+checkout: `github.com/dsx-ai-factory/nvkr` with the repository root and
+`github.com/dsx-ai-factory/nvkr/demos/nvke` with its `demos/nvke` directory.
+The demo module temporarily imports core packages; it is not yet a binary-only consumer.
+
 For a combined product Run and its matching native-tools Run, the explicit
 selection is:
 
 ```go
-import "github.com/dsx-ai-factory/nvkr/pkg/nvkr/demo"
+import "github.com/dsx-ai-factory/nvkr/demos/nvke/pkg/nvkr/demo"
 
 cfg := demo.Config{
     Repository: repo,
@@ -840,7 +849,7 @@ race-test coverage; a real site-reuse test remains externally unverified.
 ## Private site identity operation helper
 
 The shared site-startup tool catalog builds a Linux helper matching the selected
-guest architecture for execution in an existing admitted NVKE controller container. `pkg/nvkr/siteidentity` owns its
+guest architecture for execution in an existing admitted NVKE controller container. `demos/nvke/pkg/nvkr/siteidentity` owns its
 mTLS probe, upstream SPIRE reconfiguration and authenticated fresh-peer observation;
 the executable only adapts bounded standard input/output and coded errors.
 ARM64 guests consume `site-startup-tools-arm64`; AMD64 guests consume
@@ -930,31 +939,36 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 
 ## Where the NVKE versions come from
 
-The shared native NVIDIA selection uses stock NVKE `v0.23.0` at commit
-[`2cfd0008`](https://github.com/dsx-ai-factory/nvke/commit/2cfd00081b468d85a4894ec17e9deac13c9d8169)
-and tree `a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53` for all NVKE product sources
-below. NVKR verifies the pinned commit and tree; NVIDIA OVN retains its separate pin.
+The SPIRE package and shared OS source use merged NVKE commit
+[`643e5eb7`](https://github.com/dsx-ai-factory/nvke/commit/643e5eb773a5d9834564089461403e1c16f37b64)
+and tree `d6a2a3af5ac4cced018a17663bfeb0b02601413e`. These are exact commit pins,
+not a new release tag. Other NVKE product sources select `v0.24.1` at commit
+[`9261977a`](https://github.com/dsx-ai-factory/nvke/commit/9261977adfa370f69f818b064e8071af3af3016e).
+Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+NVKR verifies each pinned commit and tree; NVIDIA OVN retains its separate pin.
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
-| Native host CLI, installer and NICoSim | `v0.23.0` / `2cfd0008` | [Shared tools lock](../inputs/catalogs/tools/native/pins.lock.yaml) |
-| Site CLI/controller/charts and provisioned provider | `v0.23.0` / `2cfd0008` | [Native site lock](../inputs/catalogs/nvke/native-site/pins.lock.yaml) |
-| OS, agent and kubeadm | `v0.23.0` / `2cfd0008` | [Shared release OS lock](../inputs/catalogs/node-images/release/pins.lock.yaml) |
-| Profiles and runbooks | `v0.23.0` / `2cfd0008` | [Native profiles lock](../inputs/catalogs/controller-profiles/native-nvidia/pins.lock.yaml) |
-| Upstream SPIRE/TPM agent packaging | `v0.23.0` / `2cfd0008` | [Shared release OS lock](../inputs/catalogs/node-images/release/pins.lock.yaml) |
+| Native host CLI, installer and NICoSim | `v0.24.1` / `9261977a` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
+| Site CLI/controller/charts and provisioned provider | `v0.24.1` / `9261977a` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Shared OS, agent and image-input sources | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Kubeadm and other NVKE package sources | `v0.24.1` / `9261977a` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Frozen local/TCG producer overrides | recorded per producer | [Overlay maintenance inputs](../inputs/policies/ovn-producer-overlays.json) |
+| Profiles and runbooks | `v0.24.1` / `9261977a` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| SPIRE/TPM/IMDS agent packaging | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | NVIDIA OVN image/chart | [`8af51273`](https://github.com/dsx-ai-factory/ovn-kubernetes/commit/8af51273d52dfa07454435d18d37230e582d797a), 2.4.2 | [Native NVIDIA overlay](../inputs/catalogs/node-images/variants/native-nvidia.json) |
 
-These host architectures use the same NVKE source selections. SPIRE packaging
-and its startup renderer come from the same NVKE `v0.23.0` source as the OS, CLI and controller.
-The source-owned lock pins public SPIRE 1.14.1 and TPM plugin 1.9.0 archives.
-The package revision is `1.14.1+tpm1.9.0-4`; no DSX binary is downloaded or
-included by that producer.
-Tenant nodes use join-token attestation and the site uses TPM. This package does
-not provide the plugin for `dsxImds` attestation.
+These host architectures use the same package source selections. SPIRE packaging
+and its startup renderer come from the merged IMDS source. Its source-owned lock
+pins public SPIRE 1.14.1 and TPM plugin 1.9.0 archives. The NVKR adapter requests
+revision `1.14.1+tpm1.9.0-5` with the source-built WLI v1.15.0 IMDS material and
+verifies the packaged executable's bytes and mode 0755. The selected NVKE source
+accepts that optional input; real package execution remains separate from these
+pins and contract tests.
+Tenant nodes use join-token attestation and the site uses TPM. This wiring does
+not change those defaults or establish real IMDS attestation acceptance.
 
-The [implementation and evidence ledger](adr/reconciliation/local-arm64-demo-presentation.md#local-arm64-demo-presentation)
-owns the exact Ubuntu conformance result, completed cleanup, failed Mac attempt
-and limits of each recorded revision. Earlier retained-artifact diagnostics used
+Earlier retained-artifact diagnostics used
 a two-node tenant and do not establish the current four-guest conformance topology.
 
 `bin/nvkr definition inspect --definition <path>` prints each Definition's exact
@@ -963,8 +977,8 @@ output selection; the default AMD64 Definition,
 Package producers inspect actual Debian `Package`/`Architecture` metadata, and the disk
 uses NVKE's renamed Packer build/material schema and QCOW2 output. Changed package
 bytes require a fresh disk build. Maintained release, upstream and TCG product
-selections also use NVKE `v0.23.0`; their third-party pins and historical runtime
-evidence remain separate. The [scheduled nightly](nvke-nightly.md) resolves latest
+selections retain their separate third-party pins, frozen overrides and historical
+runtime evidence. The [scheduled nightly](nvke-nightly.md) resolves latest
 NVKE main once and runs a fresh local build plus the full native Go site/tenant
 E2E in one public GitHub-hosted AMD64 job. It retains NVIDIA OVN and publishes no
 products. The retired ARM64 published-artifact consumer is not invoked.

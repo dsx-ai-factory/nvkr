@@ -253,6 +253,11 @@ func TestCompositeRuntimePlanRefusedBeforeMembers(t *testing.T) {
 	}
 	_, err := CompileFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test")
 	requireLifecycleCode(t, err, e.CodeEngineCapability)
+	monitor, err := CompileProgressFiles(t.Context(), compositeTestPath, compositeTestEnv, "composite-test")
+	requireLifecycleCode(t, err, e.CodeEngineCapability)
+	if monitor != nil {
+		t.Fatal("unsupported composite runtime yielded a monitor")
+	}
 }
 
 func TestPinDefinitionDelegatesToOwner(t *testing.T) {

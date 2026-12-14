@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package client is the context-first embeddable SDK facade described by ADR-17.
+// Package client is the experimental context-first SDK facade described by ADR-17.
+// Its API remains experimental. Renamed APIs retain deprecated forwarding wrappers
+// for two minor releases after their replacements ship, as required by ADR-17.
 //
 // Use LoadDefinition, LoadEnvironment, PrepareLifecycleRun/ExecuteLifecycleRun or
 // GenerateLifecycleRun, VerifyRelease, and AuthenticateRelease for the public lifecycle. ResolveBuild
-// and Run support exact component/platform diagnostics. Domain packages own
+// supports exact component/platform resolution diagnostics. Domain packages own
 // compilation, execution, publication, authentication and their authority checks;
 // the facade exposes no separate qualified-evidence or publication workflow.
 package client
@@ -19,7 +21,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 // CatalogIO is the narrow context-aware read boundary used by catalog.LoadContext.
@@ -42,11 +43,10 @@ type AtomicOutput interface {
 }
 
 // Client is a small orchestration facade over the authoritative domain modules.
-// Construct it with New and supply catalog data with WithData, WithProvider, or
+// Construct it with New and supply catalog data with WithCatalogDir, WithProvider, or
 // WithCatalogIO for producer resolution. Graph export and Release consumption are opt-in.
 type Client struct {
 	catalogIO CatalogIO
-	runner    pipeline.Runner
 	runtime   string
 
 	output            AtomicOutput
@@ -71,10 +71,10 @@ func WithReleaseConsumer(options lifecycle.ConsumerOptions) Option {
 	}
 }
 
-// WithData supplies a bounded on-disk catalog provider. It resolves
+// WithCatalogDir supplies a bounded on-disk catalog provider. It resolves
 // every component beneath a held root without following symlinks and observes the
 // operation context throughout reads and recursive listings.
-func WithData(dir string) Option {
+func WithCatalogDir(dir string) Option {
 	return func(c *Client) {
 		if dir == "" {
 			c.setConfigError("catalog directory is empty")
@@ -83,6 +83,11 @@ func WithData(dir string) Option {
 		c.catalogIO = providerCatalogIO{provider: catalog.Dir(dir)}
 	}
 }
+
+// WithData supplies a bounded on-disk catalog provider.
+//
+// Deprecated: use WithCatalogDir.
+func WithData(dir string) Option { return WithCatalogDir(dir) }
 
 // WithProvider injects a catalog data provider. Authority-bearing SDK operations
 // admit only providers that also implement catalog.ContextDataProvider.
@@ -112,20 +117,9 @@ func WithCatalogIO(catalogIO CatalogIO) Option {
 	}
 }
 
-// WithRunner injects the authoritative execution engine adapter.
-func WithRunner(runner pipeline.Runner) Option {
-	return func(c *Client) {
-		if runner == nil {
-			c.setConfigError("pipeline runner is nil")
-			return
-		}
-		c.runner = runner
-	}
-}
-
-// WithRuntime sets the container runtime binary (docker | podman | …) supplied to runs
-// that do not set one. It is runtime-neutral: the local runner only ever emits the common
-// run/pull subcommands and flags, so podman is a near drop-in for docker.
+// WithRuntime supplies a Docker or Podman executable to runs without an explicit
+// override. It must match the Run Environment. Without this option, runs inherit
+// their Environment runtime.
 func WithRuntime(binary string) Option {
 	return func(c *Client) {
 		if binary == "" {
@@ -150,10 +144,7 @@ func WithAtomicOutput(output AtomicOutput) Option {
 // New constructs a client with authoritative default modules and no implicit output
 // destination.
 func New(options ...Option) *Client {
-	c := &Client{
-		runner:  pipeline.Local{},
-		runtime: "docker",
-	}
+	c := &Client{}
 	for _, option := range options {
 		if option == nil {
 			c.setConfigError("client option is nil")

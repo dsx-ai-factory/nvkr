@@ -117,3 +117,33 @@ func platformOpenSource(path string) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }
+
+func platformSnapshotKind() HoldKind { return HoldKindSnapshot }
+
+func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, options Options) (*File, error) {
+	label := cleanLabel(options.Label)
+	if err := requireReadOnlyDescriptor(source, label, displayPath); err != nil {
+		return nil, err
+	}
+	info, err := source.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat leased %s (%s): %w (%w)", label, displayPath, err, ErrVerifyFailed)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("leased %s (%s) is not a regular file: %w", label, displayPath, ErrVerifyFailed)
+	}
+	if info.Size() <= 0 || info.Size() > options.MaxBytes {
+		return nil, fmt.Errorf("leased %s (%s) size %d outside (0, %d]: %w", label, displayPath, info.Size(), options.MaxBytes, ErrVerifyFailed)
+	}
+	held, err := copyBoundedHeldFile(ctx, source, displayPath, info.Size(), options)
+	if err != nil {
+		return nil, err
+	}
+	// Hide OSFile() for leased-mode Darwin snapshots while preserving Kind() == HoldKindSnapshot.
+	held.hideOSFile = true
+	return held, nil
+}
+
+func verifyLeaseHeld(*os.File, int64, string) error { return ErrUnsupported }
+
+func openLeasedChildFD(*File) (*os.File, func(), error) { return nil, nil, ErrUnsupported }

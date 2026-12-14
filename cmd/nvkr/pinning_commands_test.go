@@ -27,6 +27,38 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
+func TestCatalogSourcePinEmptyComponentsProjection(t *testing.T) {
+	data := filepath.Join("..", "..", "testdata", "catalogs", "kubernetes-layered")
+	for _, requested := range []bool{false, true} {
+		name := "without components"
+		if requested {
+			name = "requested empty components"
+		}
+		t.Run(name, func(t *testing.T) {
+			args := []string{"nvkr", "catalog", "source-pin", "--data", data}
+			if requested {
+				args = append(args, "--components")
+			}
+			output, err := runCLIWithCapturedStdout(t, newApp(), append(args, "download-artifact")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(output, &got); err != nil {
+				t.Fatal(err)
+			}
+			components, exists := got["components"]
+			wantFields := 2
+			if requested {
+				wantFields++
+			}
+			if exists != requested || (requested && string(components) != "[]") || len(got) != wantFields {
+				t.Fatalf("unexpected projection: %s", output)
+			}
+		})
+	}
+}
+
 func TestCatalogSourcePinProjection(t *testing.T) {
 	data := filepath.Join("..", "..", "testdata", "catalogs", "kubernetes-layered")
 	unpinned := t.TempDir()

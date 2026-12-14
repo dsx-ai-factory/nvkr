@@ -284,9 +284,9 @@ func TestGitHubDiskBuildOnlyPrivateImageBoundary(t *testing.T) {
 		prefix string
 		want   bool
 	}{
-		{"ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer", true},
+		{"ghcr.io/example/runtime-tools/packer", true},
 		{"ghcr.io/dsx-ai-factory/nke-recipes/m2-candidate/toolchains/packer", false},
-		{"ghcr.io/dsx-ai-factory/nke-recipes/m2-candidate/other/packer", false},
+		{"ghcr.io/dsx-ai-factory/nke-recipes/candidate/other/packer", false},
 		{"ghcr.io/other/nke-recipes/m2-candidate/toolchains/packer", false},
 	} {
 		t.Run(test.prefix, func(t *testing.T) {

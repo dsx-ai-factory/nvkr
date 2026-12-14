@@ -37,11 +37,11 @@ func resolveCP(t *testing.T) (*buildgraph.Resolved, string) {
 
 func TestSBOMDeterministic(t *testing.T) {
 	res, digest := resolveCP(t)
-	a, err := fromBuild(res, digest, nil, false).Marshal()
+	a, err := fromBuild(res, digest, nil).Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := fromBuild(res, digest, nil, false).Marshal()
+	b, _ := fromBuild(res, digest, nil).Marshal()
 	if !bytes.Equal(a, b) {
 		t.Fatal("SBOM marshaling is not deterministic")
 	}
@@ -49,7 +49,7 @@ func TestSBOMDeterministic(t *testing.T) {
 
 func TestSBOMFoldsArtifactHashes(t *testing.T) {
 	res, digest := resolveCP(t)
-	b := fromBuild(res, digest, map[string]string{"kubectl": "sha256:abc"}, false)
+	b := fromBuild(res, digest, map[string]string{"kubectl": "sha256:abc"})
 	var found bool
 	for _, c := range b.Components {
 		if c.Name == "kubectl" {
@@ -149,5 +149,40 @@ func TestSBOMAndIndexRejectSemanticAmbiguityBeforeDigest(t *testing.T) {
 	badIndex.Entries[0].ArtifactSHA = ""
 	if _, err := badIndex.Digest(); sbomCode(err) != nvkrerr.CodeUnverifiedRef {
 		t.Fatalf("unbound index artifact must not acquire an identity, got %v", err)
+	}
+}
+
+func TestRunBuiltToolchainComposition(t *testing.T) {
+	for _, builder := range []string{"oci-hermetic", catalog.BuilderPinnedTool} {
+		t.Run(builder, func(t *testing.T) {
+			res, digest := resolveCP(t)
+			component := res.Components[0]
+			component.FromSource = builder != catalog.BuilderPinnedTool
+			component.BuilderType = builder
+			component.ToolchainTool = "management-runtime"
+			component.ToolchainImage, component.ToolchainImages = "", nil
+			component.Tool = "aicr"
+			component.ToolExecutable = &catalog.ToolPin{ExecutableDigest: "sha256:" + strings.Repeat("b", 64)}
+			res.Components = []catalog.NamedComponent{component}
+			boms, index, err := PerArtifact(res, digest, map[string]string{component.Name: "sha256:" + strings.Repeat("a", 64)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := index.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, prop := range boms[component.Name].Metadata.Component.Properties {
+				if prop.Name == "nvkr:toolchain" {
+					t.Fatal("Run-built toolchain described as prebuilt image")
+				}
+				if prop.Name == "nvkr:toolchainTool" && prop.Value == component.ToolchainTool {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("SBOM omitted internal runtime selection")
+			}
+		})
 	}
 }

@@ -45,6 +45,8 @@ type operationPlacement struct {
 	// owned selects operations the opening Run already admitted with its whole
 	// Plan; every other in-process operation passes admitOperation first.
 	owned func(*Plan, Node) bool
+	// local admits in-Run tools with the local Run's rules; false elsewhere.
+	local bool
 }
 
 type operationRoute string
@@ -97,7 +99,7 @@ func (session *operationSession) execute(ctx context.Context, node Node) error {
 	}
 	if route == routeAdmitted {
 		var err error
-		if node, err = admitOperation(ctx, plan, node.ID); err != nil {
+		if node, err = admitOperation(ctx, plan, node.ID, session.placement.local); err != nil {
 			return err
 		}
 	}
@@ -105,9 +107,10 @@ func (session *operationSession) execute(ctx context.Context, node Node) error {
 }
 
 // admitOperation validates the complete Plan and one exact operation for
-// execution in this process without an owning Run.
-func admitOperation(ctx context.Context, plan *Plan, nodeID string) (Node, error) {
-	node, err := admitExecutionNode(ctx, plan, nodeID)
+// execution in this process without an owning Run. local is set only for an
+// operation its local Run launched.
+func admitOperation(ctx context.Context, plan *Plan, nodeID string, local bool) (Node, error) {
+	node, err := admitExecutionNode(ctx, plan, nodeID, local)
 	if err != nil {
 		return Node{}, err
 	}
@@ -149,6 +152,12 @@ func admitOperation(ctx context.Context, plan *Plan, nodeID string) (Node, error
 func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node Node) error {
 	if node.IRNode != "" {
 		var owner *LocalRunResult
+		if len(node.InternalTools) != 0 {
+			owner = session.placement.owner
+		}
+		if _, internal := plan.internalToolForTarget(node.BuildTarget); internal {
+			owner = session.placement.owner
+		}
 		for _, output := range plan.LifecycleOutputs {
 			if output.Name == node.BuildTarget && output.Kind == authored.OutputDiskImage {
 				owner = session.placement.owner
@@ -158,6 +167,27 @@ func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node 
 			session.stdout, session.stderr, session.placement.producer, owner)
 	}
 	_, artifacts := planIndex(plan)
+	if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
+		if err := session.placement.owner.admitInternalToolEvidence(ctx, plan, node); err != nil {
+			return err
+		}
+		var err error
+		if node.Kind == NodeVerify {
+			err = executeObservation(ctx, plan, node, artifacts)
+		} else {
+			if err = validateInternalToolSBOMNode(plan, node); err == nil {
+				if session.placement.launch == nil {
+					err = e.New(e.CodeEngineCapability, "internal tool SBOM requires its selected offline container")
+				} else {
+					err = session.placement.launch(ctx, node)
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
+		return session.placement.owner.recordInternalToolEvidence(ctx, plan, node)
+	}
 	switch node.Kind {
 	case NodeAcquire:
 		return executeToolAcquire(ctx, node, artifacts[node.Outputs[0]], session.stdout)
@@ -166,7 +196,7 @@ func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node 
 	case NodeSBOM:
 		return executeSBOM(ctx, plan, node, artifacts, session.stdout)
 	case NodeAssembleRelease:
-		return executeReferenceRelease(ctx, plan, node, artifacts, productionOCISigner)
+		return executeReferenceReleaseWithProgress(ctx, plan, node, artifacts, productionOCISigner, session.stdout)
 	case NodePackage:
 		return executePackage(ctx, plan, node, artifacts, session.stdout)
 	case NodePublish:

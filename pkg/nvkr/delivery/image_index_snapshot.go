@@ -34,20 +34,32 @@ func (closure *imageIndexClosure) close() {
 	}
 }
 
+// admit records a blob under the closure's object and byte bounds. The caller
+// retains ownership on error or when alreadyHeld is true; otherwise it transfers.
+func (closure *imageIndexClosure) admit(digest string, file *heldfile.File) (alreadyHeld bool, err error) {
+	if existing := closure.blobs[digest]; existing != nil {
+		if existing.Size() != file.Size() {
+			return true, e.New(e.CodeVerifyFailed, "image index has conflicting blob sizes")
+		}
+		return true, nil
+	}
+	if len(closure.blobs) >= maxDeliveryObjects*8 || file.Size() > maxDeliveryFileBytes-closure.bytes {
+		return false, e.New(e.CodeVerifyFailed, "image index closure exceeds object or byte bounds")
+	}
+	closure.blobs[digest] = file
+	closure.bytes += file.Size()
+	return false, nil
+}
+
 func (closure *imageIndexClosure) merge(child *imageIndexClosure) error {
 	for digest, file := range child.blobs {
-		if existing := closure.blobs[digest]; existing != nil {
-			if existing.Size() != file.Size() {
-				return e.New(e.CodeVerifyFailed, "image index has conflicting blob sizes")
-			}
-			continue
+		held, err := closure.admit(digest, file)
+		if err != nil {
+			return err
 		}
-		if len(closure.blobs) >= maxDeliveryObjects*8 || file.Size() > maxDeliveryFileBytes-closure.bytes {
-			return e.New(e.CodeVerifyFailed, "image index closure exceeds object or byte bounds")
+		if !held {
+			delete(child.blobs, digest) // Transfer ownership; child's remaining files close independently.
 		}
-		closure.blobs[digest] = file
-		closure.bytes += file.Size()
-		delete(child.blobs, digest) // Transfer ownership; child's remaining files close independently.
 	}
 	return nil
 }
@@ -79,7 +91,7 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 	seenPlatforms, seenManifests, visited := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	children := make([]ImageIndexChild, 0, len(platforms))
 	for _, descriptor := range index.Manifests {
-		if descriptor.MediaType != MediaOCIManifest || descriptor.ArtifactType != "" || seenManifests[descriptor.Digest] ||
+		if !runnableImageMediaType(descriptor.MediaType) || descriptor.ArtifactType != "" || seenManifests[descriptor.Digest] ||
 			(requirePlatform && descriptor.Platform == nil) {
 			return nil, e.New(e.CodeVerifyFailed, "runnable image index has a duplicate or non-image descriptor or missing platform")
 		}
@@ -121,7 +133,7 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 			return nil, e.New(e.CodeVerifyFailed, "runnable image descriptor platform differs from its config")
 		}
 		seenPlatforms[platform], visited[descriptor.Digest] = true, true
-		children = append(children, ImageIndexChild{Platform: platform, ManifestDigest: descriptor.Digest,
+		children = append(children, ImageIndexChild{Platform: platform, MediaType: descriptor.MediaType, ManifestDigest: descriptor.Digest,
 			Size: descriptor.Size, Entrypoint: config.Config.Entrypoint, Command: config.Config.Cmd})
 	}
 	if len(visited) != len(closure.blobs) {
@@ -129,6 +141,10 @@ func (closure *imageIndexClosure) verify(ctx context.Context, platforms map[stri
 	}
 	sort.Slice(children, func(i, j int) bool { return children[i].Platform < children[j].Platform })
 	return children, nil
+}
+
+func runnableImageMediaType(media string) bool {
+	return media == MediaOCIManifest || media == MediaDockerManifest
 }
 
 func captureImageClosure(ctx context.Context, root string) (*imageIndexClosure, error) {

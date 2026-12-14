@@ -33,7 +33,7 @@ being prerequisites for understanding the deck.
 
 ## Prepare once
 
-Use the exact Go version in `.go-version`, Git, Python 3 and a running Docker daemon. Build the CLI
+Use the exact Go version in `.go-version`, Git, jq and a running Docker daemon. Build the CLI
 from the repository root, then rehearse the local demo to warm its helper and small Alpine image:
 
 ```sh
@@ -100,7 +100,7 @@ bash demos/demo-local.sh --version 1.1.0
 ```
 
 The greeting becomes `Welcome` and the version becomes `v1.1.0`. Both the Build Digest and the artifact
-bytes change. See the [local demo guide](quickstart/README.md) for each exported file.
+bytes change. See the [local demo guide](hello/README.md) for each exported file.
 This is real, unqualified local execution with a composition SBOM. It does not sign, publish, or scan dependencies.
 
 ## Follow the OS-image materials
@@ -191,5 +191,4 @@ publication identities, verification policy, maintenance and the Go SDK.
 
 Use [CLI setup](../docs/quickstart.md#build-only-the-cli) and [Plan inspection](../docs/plan-and-graph-inspection.md) for first-time planning, the
 [full local NVKE demo](m1-local.md) for CLI/image/chart execution and pull-back, and the
-[documentation index](../docs/README.md) for task guides. The
-[reconciliation record](../docs/adr/reconciliation/README.md) owns current support and evidence limits.
+[documentation index](../docs/README.md) for task guides.

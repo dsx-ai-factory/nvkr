@@ -18,19 +18,6 @@ import (
 
 const maxQualifiedRuntimeBytes int64 = 1 << 30
 
-var dockerRuntimeEnvironment = []string{
-	"HOME=/dev/null",
-	"PATH=/nonexistent",
-	"LANG=C",
-	"LC_ALL=C",
-	"TZ=UTC",
-	// Procfs owns this directory and permits only numeric descriptor entries.
-	// config.json and contexts cannot exist here. Docker treats their absence as
-	// empty configuration, unlike /dev/null/config.json (ENOTDIR and a warning).
-	"DOCKER_CONFIG=/proc/self/fd",
-	"DOCKER_HOST=" + qualifiedRuntimeEndpoint,
-}
-
 var podmanRuntimeEnvironmentBase = []string{
 	"PATH=/nonexistent",
 	"LANG=C",

@@ -16,6 +16,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -88,10 +89,14 @@ func Resolve(cat *catalog.Catalog, selection Selection) (*Resolved, error) {
 		if selection.OutputFormat == definition.OutputDebianPackage && (!component.FromSource || component.OutputType != "host-package") {
 			return nil, e.New(e.CodeInvalidCatalog, "Debian output requires a from-source host-package producer")
 		}
-		if err := requireComponentRoute(name, component, selection.Platform); err != nil {
+		selected, err := component.ForPlatform(selection.Platform)
+		if err != nil {
 			return nil, err
 		}
-		resolved.Components = append(resolved.Components, catalog.NamedComponent{Name: name, Component: cloneComponent(component)})
+		if err := requireComponentRoute(name, selected, selection.Platform); err != nil {
+			return nil, err
+		}
+		resolved.Components = append(resolved.Components, catalog.NamedComponent{Name: name, Component: cloneComponent(selected)})
 	}
 	if err := catalog.ValidateMaterialSet(resolved.Components); err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "selected output has an incomplete material set")
@@ -208,6 +213,7 @@ func DiskRootName(components []catalog.NamedComponent) (string, error) {
 // cloneComponent preserves exact strings, including malformed bytes that downstream
 // graph validation must reject. A JSON round-trip would repair invalid UTF-8.
 func cloneComponent(component catalog.Component) catalog.Component {
+	component.SourcePreparation = sourceinput.Clone(component.SourcePreparation)
 	component.Embeds = catalog.CloneEmbeddedComponents(component.Embeds)
 	component.Platforms = slices.Clone(component.Platforms)
 	if component.Helm != nil {
@@ -221,6 +227,11 @@ func cloneComponent(component catalog.Component) catalog.Component {
 	component.VendorCommand = slices.Clone(component.VendorCommand)
 	component.VersionStamp = maps.Clone(component.VersionStamp)
 	component.SourceMetadata = maps.Clone(component.SourceMetadata)
+	if component.SourceRecipe != nil {
+		recipe := *component.SourceRecipe
+		recipe.BuildCommand = slices.Clone(recipe.BuildCommand)
+		component.SourceRecipe = &recipe
+	}
 	component.Patches = slices.Clone(component.Patches)
 	component.BuildRequirements = execution.Clone(component.BuildRequirements)
 	component.ToolArgs = slices.Clone(component.ToolArgs)
@@ -309,6 +320,8 @@ func requireComponentRoute(name string, component catalog.Component, platform st
 	}
 	arch := target.ExecutableArch(platform)
 	switch {
+	case component.BuilderType == catalog.BuilderReleaseInventory:
+		return nil
 	case component.BuilderType == catalog.BuilderPinnedTool:
 		if component.ToolExecutable == nil || component.ToolExecutable.Platform != platform {
 			return e.New(e.CodeEngineCapability, "pinned-tool component %q has no tool pinned for target %q", name, platform)
@@ -322,7 +335,7 @@ func requireComponentRoute(name string, component catalog.Component, platform st
 	case component.BuilderType == catalog.BuilderVMImage:
 		return catalog.ValidateVMImageHostRoute(name, component, arch)
 	default:
-		if component.ToolchainImages[arch] == "" && component.ToolchainImage == "" {
+		if !component.ToolchainFromRun && component.ToolchainTool == "" && component.ToolchainImages[arch] == "" && component.ToolchainImage == "" {
 			return e.New(e.CodeUnpinnedSource, "from-source component %q has no digest-pinned toolchain for arch %q", name, arch)
 		}
 	}

@@ -3,7 +3,7 @@
 
 # The test builds the native Linux runner from this checkout with .go-version.
 # The pinned base provides Docker CLI, Git and TLS roots without package updates.
-FROM docker.io/library/docker:29.2.1-cli@sha256:cab69e2d0a1a2ea9a1ce1060252f439e83483ae41ec09317aecb33b08a0656a5
+FROM docker.io/library/docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08
 COPY nvkr /usr/local/bin/nvkr
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/nvkr"]

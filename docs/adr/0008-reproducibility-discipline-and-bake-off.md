@@ -1,16 +1,17 @@
 # ADR-08 — Reproducibility discipline & two-machine bake-off
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-08 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-07 (reproduction identity & builder profile), ADR-10 (pluggable builder types), ADR-05
   (trust objects / evidence bundle), ADR-04 (signing).
 
-- **Scope:** This is the qualified reproduction discipline. V1 production scope is explicit in §6.
+- **Scope:** This retains the deferred qualified reproduction discipline. The lane and bake-off command
+  are retired. V1 production scope is explicit in §6.
 
 ## Context
 
@@ -131,8 +132,7 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 
 ## Acceptance evidence
 
-Current tests cover deterministic comparison, diagnosable per-component divergence, profile binding, and
-qualified versus diagnostic output. They do not establish the defining two-independent-machine claim.
+The retired comparison and profile tests are available in Git history.
 
 Acceptance requires a recorded publisher qualification across two deliberately different machines for every
 release builder class, including identical authenticated input-closure receipts and artifact bytes. Any proposed

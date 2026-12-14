@@ -46,8 +46,9 @@ func (consumer *Consumer) VerifyObjectPublication(ctx context.Context, store del
 	if err := options.Policy.Validate(); err != nil {
 		return nil, nil, err
 	}
-	if options.Policy.Lane != LanePipeline || options.Policy.Scope != ScopeArtifactPublication {
-		return nil, nil, e.New(e.CodeEngineCapability, "object publication consumption requires pipeline-attested artifact-publication scope")
+	// Validate pinned a local-lane policy to the local profile's fixed key.
+	if (options.Policy.Lane != LanePipeline && options.Policy.Lane != LaneLocalExecution) || options.Policy.Scope != ScopeArtifactPublication {
+		return nil, nil, e.New(e.CodeEngineCapability, "object publication consumption requires artifact-publication scope in the pipeline-attested or local execution lane")
 	}
 	if options.Expectation == nil || !options.Expectation.issued || options.Expectation.prepared == nil || len(options.Expectation.outputs) == 0 {
 		return nil, nil, e.New(e.CodeGateUnmet, "object publication consumption requires a prepared exact-input expectation")

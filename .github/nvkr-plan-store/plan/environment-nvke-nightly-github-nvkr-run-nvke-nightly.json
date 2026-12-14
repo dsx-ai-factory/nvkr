@@ -1,0 +1,93 @@
+{
+  "apiVersion": "nvkr.dev/environment/v1",
+  "diskEvidence": "guest-inventory-v1",
+  "executionClasses": [
+    {
+      "capabilities": [
+        "kvm"
+      ],
+      "hostPlatform": "linux/amd64",
+      "maxTimeoutSeconds": 21600,
+      "name": "arc-amd64-kvm",
+      "resources": {
+        "cpuMillis": 8000,
+        "ephemeralStorageMiB": 229376,
+        "memoryMiB": 36864
+      },
+      "runsOn": "arc-amd64-kvm"
+    },
+    {
+      "capabilities": [
+        "kvm"
+      ],
+      "hostPlatform": "linux/arm64",
+      "maxTimeoutSeconds": 21600,
+      "name": "arc-arm64-kvm",
+      "resources": {
+        "cpuMillis": 8000,
+        "ephemeralStorageMiB": 229376,
+        "memoryMiB": 36864
+      },
+      "runsOn": "arc-arm64-kvm"
+    }
+  ],
+  "githubARC": "native-kvm-v1",
+  "githubBundle": "nvke-nightly",
+  "githubExecutionPartitions": true,
+  "githubRunners": {
+    "linux/amd64": "ubuntu-24.04",
+    "linux/arm64": "ubuntu-24.04-arm"
+  },
+  "githubRuntimePlan": true,
+  "githubRuntimeSources": [
+    {
+      "ref": "refs/heads/main",
+      "repository": "https://github.com/NVIDIA/aicr"
+    },
+    {
+      "ref": "refs/heads/main",
+      "repository": "https://github.com/dsx-ai-factory/cluster-api-provider-nico"
+    },
+    {
+      "ref": "refs/heads/main",
+      "repository": "https://github.com/dsx-ai-factory/nvke"
+    },
+    {
+      "ref": "refs/heads/main",
+      "repository": "https://github.com/dsx-ai-factory/ovn-kubernetes"
+    }
+  ],
+  "kind": "Environment",
+  "metadata": {
+    "description": "Dispatch-frozen NVKE composite candidate publication in its own partitioned workflow and registry namespace. Native disks build their Packer runtimes in each job and are configured to publish guest-reported package inventory bound to the final QCOW2.",
+    "name": "nvke-nightly-github"
+  },
+  "publication": {
+    "credentialRef": "github:NVKR_REGISTRY_WRITE",
+    "mode": "per-output-v1",
+    "repositoryPrefix": "ghcr.io/dsx-ai-factory/nvkr/nightly/nvke"
+  },
+  "runtime": {
+    "buildNetworkPolicy": "producer-declared",
+    "runtime": "docker"
+  },
+  "signing": {
+    "identity": "^https://github\\.com/dsx-ai-factory/nvkr/\\.github/workflows/nvkr-run-nvke-nightly\\.yml@refs/heads/main$",
+    "issuer": "https://token.actions.githubusercontent.com",
+    "mode": "cosign"
+  },
+  "toolchainAccess": {
+    "publicRoots": [
+      "docker.io/alpine/helm",
+      "docker.io/library/busybox",
+      "docker.io/library/golang",
+      "docker.io/moby/buildkit"
+    ]
+  },
+  "utilityContainer": "busybox@sha256:29989570aeecad61a019f684218ea74d4b8c1c74f9e0abeb34ca926b81174ee1",
+  "utilityContainers": {
+    "linux/amd64": "busybox@sha256:29989570aeecad61a019f684218ea74d4b8c1c74f9e0abeb34ca926b81174ee1",
+    "linux/arm64": "busybox@sha256:a4b7bbbb14a7e50bec3f6cbc4e2560c9b6792a7ae7062637bdfc25793817d4ff"
+  },
+  "utilityPlatform": "linux/amd64"
+}

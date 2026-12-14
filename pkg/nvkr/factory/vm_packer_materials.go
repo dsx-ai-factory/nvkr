@@ -200,6 +200,11 @@ func observeProducerMaterialsWithLimits(
 		if err != nil {
 			return nil, err
 		}
+		if producer.BuilderType == ir.BuilderReleaseInventory {
+			if err := observeInventoryProducer(ctx, plan, producer, observed, artifacts); err != nil {
+				return nil, err
+			}
+		}
 		if observed.AbsPath == "" || observed.TransportPath != "" {
 			return nil, e.New(e.CodeEngineCapability,
 				"material %q is not one regular-file producer output", binding.Binding)

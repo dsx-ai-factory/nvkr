@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -19,11 +20,11 @@ import (
 // artifacts and their exact edges from admitted inputs and resolved producers.
 // It ignores the supplied Graph and never mutates the caller's Plan.
 func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSpecs []packageSpec) (ArtifactGraph, error) {
-	definition, delivery := plan.Definition, plan.Environment
-	runsOn := delivery.RunsOn
-	if runsOn == "" {
-		runsOn = DefaultRunsOn
+	if err := plan.Environment.ValidateDiskEvidenceOutputs(plan.Definition); err != nil {
+		return ArtifactGraph{}, err
 	}
+	definition, delivery := plan.Definition, plan.Environment
+	runsOn := defaultUtilityRunner(delivery)
 	plan.Graph = ArtifactGraph{SchemaVersion: ArtifactGraphSchema}
 	tools, err := withProducerTools(tools, plan.Builds)
 	if err != nil {
@@ -33,6 +34,10 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 	nodes := map[string]Node{}
 	for _, name := range sortedKeys(tools) {
 		node, artifact := compileToolOperation(name, tools[name], runsOn)
+		if delivery.UtilityContainers != nil {
+			node.Platform = tools[name].Platform
+			node.RunsOn = nativeUtilityRunner(delivery, node.Platform, runsOn)
+		}
 		nodes[node.ID] = node
 		artifacts[artifact.ID] = artifact
 	}
@@ -40,7 +45,32 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 	for _, build := range plan.Builds {
 		builds[build.Name] = build
 	}
+	for _, tool := range definition.InternalTools {
+		selection := internalToolSelection(tool)
+		build, ok := builds[selection.Name]
+		if !ok || build.Graph == nil {
+			return ArtifactGraph{}, e.New(e.CodePipelineDrift, "internal tool %q has no producer graph", tool.Name)
+		}
+		selected := make(map[string]bool, len(build.Components))
+		for _, name := range build.Components {
+			selected[name] = true
+		}
+		container := delivery.UtilityContainer
+		if delivery.UtilityContainers != nil {
+			var err error
+			container, _, err = delivery.OutputUtility(tool.Platform)
+			if err != nil {
+				return ArtifactGraph{}, err
+			}
+		}
+		if err := addBuildDataflow(selection, nativeUtilityRunner(delivery, tool.Platform, runsOn), build.Graph, selected, container, tool.Platform, false, nodes, artifacts); err != nil {
+			return ArtifactGraph{}, err
+		}
+	}
 	for _, output := range definition.Outputs {
+		if output.Derived != nil {
+			continue
+		}
 		for _, target := range nativeOutputSelections(output) {
 			build, ok := builds[target.Name]
 			if !ok || build.Graph == nil {
@@ -50,29 +80,39 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 			for _, name := range build.Components {
 				selected[name] = true
 			}
-			if err := addBuildDataflow(target, runsOn, build.Graph, selected, delivery.UtilityContainer, delivery.UtilityPlatform, delivery.Publication != nil, nodes, artifacts); err != nil {
+			container, platform, err := delivery.OutputUtility(target.Platform)
+			if err != nil {
 				return ArtifactGraph{}, err
 			}
-			if target.Format == "disk-image" && delivery.Publication != nil {
-				if err := admitDiskPublicationProducer(build); err != nil {
+			if err := addBuildDataflow(target, nativeUtilityRunner(delivery, platform, runsOn), build.Graph, selected, container, platform, delivery.Publication != nil, nodes, artifacts); err != nil {
+				return ArtifactGraph{}, err
+			}
+			if target.Format == "disk-image" && (delivery.Publication != nil || delivery.GitLab != nil) {
+				if err := admitDiskPublicationProducer(build, delivery.Publication != nil); err != nil {
 					return ArtifactGraph{}, err
 				}
-				if diskBuildProvenance(&plan) {
+				// GitLab retains the raw disk only for in-process observation.
+				// It has no disk evidence or inspection operation.
+				if delivery.GitLab != nil {
 					continue
 				}
-				host, profile, err := diskPublicationInspectionProfile(build, delivery)
-				if err != nil {
-					return ArtifactGraph{}, err
+				for _, producer := range build.Graph.Nodes {
+					if producer.Disk != nil {
+						if diskGuestInventory(&plan, target.Name) {
+							if _, err := guestScannerDigest(build, producer.Component); err != nil {
+								return ArtifactGraph{}, err
+							}
+						}
+						if err := admitDiskPublicationEncryption(&plan, target.Name, producer); err != nil {
+							return ArtifactGraph{}, err
+						}
+					}
 				}
-				node := nodes[target.Name+"/sbom"]
-				node.Container, node.Platform = profile.Image, host
-				nodes[node.ID] = node
+				if diskProducerEvidence(&plan, target.Name) {
+					continue
+				}
+				return ArtifactGraph{}, e.New(e.CodeEngineCapability, "unsupported disk evidence mode")
 			}
-		}
-	}
-	if definition.SBOMTool != "" {
-		if _, ok := tools[definition.SBOMTool]; !ok {
-			return ArtifactGraph{}, e.New(e.CodeProvenanceMissing, "SBOM scanner is not a pinned tool")
 		}
 	}
 	toolPlan := plan
@@ -81,12 +121,12 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		if !plan.debianPublicationTarget(output.Name) || definition.SBOMTool == "" {
 			continue
 		}
-		profile, err := debianPublicationInspectionProfile(&toolPlan)
+		_, err := debianPublicationInspectionProfile(&toolPlan)
 		if err != nil {
 			return ArtifactGraph{}, err
 		}
 		node := nodes[output.Name+"/sbom"]
-		node.Container, node.Platform = profile.Image, delivery.UtilityPlatform
+		node.Container, node.Platform = "", delivery.UtilityPlatform
 		nodes[node.ID] = node
 	}
 	for id, node := range nodes {
@@ -95,7 +135,8 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		}
 		disk := plan.hasCompiledDiskTarget(node.BuildTarget, artifacts)
 		bundle := plan.hasBundleTarget(node.BuildTarget)
-		if !disk && !bundle && definition.SBOMTool == "" {
+		scanner := sbomToolName(&plan, node)
+		if !disk && !bundle && scanner == "" {
 			continue
 		}
 		components := map[string]bool{}
@@ -109,11 +150,18 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				node.Inputs = append(node.Inputs, artifact.ID)
 			}
 		}
-		if !disk && definition.SBOMTool != "" {
-			node.Inputs = append(node.Inputs, "tool/"+definition.SBOMTool)
+		if !disk && scanner != "" {
+			if _, ok := tools[scanner]; !ok {
+				return ArtifactGraph{}, e.New(e.CodeProvenanceMissing, "SBOM scanner is not a pinned tool")
+			}
+			node.Inputs = append(node.Inputs, "tool/"+scanner)
 		}
 		node.Inputs = uniqueSorted(node.Inputs)
 		nodes[id] = node
+	}
+
+	if err := bindInternalToolUses(plan, nodes, artifacts); err != nil {
+		return ArtifactGraph{}, err
 	}
 
 	packages, err := orderPackageSpecs(packageSpecs)
@@ -137,9 +185,6 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				switch nodes[input.Producer].Kind {
 				case NodeBuild:
 				case NodeAcquire:
-					if spec.ImageIndex != nil {
-						return ArtifactGraph{}, e.New(e.CodeEngineCapability, "aggregate image requires built OCI exports")
-					}
 					inputs = append(inputs, "result/"+input.BuildTarget+"/"+input.Component)
 				default:
 					return ArtifactGraph{}, e.New(e.CodeEngineCapability, "image package %q requires a build or acquired-image producer", spec.Name)
@@ -164,7 +209,7 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				inputs = append(inputs, "result/"+input.BuildTarget+"/"+input.Component)
 			}
 		}
-		if spec.Kind == PackageBundle || spec.Kind == PackageDebian {
+		if (spec.Kind == PackageBundle && spec.Derived == nil) || spec.Kind == PackageDebian {
 			for _, id := range append([]string(nil), inputs...) {
 				input := artifacts[id]
 				if nodes[input.Producer].Kind != NodeBuild && !(spec.Kind == PackageBundle && nodes[input.Producer].Kind == NodeAcquire) {
@@ -191,23 +236,33 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				inputs = append(inputs, child.ResultArtifactID, child.SBOMArtifactID)
 			}
 		}
-		if spec.Kind == PackageOCI {
+		if spec.Kind == PackageOCI || spec.Derived != nil {
 			inputs = append(inputs, packageProducerResults(inputs, nodes, artifacts)...)
+		}
+		if spec.Kind == PackageOCI || spec.Kind == PackageDiskImage {
 			inputs = append(inputs, publicationSBOMInputs(inputs, nodes, artifacts)...)
 		}
 		inputs = uniqueSorted(inputs)
+		container, platform, err := packageUtility(plan, spec.Name)
+		if err != nil {
+			return ArtifactGraph{}, err
+		}
 		nodeID := "package/" + spec.Name
 		artifactID := "package/" + spec.Name
 		nodes[nodeID] = Node{ID: nodeID, Kind: NodePackage, PackageKind: spec.Kind,
+			Derived:      spec.Derived.Clone(),
 			HelmImage:    spec.HelmImage,
 			ImageIndex:   spec.ImageIndex.Clone(),
 			Distribution: spec.Distribution, PackageComponent: spec.Component,
-			Inputs: inputs, Outputs: []string{artifactID}, Network: ir.NetworkNone, RunsOn: runsOn,
-			Container: delivery.UtilityContainer, Platform: delivery.UtilityPlatform}
+			Inputs: inputs, Outputs: []string{artifactID}, Network: ir.NetworkNone, RunsOn: nativeUtilityRunner(delivery, platform, runsOn),
+			Container: container, Platform: platform}
 		artifacts[artifactID] = Artifact{ID: artifactID, Name: spec.Name, Kind: spec.Kind,
 			MediaType: packageSpecMediaType(spec), Path: filepath.ToSlash(filepath.Join(".nvkr", "factory", "packages", spec.Name)), Producer: nodeID}
 	}
 
+	if err := bindInventoryPackageEdges(plan, nodes, artifacts); err != nil {
+		return ArtifactGraph{}, err
+	}
 	routes := append([]Route(nil), plan.Routes...)
 	sort.Slice(routes, func(i, j int) bool { return routes[i].Name < routes[j].Name })
 	for _, route := range routes {
@@ -245,12 +300,13 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 	if err := addObjectPublicationDataflow(&plan, runsOn); err != nil {
 		return ArtifactGraph{}, err
 	}
+	bindInventoryContexts(&plan)
 	return plan.Graph, nil
 }
 
 // Production reconciliation consumes the original held Packer capability.
 // Generic VM command builds remain supported as local raw diagnostics only.
-func admitDiskPublicationProducer(build BuildPlan) error {
+func admitDiskPublicationProducer(build BuildPlan, publication bool) error {
 	root, err := buildgraph.DiskRootName(build.ResolvedComponents)
 	if err != nil {
 		return err
@@ -261,7 +317,7 @@ func admitDiskPublicationProducer(build BuildPlan) error {
 	for _, node := range build.Graph.Nodes {
 		if node.Component == root && node.Kind == ir.KindBuild && node.OutputType == PackageDiskImage {
 			if node.BuilderType == ir.BuilderVMImage && node.Packer != nil {
-				if node.Packer.AcquisitionArchive == "" {
+				if publication && node.Packer.AcquisitionArchive == "" {
 					return e.New(e.CodeEngineCapability, "disk publication requires a declared producer-owned package acquisition carrier")
 				}
 				return nil
@@ -310,23 +366,29 @@ func containsString(values []string, wanted string) bool {
 	return false
 }
 
-// validateCompiledGraph checks the complete compiler-owned operation set after
-// authenticating the authored inputs, catalog snapshots and producer selections.
-func (plan Plan) validateCompiledGraph(packages []packageSpec) error {
+// deriveCompiledGraph is shared by tree reconstruction and graph validation.
+// Its caller must first authenticate the inputs with validateGraphInputs.
+func (plan Plan) deriveCompiledGraph(packages []packageSpec) (ArtifactGraph, error) {
 	for _, build := range plan.Builds {
 		selection, ok := plan.selectionForBuild(build.Name)
 		if !ok {
-			return e.New(e.CodeUnverifiedRef, "build %q has no Definition selection", build.Name)
+			return ArtifactGraph{}, e.New(e.CodeUnverifiedRef, "build %q has no Definition selection", build.Name)
 		}
-		if selection.Catalog == nil && build.CatalogDigest != plan.CatalogDigest {
-			return e.New(e.CodeUnverifiedRef, "output %q substitutes the Definition catalog", build.Name)
+		if selection.Catalog == nil && len(plan.Definition.Catalogs) == 0 && build.CatalogDigest != plan.CatalogDigest {
+			return ArtifactGraph{}, e.New(e.CodeUnverifiedRef, "output %q substitutes the Definition catalog", build.Name)
 		}
 	}
-	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot)
+	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot, plan.Builds)
 	if err != nil {
-		return err
+		return ArtifactGraph{}, err
 	}
-	expected, err := compileArtifactGraph(plan, tools, packages)
+	return compileArtifactGraph(plan, tools, packages)
+}
+
+// validateCompiledGraph checks the complete compiler-owned operation set after
+// authenticating the authored inputs, catalog snapshots and producer selections.
+func (plan Plan) validateCompiledGraph(packages []packageSpec) error {
+	expected, err := plan.deriveCompiledGraph(packages)
 	if err != nil {
 		return err
 	}
@@ -347,7 +409,9 @@ func (plan Plan) validateCompiledGraph(packages []packageSpec) error {
 			return e.New(e.CodePipelineDrift, "operation %q differs from compiler-derived operation %q", actual.ID, want.ID)
 		}
 	}
+	var executableMediaType string
 	for i, want := range expected.Artifacts {
+		actual := plan.Graph.Artifacts[i]
 		if plan.workspace != "" {
 			path, err := relocatedFactoryPath(want.Path, plan.workspace)
 			if err != nil {
@@ -355,8 +419,20 @@ func (plan Plan) validateCompiledGraph(packages []packageSpec) error {
 			}
 			want.Path = filepath.ToSlash(path)
 		}
-		if plan.Graph.Artifacts[i] != want {
-			return e.New(e.CodePipelineDrift, "artifact %q differs from compiler-derived artifact %q", plan.Graph.Artifacts[i].ID, want.ID)
+		if want.Kind == "host-package" && want.MediaType == delivery.MediaOctetStream {
+			// Older Plans used the Debian media type for every raw executable.
+			// Accept that complete encoding without admitting mixed encodings
+			// or relaxing any other compiler-derived artifact field.
+			legacyMediaType := artifactMediaType(want.Kind, "")
+			if executableMediaType == "" {
+				executableMediaType = actual.MediaType
+			}
+			if executableMediaType == legacyMediaType {
+				want.MediaType = legacyMediaType
+			}
+		}
+		if actual != want {
+			return e.New(e.CodePipelineDrift, "artifact %q differs from compiler-derived artifact %q", actual.ID, want.ID)
 		}
 	}
 	return nil

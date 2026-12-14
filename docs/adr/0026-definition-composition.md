@@ -1,16 +1,11 @@
 # ADR-26 — Definition composition
 
-- **Decision status:** Proposed (design only; pending named-decider ratification)
-- **Implementation maturity:** U1–U8 implemented; U9 waits on the result-reuse decision and U10
-  on a hosted composite Run. `reconciliation/README.md` records the implemented scope.
-- **Acceptance-test maturity:** Contract suites for U1–U8, including an opt-in extended identity-invariance
-  contract over the four NVKE families. No hosted Run, composite publication or consumer verification
-  exercises a composite.
-- **Deciders:** Pending; release-engineering, publication, catalog and qualification owners must be named before
-  ratification.
-- **Index:** Proposed ADR-26 supplements ADR-01–22 and proposed ADR-23/24; it remains outside the consolidated
-  contract set until accepted. It coordinates with the separately drafted authenticated result-reuse decision,
-  proposed [ADR-30](0030-authenticated-result-reuse.md) (backlog item 4).
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** See [Implementation plan](#implementation-plan) and [Decisions recorded](#decisions-recorded) for implementation, deferred capabilities and the U10 cutover scope.
+- **Acceptance-test maturity:** See [Acceptance evidence](#acceptance-evidence) for contract coverage and external execution limits.
+- **Deciders:** njhensley
+- **Index:** ADR-26 in the consolidated NVKR ADR set. It coordinates with the authenticated result-reuse decision,
+  [ADR-30](0030-authenticated-result-reuse.md) (backlog item 4).
 - **Relates to:** ADR-01 (canonical codec and digest families), ADR-03 (coded errors), ADR-04 §5 (consumer
   verification), ADR-09 (production provenance), ADR-11 §1–§2 (direct selection, independent output uses),
   ADR-12 (target platforms), ADR-16 §5 (evidence lanes and qualification), ADR-17 §1 and §6 (public lifecycle,
@@ -18,10 +13,12 @@
   ADR-20 §6 (pipeline-attested publication), ADR-21 (generated bundles and maintenance), ADR-22 (pins).
 - **Scope:** Composing complete, independently owned Definitions into one composite Definition that compiles to
   one complete Plan and produces one Run and one Release whose membership is the exact union of its members'
-  named outputs, including production and development bundles. Reuse of already-published member Releases,
+  named outputs plus explicitly declared composite-owned outputs, including production and development bundles.
+  Ordinary composite-owned outputs implement ADR-34; current authoring rejects `derivedOutputs`.
+  Reuse of already-published member Releases,
   nested composites and remote members are deferred and fail closed. Hosted pipeline-attested qualification
-  covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. Replacing
-  the hand-maintained combined NVKE Definition is a separately gated cutover.
+  covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. The maintained NVKE production path selects the composite under the U10 maintainer cutover below;
+  independent consumer acceptance remains a separate evidence requirement.
 
 ## Context
 
@@ -47,7 +44,7 @@ joins complete Definitions whose declarations are each valid on their own. Compo
 ### 1. A composite is a Definition form that pins members by exact content identity
 
 A composite Definition is a distinct authored document kind. It remains the public **Definition** object; it is
-not a seventh lifecycle object.
+not a seventh lifecycle object. The following v1 form is currently admitted.
 
 ```yaml
 apiVersion: nvkr.dev/composite-definition/v1
@@ -62,6 +59,12 @@ members:
 variants:                     # optional; see §3
   - component: <catalog component name>
     members: [<member name>, <member name>]
+outputs:                      # optional; composite-owned outputs
+  - name: <canonical output name>
+    platform: linux/amd64
+    format: bundle-oci
+    catalog: {base: <relative catalog directory>}
+    components: [<root and complete material closure>]
 ```
 
 - `members` is nonempty, sorted by `name` and unique. Each entry has exactly these three fields.
@@ -77,13 +80,52 @@ variants:                     # optional; see §3
   exactly these two fields, a canonical component name and at least two members that are sorted, unique and
   listed in `members`. It is the only authored input that admits cross-member producer divergence (§3). It
   selects, overrides and defaults nothing.
-- A composite carries no `catalog`, `sbomTool`, `cosignTool`, `outputs` or any other Definition field. Unknown
+- `outputs` contains at most 64 ordinary declarations sorted by unique canonical name. Each selects an
+  explicit catalog, root component and complete material closure. The composite digest binds every declaration.
+  Names must be disjoint from member output names. Catalog locators stay within the admitted input root.
+- A composite carries no top-level `catalog`, `sbomTool`, `cosignTool` or other Definition field. Unknown
   fields, including unknown fields inside a variant, are rejected by strict decoding.
 
 Path inclusion without a digest is rejected: a member edit would silently change the composite's meaning, and a
 moved or substituted file could not be detected. Pure digest addressing without a locator is also rejected for
 v1: NVKR has no content-addressed Definition store, and inventing one adds a discovery trust problem. The
 locator finds bytes; only the digest admits them.
+
+#### Inventory outputs and migration
+
+ADR-34 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
+The inventory builder authenticates chart/image packages before a consuming build runs. For example:
+
+```yaml
+outputs:
+  - name: aicr-inventory
+    format: bundle-oci
+    platform: linux/amd64
+    catalog: {base: ../../catalogs/management-clusters}
+    components: [inventory]
+  - name: management-site-capnico
+    format: bundle-oci
+    platform: linux/amd64
+    catalog: {base: ../../catalogs/management-clusters}
+    components: [inventory, site-capnico, site-capnico-recipe]
+```
+
+`outputs` contains at most 64 ordinary declarations sorted by unique canonical name. Each selects an
+explicit catalog, root component and complete material closure under ADR-11. The composite digest binds
+every declaration. An inventory component may name chart/image outputs across the admitted member union;
+missing materials, name collisions, self-reference, derived-material references and graph cycles fail
+before execution. Catalog-dependent checks happen during compilation, before a Plan is returned.
+
+Current authoring entry points reject the retired derived form. Saved records and captured replay retain
+the original interpretation and canonical identities; historical validation does not grant new authoring
+support. New inventory components change the inventory Build identity by binding the producer graph,
+schema, prefix and exact named output requirements. Composite Definition, Plan, bundle and Release
+identities consequently change. Member Definition pins and unrelated payload Build identities do not.
+The gzip member remains `artifacts/inventory.yaml`. No schema major changes, and older readers reject
+the new fields rather than interpreting an inventory component as a producer-less output.
+Migration acceptance under #619 must verify a historical signed record with nonempty `derivedOutputs`
+using its original digest and attribution, and reject newly authored inputs mixing the retired and ordinary
+forms. Historical verification does not reinterpret an old declaration as the replacement form.
 
 ### 2. Admission happens before any catalog, network, subprocess or output work
 
@@ -113,7 +155,10 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Input | Rule | Conflict |
 |---|---|---|
 | Named outputs | Disjoint union. Each output declaration is copied unchanged except for catalog path rebasing below. Output names are preserved; there is no prefixing, renaming or namespacing. The union is sorted by name. | The same output name in two members is an error, even if the declarations are identical. There is no deduplication. |
-| Per-output catalog | Every output receives an explicit catalog stack. An output without an override inherits its own member's top-level `catalog`. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
+| Internal tools | Disjoint union, sorted by name, with declaring-member attribution separate from delivered outputs. Catalog overrides and inherited stacks follow the same rebasing rules as outputs. Every selected tool remains a required native build use. | Duplicate names fail even for identical declarations; missing attribution, producer or evidence fails completeness. |
+| Composite-owned outputs | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, or cycle is an error. |
+| Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Composite-owned outputs resolve their explicit catalog locators relative to the composite. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
+| Top-level `catalogs` | Every member's optional ordered candidate list, after rebasing, must be identical. It becomes the effective Definition's list; order never breaks a producer collision. | Any difference, including an omitted list in only some members, is an error. |
 | Top-level `catalog` | Every member's top-level catalog stack, after rebasing, must be identical. It becomes the effective Definition's top-level stack. | Any difference is an error. |
 | `sbomTool` | Every member that selects one must select the same value; it becomes the effective `sbomTool`. A member that omits it inherits that shared value, so its outputs get SBOMs inside the composite while its standalone Runs stay unchanged. | Two different selected values are an error. |
 | `cosignTool` | Every member must select the same value (including omission). | Any difference is an error. |
@@ -122,6 +167,12 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Producer pins | Catalog locks remain the only pin owner (ADR-22). One catalog file loads once per compile. For every `(component, target platform)` that outputs of **different** members select, the effective producer snapshot (after overlays and toolchain substitutions) must be identical unless the composite declares both members as variants of that component. | Divergent effective producers for the same component and platform across members are an error unless both members are listed in that component's declared variant. A declared member that selects the component in none of its outputs is an error. Within one member, existing ADR-11 semantics are unchanged. |
 | Environment | Not merged. A composite Run selects exactly one Environment authored for the composite. Member Environments are not inputs and are never read. | The composite Environment is admitted against the effective Definition by the existing rules: unsupported platforms, missing execution classes and unrelated source-access entries fail as they do today. |
 | Metadata | The composite's own `metadata` names the effective Definition. Member descriptions are not concatenated. | — |
+
+For the designed ordinary composite-owned form, the same `(component, target platform)` comparison also
+covers overlaps with member outputs and between composite-owned outputs. Effective producer snapshots must
+match. The existing `variants` syntax names members only and grants no exception to an output with empty
+member attribution. Put intentionally divergent producers in explicitly named variant members instead.
+Compilation and saved-Plan admission enforce this rule, including when the difference is a source or tool pin.
 
 The cross-member producer rule is deliberately stricter than a single Definition: two family owners releasing the
 same component at different pins is exactly the silent incompatibility a combined Release must not hide. An
@@ -148,36 +199,51 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 | Identity | Family | Binds | Excludes |
 |---|---|---|---|
-| Composite Definition | new `nvkr.composite-definition` | composite `metadata`, the sorted `(name, digest)` member list and the declared variants (omitted when none, so a composite without variants keeps its digest) | member locators (transport, like `DefinitionPath`) |
+| Composite Definition | new `nvkr.composite-definition` | composite `metadata`, the sorted `(name, digest)` member list, declared variants and composite-owned output declarations (optional collections omitted when absent, preserving earlier identities; the designed replacement records migration effects under §1) | member locators (transport, like `DefinitionPath`) |
 | Member Definition | existing `nvkr.definition` | each member exactly as today | — |
 | Effective Definition | existing `nvkr.definition` | the derived v5 Definition | — |
 | Plan | existing `nvkr.run-plan/v1` | as today, plus a `composition` record | — |
-| Per-output Build Digest | existing `nvkr.build` | unchanged (ADR-11 §2) | output names, member attribution |
+| Member-output Build Digest | existing `nvkr.build` | unchanged (ADR-11 §2) | output names, member attribution |
+| Composite-derived Build Digest (replay of saved records only) | existing `nvkr.build` | encoding, exact named sibling formats/Build Digests and publication namespace under ADR-20; no selected producer graph, and the result cannot be consumed as a derived material | member attribution |
+| Composite-owned Build Digest (implemented for current authoring) | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
 | Run, Release content, publication root | existing families | as today, plus the composition binding in their records | — |
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
 metadata carry a **composition record**: the composite digest, the effective Definition digest, every member's
-`(name, digest)`, the declared variants, and for every named output the member that declared it. Plans, Run
+`(name, digest)`, the declared variants and composite-owned declarations, and every output's attribution. Optional internal-tool attribution records each required producer's declaring member and is omitted when empty. Plans, Run
 records and publication roots that carry a composition record use new schema majors; records of plain
 Definitions keep their current schemas and bytes. A record without declared variants omits the field and keeps
 its bytes. A reader that does not admit the new major rejects it. A reader that admits it requires a complete,
-consistent record that recomputes the composite digest: every output attributed to exactly one listed member, no
-unlisted member, and declared variants that name only listed members. Run-record and publication readers stop
-there; they establish the record's identity, membership and attribution and have no effective Definition. Plan
+consistent record that recomputes the composite digest: ordinary member outputs attributed to exactly one
+listed member, no unlisted member, and declared variants that name only listed members. Run-record and publication readers stop
+there; they establish the record's identity, membership and attribution and have no effective Definition. Composite-owned outputs have an empty member field only when
+the identity-bound output declaration names them (ordinary `outputs`, or `derivedOutputs` in historical
+records). Every declaration has exactly one attribution. Inventory materials name existing
+chart/image outputs; ordinary component materials preserve their exact selected producer edges. Member-filtered views exclude these outputs. Plan
 validation has the effective Definition, so it also requires the effective Definition digest to recompute, every
 declared variant member to select its component, and the §3 cross-member producer comparison to hold over the
-Plan's resolved producers; a saved Plan cannot drop a declaration it needs. A consumer that needs those checks
+Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan validation also compares each
+composite-owned declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
-Each variant producer is attributed to the member that selected it. Every native build belongs to one named
-output, the record attributes that output to one member, and the Plan records the build's resolved producers.
+Authored `outputs` are ordinary declarations, while the signed composition
+record's `outputs` field remains output attribution. Ordinary composite-owned declarations occupy the
+separate `ownedOutputs` field; readers must not overload or reinterpret the attribution field.
+Migration acceptance under #619 must include a round-trip test that preserves both declarations
+and attribution, recomputes their identity bindings and rejects a record that conflates the two.
+
+Each variant producer is attributed to the member that selected it. Each native build of a delivered output
+belongs to that named output, which the record attributes to a member or its explicit composite owner.
+An internal-tool build belongs to its declaring member. The record carries those declaring Definitions and
+checks their digests against the pinned members before accepting tool attribution. The Plan records each
+build's resolved producers.
 
 The existing `definitionDigest` field binds the composite digest for a composite and the Definition digest for a
 plain Definition. Records carry an explicit definition kind so a verifier always recomputes under the right
 family; a digest string alone never selects the family.
 
 **Identity invariance.** Composition must not change what an output is. Compiling the composite produces, for
-every output, the same Build Digest and native build records that compiling that output's member alone produces
+every member output, the same Build Digest and native build records that compiling that output's member alone produces
 with the same catalogs. Composition changes Definition, Plan, Run and Release identities; it never changes
 logical Build identity.
 
@@ -198,24 +264,24 @@ observations or evidence, and a successful sibling never satisfies another outpu
 member's output fails the composite Run; there is no partial composite Release and no per-member success.
 
 Publication is the existing ADR-20 §6 route. The Release is one flat publication root whose membership is exactly
-the union of member outputs, with the composition binding of §4 in its signed metadata. It is not a parent of
+the union of member outputs and declared composite-owned outputs, with the composition binding of §4 in its signed metadata. It is not a parent of
 member publication roots and references no member Release. Existing aggregate limits apply to the composite as a
 whole (Plan reader bound, publication object and metadata budgets, workflow size before partitioning); exceeding
 one is the existing coded failure, admitted before output work wherever the existing owner already admits it.
 
 ### 6. Reusing already-published member Releases: only through authenticated acceptance, a planned follow-up
 
-Decided: composites rebuild every output until the authenticated result-reuse decision (draft ADR-30,
-backlog item 4) lands. Cross-workflow reuse of member outputs is then planned as follow-up unit U9.
+Decided: composites rebuild every output until authenticated result reuse under ADR-30 is implemented and
+admitted. Cross-workflow origin admission for member outputs remains planned as follow-up unit U9.
 
 In this decision every composite Run builds every output. No member Release, family Run or prior publication
 supplies a composite output, and no authored field selects one. A future authored reuse selection fails with
 `engine-capability` before work until the conditions below are implemented.
 
-Reuse of a member's published outputs must go through the authenticated result-reuse decision being drafted as
-backlog item 4, never through a composite-specific shortcut. That draft keys reuse on the exact named output,
+Reuse of a member's published outputs must go through the authenticated result-reuse decision,
+ADR-30 (backlog item 4), never through a composite-specific shortcut. ADR-30 keys reuse on the exact named output,
 binds the publication repository, workflow identity and signer policy into the key, and issues an owner-held
-acceptance receipt only after re-authenticating the complete payload and evidence closure. As drafted, a family
+acceptance receipt only after re-authenticating the complete payload and evidence closure. Under ADR-30, a family
 Release is therefore **incompatible** with a composite Run: its workflow, signer identity and namespace differ.
 Composite reuse requires that decision to admit an explicit, authored cross-workflow origin, and it must keep:
 
@@ -326,9 +392,11 @@ and owning operation carry that detail.
 
 ## Worked example: the four NVKE families
 
-This example is illustrative and is **not** added to `inputs/`. It assumes the composite would live beside the
-families as `inputs/definitions/nvke/composite.yaml`. The digests are the actual `nvkr.definition` digests of the
-family Definitions at commit `75f154fe`, computed with the existing `Definition.Digest` and the Go toolchain in
+This historical four-family example is illustrative and is **not** a maintained input. Production/nightly use
+`inputs/definitions/nvke/nvke-release.composite.yaml`; development uses
+`inputs/definitions/nvke/nvke.composite.yaml`. Both select the same larger member union; the release
+composite also owns the derived inventory. The digests
+below are the actual `nvkr.definition` digests of the family Definitions at commit `75f154fe`, computed with the existing `Definition.Digest` and the Go toolchain in
 `.go-version`. Until `definition pin` exists, a short program against the existing API reproduces them:
 
 ```go
@@ -380,7 +448,7 @@ metadata:
 githubBundle: nvke-composite
 githubExecutionPartitions: true
 publication:
-  repositoryPrefix: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/composite
+  repositoryPrefix: ghcr.io/dsx-ai-factory/nvkr/candidate/composite
 signing:
   identity: ^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run-nvke-composite\.yml@refs/heads/main$
 ```
@@ -395,25 +463,25 @@ metadata:
   name: nvke-composite
   description: Release the four independently owned NVKE family Definitions together as one 69-output Release.
 catalog:
-  base: ../../catalogs/nvke/module-tags          # identical in all four members
+  base: ../../catalogs/nvke          # identical in all four members
 sbomTool: syft                                   # identical in all four members
 cosignTool: cosign                               # identical in all four members
 outputs:                                         # 69 outputs, sorted by name
   - name: capi-controller-image                  # from nvke-core; explicit override copied unchanged
     platform: linux/amd64
     catalog:
-      base: ../../catalogs/nvke/release-components
+      base: ../../catalogs/nvke
     format: oci
     components: [capi-controller-image]
   # ...
   - name: nvkectl                                # from nvke-core; member default made explicit
     platform: linux/amd64
     catalog:
-      base: ../../catalogs/nvke/module-tags
+      base: ../../catalogs/nvke
     format: executable
     components: [nvkectl]
   # ... remaining nvke-core, nvke-disks, nvke-services and nvke-telemetry outputs, each copied unchanged;
-  # every output that used its member's default catalog now names ../../catalogs/nvke/module-tags explicitly.
+  # every output that used its member's default catalog now names ../../catalogs/nvke explicitly.
 ```
 
 Every output now carries its own stack, so the effective top-level `catalog` no longer selects any output's
@@ -426,8 +494,8 @@ Expected results, which unit U3 must prove rather than assume:
   selected by two families (checked against the authored inputs at `75f154fe`).
 - Every output's Build Digest and native build records equal those in the corresponding family Plan and in the
   retained combined `definition.yaml` Plan.
-- One Plan with a composition record; one partitioned Run; one Release at
-  `ghcr.io/dsx-ai-factory/nvkr/m2-candidate/composite/releases@sha256:…` whose 69 outputs are each attributed to
+- One Plan with a composition record; one Run; one Release at
+  `ghcr.io/dsx-ai-factory/nvkr/candidate/composite/releases@sha256:…` whose 69 outputs are each attributed to
   one family.
 
 Negative cases on the same inputs:
@@ -436,15 +504,37 @@ Negative cases on the same inputs:
   families.
 - Editing `telemetry.yaml` without running `definition pin` fails generation and `run generate --check` with
   `unverified-ref`.
-- Adding a member whose top-level catalog is `../../catalogs/nvke/release` fails with `invalid-catalog`.
+- Adding a member with a different top-level catalog stack fails with `invalid-catalog`.
 
-Decided: once the composite exists, the hand-maintained combined `definition.yaml` becomes redundant, and
-retiring it is planned as a separate cutover (U10). The combined production and qualification paths depend
-on it; the fixed development bundle now belongs to the GPU site composite. The cutover is gated on the Hosted
-acceptance criterion below, followed by U10's output equivalence. The gate names no output count: a composite
-may deliver a combined output under a declared rename and may add outputs its families own, so equivalence is
-checked per output rather than by total. Composite qualification (U8) must exist before the combined
-qualification path can retire.
+Decided: the composite is the sole maintained NVKE product Definition. On 2026-11-17 UTC,
+njhensley explicitly approved replacing the combined production bundle with `nvkr-run-nvke`,
+retiring standalone family bundles and the two legacy ARM64 nightly producers, and naming the
+floating-source composite bundle `nvkr-run-nvke-nightly`. The fixed development bundle remains
+`nvkr-dev`. The six member Definitions remain the authored owners; the former combined Definition
+and family Environments are retained only as comparison/authoring fixtures, not maintained releases.
+
+On 2026-11-19, njhensley (captain) approved the release-inventory decision as an explicit exception to the
+same-composite selection rule: production and floating-source nightly select `nvke-release.composite.yaml`, which retains the six
+member pins and their 83 payload outputs and declares `aicr-inventory` as the
+84th, composite-owned output.
+Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
+These counts are as approved. Dropping NKTP from the release for NVKE `v0.24.0` later removed the telemetry
+member and its outputs: the release composite now retains five member pins and 58 payload outputs, with
+`aicr-inventory` as the 59th, and development selects the same 58 payload outputs.
+The inventory is derived separately for each production/nightly publication namespace. Development
+attempt relocation remains unsupported for inventory producers; this exception does not change any
+Environment, signer identity, credential or publication prefix.
+
+The previous U10 gate required a complete hosted composite publication, independent consumer
+verification under explicit policy, and one-to-one equivalent output selections and Build Digests
+before retiring the combined path. The accepted historical 83-output publication supplies publication
+proof for that exact candidate. Consumer verification and current-candidate equivalence were not
+established by the naming decision. The maintainer explicitly supersedes those **retirement
+prerequisites**, choosing the existing composite product membership now; this does not waive
+verification, qualification or evidence requirements for any Run or Release. U8's complete-composite
+qualification remains implemented. New workflow names require their exact signer policies and new
+Environment, Plan, qualification-policy and generated-bundle identities; producer Build identities
+and composite/member Definition identities must remain unchanged by this migration.
 
 ## Implementation plan
 
@@ -461,8 +551,8 @@ not only failure, and are table-driven.
 | U6 Run and publication records | `pkg/nvkr/lifecycle`, `pkg/nvkr/delivery` | Run-record and publication-root schema majors with composition binding and per-output attribution; release description export | U3 |
 | U7 Consumer view | `pkg/nvkr/lifecycle`, `client/v1` | Composite exact-input expectation, member-set requirement, cross-form refusal | U6 |
 | U8 Hosted qualification | ADR-16/21 owners | Bind complete composition into handoff, artifact checks, native smoke, qualification evidence and release manifest; explicit per-run policies and isolated workflow pairs | U6 |
-| U9 Follow-up: member Release reuse | result-reuse owner | Cross-workflow origin admission in the reuse decision, §6 and §7 | draft ADR-30 (backlog item 4) landing |
-| U10 Cutover: retire combined `definition.yaml` | NVKE release owner | Move the combined production, development and qualification paths to the composite; retire the combined bundles and input | U5–U8; hosted composite Run and consumer verification |
+| U9 Follow-up: member Release reuse | result-reuse owner | Cross-workflow origin admission in the reuse decision, §6 and §7 | ADR-30 result-reuse implementation and cross-workflow origin admission |
+| U10 Maintained NVKE cutover | NVKE release owner | Replace combined and standalone family bundles with the existing composite production/development/nightly selections; retain comparison inputs outside maintained enrollment | U5–U8; explicit 2026-11-17 maintainer decision; acceptance evidence remains separately tracked |
 
 Acceptance tests per unit:
 
@@ -504,21 +594,23 @@ Acceptance tests per unit:
 - **U7:** composite expectation matches; member expectation against a composite Release and composite expectation
   against a member Release both fail; required member set mismatch fails; a member-filtered view grants no
   capability and its description cannot restore authority.
-- **Hosted:** before reconciliation may claim external exercise, one hosted Run of the NVKE composite must
+- **Hosted:** before claiming external exercise, one hosted Run of the NVKE composite must
   complete with every output of its members and one root, followed by independent consumer verification under
-  explicit policy. The same evidence gates U10.
+  explicit policy. This remains an acceptance requirement, independent of U10 retirement.
 - **U9 (follow-up):** the reuse decision's matrix, extended with: family output reused only for its same-name
   composite output; an origin outside the authored allowlist refused; equal Build Digest sibling refused;
   composite lane recomputed as the minimum of §7; no composite production predicate for reused outputs.
-- **U10 (cutover):** before retirement, every output of the last combined candidate is present in the composite
-  Release under the same name or under a rename the cutover declares, with an equivalent selection and an equal
-  per-output Build Digest. The mapping is one-to-one: each combined output maps to a distinct composite output, so
-  two combined outputs with equal Build Digests cannot both be satisfied by one, and no composite output satisfies
-  more than one rename. The combined `nico-reference-profiles-fixture` is delivered as the `nvke-core` member's
-  `controller-profiles` and is recorded as that declared rename, not as a missing output. Every composite output
-  beyond the combined candidate is listed explicitly as a family-only output and attributed to its member through
-  the Release's composition record. The combined input and bundles are retired through ADR-21's exact retirement;
-  no maintained consumer, maintenance policy or qualification policy still names them.
+- **U10 (cutover):** the maintained inventory contains exactly `nvkr-dev`, `nvkr-run-nvke` and
+  `nvkr-run-nvke-nightly`. Under the explicit release-inventory exception, production/nightly use the
+  release composite and development keeps the payload-only composite. Preserve all six member Definition
+  digests and all 83 payload Build Digests; require the additional composite-owned inventory in production/nightly.
+  Production and nightly have new workflow-bound Environment and Plan identities; development stays
+  byte-identical. Retire only the confirmed generated namespaces and the two legacy ARM64 nightly
+  Definition files; migrate maintained consumers and maintenance/qualification enrollment. The generic
+  unnamed production layout remains an SDK/CLI capability, not an enrolled NVKE bundle.
+  The former combined `nico-reference-profiles-fixture` corresponds to `controller-profiles`; the
+  composite's added family outputs and GB200 bundles keep their existing attribution. This is a
+  product cutover to the existing composite, not a claim of verified equivalence to the old Release.
 
 ## Consequences
 
@@ -563,10 +655,10 @@ Acceptance tests per unit:
 - **ADR-20:** record the composition binding in publication-root metadata (U6).
 - **ADR-21:** enroll composite bundles in maintenance and drift checks, and admit named composite development
   bundles (U5).
-- **Result reuse (draft ADR-30, backlog item 4):** once it lands, add authored cross-workflow origin admission
+- **Result reuse (ADR-30):** after result-reuse implementation, add authored cross-workflow origin admission
   for member outputs (U9). Until then composites rebuild every output.
-- **NVKE cutover:** retire the combined `definition.yaml` and its bundles after a hosted composite Run and
-  independent consumer verification succeed (U10).
+- **NVKE cutover:** use the composite for all three maintained bundles under the explicit U10 decision;
+  consumer verification remains outstanding acceptance work, not a retirement prerequisite.
 
 ## Decisions recorded
 
@@ -575,14 +667,16 @@ The questions left open by the first draft were decided on 2026-10-29:
 1. Error codes: reuse `invalid-catalog`, `unverified-ref`, `engine-capability` and `timeout`; no new ADR-03 band (§11).
 2. Cross-member pin divergence: rejected unless the composite declares a variant naming the component and both
    members (§1, §3); every undeclared divergence fails.
-3. Cross-workflow reuse: a follow-up after draft ADR-30 lands; composites rebuild everything until then (§6, U9).
-4. Combined `definition.yaml`: a separate cutover gated on a hosted composite Run and consumer verification (U10).
+3. Cross-workflow reuse: a follow-up requiring ADR-30 result-reuse implementation and origin admission;
+   composites rebuild everything until then (§6, U9).
+4. Maintained NVKE cutover: the 2026-11-17 maintainer decision supersedes the former combined-bundle
+   retirement gate; product selection and external acceptance remain distinct (U10).
 5. Development bundles: pulled forward into U5 (§9). On 2026-11-04 the fixed development layout was opened to
    composites so the GPU site composite can use the already registered `nvkr-dev.yml` workflow (§9).
 
 ## Acceptance evidence
 
-Contract suites only. U1–U7 are implemented with table-driven contract tests that assert coded errors. Declared
+U1–U8 are implemented with table-driven contract tests that assert coded errors. Declared
 variants are contract-tested at admission (U1), compilation and Plan validation (U3), in the inspect view (U4),
 in prepared Run records and publication metadata (U6), and in the verified consumer view (U7). The opt-in
 extended contract also compiles the 26.04 and 24.04 disk families as separate members: refused without
@@ -591,5 +685,6 @@ declarations and admitted with the eight components the 24.04 overlay replaces d
 catalogs and shows that every composite output and native build keeps the Build Digest and native build records
 of the combined Definition and the four families, including family-only outputs the combined Definition lacks,
 and that its worker partitions equal those of its effective Definition compiled plainly under the same
-partitioned Environment. These are local contracts. No hosted composite Run, composite publication or consumer verification
-has been exercised or recorded, and no claim follows from the family pilot's or the combined candidate's evidence.
+partitioned Environment. These are local contracts. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
+published one 83-output composite under one signed root. It does not establish current-candidate execution, independent
+consumer verification or qualification; no claim transfers from the family pilot or combined candidate.

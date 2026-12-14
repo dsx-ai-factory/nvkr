@@ -83,7 +83,7 @@ func TestQualificationGenerationPublishJob(t *testing.T) {
 		}
 	}
 	want := []string{"Admit trusted same-commit workflow", "Check out trusted qualifier commit", "Set up pinned Go", "Build trusted publisher",
-		"Download the qualification outcomes", "Select the outcomes to publish", "Upload the built outcome", "Authenticate to the results store", "Publish the outcomes"}
+		"Download the qualification outcomes", "Select the outcomes to publish", "Upload the built outcome", "Admit and protect results credentials", "Authenticate to the results store", "Publish the outcomes"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("steps are %v", names)
 	}
@@ -95,12 +95,12 @@ func TestQualificationGenerationPublishJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build, download, selectStep, upload, authStep, publish := job.Steps[3], job.Steps[4], job.Steps[5], job.Steps[6], job.Steps[7], job.Steps[8]
+	build, download, selectStep, upload, authStep, publish := job.Steps[3], job.Steps[4], job.Steps[5], job.Steps[6], job.Steps[8], job.Steps[9]
 	if build.Run != "go build -trimpath -o nvkr-results-publish ./cmd/nvkr-results-publish" || build.Env["GOTOOLCHAIN"] != "local" {
 		t.Fatalf("build step is %#v", build)
 	}
 	const outcomes = "${{ runner.temp }}/nvkr-qualification-outcomes"
-	if download.Uses != actions.Download || !reflect.DeepEqual(download.With, map[string]string{"pattern": qualificationoutcome.ArtifactPrefix + "${{ github.run_id }}-*", "merge-multiple": "true", "path": outcomes}) {
+	if download.Uses != actions.Download || !reflect.DeepEqual(download.With, map[string]string{"pattern": qualificationoutcome.ArtifactPrefix + "${{ github.run_id }}-*", "merge-multiple": "false", "path": outcomes}) {
 		t.Fatalf("download step is %#v", download)
 	}
 	report := map[string]string{"OUTCOMES": outcomes, "QUALIFY_RESULT": "${{ needs.qualify.result }}",
@@ -131,7 +131,7 @@ func TestQualificationGenerationPublishJob(t *testing.T) {
 		publishEnv[key] = value
 	}
 	if !reflect.DeepEqual(publish.Env, publishEnv) ||
-		!strings.HasSuffix(strings.TrimSpace(publish.Run), "./nvkr-results-publish publish "+selection+" --group 'nvke' --definition 'nvke-m2'") {
+		!strings.HasSuffix(strings.TrimSpace(publish.Run), "./nvkr-results-publish publish "+selection+" --group 'nvke' --definition "+qualificationShell(plan.Name)) {
 		t.Fatalf("publish step is %#v", publish)
 	}
 }
@@ -228,6 +228,32 @@ func TestQualificationResultsCoordinates(t *testing.T) {
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != tc.code {
 				t.Fatalf("got %v; want %s", err, tc.code)
+			}
+		})
+	}
+}
+
+func TestQualificationGenerationQuotesResultsEnvironment(t *testing.T) {
+	for _, name := range []string{"null", "true", "nvkr-results"} {
+		t.Run(name, func(t *testing.T) {
+			plan, policy := generationFixture(t)
+			results := testQualificationResults()
+			results.GitHubEnvironment = name
+			setQualificationResults(t, plan, results)
+			bundle, err := RenderWorkflows(t.Context(), plan, policy, "qualification.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var workflow struct {
+				Jobs map[string]struct {
+					Environment any `yaml:"environment"`
+				} `yaml:"jobs"`
+			}
+			if err := yaml.Unmarshal(bundle.files[policy.QualificationWorkflow], &workflow); err != nil {
+				t.Fatal(err)
+			}
+			if workflow.Jobs["publish"].Environment != name {
+				t.Fatalf("Environment is %#v; want %q", workflow.Jobs["publish"].Environment, name)
 			}
 		})
 	}

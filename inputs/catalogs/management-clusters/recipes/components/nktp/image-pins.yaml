@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Image identities come exclusively from these NVKR producer declarations/pins.
+# Paths and formats describe NKTP 0.3.0 and its locked subcharts.
+images:
+  - catalog: nvke
+    component: management-nktp-collector-image
+    valuesPath: [otelcol_image]
+    format: tag-digest
+    registryField: true
+  - catalog: nvke
+    component: management-nktp-target-allocator-image
+    valuesPath: [targetallocator_image]
+    format: tag-digest
+    registryField: true
+  - catalog: nvke
+    component: management-nktp-kube-state-metrics-image
+    valuesPath: [kube-state-metrics, image]
+    format: tag-digest
+    registryField: true
+  - catalog: nvke
+    component: management-nktp-lgtm-image
+    valuesPath: [otel-lgtm, image]
+    format: tag-digest
+    registryField: true
+  - catalog: nvke
+    component: management-nktp-operator-image
+    valuesPath: [opentelemetry-kube-stack, opentelemetry-operator, manager, image]
+    format: tag-digest
+    registryField: false
+  - catalog: nvke
+    component: management-nktp-kubectl-image
+    valuesPath: [opentelemetry-kube-stack, cleanupJob, image]
+    format: digest
+    registryField: false
+  - catalog: nvke
+    component: management-nktp-metrics-server-image
+    valuesPath: [metrics-server, image]
+    format: tag-digest
+    registryField: false
+  - catalog: nvke
+    component: management-nktp-node-exporter-image
+    valuesPath: [node-exporter, image]
+    format: digest
+    registryField: true
+  - catalog: runtime-dependencies
+    component: spire-test-busybox-image
+    valuesPath: [opentelemetry-kube-stack, opentelemetry-operator, testFramework, image]
+    format: tag-digest
+    registryField: false

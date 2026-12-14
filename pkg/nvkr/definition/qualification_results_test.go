@@ -5,10 +5,12 @@ package definition
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	yaml "go.yaml.in/yaml/v3"
 )
@@ -44,6 +46,16 @@ func TestQualificationEnvironmentResults(t *testing.T) {
 			v.QualificationResults.ServiceAccountRef = v.QualificationResults.WorkloadIdentityProviderRef
 		}, e.CodeInvalidCatalog},
 		{"registry writer", func(v *Environment) { v.QualificationResults.BucketRef = ProductionRegistryWriteCredential }, e.CodeInvalidCatalog},
+		{"development writer", func(v *Environment) { v.QualificationResults.ServiceAccountRef = development.WriteCredentialRef }, e.CodeInvalidCatalog},
+		{"configured writer", func(v *Environment) {
+			v.Publication = &Publication{CredentialRef: "github:CUSTOM_WRITE"}
+			v.QualificationResults.BucketRef = "github:CUSTOM_WRITE"
+		}, e.CodeInvalidCatalog},
+		{"configured writer case folding", func(v *Environment) {
+			v.Publication = &Publication{CredentialRef: "github:custom_write"}
+			v.QualificationResults.BucketRef = "github:CUSTOM_WRITE"
+		}, e.CodeInvalidCatalog},
+		{"distinct writer", func(v *Environment) { v.Publication = &Publication{CredentialRef: "github:CUSTOM_WRITE"} }, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value := Environment{QualificationResults: validQualificationResults()}
@@ -83,7 +95,7 @@ func TestQualificationEnvironmentResultsSecretRefs(t *testing.T) {
 // results target itself, must be refused as a results target, so a newly
 // generated Environment cannot be missing from reservedGitHubEnvironments.
 func TestQualificationResultsReservesCommittedEnvironments(t *testing.T) {
-	release, err := LoadEnvironment(t.Context(), "../../../inputs/environments/github-release.yaml")
+	release, err := LoadEnvironment(t.Context(), "../../../inputs/environments/github-nvke.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,30 +120,12 @@ func TestQualificationResultsReservesCommittedEnvironments(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var workflow struct {
-			Jobs map[string]struct {
-				Environment yaml.Node `yaml:"environment"`
-			} `yaml:"jobs"`
-		}
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		names, err := qualificationWorkflowEnvironments(raw, target, filepath.Base(path) == "nvkr-qualify-nvke.yml")
+		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		for job, definition := range workflow.Jobs {
-			node := definition.Environment
-			switch node.Kind {
-			case 0:
-				continue
-			case yaml.ScalarNode:
-				seen[node.Value] = true
-			default:
-				var named struct {
-					Name string `yaml:"name"`
-				}
-				if err := node.Decode(&named); err != nil || named.Name == "" {
-					t.Fatalf("%s job %s: unrecognized environment: %v", path, job, err)
-				}
-				seen[named.Name] = true
-			}
+		for name := range names {
+			seen[name] = true
 		}
 	}
 	if !seen["nvkr-release"] || !seen[target] {
@@ -152,5 +146,70 @@ func TestQualificationResultsReservesCommittedEnvironments(t *testing.T) {
 		if err := environment.validateQualificationResults(); err == nil {
 			t.Errorf("committed workflow Environment %q is admitted as a results target", name)
 		}
+	}
+}
+
+// Check each job before deduplicating names: only the intended publisher may
+// use the results Environment, even if a second job repeats the same name.
+func qualificationWorkflowEnvironments(raw []byte, target string, publisherWorkflow bool) (map[string]bool, error) {
+	var workflow struct {
+		Jobs map[string]struct {
+			Environment yaml.Node `yaml:"environment"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for job, definition := range workflow.Jobs {
+		node := definition.Environment
+		if node.Kind == 0 {
+			continue
+		}
+		name := node.Value
+		if node.Kind != yaml.ScalarNode {
+			var named struct {
+				Name string `yaml:"name"`
+			}
+			if err := node.Decode(&named); err != nil {
+				return nil, err
+			}
+			name = named.Name
+		}
+		if name == "" {
+			return nil, fmt.Errorf("job %s has no Environment name", job)
+		}
+		if name == target {
+			if !publisherWorkflow || job != "publish" {
+				return nil, fmt.Errorf("job %s shares the results Environment", job)
+			}
+		} else {
+			results := validQualificationResults()
+			results.GitHubEnvironment = name
+			if err := (Environment{QualificationResults: results}).validateQualificationResults(); err == nil {
+				return nil, fmt.Errorf("job %s Environment %q is admitted as a results target", job, name)
+			}
+		}
+		seen[name] = true
+	}
+	return seen, nil
+}
+
+func TestQualificationResultsExemptsOnlyPublishJob(t *testing.T) {
+	for _, tc := range []struct {
+		name, jobs         string
+		publisher, refused bool
+	}{
+		{"publisher", "  publish:\n    environment: nvkr-results\n", true, false},
+		{"second scalar use", "  publish:\n    environment: nvkr-results\n  other:\n    environment: nvkr-results\n", true, true},
+		{"second mapped use", "  publish:\n    environment: nvkr-results\n  other:\n    environment:\n      name: nvkr-results\n", true, true},
+		{"another workflow", "  publish:\n    environment: nvkr-results\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := qualificationWorkflowEnvironments([]byte("jobs:\n"+tc.jobs), "nvkr-results", tc.publisher)
+			if (err != nil) != tc.refused {
+				t.Fatalf("got %v; refused %t", err, tc.refused)
+			}
+		})
 	}
 }

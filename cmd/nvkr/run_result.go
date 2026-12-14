@@ -13,31 +13,11 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
-// localRunResult is a detached, safe presentation record, never an executable
-// Run or a substitute for the immutable lifecycle record.
-type localRunResult struct {
-	SchemaVersion     string            `json:"schemaVersion"`
-	Authority         string            `json:"authority"`
-	Attempt           string            `json:"attempt,omitempty"`
-	PlanDigest        string            `json:"planDigest,omitempty"`
-	Lane              string            `json:"lane,omitempty"`
-	Status            string            `json:"status"`
-	FailureCode       string            `json:"failureCode,omitempty"`
-	ExitCode          int               `json:"exitCode"`
-	RequiredOutputs   []runResultOutput `json:"requiredOutputs"`
-	ObservedOutputs   []runResultOutput `json:"observedOutputs"`
-	RecordAvailable   bool              `json:"recordAvailable"`
-	CleanupIncomplete bool              `json:"cleanupIncomplete"`
-}
-
-type runResultOutput struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	Digest string `json:"digest,omitempty"`
-}
+type localRunResult = lifecycle.LocalRunResult
+type runResultOutput = lifecycle.RunResultOutput
 
 func writeLocalRunJSON(out io.Writer, prepared *lifecycle.PreparedRun, run *lifecycle.Run, err error, dryRun, cleanupIncomplete bool) error {
-	result := localRunResult{SchemaVersion: "nvkr.dev/local-run-result/v1", Authority: "description-only", Status: "not-started",
+	result := localRunResult{SchemaVersion: lifecycle.LocalRunResultSchemaVersion, Authority: "description-only", Status: "not-started",
 		ExitCode: factory.GitHubStepExitCode(err), FailureCode: string(runErrorCode(err)),
 		RequiredOutputs: []runResultOutput{}, ObservedOutputs: []runResultOutput{}, CleanupIncomplete: cleanupIncomplete}
 	allowed := make(map[string]runResultOutput)
@@ -55,7 +35,7 @@ func writeLocalRunJSON(out io.Writer, prepared *lifecycle.PreparedRun, run *life
 		// Projection takes membership only from frozen names and kinds. Private
 		// paths, raw failure messages and provider diagnostics are never copied.
 		switch run.Status {
-		case lifecycle.RunPending, lifecycle.RunFailed, lifecycle.RunComplete:
+		case lifecycle.RunPending, lifecycle.RunFailed, lifecycle.RunComplete, lifecycle.RunPartial:
 			result.Status = run.Status
 		}
 		switch run.Lane {
@@ -65,6 +45,12 @@ func writeLocalRunJSON(out io.Writer, prepared *lifecycle.PreparedRun, run *life
 			return e.New(e.CodeInternal, "local Run result has an unsupported description lane")
 		}
 		result.RecordAvailable = !dryRun
+		if run.NativeSelection != nil {
+			if err := run.NativeSelection.Validate(); err != nil {
+				return err
+			}
+			result.NativeSelection = run.NativeSelection.Clone()
+		}
 		for _, observed := range run.Observed {
 			value, ok := allowed[observed.Name]
 			if !ok || value.Kind != observed.Kind || !canonical.IsDigest(observed.Digest) {

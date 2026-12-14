@@ -733,6 +733,10 @@ func (sink *PackerDiagnosticSink) Close() error {
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
+	return sink.closeLocked()
+}
+
+func (sink *PackerDiagnosticSink) closeLocked() error {
 	if sink.closed {
 		return nil
 	}
@@ -764,6 +768,34 @@ func (sink *PackerDiagnosticSink) Close() error {
 	}
 	sink.sealed = true
 	return nil
+}
+
+// CloseAndRemove closes the sink, then removes only the diagnostic tree it
+// reserved. Hosted build-only jobs retain carriers separately from diagnostics.
+func (sink *PackerDiagnosticSink) CloseAndRemove() error {
+	if sink == nil {
+		return nil
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if sink.closed {
+		return nil
+	}
+	if sink.diagnostics == nil {
+		return sink.closeLocked()
+	}
+	fd, err := unix.Dup(int(sink.attemptRoot.Fd()))
+	if err != nil {
+		return errors.Join(e.Wrap(e.CodeInternal, err, "holding Packer diagnostic cleanup parent"), sink.closeLocked())
+	}
+	parent := os.NewFile(uintptr(fd), "packer-diagnostic-cleanup")
+	closeErr := sink.closeLocked()
+	removeErr := removePackerDiagnosticTree(parent, packerDiagnosticDirectory)
+	parentErr := parent.Close()
+	if removeErr != nil || parentErr != nil {
+		return errors.Join(closeErr, e.Wrap(e.CodeImmutableViolation, errors.Join(removeErr, parentErr), "removing owned Packer diagnostics"))
+	}
+	return closeErr
 }
 
 func packerDiagnosticError(ctx context.Context, code e.Code, err error, message string) error {

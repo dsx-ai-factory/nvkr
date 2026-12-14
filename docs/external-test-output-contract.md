@@ -3,7 +3,6 @@
 `pkg/nvkr/testresults` describes outputs supplied by external test producers. Its lane is **none
 (descriptive)**. It supplies an interface, wrapper validation and deterministic serialization, with no
 producer implementation, execution, report parser, file collector, signing or qualification integration.
-[Reconciliation](adr/reconciliation/README.md) owns implementation and disabled-path status.
 
 ## Producer boundary
 
@@ -52,16 +51,22 @@ coverage or judge results passing. A format label is not a validity claim.
 
 ## Run configured diagnostic checks
 
-`nvkr validate` delegates through SDK `Client.Validate` to `validation.RunFiles`. No argument runs
+`nvkr test` delegates through SDK `Client.Test` to `validation.RunFiles`. No argument runs
 the profile's configured supported checks; one positional name selects that configured check. Supply
 flags before the optional check name, following the existing CLI parser convention:
 
 ```sh
-nvkr validate --config validation.json --workspace .nvkr/validation
-nvkr validate --config validation.json --workspace .nvkr/validation cluster-conformance
+nvkr test --validation-config validation.json --workspace .nvkr/validation
+nvkr test --validation-config validation.json --workspace .nvkr/validation cluster-conformance
 ```
 
-This route requires Linux execution support, a complete embedded HTTPS kubeconfig, and an explicitly
+The former `nvkr validate` spelling is a deprecated alias: it runs the same checks and writes a notice to
+stderr. SDK callers use `Client.Test`; `Client.Validate` forwards to it during the two-minor-release window.
+The deprecated `--config` flag also remains accepted for two minor releases and emits its own notice on stderr.
+Result schemas, canonical stdout and exit statuses are unchanged.
+
+Published-source execution requires Linux support. The [complete local Run route](#complete-local-diagnostic-runs)
+also admits Darwin ARM64 tools. Both routes require a complete embedded HTTPS kubeconfig and an explicitly
 acknowledged existing disposable local cluster. That acknowledgement proves neither locality nor exclusive
 ownership; selected tools execute on the host with cluster credentials, without a sandbox. See
 [ADR-18 §3](adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
@@ -171,6 +176,167 @@ emits a canonical array of output descriptions, preserving partial outputs and o
 outputs never activate qualification signing or publication; external execution of this rewritten route
 is not yet established.
 
+## Plan what to validate for a release
+
+`nvkr release validation-plan` describes what to validate for one published release. It runs no validation target and no
+executor. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
+sources the SBOMs it binds record for each output, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the
+planners an authored directory lists. The planners are built into `nvkr`, and `nvke-qualify` is the only one. The
+planners directory, its configuration and each planner's own files are checked before the release is reached, and a
+configuration that names a planner this build lacks stops there with a coded `NVKR-E-UNSUPPORTED` error that names it.
+The command then reaches a registry to authenticate the release, so it needs the credentials and the pinned `cosign`
+that reading a release needs.
+
+```sh
+nvkr release validation-plan \
+  --reference <repository>@sha256:<reviewed-root-digest> \
+  --qualification-policy qualification.yaml \
+  --planners inputs/testing/planners \
+  --planner-var nvke-qualify.overrides=os-image-amd64=https://images.example.test/node-amd64.qcow2 \
+  --plan-out validation-plan.json
+```
+
+The plan is a list of targets sorted by id. Each target names the executor that runs it and the inputs that
+executor takes, so independent workflow jobs can run the targets in parallel. A target's inputs list every
+component the executor is given, each with the version, the registry reference (digest-pinned for a release component) or served URL
+that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
+version a reviewer wrote down, `override` for a version or a url a person supplied for this run, and `resolved` for a value
+the planner's own strategies produced, which the release does not vouch for. The plan checks what it can see. A
+`reference` that carries a scheme is refused, so a download URL never lands in the reference field, and the
+reference of a release component must be a canonical `repository@sha256:digest` reference. A `url` is an https URL
+with a host and no credentials, query or fragment, and a release component served at a url carries the
+`payloadDigest` of its raw bytes from the release's signed metadata, which a job checks the bytes it fetches against.
+The plan also holds a release component to the release it was given. A component that supplies a reference or a payload
+digest names exactly one output, carries that output's payload digest (and may leave it out only when the output
+records none), and carries a version, when it has one, that sources of that output record. A component that supplies
+neither, such as a version read from a source's tag, carries a version that some output or source of the release
+records. A test origin repository carries no credentials. A value is read as a URL when it contains `://` or starts
+with two slashes. It must parse, be hierarchical, name a host, where a port alone is not one, unless it is a `file`
+URL, and have no userinfo, query or fragment. A value that starts with three slashes is a local path and is not read as
+a URL, so a `?` or `#` in it is part of the path, as in `/tmp/repo?version`. An scp-style address such as `host:path`
+has no `://`, so it is never read as a URL. A URL carries no userinfo at all, including the user `git`, while the scp
+form below accepts `git@host:path`. A Git
+remote-helper address, `<transport>::<address>`, is refused whatever its address holds. A value with no scheme is a
+local path or, when a colon appears in its first slash-delimited segment, an scp-style address, `[user@]host:path`,
+whose user, when it names one, is `git` and which has no query or fragment. An scp-style address with no user whose
+pathname holds both an at sign and a colon, such as `host:a@b:c`, is refused, because it is shaped like userinfo with
+a password. The origin matches a source the release records by repository, commit and tree hash, and by
+tag only when the origin supplies one, and when it names a release component, a source of what that component names by
+reference, payload digest or version. A version that outputs built from different sources share names no single
+source, and the refusal says so. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
+for an output that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any
+other url has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is
+unauthenticated. A component whose version and location come from different kinds of source is refused, because one
+origin cannot say who vouches for each. A node image also carries the `payloadDigest` of its raw bytes from the
+release's signed metadata and an https `url` on the artifact CDN. The `url` is the key object-store publication gives
+a payload, which is assumed to be where the image was published, and nothing checks that an object is there, so a job
+fetches it and checks the bytes against the `payloadDigest`. The executor pulls by digest and never reads the
+release again.
+
+A plan is used only inside the workflow run that generated it. It is never stored or committed, because the origins
+are claims made by an unsigned file and mean something only while the plan stays in the run that checked the
+release. Passing the plan between the jobs of that same run, for example as a run artifact, stays inside the run.
+
+The command takes flags only. The plan flags belong to it alone, and `validate` refuses them. It also takes the
+common `--ui` and `--no-color` flags. The plan is one document with no interactive view and no color, so they change
+nothing about it, and `--ui=tui` is refused.
+`--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
+value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
+and owns the form of its values. A malformed assignment is refused by its position and its value is not printed. Before the release is reached, the planners directory is copied, the configuration is
+admitted, each planner's own configuration file must exist and be a regular file, and a planner that checks its own
+documents and values does so. The same release and inputs produce byte-identical output.
+
+A failure returns a coded error and writes nothing, with these exceptions. The planner plans are written before the
+plan, so a failure while writing the plan leaves the planner plans in `--planner-out`. A short write to standard
+output can leave a prefix of the plan there. A file is written by a rename, so a failure after the rename leaves that
+file. Cancellation is checked after planning, before each file is published and immediately before the plan is
+printed to standard output, and a write that has started completes. A cancellation after some planner plans were
+published therefore leaves them in `--planner-out`. `--plan-out` and `--planner-out` are refused before the first
+write when they name the same file, and also when their paths differ only by case, because on a case-insensitive
+filesystem they are one file. Paths are compared after symbolic links and parent references are resolved the way the
+filesystem resolves them, so `link/../plan.json` names the parent of the link's target. A parent reference that
+follows a directory that does not exist is refused as ambiguous.
+
+A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
+from. It is the source of the producer of one of the target's components, read from the SBOMs the release's signed root binds to the output,
+and a plan never takes a branch, a tag or a path from the caller. The tree hash is required. A target can name the
+component its origin belongs to in `testOrigin.component`, which must be one of its components and cannot be a
+value supplied for the run. A target has one origin, so
+tests from another repository are another target.
+
+The `nvke-qualify` planner needs no NVKE checkout for a published release. It imports the source the release was
+built from, at the repository, commit and tree hash the release's SBOMs record for it, into a private directory that it deletes afterwards,
+and NVKE's strategies read tool pins and package locks from it. This needs `git` and network access, and the plan always
+reads the source the release was built from. The planner admits only the registry
+strategies that read the source tree or the release, which are `makeVar` without a `path`, `lockedPackage`, `url` and
+its own release strategies, and refuses a registry that names another of NVKE's strategies. Source import refuses
+`GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n` entries that are not `insteadOf` redirects, so planning fails when the
+environment carries them. NVKE starts its own `git` commands with the planner process's environment, and Git reads
+`GIT_DIR`, `GIT_OBJECT_DIRECTORY` and similar variables ahead of the directory a command runs in. The planner therefore
+runs in a child process with a closed environment, which has the variables Git, source import and the executables they
+start need (`PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, the locale, `SSH_AUTH_SOCK`, the proxy and certificate settings,
+and the `GIT_CONFIG_*` redirects) and no registry password or CI token. The child removes every
+`GIT_*` variable from its own process before NVKE runs and hands them to source import alone. A Git variable in the
+caller's environment cannot send a read of the release's lock files to another repository.
+
+A planner can make a plan in its own format. `--planner-out <dir>` writes it to
+`<dir>/<planner>.json` in canonical encoding, and a target the planner links to it names its typed digest in
+`source.plannerPlanDigest` (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the
+value and is not a hash of the file's bytes. A planner that makes no plan, or a target it does not link, carries no
+digest, and a digest that is present must name a plan that planner returned. A planner name is one name of letters,
+digits, underscores and hyphens, at most 64 characters, so it is always a safe file name, and two names that differ
+only by case are refused because their files would collide. The validation plan does not carry these plans, and an executor takes everything it needs
+from its target. When `--planner-out` is supplied, the planner plans are written before the plan, so a written plan
+never names a file that was meant to be written and is missing. A plan written with `--plan-out` alone names plans it
+does not retain.
+
+A planners directory holds `config.yaml` and each planner's own files. Each entry pairs a built-in planner
+with the executor that runs its targets and the planner's own configuration. Planners are a closed set
+compiled into `nvkr`, and executors are workflow jobs that this repository does not run. The smallest valid
+`config.yaml` lists one planner and the file its entry names:
+
+```yaml
+apiVersion: nvkr.dev/validation-planners/v1
+kind: ValidationPlanners
+planners:
+  - name: <built-in planner>
+    executor: nvke-e2e-gotest
+    config: <built-in planner>/planner.json
+```
+
+A configuration that is well formed but names a planner this build lacks is refused with `NVKR-E-UNSUPPORTED`, and a
+malformed one with a usage error, so the two are told apart.
+
+The `nvke-qualify` planner resolves the release through NVKE's qualification planner. The maintained inputs are
+under [inputs/testing/planners](../inputs/testing/planners/README.md).
+
+Every file of the planners directory is copied into a private temporary directory before the release is fetched,
+and the planners read that copy. A file that changes while the release is being fetched therefore does not change
+the plan. A symbolic link or other file that is not regular, a file over 4 MiB, more than 256 files and directories, or more than
+16 MiB in all is refused before anything is fetched, and the copy is removed when planning ends. A directory is read in
+batches and refused as soon as it holds more than 256 entries, so a very wide directory is not listed in full. The
+file `config.yaml` and each planner's own configuration file are limited to 1 MiB.
+
+Each planner runs in a child process of `nvkr`, because the planner behind it calls code that takes no context and
+starts its own processes. When the command is canceled, or a planner has run for 15 minutes, the child is stopped
+with every process it started. The group is sent SIGTERM when the stop begins. The command then waits up to 5 seconds
+for the child to exit and its output pipes to close, which a descendant that holds a pipe open can use in full. The
+group is then sent SIGTERM again and, after another 5 seconds, SIGKILL, and the command waits up to 5 seconds more for
+the group to be gone. A group can therefore receive SIGKILL up to 10 seconds after the stop began. A process that
+outlasts the last wait is not reported. Fetching one
+source commit is bounded to 5 minutes inside the 15-minute bound. A planner that is stopped returns no result. The
+child's temporary directory is made for the call and removed when the call ends, so a stopped child leaves no fetched
+source tree behind.
+
+A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
+and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an
+executor would look. Authentication is the release root's signature, which binds the SBOMs the sources are read from. It does not verify each output's signature or evidence, because the root binds
+every output's reference and digest and a pull by digest authenticates the bytes an executor fetches. The
+release the reader returns must carry exactly the reference that was requested, repository and digest, so another
+repository's copy of the same digest is refused. A
+release built before SBOMs recorded each source's tag cannot be planned. A release with no output built from a
+pinned source is refused before any planner runs, because there is no source to plan against. No executor consumes a plan yet.
+
 ## Optional post-publication bindings
 
 Standalone outputs need no NVKR binding. A supplied `Binding` may describe input identities, named
@@ -210,7 +376,7 @@ contract tests establish no external runtime acceptance.
 
 Use `source: {"kind":"local","workspace":".nvkr/runs/<attempt>"}` to test an
 explicit disposable local cluster against a complete `unqualified-local-execution` Run.
-Run paths are canonical repository-relative paths; invoke `nvkr validate` from that repository.
+Run paths are canonical repository-relative paths; invoke `nvkr test` from that repository.
 The original Plan, compiler inputs, complete output membership and exact held payloads are checked.
 A local record cannot substitute for a signed publication, and this route signs no qualification.
 
@@ -223,7 +389,7 @@ manifest identities must match the held outputs before and after execution. Repo
 Run paths are independent of configuration-relative kubeconfig paths. Product and tools may name
 the same Run; it is captured once and kept alive through execution and joined cleanup.
 
-Use the shared [native demo](local-nvke-demo.md#conformance-on-the-fresh-ubuntu-tenant) for a
+Use the shared [native demo](local-nvke-demo.md#conformance-on-the-fresh-tenant) for a
 version-matched configuration generated from its fresh tenant. Retained JSON and original JUnit
 are diagnostics. Inspect the original suite results; complete capture and zero process exit do not
 establish suite completeness, a passing test verdict, qualification or promotion.

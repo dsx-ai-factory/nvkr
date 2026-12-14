@@ -18,6 +18,10 @@ import (
 type EvidenceTier string
 
 const (
+	// TierQualified is reserved for the deferred reproduction lane. A Plan
+	// cannot claim it; ValidatePlanTier rejects it.
+	TierQualified EvidenceTier = "qualified"
+
 	// TierStaticUnqualified is the legacy, default tier and the zero value's
 	// meaning: the artifacts are real, the plan is exact, and NOTHING here is a
 	// producer receipt, validation vector, clearance, or release authority. Every
@@ -54,29 +58,44 @@ func (tier EvidenceTier) Normalize() EvidenceTier {
 // String renders the exact wire token.
 func (tier EvidenceTier) String() string { return string(tier.Normalize()) }
 
-// ValidatePlanTier admits only the two tiers a compiled plan may claim, and binds
-// the attested tier to the one signing mode that can actually produce evidence.
-func (tier EvidenceTier) ValidatePlanTier(signing *definition.Signing) error {
+// ValidatePlanTier admits only the tiers a compiled plan may claim. The attested
+// tier is bound to the one signing mode that can produce evidence, and a local
+// publication profile Plan claims exactly the local execution tier: a local
+// signer is never pipeline-attested (ADR-18 §8).
+func (tier EvidenceTier) ValidatePlanTier(environment definition.Environment) error {
+	signing, local := environment.Signing, environment.LocalPublication != nil
 	switch tier.Normalize() {
 	case TierStaticUnqualified:
+		if local {
+			return e.New(e.CodeInvalidCatalog, "local publication profile Plan must claim %s", TierLocalExecution)
+		}
 		return nil
 	case TierPipelineAttested:
-		if signing == nil || signing.Mode != SigningModeCosign {
+		if signing == nil || signing.Mode != SigningModeCosign || local {
 			return e.New(e.CodeInvalidCatalog,
-				"factory plan claims %s without a %s signing profile", TierPipelineAttested, SigningModeCosign)
+				"factory plan claims %s without a hosted %s signing profile", TierPipelineAttested, SigningModeCosign)
+		}
+		return nil
+	case TierLocalExecution:
+		if !local {
+			return e.New(e.CodeInvalidCatalog, "factory plan claims %s without the local publication profile", TierLocalExecution)
 		}
 		return nil
 	default:
 		return e.New(e.CodeInvalidCatalog,
-			"factory plan qualification %q is not %s or %s", string(tier), TierStaticUnqualified, TierPipelineAttested)
+			"factory plan qualification %q is not %s, %s or %s", string(tier), TierStaticUnqualified, TierPipelineAttested, TierLocalExecution)
 	}
 }
 
 // planTier is the tier a plan compiled against this delivery profile may claim.
 // Only cosign-mode signing produces an attestation, so a dry-run (or absent)
-// signing profile keeps the plan explicitly unqualified.
-func planTier(signing *definition.Signing) EvidenceTier {
-	if signing != nil && signing.Mode == SigningModeCosign {
+// signing profile keeps the plan explicitly unqualified. The local publication
+// profile signs with a local signer and stays local execution.
+func planTier(environment definition.Environment) EvidenceTier {
+	if environment.LocalPublication != nil {
+		return TierLocalExecution
+	}
+	if signing := environment.Signing; signing != nil && signing.Mode == SigningModeCosign {
 		return TierPipelineAttested
 	}
 	return TierStaticUnqualified

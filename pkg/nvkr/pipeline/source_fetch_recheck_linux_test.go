@@ -86,7 +86,7 @@ func TestSourceFetchRechecksLogicalDirectoriesAtReceiptBoundaries(t *testing.T) 
 						frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
 						for {
 							frame, more := frames.Next()
-							if strings.HasSuffix(frame.Function, ".sourceTreeManifestContext") {
+							if strings.HasSuffix(frame.Function, ".sourceTreeManifestAdmittedContext") {
 								return true, swap()
 							}
 							if !more {

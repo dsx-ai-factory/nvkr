@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Local combined NVKE walkthrough. The historical M1 name predates the addition
-# of CWE and Helm: the current Definition builds and publishes all three outputs.
-# The CLI build is offline; CWE wraps the upstream network-enabled Dockerfile.
+# of nvke-controller and Helm: the current Definition builds and publishes all three outputs.
+# The CLI build is offline; nvke-controller wraps the upstream network-enabled Dockerfile.
 # This script inspects the CLI SBOM and dry-run signing records, pulls its
 # publication by digest, and runs the recovered binary. It does not independently
 # smoke-test the image or render the charts.
@@ -31,13 +31,12 @@ JOBS=${JOBS:-1}
 REGISTRY_CONTAINER=${REGISTRY_CONTAINER:-nvkr-m1-registry}
 REGISTRY_IMAGE=${REGISTRY_IMAGE:-registry:3}
 REGISTRY_HOSTPORT=${REGISTRY_HOSTPORT:-127.0.0.1:5000}
-RUNTIME=${RUNTIME:-docker}
 KEEP_REGISTRY=1
 
 # The same pinned toolchain image the catalog builds nvkectl with, reused here as the
 # amd64 execution environment for the recovered binary. Reusing it keeps this script from
 # introducing another execution image. The loopback registry service uses registry:3.
-RUN_IMAGE=golang@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c
+RUN_IMAGE=golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 # The version string the catalog passes to upstream's cli/Makefile for the shared release.
 EXPECT_VERSION=${EXPECT_VERSION:-v0.22.0-beta.6}
 
@@ -46,11 +45,11 @@ usage() {
 Usage: scripts/demo-m1-local.sh [options]
 
 Run the combined NVKE local walkthrough (M1 requires the CLI slice only):
-  pinned NVKE sources -> CLI + CWE image + Helm bundle -> per-artifact SBOMs
+  pinned NVKE sources -> CLI + nvke-controller image + Helm bundle -> per-artifact SBOMs
     -> one OCI release index -> loopback registry -> dry-run signing records
     -> pull the release by digest -> check SBOM digest -> run recovered nvkectl
 
-The CLI build is offline; CWE uses network-enabled rootless BuildKit. All three
+The CLI build is offline; nvke-controller uses network-enabled rootless BuildKit. All three
 outputs must complete, but pull-back and version checks cover the CLI only.
 Planning is static-unqualified; executed Runs use unqualified-local-execution.
 Nothing is signed, and this walkthrough does not complete M1 acceptance.
@@ -73,7 +72,7 @@ Environment:
                     the user's own git configuration is never modified.
 
 Requires docker with rootless BuildKit/overlayfs support, git, curl, a Go toolchain,
-and network access for tools, images and CWE build dependencies. Re-running is safe: the registry
+and network access for tools, images and nvke-controller build dependencies. Re-running is safe: the registry
 container is reused; every execution gets a new immutable attempt, and the consume directory is rebuilt.
 EOF
 }
@@ -108,11 +107,11 @@ if ! printf '%s\n' "$running_containers" | grep -Fx -- "$REGISTRY_CONTAINER" >/d
   demo_die "registry endpoint $REGISTRY_HOSTPORT is already in use; stop the existing service or select another REGISTRY_HOSTPORT"
 fi
 
-# Pretty-print a small canonical JSON record. python3 is a convenience for reading, never
+# Pretty-print a small canonical JSON record. jq is a convenience for reading, never
 # a correctness dependency: without it the raw canonical bytes are shown instead.
 demo_show_json() {
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -m json.tool "$1"
+  if command -v jq >/dev/null 2>&1; then
+    jq . "$1"
   else
     cat "$1"
     printf '\n'
@@ -173,7 +172,7 @@ demo_section "2/8  Validate the pinned producers and plan the Run"
 
 demo_section "3/8  Validate the Definition and generate its hosted Run in scratch space"
 "$NVKR" definition validate --definition "$DEFINITIONS/definition.yaml"
-# The committed workflow selects M2, while this demo selects the three-output v1
+# The committed workflow selects NVKE, while this demo selects the three-output v1
 # Definition. Generate and check that example with the same binary in a fresh root.
 HOSTED_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-m1-hosted.XXXXXX")
 "$NVKR" run generate --definition "$DEFINITIONS/definition.yaml" \
@@ -186,7 +185,7 @@ demo_section "4/8  Build and publish all three outputs in one immutable Run"
 run_started=$SECONDS
 "$NVKR" run local --definition "$DEFINITIONS/definition.yaml" \
   --environment "$DEFINITIONS/environment-local.yaml" --attempts-root "$ATTEMPTS_ROOT" --attempt "$ATTEMPT" \
-  --runtime "$RUNTIME" --jobs "$JOBS" --publish --ui=plain
+  --jobs "$JOBS" --publish --ui=plain
 run_seconds=$((SECONDS - run_started))
 
 reference_file="$WORKSPACE/publications/$ROUTE.txt"
@@ -288,7 +287,7 @@ cat <<EOF
 
 LOCAL NVKE WALKTHROUGH COMPLETE — UNQUALIFIED-LOCAL-EXECUTION, NO SIGNATURES
   definition:          $DEFINITIONS/definition.yaml
-  produced outputs:    nvkectl, cwe, nvke-helm (default Definition)
+  produced outputs:    nvkectl, nvke-controller, nvke-helm (default Definition)
   pull-back check:     nvkectl only
   registry:            http://$REGISTRY_HOSTPORT/v2/ (container $REGISTRY_CONTAINER)
   published reference: $REFERENCE

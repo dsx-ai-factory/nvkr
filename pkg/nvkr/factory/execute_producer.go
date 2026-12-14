@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -19,11 +20,28 @@ import (
 // instruction, workspace and result slot; pipeline owns launching and collecting it.
 func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) (returnErr error) {
-	_, instruction, err := plan.producerInstruction(node)
+	build, instruction, err := plan.producerInstruction(node)
 	if err != nil {
 		return err
 	}
+	if instruction.BuilderType == ir.BuilderReleaseInventory {
+		return executeInventoryProducer(ctx, plan, node, instruction)
+	}
+	tool, internal := plan.internalToolForTarget(node.BuildTarget)
+	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
+	if selectedTool && (owner == nil || tool.Format != "executable" && tool.Format != definition.OutputOCI) {
+		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
+	}
+	if selectedTool {
+		if err := owner.admitInternalExecutable(ctx, plan, tool); err != nil {
+			return err
+		}
+	}
 	access, err := plan.runtimeImageAccess(node, plan.operationImageEngine())
+	if err != nil {
+		return err
+	}
+	nested, err := admitProducerNestedBuild(ctx, plan, build, instruction, runtime, access)
 	if err != nil {
 		return err
 	}
@@ -67,10 +85,63 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 			return err
 		}
 	}
-	result, err := run(instruction, pipeline.RunOptions{
+	opts := pipeline.RunOptions{
 		Ctx: ctx, SourceRoot: sourceRoot, Runtime: runtime, Jobs: jobs, Launch: true, ImageAccess: access,
 		BuildMaterials: buildMaterials, ToolExecutable: toolExecutable, Stdout: stdout, Stderr: stderr,
-	})
+		NestedBuild: nested,
+	}
+	if instruction.ProducedToolchain != nil {
+		selected, ok := plan.runtimeToolForNode(node)
+		if !ok {
+			return e.New(e.CodePipelineDrift, "producer omits its runtime tool selection")
+		}
+		opts.RuntimeImage, err = owner.borrowInternalImage(ctx, plan, selected.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := opts.RuntimeImage.Load(ctx, runtime); err != nil {
+			return err
+		}
+		if instruction.Kind == ir.KindFetch {
+			opts.SourceWorkspace, err = pipeline.HoldSourceWorkspace(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() {
+				returnErr = joinFactoryCleanupError(returnErr, opts.SourceWorkspace.Close(), "closing producer source workspace")
+			}()
+		}
+	}
+	var result *pipeline.ArtifactResult
+	var produced *pipeline.ProducedExecutable
+	var image *pipeline.ProducedImage
+	var producedRuntime *pipeline.ProducedRuntime
+	if instruction.ToolchainProducer != nil {
+		opts.RuntimeTool, err = owner.borrowInternalRuntime(ctx, plan, node, instruction.ToolchainProducer)
+		if err != nil {
+			return err
+		}
+	}
+	if selectedTool && tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) {
+		result, image, err = (pipeline.Local{}).ExecuteProducedImage(build.Graph, build.BuildDigest, instruction.Component, opts)
+	} else if selectedTool && tool.Format == definition.OutputOCI {
+		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(build.Graph, build.BuildDigest, instruction.Component, opts)
+	} else if selectedTool {
+		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(build.Graph, build.BuildDigest, instruction.Component, opts)
+	} else {
+		result, err = run(instruction, opts)
+	}
+	defer func() {
+		if image != nil {
+			returnErr = joinFactoryCleanupError(returnErr, image.Close(), "closing unowned internal image")
+		}
+		if producedRuntime != nil {
+			returnErr = joinFactoryCleanupError(returnErr, producedRuntime.Close(), "closing unowned internal runtime")
+		}
+		if produced != nil {
+			returnErr = joinFactoryCleanupError(returnErr, produced.Close(), "closing unowned internal executable")
+		}
+	}()
 	if err != nil {
 		return err
 	}
@@ -100,7 +171,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		return e.New(e.CodePipelineDrift, "producer %q materialized outside its planned output", node.ID)
 	}
 	if pinnedTool && instruction.OutputType == ir.OutputOCILayout {
-		if err := validateAICRProducer(ctx, instruction, result, toolExecutable, runtime, access, stdout, stderr); err != nil {
+		if err := validateAICRProducer(ctx, instruction, result, toolExecutable, runtime, access, stdout, stderr, opts.RuntimeTool); err != nil {
 			return err
 		}
 	}
@@ -112,7 +183,64 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		return err
 	}
 	if owner != nil {
-		return owner.recordProducerConsumption(ctx, plan, node, instruction, result, observedMaterials)
+		if err := owner.recordProducerConsumption(ctx, plan, node, instruction, result, observedMaterials); err != nil {
+			return err
+		}
+	}
+	if produced != nil {
+		if err := owner.retainInternalExecutable(ctx, plan, tool, produced); err != nil {
+			return err
+		}
+		produced = nil // The Run now owns revocation and cleanup.
+	}
+	if image != nil {
+		if err := owner.retainInternalImage(ctx, plan, tool, image); err != nil {
+			return err
+		}
+		image = nil
+	}
+	if producedRuntime != nil {
+		if err := owner.retainInternalRuntime(ctx, plan, tool, producedRuntime); err != nil {
+			return err
+		}
+		producedRuntime = nil
 	}
 	return nil
+}
+
+// Probe all nested producers in this native build before any of its source
+// fetches. Probe again for the exact build instruction rather than persisting a
+// host capability as a boolean in the Plan or a source receipt.
+func admitProducerNestedBuild(ctx context.Context, plan *Plan, build BuildPlan, instruction ir.Node,
+	runtime string, access pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error) {
+	if instruction.BuildKitProfile != "" {
+		return pipeline.AdmitNestedBuild(ctx, instruction, runtime, plan.Environment.Runtime.BuildKitProfiles, access)
+	}
+	if instruction.Kind != ir.KindFetch {
+		return nil, nil
+	}
+	for _, producer := range build.Graph.Nodes {
+		if producer.BuildKitProfile == "" {
+			continue
+		}
+		var consumer *Node
+		for i := range plan.Graph.Nodes {
+			candidate := &plan.Graph.Nodes[i]
+			if candidate.BuildTarget == build.Name && candidate.IRNode == producer.ID {
+				consumer = candidate
+				break
+			}
+		}
+		if consumer == nil {
+			return nil, e.New(e.CodePipelineDrift, "nested producer is absent from the operation graph")
+		}
+		producerAccess, err := plan.runtimeImageAccess(*consumer, plan.operationImageEngine())
+		if err != nil {
+			return nil, err
+		}
+		if _, err := pipeline.AdmitNestedBuild(ctx, producer, runtime, plan.Environment.Runtime.BuildKitProfiles, producerAccess); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }

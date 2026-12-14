@@ -1,0 +1,126 @@
+{
+  "buildDigest": "sha256:4dd604ddb276ff41557989b7c03bac76cdcfa5cfc981cf0b90d5638b0be172bb",
+  "components": [
+    "nvke-nico-reference-profiles"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "bin/nico-reference-profiles-fixture-amd64.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-euc",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvke-nico-reference-profiles/build@3c0b9bdbe680.sh"
+          }
+        ],
+        "component": "nvke-nico-reference-profiles",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796408111"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nvke-nico-reference-profiles",
+        "kind": "build",
+        "needs": [
+          "fetch-source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "sourceDest": "source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
+        "version": "0.24.1",
+        "workdir": "/src",
+        "writeDir": "bin"
+      },
+      {
+        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+        "dest": "source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
+        "id": "fetch-source-67fded3f97c2bf137b7828fa467690e9e8c5bebaea9e7823883e6ebd08a26cd5",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke",
+        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nvke-nico-reference-profiles"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "controller-profiles/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "nvke-nico-reference-profiles",
+      "artifactPath": "bin/nico-reference-profiles-fixture-{{.Arch}}.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvke-nico-reference-profiles/build@1db1b1ef9b14.sh"
+        }
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796408111,
+      "tag": "v0.24.1",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "writeDir": "bin"
+    }
+  ]
+}

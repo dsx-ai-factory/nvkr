@@ -25,10 +25,9 @@ working tree. The image recipe's unpinned package installation still prevents a 
 
 Two matching builds on one host establish local repeatability only. Independent reproduction also needs exact
 source/toolchain inputs and a separate execution. A helper binary digest and its enclosing image digest are
-separate identities. Helper/runtime configuration belongs to Environment or the qualified builder profile;
+separate identities. Helper/runtime configuration belongs to Environment (the qualified builder profile is retired);
 component toolchains remain Recipe inputs.
 
 Qualified helper-image execution remains unavailable until the exact executable/runtime observation protocol
 is implemented. A published, signed image alone cannot satisfy that admission gate. Existing image-mode
-rendering contracts do not establish qualified provider execution. Use the current source-bootstrap workflow
-and the [implementation record](../../docs/adr/reconciliation/README.md) for the supported boundary.
+rendering contracts do not establish qualified provider execution. Use the current source-bootstrap workflow.

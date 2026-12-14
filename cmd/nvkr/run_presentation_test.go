@@ -48,7 +48,7 @@ func localPresentationTestApp(execute localLifecycleExecutor, output io.Writer, 
 }
 
 func localPresentationArgs(flags ...string) []string {
-	return append([]string{"nvkr", "run", "local", "--definition", "docs/examples/nvke-tutorial/definition.yaml", "--environment", "docs/examples/nvke-tutorial/environment-local.yaml", "--attempt", "presenter-test"}, flags...)
+	return append([]string{"nvkr", "run", "local", "--definition", "docs/examples/nvke-module-tags/definition.yaml", "--environment", "docs/examples/nvke-module-tags/environment-local.yaml", "--attempt", "presenter-test"}, flags...)
 }
 
 func completedPresentationRun(prepared *lifecycle.PreparedRun) *lifecycle.Run {
@@ -331,7 +331,7 @@ func TestLocalPresentationFailureDoesNotReplaceBuildCode(t *testing.T) {
 
 func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
 	lifecycleCommandRepo(t)
-	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-tutorial/definition.yaml", "docs/examples/nvke-tutorial/environment-local.yaml", "test", "summary-test")
+	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "summary-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
 
 func TestLocalJSONResultRejectsUnknownOwnerDescriptionsBeforeWriting(t *testing.T) {
 	lifecycleCommandRepo(t)
-	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-tutorial/definition.yaml", "docs/examples/nvke-tutorial/environment-local.yaml", "test", "projection-test")
+	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "projection-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,39 @@ func TestLocalJSONRejectedInputReportsNoInventedAttempt(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if called || result.Status != "not-started" || result.RecordAvailable || result.Attempt != "" || result.ExitCode != 16 {
+	if result.SchemaVersion != "nvkr.dev/local-run-result/v1" || called || result.Status != "not-started" || result.RecordAvailable || result.Attempt != "" || result.ExitCode != 16 {
 		t.Fatalf("input failure invented execution: %+v", result)
+	}
+}
+
+func TestLocalPresentationForwardsVerbose(t *testing.T) {
+	lifecycleCommandRepo(t)
+	for _, verbose := range []bool{false, true} {
+		name := "default"
+		if verbose {
+			name = "verbose"
+		}
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			called := false
+			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
+				called = true
+				if options.Verbose != verbose {
+					t.Fatalf("Verbose=%t, want %t", options.Verbose, verbose)
+				}
+				return completedPresentationRun(prepared), nil
+			}
+			flags := []string{"--ui=plain"}
+			if verbose {
+				flags = append(flags, "--verbose")
+			}
+			app := localPresentationTestApp(execute, &out, defaultRunPresentationServices())
+			if err := app.RunContext(t.Context(), localPresentationArgs(flags...)); err != nil {
+				t.Fatal(err)
+			}
+			if !called {
+				t.Fatal("local executor was not called")
+			}
+		})
 	}
 }

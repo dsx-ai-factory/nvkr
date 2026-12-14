@@ -23,30 +23,53 @@ type storageWorkflowStep struct {
 	Env             map[string]string `json:"env"`
 }
 
-func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
+type workflowSteps struct {
+	Filename string `json:"-"`
+	Jobs     map[string]struct {
+		Steps []storageWorkflowStep `json:"steps"`
+	} `json:"jobs"`
+}
+
+func workflowPaths(t *testing.T) []string {
+	t.Helper()
 	const directory = "../../.github/workflows"
 	files, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	codeQLInitializers, codeQLAnalyzers := 0, 0
+	var paths []string
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
 			continue
 		}
-		t.Run(file.Name(), func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(directory, file.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow struct {
-				Jobs map[string]struct {
-					Steps []storageWorkflowStep `json:"steps"`
-				} `json:"jobs"`
-			}
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+		paths = append(paths, filepath.Join(directory, file.Name()))
+	}
+	return paths
+}
+
+// Decode only job steps so unrelated fields like permissions can use any
+// supported workflow syntax.
+func readWorkflowSteps(t *testing.T) []workflowSteps {
+	t.Helper()
+	var workflows []workflowSteps
+	for _, filename := range workflowPaths(t) {
+		raw, err := os.ReadFile(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workflow := workflowSteps{Filename: filepath.Base(filename)}
+		if err := yaml.Unmarshal(raw, &workflow); err != nil {
+			t.Fatalf("%s: %v", filename, err)
+		}
+		workflows = append(workflows, workflow)
+	}
+	return workflows
+}
+
+func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
+	codeQLInitializers, codeQLAnalyzers := 0, 0
+	for _, workflow := range readWorkflowSteps(t) {
+		t.Run(workflow.Filename, func(t *testing.T) {
 			for jobID, job := range workflow.Jobs {
 				codeQLAdmitted := false
 				for _, step := range job.Steps {

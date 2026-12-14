@@ -71,8 +71,22 @@ func cleanupCommandGroup(pgid int, grace time.Duration) error {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if err := signalCommandGroup(pgid, syscall.SIGKILL); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := signalCommandGroup(pgid, syscall.SIGKILL); err != nil {
+		if errors.Is(err, os.ErrProcessDone) {
+			return nil
+		}
 		return err
+	}
+	// SIGKILL is delivered asynchronously. Waiting for the group to be gone, for
+	// as long as SIGTERM was given, lets a caller that removes what the group
+	// wrote do so after its last writer has stopped. A group that outlasts the
+	// wait is still reported as cleaned, as for the SIGTERM wait.
+	deadline = time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if err := signalCommandGroup(pgid, 0); err != nil {
+			return nil
+		}
+		time.Sleep(time.Millisecond)
 	}
 	return nil
 }

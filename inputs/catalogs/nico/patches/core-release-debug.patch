@@ -1,0 +1,40 @@
+diff --git a/dev/docker/Dockerfile.release-container-aarch64 b/dev/docker/Dockerfile.release-container-aarch64
+--- a/dev/docker/Dockerfile.release-container-aarch64
++++ b/dev/docker/Dockerfile.release-container-aarch64
+@@ -44,6 +44,8 @@
+ # Actions cache credentials we point sccache at that shared service instead and
+ # the mount just becomes local scratch. dev/docker/sccache-cache.sh picks
+ # between the two and reports on whether the choice worked.
++# NVKR temporarily uses Cargo.toml's release debug profile until large-artifact
++# support lands; upstream release containers deliberately enable full debug.
+ RUN --mount=type=cache,id=sccache-aarch64,target=/sccache \
+     --mount=type=secret,id=actions_results_url \
+     --mount=type=secret,id=actions_runtime_token \
+@@ -52,7 +54,6 @@
+   export DATABASE_URL="postgresql://root@%2Fvar%2Frun%2Fpostgresql/root" && \
+   export SCCACHE_DIR=/sccache && \
+   export RUSTC_WRAPPER=sccache && \
+-  export CARGO_PROFILE_RELEASE_DEBUG=true && \
+   . /carbide/dev/docker/sccache-cache.sh && \
+   sccache_setup && \
+   /etc/init.d/postgresql start && \
+diff --git a/dev/docker/Dockerfile.release-container-x86_64 b/dev/docker/Dockerfile.release-container-x86_64
+--- a/dev/docker/Dockerfile.release-container-x86_64
++++ b/dev/docker/Dockerfile.release-container-x86_64
+@@ -44,6 +44,8 @@
+ # Actions cache credentials we point sccache at that shared service instead and
+ # the mount just becomes local scratch. dev/docker/sccache-cache.sh picks
+ # between the two and reports on whether the choice worked.
++# NVKR temporarily uses Cargo.toml's release debug profile until large-artifact
++# support lands; upstream release containers deliberately enable full debug.
+ RUN --mount=type=cache,id=sccache-x86_64,target=/sccache \
+     --mount=type=secret,id=actions_results_url \
+     --mount=type=secret,id=actions_runtime_token \
+@@ -52,7 +54,6 @@
+   export DATABASE_URL="postgresql://root@%2Fvar%2Frun%2Fpostgresql/root" && \
+   export SCCACHE_DIR=/sccache && \
+   export RUSTC_WRAPPER=sccache && \
+-  export CARGO_PROFILE_RELEASE_DEBUG=true && \
+   . /carbide/dev/docker/sccache-cache.sh && \
+   sccache_setup && \
+   /etc/init.d/postgresql start && \

@@ -1,11 +1,11 @@
 # ADR-05 — Trust object model & digest-authentication chain
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-05 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-04 (signing), ADR-07 (builder-profile scope), ADR-09 (provenance),
   ADR-13 (SBOM), ADR-16 (release gates / Inventory).
@@ -24,10 +24,9 @@ and defines the digest-authentication chain.
 
 ## Decision
 
-The retained implementation supports document authoring/authentication, qualified reproduction diagnostics and
-required membership checks. Qualified release authorization and its receipt assembly are deferred: their
-unused implementation has been removed. The chain described below remains the proposed acceptance contract,
-not a claim that a maintained command or SDK can clear or publish a qualified release.
+The qualified lane, including its vector, membership and release implementations, is retired. The chain
+described below remains deferred design; shared trust and canonical identity owners remain in use by the
+pipeline-attested lifecycle. Git history retains the removed implementation.
 
 ### 1. The ValidationVector *is* the expected-digests manifest
 
@@ -101,7 +100,7 @@ Those rows derive only from qualified SBOM and provenance capabilities that rech
 evidence bytes. The ValidationVector references the three publisher aggregates shown above. Attaching digest
 strings never makes a vector publishable.
 
-The retained verification diagnostic recomputes those publisher aggregates against the authenticated vector.
+Verification of those publisher aggregates against the authenticated vector is retired with the qualified lane.
 The unused digest setter and separate external-evidence release-receipt projections are removed. Acquisition
 still verifies exact external bytes, schema and subject before embedding their verified SBOM properties; it
 does not issue a release authorization.
@@ -179,12 +178,7 @@ vector and require a separately specified subject and policy before any future a
 
 ## Acceptance evidence
 
-Current contract evidence in `pkg/nvkr/attest/*_test.go`, `pkg/nvkr/trust/document_test.go`,
-`pkg/nvkr/release/*_test.go`, and `client/v1/*_test.go` covers exact authenticated ValidationVector/ReleaseSet
-bytes, profile-free versus source-profile binding, publisher-evidence derivation, mutation/substitution
-rejection, required-set completeness, and the distinction between a reference vector and a later qualified
-observation.
-
-End-to-end acceptance requires detached signing and reloading the complete publisher-evidence → ValidationVector
+The retired vector, publisher-evidence and ReleaseSet tests are available in Git history.
+Future acceptance would require detached signing and reloading the complete publisher-evidence → ValidationVector
 → ReleaseSet → Authorization (clearance) chain across process boundaries, then proving that a side-loaded digest,
 a swapped evidence row, a self-comparison observation, or a different Inventory cannot satisfy any link.

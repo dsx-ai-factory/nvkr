@@ -23,7 +23,7 @@ const nvkeCompositePath = "inputs/definitions/nvke/composite.yaml"
 // family shares component names with the Ubuntu 26.04 one at different pins, so
 // ADR-26 refuses it as a separate member unless the composite declares those
 // components as variants of the two disk families.
-var nvkeCompositeFamilies = []string{"core", "disks", "services", "telemetry"}
+var nvkeCompositeFamilies = []string{"core", "disks", "services"}
 
 const nvkeCompositeExcludedFamily = "disks-ubuntu24"
 
@@ -94,10 +94,10 @@ func TestNVKECompositeAdmission(t *testing.T) {
 		mutate        func(*authored.CompositeDefinition)
 		code          e.Code
 	}{
-		{name: "combined Definition as extra member", code: e.CodeInvalidCatalog, message: "is declared by members",
+		{name: "combined Definition as extra member", code: e.CodeInvalidCatalog, message: "catalog list differs",
 			extra: authored.CompositeMember{Name: combined.Metadata.Name, Definition: "definition.yaml", Digest: combinedDigest}},
 		{name: "stale family pin", code: e.CodeUnverifiedRef, message: "run definition pin", mutate: func(composite *authored.CompositeDefinition) {
-			composite.Members[3].Digest = combinedDigest
+			composite.Members[len(composite.Members)-1].Digest = combinedDigest
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,10 +122,7 @@ func TestNVKECompositeAdmission(t *testing.T) {
 func TestNVKECompositeIdentityInvariance(t *testing.T) {
 	testutil.RequireExtended(t)
 	nvkeSplitRepository(t)
-	combined, err := LoadPlanContext(t.Context(), FactoryPlanPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	combined := nvkeCombinedPlan(t)
 	loadStack := nvkeSplitCatalogLoader(t, combined)
 	composition, err := admitNVKEComposite(t, nvkeComposite(t))
 	if err != nil {
@@ -209,6 +206,8 @@ func TestNVKECompositeIdentityInvariance(t *testing.T) {
 			if _, combinedOnly := nvkeCombinedOnlyOutputs[output]; excluded[output] || combinedOnly {
 				continue
 			}
+			// Locator descriptions do not change producer or Build identity.
+			build.SelectedCatalog = nil
 			if !bytes.Equal(mustCanonical(t, build), builds[build.Name]) {
 				t.Fatalf("composition changed native build %q relative to %s", build.Name, baseline.Name)
 			}
@@ -229,6 +228,7 @@ func TestNVKECompositeIdentityInvariance(t *testing.T) {
 // partitions follow dependency depth and capacity, never member boundaries.
 func assertPartitionsIgnoreMembers(t *testing.T, plain, composite *Plan) {
 	t.Helper()
+	engageGitHubPartitions(t)
 	partitionJobs := func(plan *Plan) [][]string {
 		bundle, err := RenderGitHub(t.Context(), plan)
 		if err != nil {

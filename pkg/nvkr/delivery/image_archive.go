@@ -6,6 +6,8 @@ package delivery
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,9 +16,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 )
 
 // ImportContainerImage captures an observed OCI-export tar and verifies its
@@ -33,13 +37,13 @@ func ImportContainerImage(ctx context.Context, archive, archiveDigest, platform,
 	if platform != "linux/amd64" && platform != "linux/arm64" {
 		return ImageInspection{}, e.New(e.CodeEngineCapability, "container image platform %q is unsupported", platform)
 	}
-	held, err := heldfile.OpenContext(ctx, archive, heldfile.Options{Label: "OCI image export", MaxBytes: maxDeliveryFileBytes})
+	file, before, err := securepath.OpenRegular(archive)
 	if err != nil {
 		return ImageInspection{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing OCI image export"))
 	}
-	defer func() { _ = held.Close() }()
-	if held.Digest() != archiveDigest {
-		return ImageInspection{}, e.New(e.CodeVerifyFailed, "OCI image export differs from observed archive digest")
+	defer file.Close()
+	if before.Size() < 0 || before.Size() > maxDeliveryFileBytes {
+		return ImageInspection{}, e.New(e.CodeVerifyFailed, "OCI image export exceeds its byte bound")
 	}
 	stage, commit, cleanup, err := stageLayout(out)
 	if err != nil {
@@ -50,8 +54,22 @@ func ImportContainerImage(ctx context.Context, archive, archiveDigest, platform,
 		return ImageInspection{}, e.Wrap(e.CodeInternal, err, "staging OCI image export")
 	}
 	defer cleanup()
-	if err := extractImageArchive(ctx, io.NewSectionReader(held, 0, held.Size()), stage); err != nil {
+	// Authenticate the exact extraction stream, including tar trailer bytes,
+	// before inspecting or publishing the private layout. Keeping the original
+	// disk descriptor avoids an export-sized memfd alongside each held layer.
+	bounded := &io.LimitedReader{R: file, N: before.Size()}
+	hash := sha256.New()
+	source := io.TeeReader(bounded, hash)
+	if err := extractImageArchive(ctx, source, stage); err != nil {
 		return ImageInspection{}, err
+	}
+	if _, err := ociclosure.CopyContext(ctx, io.Discard, source); err != nil {
+		return ImageInspection{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "draining OCI image export"))
+	}
+	after, err := file.Stat()
+	if err != nil || !securepath.SameMetadata(before, after) || bounded.N != 0 ||
+		"sha256:"+hex.EncodeToString(hash.Sum(nil)) != archiveDigest {
+		return ImageInspection{}, e.New(e.CodeVerifyFailed, "OCI image export differs from observed archive digest")
 	}
 	image, err := InspectContainerImage(ctx, stage, platform)
 	if err != nil {

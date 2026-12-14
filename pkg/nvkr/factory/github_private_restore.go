@@ -26,6 +26,9 @@ func RestoreGitHubPrivateInputs(ctx context.Context, plan *Plan, stageID string,
 	if err != nil {
 		return err
 	}
+	if storage.PlatformTokenCarrier != (plan.Environment.GitHubCarrier != "") {
+		return e.New(e.CodeEngineCapability, "CI carrier credential profile does not match the Plan")
+	}
 	var selected *githubStage
 	for i := range stages {
 		if stages[i].ID == stageID {
@@ -74,9 +77,7 @@ func githubCIStageRestoreStep(plan *Plan, name string) *yamlv3.Node {
 		family = strings.TrimSuffix(family, "-container")
 		shell = "sh -e {0}"
 	}
-	switch family {
-	case "execute-node", "execute-source", "prepare-inputs":
-	default:
+	if !githubExecutionFamily(family) && family != "prepare-inputs" {
 		return nil
 	}
 	step := githubYAMLMap("name", githubYAMLString(githubParameterExpression("restore_name")), "id", githubYAMLString("operation_restore"))

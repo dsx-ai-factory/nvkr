@@ -31,7 +31,7 @@ func TestReleaseVerifyAuthenticityHelpStatesPayloadLimit(t *testing.T) {
 }
 
 func TestReleaseVerifyAuthenticityUsesNarrowOperationAndResult(t *testing.T) {
-	for _, minimum := range []lifecycle.DiskEvidenceRequirement{"", lifecycle.DiskEvidenceBuildProvenance, lifecycle.DiskEvidenceStrict} {
+	for _, minimum := range []lifecycle.DiskEvidenceRequirement{"", lifecycle.DiskEvidenceBuildProvenance, lifecycle.DiskEvidenceGuestInventory} {
 		t.Run(string(minimum), func(t *testing.T) {
 			workspace := filepath.Join(t.TempDir(), "metadata")
 			called := false
@@ -108,8 +108,9 @@ func TestReleaseVerifyAuthenticityRejectsInvalidPolicyBeforeWork(t *testing.T) {
 		{"--identity", ""},
 		{"--identity", "["},
 		{"--issuer", ""},
-		{"--lane", "qualified"},
 		{"--minimum-disk-evidence", "unknown"},
+		{"--minimum-disk-evidence", "packages"},
+		{"--minimum-disk-evidence", "strict"},
 	} {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {
 			workspace := filepath.Join(t.TempDir(), "must-not-exist")

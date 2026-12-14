@@ -25,11 +25,11 @@ func TestCommittedPlanMatchesGeneratedExecution(t *testing.T) {
 			}
 			assertGeneratedGitHubMembers(t, bundle)
 			var actionData githubActionDataDocument
-			if err := canonical.UnmarshalExact(bundle.Files[GitHubActionDataPath], &actionData); err != nil {
+			if err := canonical.UnmarshalExact(bundle.githubActionData, &actionData); err != nil {
 				t.Fatal(err)
 			}
-			var decoded Plan
-			if err := canonical.UnmarshalExact(bundle.Files[bundle.PlanPath], &decoded); err != nil {
+			decoded, _, err := joinPlanTree(t.Context(), bundle.PlanPath, bundle.Files)
+			if err != nil {
 				t.Fatal(err)
 			}
 			digest, err := decoded.Digest()

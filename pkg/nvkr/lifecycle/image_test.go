@@ -25,7 +25,7 @@ import (
 func TestCombinedBuildKitRuntimeAdmission(t *testing.T) {
 	ctx := context.Background()
 	t.Chdir(filepath.Join("..", "..", ".."))
-	root := filepath.Join("docs", "examples", "nvke-tutorial")
+	root := filepath.Join("docs", "examples", "nvke-module-tags")
 	definitionPath := filepath.Join(root, "definition.yaml")
 	definition, err := LoadDefinition(ctx, definitionPath)
 	if err != nil {
@@ -41,7 +41,7 @@ func TestCombinedBuildKitRuntimeAdmission(t *testing.T) {
 	}{
 		{name: "docker", authored: "docker", resolved: "docker"},
 		{name: "podman", authored: "podman", resolved: "podman"},
-		{name: "default", resolved: "podman"},
+		{name: "default", resolved: "docker"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			environment.Runtime.Runtime = tc.authored
@@ -67,19 +67,19 @@ func TestCombinedBuildKitRuntimeAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			if plan.Environment.RuntimeBinary() != tc.resolved {
-				t.Fatalf("CWE Plan lost its admitted %s runtime", tc.resolved)
+				t.Fatalf("nvke-controller Plan lost its admitted %s runtime", tc.resolved)
 			}
 			if err := factory.ValidateGitHubBundle(ctx, plan, bundle); err != nil {
 				t.Fatal(err)
 			}
-			assertGitHubSharedNodeInvocation(t, bundle, "cwe/build-cwe")
+			assertGitHubSharedNodeInvocation(t, plan, bundle, "nvke-controller/build-nvke-controller-module-tags")
 		})
 	}
 }
 
 // Inspect the concrete call, its canonical selector data and the referenced
 // template together. Factory validation authenticates their complete expansion.
-func assertGitHubSharedNodeInvocation(t *testing.T, bundle *factory.GeneratedBundle, selector string) {
+func assertGitHubSharedNodeInvocation(t *testing.T, plan *factory.Plan, bundle *factory.GeneratedBundle, selector string) {
 	t.Helper()
 	type step struct {
 		ID   string            `json:"id"`
@@ -96,17 +96,32 @@ func assertGitHubSharedNodeInvocation(t *testing.T, bundle *factory.GeneratedBun
 	if err := yaml.Unmarshal(bundle.Files[bundle.WorkflowPath], &workflow); err != nil {
 		t.Fatal(err)
 	}
-	var data struct {
-		Entries map[string]struct {
-			Template string            `json:"template"`
-			Values   map[string]string `json:"values"`
-		} `json:"entries"`
+	if _, exists := bundle.Files[factory.GitHubActionDataPath]; exists {
+		t.Fatal("generated bundle persists transient invocation data")
 	}
-	if err := canonical.UnmarshalExact(bundle.Files[factory.GitHubActionDataPath], &data); err != nil {
-		t.Fatal(err)
+	// Read the same point-of-use output the workflow's context step consumes.
+	jobValues := func(jobID string) map[string]string {
+		output := filepath.Join(t.TempDir(), "github-output")
+		if err := factory.WriteGitHubActionData(t.Context(), plan, jobID, output); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := strings.TrimSuffix(string(raw), "\n")
+		if !strings.HasPrefix(line, "data=") {
+			t.Fatalf("job %s context output is not one data line", jobID)
+		}
+		var values map[string]string
+		if err := canonical.UnmarshalExact([]byte(strings.TrimPrefix(line, "data=")), &values); err != nil {
+			t.Fatal(err)
+		}
+		return values
 	}
 	found := 0
 	for jobID, job := range workflow.Jobs {
+		var parts map[string]string
 		for _, call := range job.Steps {
 			binding := call.With["parameters"]
 			if binding == "" {
@@ -114,11 +129,14 @@ func assertGitHubSharedNodeInvocation(t *testing.T, bundle *factory.GeneratedBun
 			}
 			const prefix = "${{ fromJSON(steps.nvkr-context.outputs.data)['"
 			part := strings.TrimSuffix(strings.TrimPrefix(binding, prefix), "'] }}")
-			if binding != prefix+part+"'] }}" || data.Entries[jobID].Template != "stage-context" {
+			if binding != prefix+part+"'] }}" {
 				t.Fatal("shared execution lacks an exact stage-context binding")
 			}
+			if parts == nil {
+				parts = jobValues(jobID)
+			}
 			var values map[string]string
-			if err := canonical.UnmarshalExact([]byte(data.Entries[jobID].Values[part]), &values); err != nil {
+			if err := canonical.UnmarshalExact([]byte(parts[part]), &values); err != nil {
 				t.Fatal(err)
 			}
 			if values["execute_present"] != "true" || values["execute_selector"] != selector {
@@ -308,7 +326,7 @@ func relocatedImageFixture(t *testing.T, hosted bool) (*factory.Plan, requiredOu
 
 func TestCompileDerivesImageEnvelope(t *testing.T) {
 	t.Chdir(filepath.Join("..", "..", ".."))
-	definitionPath := filepath.Join("docs", "examples", "nvke-tutorial", "definition.yaml")
+	definitionPath := filepath.Join("docs", "examples", "nvke-module-tags", "definition.yaml")
 	definition, err := LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +346,7 @@ func TestCompileDerivesImageEnvelope(t *testing.T) {
 			packages[node.ID] = node.PackageKind
 		}
 	}
-	if len(packages) != 2 || packages["package/cwe"] != factory.PackageImage || packages["package/release"] != factory.PackageOCI {
+	if len(packages) != 2 || packages["package/nvke-controller"] != factory.PackageImage || packages["package/release"] != factory.PackageOCI {
 		t.Fatalf("image packages: %#v", packages)
 	}
 	definition.Outputs[0].Components = []string{"first", "second"}
@@ -357,13 +375,13 @@ func TestConsumerImageBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			artifact := Artifact{Name: "cwe", Kind: OutputOCI, Digest: image.ManifestDigest, BuildDigest: "sha256:" + repeat("a", 64), Components: []string{"cwe"}}
+			artifact := Artifact{Name: "nvke-controller", Kind: OutputOCI, Digest: image.ManifestDigest, BuildDigest: "sha256:" + repeat("a", 64), Components: []string{"nvke-controller"}}
 			content, err := delivery.ContentDigest([]Artifact{artifact})
 			if err != nil {
 				t.Fatal(err)
 			}
 			layout := filepath.Join(root, "release")
-			request := testReleaseRequest(t, []Artifact{artifact}, []delivery.ObjectInput{{Name: "cwe", Kind: factory.PackageImage, Path: imagePath, Layout: true, ArtifactType: delivery.MediaOCIManifest, SemanticDigest: image.ManifestDigest, BlobDigest: image.RootDigest, OS: "linux", Arch: tc.arch}}, map[string]string{"cwe": image.RootDigest})
+			request := testReleaseRequest(t, []Artifact{artifact}, []delivery.ObjectInput{{Name: "nvke-controller", Kind: factory.PackageImage, Path: imagePath, Layout: true, ArtifactType: delivery.MediaOCIManifest, SemanticDigest: image.ManifestDigest, BlobDigest: image.RootDigest, OS: "linux", Arch: tc.arch}}, map[string]string{"nvke-controller": image.RootDigest})
 			_, err = delivery.BuildPublicationRoot(ctx, layout, request)
 			if tc.reject {
 				assertCode(t, err, e.CodeVerifyFailed)

@@ -1,0 +1,1170 @@
+{
+  "apiVersion": "nvkr.dev/definition/v5",
+  "catalog": {
+    "base": "../../catalogs/nvke"
+  },
+  "cosignTool": "cosign-module-tags",
+  "internalTools": [
+    {
+      "catalog": {
+        "base": "../../catalogs/capnico"
+      },
+      "components": [
+        "capnico-chart-runtime"
+      ],
+      "format": "oci",
+      "name": "capnico-chart-runtime",
+      "platform": "linux/amd64",
+      "result": "capnico-chart-runtime"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-fde-amd64-runtime",
+      "platform": "linux/amd64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-fde-arm64-runtime",
+      "platform": "linux/arm64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-fde-ubuntu24-amd64-runtime",
+      "platform": "linux/amd64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-fde-ubuntu24-arm64-runtime",
+      "platform": "linux/arm64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-image-amd64-runtime",
+      "platform": "linux/amd64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-image-arm64-runtime",
+      "platform": "linux/arm64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-image-ubuntu24-amd64-runtime",
+      "platform": "linux/amd64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "format": "oci",
+      "name": "nvke-node-image-ubuntu24-arm64-runtime",
+      "platform": "linux/arm64",
+      "result": "nvkr-packer-runtime",
+      "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "provisioned-provider-chart-runtime"
+      ],
+      "format": "oci",
+      "name": "provisioned-provider-chart-runtime",
+      "platform": "linux/amd64",
+      "result": "provisioned-provider-chart-runtime"
+    }
+  ],
+  "kind": "Definition",
+  "metadata": {
+    "description": "Publish NVKE and its package-derived inventory as one Release.",
+    "name": "nvke-release"
+  },
+  "outputs": [
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "aicr-inventory"
+      ],
+      "format": "bundle-oci",
+      "name": "aicr-inventory",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/accelerated-clusters"
+      },
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
+      ],
+      "format": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/accelerated-clusters"
+      },
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
+      ],
+      "format": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-flux",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/accelerated-clusters"
+      },
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+      ],
+      "format": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-helm",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-controller-image"
+      ],
+      "format": "oci",
+      "name": "capi-controller-image",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-controller-image"
+      ],
+      "format": "oci",
+      "name": "capi-controller-image-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-kubeadm-bootstrap-image"
+      ],
+      "format": "oci",
+      "name": "capi-kubeadm-bootstrap-image",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-kubeadm-bootstrap-image"
+      ],
+      "format": "oci",
+      "name": "capi-kubeadm-bootstrap-image-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-kubeadm-control-plane-image"
+      ],
+      "format": "oci",
+      "name": "capi-kubeadm-control-plane-image",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capi-kubeadm-control-plane-image"
+      ],
+      "format": "oci",
+      "name": "capi-kubeadm-control-plane-image-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/capnico"
+      },
+      "components": [
+        "capnico-chart"
+      ],
+      "format": "helm-oci",
+      "name": "capnico-chart",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "capnico-controller"
+      ],
+      "format": "oci",
+      "name": "capnico-controller",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-chart"
+      ],
+      "format": "helm-oci",
+      "name": "cert-manager",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-acmesolver-image"
+      ],
+      "format": "oci",
+      "name": "cert-manager-acmesolver-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-cainjector-image"
+      ],
+      "format": "oci",
+      "name": "cert-manager-cainjector-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-controller-image"
+      ],
+      "format": "oci",
+      "name": "cert-manager-controller-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-startupapicheck-image"
+      ],
+      "format": "oci",
+      "name": "cert-manager-startupapicheck-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-webhook-image"
+      ],
+      "format": "oci",
+      "name": "cert-manager-webhook-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cluster-api-provider-provisioned"
+      ],
+      "format": "oci",
+      "name": "cluster-api-provider-provisioned",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvke-controller-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "controller": "nvke-controller"
+        }
+      },
+      "name": "controller-chart",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvke-nico-reference-profiles"
+      ],
+      "format": "oci",
+      "name": "controller-profiles",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "csi-node-driver-registrar-image"
+      ],
+      "format": "oci",
+      "name": "csi-node-driver-registrar-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-helper-image"
+      ],
+      "format": "oci",
+      "name": "local-path-helper-image",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-helper-image"
+      ],
+      "format": "oci",
+      "name": "local-path-helper-image-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-provisioner-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "helper": "local-path-helper-image",
+          "provisioner": "local-path-provisioner-image"
+        }
+      },
+      "name": "local-path-provisioner",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-provisioner-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "helper": "local-path-helper-image-arm64",
+          "provisioner": "local-path-provisioner-image-arm64"
+        }
+      },
+      "name": "local-path-provisioner-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-provisioner-image"
+      ],
+      "format": "oci",
+      "name": "local-path-provisioner-image",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/local-path-provisioner"
+      },
+      "components": [
+        "local-path-provisioner-image"
+      ],
+      "format": "oci",
+      "name": "local-path-provisioner-image-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-core-image"
+      ],
+      "format": "oci",
+      "name": "nico-core-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-flow-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico-flow",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-flow-image"
+      ],
+      "format": "oci",
+      "name": "nico-flow-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-prereqs-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico-prereqs",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvke-controller"
+      ],
+      "format": "oci",
+      "name": "nvke-controller",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images"
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-amd64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-fde-amd64",
+      "platform": "linux/amd64",
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-fde-amd64-runtime",
+        "nvke-cni-calico": "nvke-node-fde-amd64-runtime",
+        "nvke-doca-ovs": "nvke-node-fde-amd64-runtime",
+        "nvke-image-inputs": "nvke-node-fde-amd64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-fde-amd64-runtime",
+        "nvke-node-fde-amd64": "nvke-node-fde-amd64-runtime",
+        "nvke-node-sysconfig": "nvke-node-fde-amd64-runtime",
+        "nvke-patched-installer-iso-amd64": "nvke-node-fde-amd64-runtime",
+        "nvke-spire-agent": "nvke-node-fde-amd64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images"
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-arm64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-fde-arm64",
+      "platform": "linux/arm64",
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-fde-arm64-runtime",
+        "nvke-cni-calico": "nvke-node-fde-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-fde-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-fde-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-fde-arm64-runtime",
+        "nvke-node-fde-arm64": "nvke-node-fde-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-fde-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-fde-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-fde-arm64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images",
+        "overlays": [
+          "../../catalogs/node-images/variants/ubuntu24.json"
+        ]
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-amd64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-fde-ubuntu24-amd64",
+      "platform": "linux/amd64",
+      "runtimeTools": {
+        "nvke-cni-calico": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-doca-ovs": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-image-inputs": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-node-fde-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-patched-installer-iso-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-spire-agent": "nvke-node-fde-ubuntu24-amd64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images",
+        "overlays": [
+          "../../catalogs/node-images/variants/ubuntu24.json"
+        ]
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-arm64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-fde-ubuntu24-arm64",
+      "platform": "linux/arm64",
+      "runtimeTools": {
+        "nvke-cni-calico": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-node-fde-arm64": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-fde-ubuntu24-arm64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images"
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image-amd64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-image-amd64",
+      "platform": "linux/amd64",
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-image-amd64-runtime",
+        "nvke-cni-calico": "nvke-node-image-amd64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-amd64-runtime",
+        "nvke-image-inputs": "nvke-node-image-amd64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-amd64-runtime",
+        "nvke-node-image-amd64": "nvke-node-image-amd64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-amd64-runtime",
+        "nvke-patched-installer-iso-amd64": "nvke-node-image-amd64-runtime",
+        "nvke-spire-agent": "nvke-node-image-amd64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images"
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-image-arm64",
+      "platform": "linux/arm64",
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-image-arm64-runtime",
+        "nvke-cni-calico": "nvke-node-image-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-image-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-arm64-runtime",
+        "nvke-node-image": "nvke-node-image-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-image-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-image-arm64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images",
+        "overlays": [
+          "../../catalogs/node-images/variants/ubuntu24.json"
+        ]
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image-amd64",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-image-ubuntu24-amd64",
+      "platform": "linux/amd64",
+      "runtimeTools": {
+        "nvke-cni-calico": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-image-inputs": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-node-image-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-patched-installer-iso-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-spire-agent": "nvke-node-image-ubuntu24-amd64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/node-images",
+        "overlays": [
+          "../../catalogs/node-images/variants/ubuntu24.json"
+        ]
+      },
+      "components": [
+        "dsx-imds-node-attestor-agent",
+        "guest-syft",
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image",
+        "nvke-node-sysconfig",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "format": "disk-image",
+      "name": "nvke-node-image-ubuntu24-arm64",
+      "platform": "linux/arm64",
+      "runtimeTools": {
+        "nvke-cni-calico": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-node-image": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-image-ubuntu24-arm64-runtime"
+      }
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvkectl-module-tags"
+      ],
+      "format": "executable",
+      "name": "nvkectl",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvkectl-module-tags"
+      ],
+      "format": "executable",
+      "name": "nvkectl-linux-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools"
+      },
+      "components": [
+        "helm-operator",
+        "kubectl-operator"
+      ],
+      "format": "executable",
+      "name": "operator-tools",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/tools"
+      },
+      "components": [
+        "helm-operator",
+        "kubectl-operator"
+      ],
+      "format": "executable",
+      "name": "operator-tools-linux-arm64",
+      "platform": "linux/arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "postgresql-chart"
+      ],
+      "format": "helm-oci",
+      "name": "postgresql",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "postgresql-image"
+      ],
+      "format": "oci",
+      "name": "postgresql-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cluster-api-provider-provisioned-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "manager": "cluster-api-provider-provisioned"
+        }
+      },
+      "name": "provisioned-provider-chart",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spiffe-csi-image"
+      ],
+      "format": "oci",
+      "name": "spiffe-csi-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "spire-chart"
+      ],
+      "format": "helm-oci",
+      "name": "spire",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-agent-image"
+      ],
+      "format": "oci",
+      "name": "spire-agent-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-bash-image"
+      ],
+      "format": "oci",
+      "name": "spire-bash-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-controller-manager-image"
+      ],
+      "format": "oci",
+      "name": "spire-controller-manager-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "spire-crds-chart"
+      ],
+      "format": "helm-oci",
+      "name": "spire-crds",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-oidc-image"
+      ],
+      "format": "oci",
+      "name": "spire-oidc-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-server-image"
+      ],
+      "format": "oci",
+      "name": "spire-server-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-test-busybox-image"
+      ],
+      "format": "oci",
+      "name": "spire-test-busybox-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-test-step-image"
+      ],
+      "format": "oci",
+      "name": "spire-test-step-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-test-toolkit-image"
+      ],
+      "format": "oci",
+      "name": "spire-test-toolkit-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-tpm-server-image"
+      ],
+      "format": "oci",
+      "name": "spire-tpm-server-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "temporal-chart"
+      ],
+      "format": "helm-oci",
+      "name": "temporal",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "temporal-admin-tools-image"
+      ],
+      "format": "oci",
+      "name": "temporal-admin-tools-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "temporal-server-image"
+      ],
+      "format": "oci",
+      "name": "temporal-server-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "temporal-ui-image"
+      ],
+      "format": "oci",
+      "name": "temporal-ui-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    }
+  ],
+  "sbomTool": "syft-module-tags"
+}

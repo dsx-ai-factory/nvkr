@@ -18,6 +18,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/signkey"
@@ -34,23 +35,29 @@ const (
 	// CompositeRunSchemaVersion is the Run major carrying an ADR-26
 	// composition record; plain Run records keep v4 bytes.
 	CompositeRunSchemaVersion = "nvkr.dev/run/v5"
-	ReleaseSchemaVersion      = "nvkr.dev/release/v4"
+	// BootRunSchemaVersion is the Run major compiled from a selective boot Plan.
+	// A complete Run carries its bootInventories; a composite one also carries
+	// its composition record.
+	BootRunSchemaVersion = "nvkr.dev/run/v6"
+	ReleaseSchemaVersion = "nvkr.dev/release/v4"
 )
 
 const (
-	OutputExecutable         = definition.OutputExecutable
-	OutputOCI                = definition.OutputOCI
-	OutputAPT                = definition.OutputAPT
-	OutputHelm               = definition.OutputHelm
-	OutputBundle             = definition.OutputBundle
-	OutputDiskImage          = definition.OutputDiskImage
-	OutputDebianPackage      = definition.OutputDebianPackage
-	LaneQualified            = "qualified"
-	LanePipeline             = "pipeline-attested"
-	LaneUnqualified          = "static-unqualified"
-	ScopeAuthenticity        = "authenticity"
-	ScopeArtifactPublication = "artifact-publication"
-	ScopeRelease             = "release"
+	OutputExecutable           = definition.OutputExecutable
+	OutputOCI                  = definition.OutputOCI
+	OutputAPT                  = definition.OutputAPT
+	OutputHelm                 = definition.OutputHelm
+	OutputBundle               = definition.OutputBundle
+	OutputDiskImage            = definition.OutputDiskImage
+	OutputDebianPackage        = definition.OutputDebianPackage
+	LaneQualified              = string(factory.TierQualified)
+	LanePipeline               = string(factory.TierPipelineAttested)
+	LaneUnqualified            = string(factory.TierStaticUnqualified)
+	LaneLocalExecution         = string(factory.TierLocalExecution) // ADR-18 §8 local publication profile; never release scope
+	ScopeAuthenticity          = "authenticity"
+	ScopeArtifactPublication   = "artifact-publication"
+	ScopeSelectedBootArtifacts = "selected-boot-artifacts"
+	ScopeRelease               = "release"
 )
 
 // DiskEvidenceRequirement is the minimum disk evidence a consumer accepts.
@@ -60,7 +67,9 @@ type DiskEvidenceRequirement string
 
 const (
 	DiskEvidenceStrict          DiskEvidenceRequirement = "strict"
+	DiskEvidencePackages        DiskEvidenceRequirement = "packages"
 	DiskEvidenceBuildProvenance DiskEvidenceRequirement = sbom.DiskBuildProvenance
+	DiskEvidenceGuestInventory  DiskEvidenceRequirement = sbom.DiskGuestInventory
 )
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
@@ -86,29 +95,47 @@ type Signing = definition.Signing
 // exact observed bytes; required output slots use a separate internal record.
 type Artifact = delivery.Output
 
+// GitLabInvocation describes the provider-authenticated finalizer invocation.
+// Serialized metadata does not restore a provider receipt or publication authority.
+type GitLabInvocation struct {
+	APIURL     string `json:"apiURL"`
+	ProjectID  uint64 `json:"projectID"`
+	PipelineID uint64 `json:"pipelineID"`
+	JobID      uint64 `json:"jobID"`
+	Commit     string `json:"commit"`
+	Ref        string `json:"ref"`
+	Source     string `json:"source"`
+}
+
 // Run joins frozen expectations to observations without deriving requirements
 // from success. Plans and node reports are inspectable internal records.
 type Run struct {
-	SchemaVersion     string           `json:"schemaVersion"`
-	Attempt           string           `json:"attempt"`
-	DefinitionDigest  string           `json:"definitionDigest"`
-	EnvironmentDigest string           `json:"environmentDigest"`
-	PlanDigest        string           `json:"planDigest"`
-	Lane              string           `json:"lane"`
-	Status            string           `json:"status"`
-	Expected          []requiredOutput `json:"expected"`
-	Observed          []Artifact       `json:"observed,omitempty"`
-	Failure           *runFailure      `json:"failure,omitempty"`
-	ContentSubject    string           `json:"contentSubject,omitempty"`
+	SchemaVersion     string                              `json:"schemaVersion"`
+	Attempt           string                              `json:"attempt"`
+	DefinitionDigest  string                              `json:"definitionDigest"`
+	EnvironmentDigest string                              `json:"environmentDigest"`
+	PlanDigest        string                              `json:"planDigest"`
+	Lane              string                              `json:"lane"`
+	Status            string                              `json:"status"`
+	Expected          []requiredOutput                    `json:"expected"`
+	Observed          []Artifact                          `json:"observed,omitempty"`
+	Failure           *runFailure                         `json:"failure,omitempty"`
+	ContentSubject    string                              `json:"contentSubject,omitempty"`
+	NativeSelection   *factory.NativeSelectionDescription `json:"nativeSelection,omitempty"`
+	// GitLab is descriptive finalizer metadata, not serialized provider authority.
+	GitLab *GitLabInvocation `json:"gitlab,omitempty"`
+
 	// Composition binds a composite Run's members and per-output attribution;
 	// definitionDigest then names the composite (ADR-26 §4).
 	Composition *definition.CompositionRecord `json:"composition,omitempty"`
-	// Diagnostic inventories are returned only by this live execution. JSON
-	// cannot restore them, and they grant no live or full-SBOM authority.
-	diskInventories []factory.DiskInstalledInventoryDescription
+	// BootInventories locate each selective destination's committed inventory
+	// after every provider job succeeded. They are descriptive locators for
+	// consumers to pin, never selected-artifact receipts (ADR-20).
+	BootInventories []factory.BootInventoryLocator `json:"bootInventories,omitempty"`
 }
 
 type requiredOutput struct {
+	Derived          *derivedoutput.Binding  `json:"derived,omitempty"`
 	ImageIndex       *factory.ImageIndexPlan `json:"imageIndex,omitempty"`
 	Name             string                  `json:"name"`
 	Kind             string                  `json:"kind"`
@@ -153,15 +180,19 @@ type VerificationPolicy struct {
 
 func (policy VerificationPolicy) Validate() error {
 	if policy.PublicKey != "" || policy.KeyIdentity != "" {
-		if policy.Lane != LanePipeline || policy.KeyIdentity == "" || policy.IdentityRegexp != "^"+regexp.QuoteMeta(policy.KeyIdentity)+"$" {
-			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires a pipeline-attested exact key identity")
+		if (policy.Lane != LanePipeline && policy.Lane != LaneLocalExecution) || policy.KeyIdentity == "" || policy.IdentityRegexp != "^"+regexp.QuoteMeta(policy.KeyIdentity)+"$" {
+			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires an exact key identity in the pipeline-attested or local execution lane")
 		}
 		if _, err := signkey.NormalizePublicKey([]byte(policy.PublicKey)); err != nil {
 			return err
 		}
 	}
 	switch policy.MinimumDiskEvidence {
-	case "", DiskEvidenceStrict, DiskEvidenceBuildProvenance:
+	case "", DiskEvidenceBuildProvenance, DiskEvidenceGuestInventory:
+	case DiskEvidenceStrict:
+		if policy.Lane != LaneQualified {
+			return e.New(e.CodeTrustPolicyMissing, "strict out-of-band disk evidence is retired")
+		}
 	default:
 		return e.New(e.CodeTrustPolicyMissing, "minimum disk evidence %q is unsupported", policy.MinimumDiskEvidence)
 	}
@@ -170,19 +201,35 @@ func (policy VerificationPolicy) Validate() error {
 		if policy.Scope != ScopeRelease {
 			return e.New(e.CodeTrustPolicyMissing, "qualified verification requires full release scope")
 		}
-		if policy.MinimumDiskEvidence == DiskEvidenceBuildProvenance {
-			return e.New(e.CodeTrustPolicyMissing, "qualified verification cannot accept producer-only disk evidence")
+		if policy.MinimumDiskEvidence != "" && policy.MinimumDiskEvidence != DiskEvidenceStrict {
+			return e.New(e.CodeTrustPolicyMissing, "qualified verification requires strict disk evidence")
 		}
 		return nil
 	case LanePipeline:
-		if policy.Scope != ScopeAuthenticity && policy.Scope != ScopeArtifactPublication && policy.Scope != ScopeRelease {
-			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification requires an explicit authenticity, artifact-publication or release scope")
+		if policy.Scope != ScopeAuthenticity && policy.Scope != ScopeArtifactPublication && policy.Scope != ScopeSelectedBootArtifacts && policy.Scope != ScopeRelease {
+			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification requires an explicit supported scope")
 		}
 		if strings.TrimSpace(policy.IdentityRegexp) == "" || strings.TrimSpace(policy.Issuer) == "" {
 			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification requires identity and issuer")
 		}
+		// A local profile key names only the local execution lane.
+		if policy.KeyIdentity == definition.LocalKeyIdentity {
+			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification cannot trust the local publication key identity")
+		}
 		if _, err := regexp.Compile(policy.IdentityRegexp); err != nil {
 			return e.Wrap(e.CodeTrustPolicyMissing, err, "compiling verification identity policy")
+		}
+		return nil
+	case LaneLocalExecution:
+		if policy.Scope != ScopeArtifactPublication && policy.Scope != ScopeSelectedBootArtifacts {
+			return e.New(e.CodeTrustPolicyMissing, "local execution verification is limited to artifact publication scopes, never release")
+		}
+		if policy.PublicKey == "" {
+			return e.New(e.CodeEngineCapability, "local execution keyless verification is not implemented")
+		}
+		// The key block above already bound the identity regexp to KeyIdentity.
+		if policy.KeyIdentity != definition.LocalKeyIdentity || policy.Issuer != definition.LocalKeyIssuer {
+			return e.New(e.CodeTrustPolicyMissing, "local execution verification requires the fixed local key identity and issuer")
 		}
 		return nil
 	default:

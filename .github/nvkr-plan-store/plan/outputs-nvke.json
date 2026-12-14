@@ -1,0 +1,1368 @@
+[
+  {
+    "artifactId": "package/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm",
+    "buildDigest": "sha256:dafeff1b1e99fc01627e2ccfce39884989e71d03954ffcd7a2b18b3084f8e02e",
+    "components": [
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
+    ],
+    "kind": "bundle-oci",
+    "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
+  },
+  {
+    "artifactId": "package/aicr-nvke-gb200-ubuntu-training-kubeflow-flux",
+    "buildDigest": "sha256:25ee5a67294182bcdda879fef9417033c0688a233975e50df14c89a4ec66443a",
+    "components": [
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
+    ],
+    "kind": "bundle-oci",
+    "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
+  },
+  {
+    "artifactId": "package/aicr-nvke-gb200-ubuntu-training-kubeflow-helm",
+    "buildDigest": "sha256:5dd2650b11130a257fd8260cbf4397895861ba7ff16feefff4e73045ac6f9e15",
+    "components": [
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+    ],
+    "kind": "bundle-oci",
+    "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+  },
+  {
+    "artifactId": "package/capi-controller-image",
+    "buildDigest": "sha256:ae580cb13175ef4d68d0685f442e324cf77e57e3359849093efaccc9923c1661",
+    "components": [
+      "capi-controller-image"
+    ],
+    "kind": "oci",
+    "name": "capi-controller-image"
+  },
+  {
+    "artifactId": "package/capi-controller-image-arm64",
+    "buildDigest": "sha256:3dc9e7e1617d6c154265fa47490fabf381f83da9ade42411767ea0fd48956350",
+    "components": [
+      "capi-controller-image"
+    ],
+    "kind": "oci",
+    "name": "capi-controller-image-arm64"
+  },
+  {
+    "artifactId": "package/capi-kubeadm-bootstrap-image",
+    "buildDigest": "sha256:eee3c97f1116fa387859977690aee55e7b31ed4741ab4009d7db2f5c64848606",
+    "components": [
+      "capi-kubeadm-bootstrap-image"
+    ],
+    "kind": "oci",
+    "name": "capi-kubeadm-bootstrap-image"
+  },
+  {
+    "artifactId": "package/capi-kubeadm-bootstrap-image-arm64",
+    "buildDigest": "sha256:bb4d3a40a6ebbeef77de21eee05798f42716bad717b0faff0947b9ad49f764cc",
+    "components": [
+      "capi-kubeadm-bootstrap-image"
+    ],
+    "kind": "oci",
+    "name": "capi-kubeadm-bootstrap-image-arm64"
+  },
+  {
+    "artifactId": "package/capi-kubeadm-control-plane-image",
+    "buildDigest": "sha256:89d6b6004a62168c566035552b88e772887bbf1ac6b1be98ea69f165dd95de30",
+    "components": [
+      "capi-kubeadm-control-plane-image"
+    ],
+    "kind": "oci",
+    "name": "capi-kubeadm-control-plane-image"
+  },
+  {
+    "artifactId": "package/capi-kubeadm-control-plane-image-arm64",
+    "buildDigest": "sha256:b0b452655bf285775c2fc0cc8e90f3901b340948c11fd8831598e8d39ae05bb5",
+    "components": [
+      "capi-kubeadm-control-plane-image"
+    ],
+    "kind": "oci",
+    "name": "capi-kubeadm-control-plane-image-arm64"
+  },
+  {
+    "artifactId": "package/capnico-chart",
+    "buildDigest": "sha256:db8c1300589add641c9211e549725ff9ecb5d68da4f537f0f91640af3cb070f9",
+    "components": [
+      "capnico-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "capnico-chart"
+  },
+  {
+    "artifactId": "package/capnico-controller",
+    "buildDigest": "sha256:0331c6904f414ca5bfa64109229a8429e9e330272a12f3461a21ee3ac7aa5de9",
+    "components": [
+      "capnico-controller"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/capnico-controller/linux/amd64/capnico-controller",
+          "buildDigest": "sha256:8e931eb6e8e942757de8a1049af0b518c7b985a823a95699f34018347ef9d51d",
+          "buildTarget": "capnico-controller/linux/amd64",
+          "component": "capnico-controller",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/capnico-controller/linux/amd64/capnico-controller",
+          "sbomArtifactId": "sbom/capnico-controller/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/capnico-controller/linux/arm64/capnico-controller",
+          "buildDigest": "sha256:d4f745ce8ea62f07b09373f3167b69ba60e2592783d4e7e9f8aedcca1fa8c423",
+          "buildTarget": "capnico-controller/linux/arm64",
+          "component": "capnico-controller",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/capnico-controller/linux/arm64/capnico-controller",
+          "sbomArtifactId": "sbom/capnico-controller/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "capnico-controller"
+  },
+  {
+    "artifactId": "package/cert-manager",
+    "buildDigest": "sha256:55a241202e14444640212c30aca0b4fe9f14b8c56b41bc3219b8070d3354b69e",
+    "components": [
+      "cert-manager-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "cert-manager"
+  },
+  {
+    "artifactId": "package/cert-manager-acmesolver-image",
+    "buildDigest": "sha256:39c339b67109cfce6dcb75e435883ab817764026986a85d9706f09bc0919d73c",
+    "components": [
+      "cert-manager-acmesolver-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cert-manager-acmesolver-image/linux/amd64/cert-manager-acmesolver-image",
+          "buildDigest": "sha256:e5c71a658be87606077a4af9be74746bfd657e92b917f3d6d0ab3064341d54b8",
+          "buildTarget": "cert-manager-acmesolver-image/linux/amd64",
+          "component": "cert-manager-acmesolver-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cert-manager-acmesolver-image/linux/amd64/cert-manager-acmesolver-image",
+          "sbomArtifactId": "sbom/cert-manager-acmesolver-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cert-manager-acmesolver-image/linux/arm64/cert-manager-acmesolver-image",
+          "buildDigest": "sha256:84c597b7d9384ba9173244e0ca05aa24cf5487ab51e11732d9b6a913c3b31f4d",
+          "buildTarget": "cert-manager-acmesolver-image/linux/arm64",
+          "component": "cert-manager-acmesolver-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cert-manager-acmesolver-image/linux/arm64/cert-manager-acmesolver-image",
+          "sbomArtifactId": "sbom/cert-manager-acmesolver-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cert-manager-acmesolver-image"
+  },
+  {
+    "artifactId": "package/cert-manager-cainjector-image",
+    "buildDigest": "sha256:5c4558046109d89afdb84d815e51fa56b9559333fc8bf6a5c4bd98e5ecb3191a",
+    "components": [
+      "cert-manager-cainjector-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cert-manager-cainjector-image/linux/amd64/cert-manager-cainjector-image",
+          "buildDigest": "sha256:d15a354ffc1bdc69d020a0c4f76f85e505f3e7eb944a2d80872dda8c0ff366b4",
+          "buildTarget": "cert-manager-cainjector-image/linux/amd64",
+          "component": "cert-manager-cainjector-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cert-manager-cainjector-image/linux/amd64/cert-manager-cainjector-image",
+          "sbomArtifactId": "sbom/cert-manager-cainjector-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cert-manager-cainjector-image/linux/arm64/cert-manager-cainjector-image",
+          "buildDigest": "sha256:4553b5321b7a7353428de7e779e8be9543d003d92c1a26af2168163b5eb8b792",
+          "buildTarget": "cert-manager-cainjector-image/linux/arm64",
+          "component": "cert-manager-cainjector-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cert-manager-cainjector-image/linux/arm64/cert-manager-cainjector-image",
+          "sbomArtifactId": "sbom/cert-manager-cainjector-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cert-manager-cainjector-image"
+  },
+  {
+    "artifactId": "package/cert-manager-controller-image",
+    "buildDigest": "sha256:54cf46926c26753abf7555c72ee23cf113a2ea3f47879f6b3e46ad7b6bf2ded9",
+    "components": [
+      "cert-manager-controller-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cert-manager-controller-image/linux/amd64/cert-manager-controller-image",
+          "buildDigest": "sha256:58a84a3143bd2e0fe1e4149abd9c68a91d72033aa8793ec71daaea5baf0bdb5b",
+          "buildTarget": "cert-manager-controller-image/linux/amd64",
+          "component": "cert-manager-controller-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cert-manager-controller-image/linux/amd64/cert-manager-controller-image",
+          "sbomArtifactId": "sbom/cert-manager-controller-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cert-manager-controller-image/linux/arm64/cert-manager-controller-image",
+          "buildDigest": "sha256:5959646efa5bbd9511b5713eb73ddb1028ea99056a10466d54fa074a3c8a41dc",
+          "buildTarget": "cert-manager-controller-image/linux/arm64",
+          "component": "cert-manager-controller-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cert-manager-controller-image/linux/arm64/cert-manager-controller-image",
+          "sbomArtifactId": "sbom/cert-manager-controller-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cert-manager-controller-image"
+  },
+  {
+    "artifactId": "package/cert-manager-startupapicheck-image",
+    "buildDigest": "sha256:cee05c962d5722609410fa08d5886031ce3ba9810744ad00fae093a023d09ff0",
+    "components": [
+      "cert-manager-startupapicheck-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cert-manager-startupapicheck-image/linux/amd64/cert-manager-startupapicheck-image",
+          "buildDigest": "sha256:6c4a61fe3d5e62d80157b073ec70c0766eb0b84ff0d3288ef07f67014877575d",
+          "buildTarget": "cert-manager-startupapicheck-image/linux/amd64",
+          "component": "cert-manager-startupapicheck-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cert-manager-startupapicheck-image/linux/amd64/cert-manager-startupapicheck-image",
+          "sbomArtifactId": "sbom/cert-manager-startupapicheck-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cert-manager-startupapicheck-image/linux/arm64/cert-manager-startupapicheck-image",
+          "buildDigest": "sha256:ba2b15ce26e6cfa67cedaaaa6ca2eeaace49e1720497d89f05e0fa7e521b28f5",
+          "buildTarget": "cert-manager-startupapicheck-image/linux/arm64",
+          "component": "cert-manager-startupapicheck-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cert-manager-startupapicheck-image/linux/arm64/cert-manager-startupapicheck-image",
+          "sbomArtifactId": "sbom/cert-manager-startupapicheck-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cert-manager-startupapicheck-image"
+  },
+  {
+    "artifactId": "package/cert-manager-webhook-image",
+    "buildDigest": "sha256:10a555d799ce0639570ee7fbf5371a6054639444d96ab96bd9df5763d2a47bd0",
+    "components": [
+      "cert-manager-webhook-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cert-manager-webhook-image/linux/amd64/cert-manager-webhook-image",
+          "buildDigest": "sha256:c4a770ef1c797cc7cea102ff5181683acda34287da14ef798ae229f9cdee3ccb",
+          "buildTarget": "cert-manager-webhook-image/linux/amd64",
+          "component": "cert-manager-webhook-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cert-manager-webhook-image/linux/amd64/cert-manager-webhook-image",
+          "sbomArtifactId": "sbom/cert-manager-webhook-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cert-manager-webhook-image/linux/arm64/cert-manager-webhook-image",
+          "buildDigest": "sha256:4c8e7c3b7c23d15565dcf77a73393ea1de0a7fe23c9b11a6fcbede84819aee03",
+          "buildTarget": "cert-manager-webhook-image/linux/arm64",
+          "component": "cert-manager-webhook-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cert-manager-webhook-image/linux/arm64/cert-manager-webhook-image",
+          "sbomArtifactId": "sbom/cert-manager-webhook-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cert-manager-webhook-image"
+  },
+  {
+    "artifactId": "package/cluster-api-provider-provisioned",
+    "buildDigest": "sha256:d33e4c9c75cac4625d91aab628a6d38bc2079bc701fee893c16de6108b06cd4b",
+    "components": [
+      "cluster-api-provider-provisioned"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/cluster-api-provider-provisioned/linux/amd64/cluster-api-provider-provisioned",
+          "buildDigest": "sha256:aa75e30e75f0fa45526c8ca97a59e42a31e53731c094755fdd80d55a7ccf6a48",
+          "buildTarget": "cluster-api-provider-provisioned/linux/amd64",
+          "component": "cluster-api-provider-provisioned",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/cluster-api-provider-provisioned/linux/amd64/cluster-api-provider-provisioned",
+          "sbomArtifactId": "sbom/cluster-api-provider-provisioned/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/cluster-api-provider-provisioned/linux/arm64/cluster-api-provider-provisioned",
+          "buildDigest": "sha256:253eebf91035ae267375ac6b206fceee01f664350899cc36e926ff01356067e3",
+          "buildTarget": "cluster-api-provider-provisioned/linux/arm64",
+          "component": "cluster-api-provider-provisioned",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/cluster-api-provider-provisioned/linux/arm64/cluster-api-provider-provisioned",
+          "sbomArtifactId": "sbom/cluster-api-provider-provisioned/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "cluster-api-provider-provisioned"
+  },
+  {
+    "artifactId": "package/controller-chart",
+    "buildDigest": "sha256:dc705450b42dda2570104ee93b46b5d792078642d6db42fe9ebabc0ee0a43be8",
+    "components": [
+      "nvke-controller-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "controller-chart"
+  },
+  {
+    "artifactId": "package/controller-profiles",
+    "buildDigest": "sha256:ea181c88168f57897dfa360dc6ab942514ef9f607bca34869f4d38768299088c",
+    "components": [
+      "nvke-nico-reference-profiles"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/controller-profiles/linux/amd64/nvke-nico-reference-profiles",
+          "buildDigest": "sha256:4dd604ddb276ff41557989b7c03bac76cdcfa5cfc981cf0b90d5638b0be172bb",
+          "buildTarget": "controller-profiles/linux/amd64",
+          "component": "nvke-nico-reference-profiles",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/controller-profiles/linux/amd64/nvke-nico-reference-profiles",
+          "sbomArtifactId": "sbom/controller-profiles/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/controller-profiles/linux/arm64/nvke-nico-reference-profiles",
+          "buildDigest": "sha256:858b53fddd9171de37876afc7d5019469cb94b39f0c174835ade4889ebaf9641",
+          "buildTarget": "controller-profiles/linux/arm64",
+          "component": "nvke-nico-reference-profiles",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/controller-profiles/linux/arm64/nvke-nico-reference-profiles",
+          "sbomArtifactId": "sbom/controller-profiles/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "controller-profiles"
+  },
+  {
+    "artifactId": "package/csi-node-driver-registrar-image",
+    "buildDigest": "sha256:13a6ead05fdabe195b6c3bfb3a70a783dd119a41f9e57e2e4643cfb44ef7a084",
+    "components": [
+      "csi-node-driver-registrar-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/csi-node-driver-registrar-image/linux/amd64/csi-node-driver-registrar-image",
+          "buildDigest": "sha256:379d6b6941936e97a2baedec199482ed3543719e8746f7a617be830998d3d06f",
+          "buildTarget": "csi-node-driver-registrar-image/linux/amd64",
+          "component": "csi-node-driver-registrar-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/csi-node-driver-registrar-image/linux/amd64/csi-node-driver-registrar-image",
+          "sbomArtifactId": "sbom/csi-node-driver-registrar-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/csi-node-driver-registrar-image/linux/arm64/csi-node-driver-registrar-image",
+          "buildDigest": "sha256:756e5cccec93abf24bac7138417348a801f964ea4a89768608c5f031bf5a608d",
+          "buildTarget": "csi-node-driver-registrar-image/linux/arm64",
+          "component": "csi-node-driver-registrar-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/csi-node-driver-registrar-image/linux/arm64/csi-node-driver-registrar-image",
+          "sbomArtifactId": "sbom/csi-node-driver-registrar-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "csi-node-driver-registrar-image"
+  },
+  {
+    "artifactId": "package/local-path-helper-image",
+    "buildDigest": "sha256:e91476fed8b52d6c8e6021d0c071635fa14ffc2772f3f4f8f5a9619daa4cda18",
+    "components": [
+      "local-path-helper-image"
+    ],
+    "kind": "oci",
+    "name": "local-path-helper-image"
+  },
+  {
+    "artifactId": "package/local-path-helper-image-arm64",
+    "buildDigest": "sha256:e4ab0b0bc322bfaf48e7833be9708810c5bc6a0023a47ffdcf55933a80a1f178",
+    "components": [
+      "local-path-helper-image"
+    ],
+    "kind": "oci",
+    "name": "local-path-helper-image-arm64"
+  },
+  {
+    "artifactId": "package/local-path-provisioner",
+    "buildDigest": "sha256:a69d97100984aebba3cd770dde573bfcb63ecbae82cad7ac560235024cc5e6c2",
+    "components": [
+      "local-path-provisioner-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "local-path-provisioner"
+  },
+  {
+    "artifactId": "package/local-path-provisioner-arm64",
+    "buildDigest": "sha256:0ef35553784217ea7aa0066f0f092b336345e3ba0a982d2f526816fa0eddaa2a",
+    "components": [
+      "local-path-provisioner-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "local-path-provisioner-arm64"
+  },
+  {
+    "artifactId": "package/local-path-provisioner-image",
+    "buildDigest": "sha256:d578cce6ed3619226148227cb7b62dc58a86657a313aedaac8d9d98375a8b22f",
+    "components": [
+      "local-path-provisioner-image"
+    ],
+    "kind": "oci",
+    "name": "local-path-provisioner-image"
+  },
+  {
+    "artifactId": "package/local-path-provisioner-image-arm64",
+    "buildDigest": "sha256:bb76ee8fbefdd29c44ff4a75de08eb199798d7e6df1936e4502b944d6443c3fa",
+    "components": [
+      "local-path-provisioner-image"
+    ],
+    "kind": "oci",
+    "name": "local-path-provisioner-image-arm64"
+  },
+  {
+    "artifactId": "package/nico",
+    "buildDigest": "sha256:75d1bcf0ebf5ba8fd6990ad3a006c11428a987257ff8a085c5a3d9a03cfd54e0",
+    "components": [
+      "nico-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico"
+  },
+  {
+    "artifactId": "package/nico-core-image",
+    "buildDigest": "sha256:4630e30c64c4799eaf0672527b619db183a1ae63d5db0d106c1905691db17666",
+    "components": [
+      "nico-core-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/nico-core-image/linux/amd64/nico-core-image",
+          "buildDigest": "sha256:9a76130214bbcbfd3af849395b00e72d27957f47c69a9ab629a57fd53ce89a85",
+          "buildTarget": "nico-core-image/linux/amd64",
+          "component": "nico-core-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/nico-core-image/linux/amd64/nico-core-image",
+          "sbomArtifactId": "sbom/nico-core-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/nico-core-image/linux/arm64/nico-core-image",
+          "buildDigest": "sha256:9a204196bc83f207d5e2436802541bfffec47b79e44c0d02dea066f2e93d04d4",
+          "buildTarget": "nico-core-image/linux/arm64",
+          "component": "nico-core-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/nico-core-image/linux/arm64/nico-core-image",
+          "sbomArtifactId": "sbom/nico-core-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "nico-core-image"
+  },
+  {
+    "artifactId": "package/nico-flow",
+    "buildDigest": "sha256:f0dee568ed070e92c9b3130b370f5507656847a0d198ec50258a53273ec31524",
+    "components": [
+      "nico-flow-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico-flow"
+  },
+  {
+    "artifactId": "package/nico-flow-image",
+    "buildDigest": "sha256:b078d6ac160daad9c002650618b95ac7a1125956ae2e3efd6e1e4909ba7d4f5e",
+    "components": [
+      "nico-flow-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/nico-flow-image/linux/amd64/nico-flow-image",
+          "buildDigest": "sha256:44e24c082ed1e67e4ceadeb71e5af2e5e56c1d30a28ebfaee10d6f60dc65af66",
+          "buildTarget": "nico-flow-image/linux/amd64",
+          "component": "nico-flow-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/nico-flow-image/linux/amd64/nico-flow-image",
+          "sbomArtifactId": "sbom/nico-flow-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/nico-flow-image/linux/arm64/nico-flow-image",
+          "buildDigest": "sha256:73741e1de9a9ffa4d36ffca6fde7f63bdb481bbc661960ab495015993ce895fa",
+          "buildTarget": "nico-flow-image/linux/arm64",
+          "component": "nico-flow-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/nico-flow-image/linux/arm64/nico-flow-image",
+          "sbomArtifactId": "sbom/nico-flow-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "nico-flow-image"
+  },
+  {
+    "artifactId": "package/nico-prereqs",
+    "buildDigest": "sha256:758860574545db604b49e4a54dd105327112715a59dad85bcaae1eb96de0c5c6",
+    "components": [
+      "nico-prereqs-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico-prereqs"
+  },
+  {
+    "artifactId": "package/nvke-controller",
+    "buildDigest": "sha256:ac6aadd4c1f528129da362dba08be8042e5fecdba2e11ffecad3bd1b89cb1830",
+    "components": [
+      "nvke-controller"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/nvke-controller/linux/amd64/nvke-controller",
+          "buildDigest": "sha256:43a82a7d452152ef2f4977fdd9b6687644c81fd5e58d0677734d62fa27396480",
+          "buildTarget": "nvke-controller/linux/amd64",
+          "component": "nvke-controller",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/nvke-controller/linux/amd64/nvke-controller",
+          "sbomArtifactId": "sbom/nvke-controller/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/nvke-controller/linux/arm64/nvke-controller",
+          "buildDigest": "sha256:d1c1a22ef9aed4cd64b58f604c3ab61e4331c07c37c5cc97497f7895e6a860ad",
+          "buildTarget": "nvke-controller/linux/arm64",
+          "component": "nvke-controller",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/nvke-controller/linux/arm64/nvke-controller",
+          "sbomArtifactId": "sbom/nvke-controller/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "nvke-controller"
+  },
+  {
+    "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
+    "buildDigest": "sha256:e31b53b92733bfee31342f6c0fe05d4419c8753aa724e8b275ab77244883e994",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-fde-amd64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso-amd64",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso-amd64"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-fde-amd64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
+    "buildDigest": "sha256:c9bef097022d5b82469fc2d9b5ffc4adac03a8dbd98923b99511cfc784c55ae5",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-fde-arm64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-fde-arm64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
+    "buildDigest": "sha256:54756b2c3e0d3fa31b6620e91b543b44514758cf383ff3dee737ff29094d1c67",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-fde-amd64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso-amd64",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso-amd64"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-fde-ubuntu24-amd64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
+    "buildDigest": "sha256:bf47eeda61b4005472610589949e59e8846c098aeceddeaa662ea727b1993421",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-fde-arm64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-fde-ubuntu24-arm64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
+    "buildDigest": "sha256:bc2562db9f022eed279302157975a438b5fc1cfa354bcc1bec43a6b40daf41e9",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso-amd64",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso-amd64"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-image-amd64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
+    "buildDigest": "sha256:3a91d30fab8f3f3eaa5ba2167b45fb96677105687962461e1ab4a16449532520",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-image",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-image-arm64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
+    "buildDigest": "sha256:04a4a99d1203c18e619198704e4ee62d245235355f9505e239ef2d710b1c5d7c",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-image-amd64",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso-amd64",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso-amd64"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-image-ubuntu24-amd64"
+  },
+  {
+    "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
+    "buildDigest": "sha256:905882a7fae6e1feaa4f67ef67b381986c275d8bd19c85a5ed2388935e8d8fc7",
+    "components": [
+      "dsx-imds-node-attestor-agent",
+      "guest-syft",
+      "nvke-agent",
+      "nvke-cni-calico",
+      "nvke-cni-ovn",
+      "nvke-doca-ovs",
+      "nvke-image-inputs",
+      "nvke-kubeadm-distro",
+      "nvke-node-image",
+      "nvke-node-sysconfig",
+      "nvke-patched-installer-iso",
+      "nvke-spire-agent",
+      "ovn-kube-ubuntu",
+      "ovn-kubernetes-chart",
+      "ubuntu-installer-iso"
+    ],
+    "kind": "disk-image",
+    "name": "nvke-node-image-ubuntu24-arm64"
+  },
+  {
+    "artifactId": "package/nvkectl",
+    "buildDigest": "sha256:1a470b791d19cafa6aa6ab9a3c3a57e5ad5497e4ea5364acd53f7fc54cd691d8",
+    "components": [
+      "nvkectl-module-tags"
+    ],
+    "kind": "executable",
+    "name": "nvkectl"
+  },
+  {
+    "artifactId": "package/nvkectl-linux-arm64",
+    "buildDigest": "sha256:1d2282ab40b2aa631c3a7934cb6c71e676d1f4bc01630dc2de811d1602e5008b",
+    "components": [
+      "nvkectl-module-tags"
+    ],
+    "kind": "executable",
+    "name": "nvkectl-linux-arm64"
+  },
+  {
+    "artifactId": "package/operator-tools",
+    "buildDigest": "sha256:a355e104d9e04ce11a5bbbd4054bd7e5a1f7c82e01033b6dcbb9c2cbfaacf576",
+    "components": [
+      "helm-operator",
+      "kubectl-operator"
+    ],
+    "kind": "executable",
+    "name": "operator-tools"
+  },
+  {
+    "artifactId": "package/operator-tools-linux-arm64",
+    "buildDigest": "sha256:af78d9f6f36aa6f949ac3a5a97d050b3714dc214d2baa295afe04d34cd9fdaa5",
+    "components": [
+      "helm-operator",
+      "kubectl-operator"
+    ],
+    "kind": "executable",
+    "name": "operator-tools-linux-arm64"
+  },
+  {
+    "artifactId": "package/postgresql",
+    "buildDigest": "sha256:52f24a801a287763679c9cec540af6751c4fea63781922b45409af5a98dee20d",
+    "components": [
+      "postgresql-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "postgresql"
+  },
+  {
+    "artifactId": "package/postgresql-image",
+    "buildDigest": "sha256:7e0d768221946529427c569e2786dd812ab9472819e270a8cdb0ed94b9869862",
+    "components": [
+      "postgresql-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/postgresql-image/linux/amd64/postgresql-image",
+          "buildDigest": "sha256:aae23a44336eb3561ab63062b982f1ba0bcefff084309fdb4421fa5f1820cf2a",
+          "buildTarget": "postgresql-image/linux/amd64",
+          "component": "postgresql-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/postgresql-image/linux/amd64/postgresql-image",
+          "sbomArtifactId": "sbom/postgresql-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/postgresql-image/linux/arm64/postgresql-image",
+          "buildDigest": "sha256:ff1afa45785f95bcabc1a90ead705012c393ea2af14cb68718622060b3f70792",
+          "buildTarget": "postgresql-image/linux/arm64",
+          "component": "postgresql-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/postgresql-image/linux/arm64/postgresql-image",
+          "sbomArtifactId": "sbom/postgresql-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "postgresql-image"
+  },
+  {
+    "artifactId": "package/provisioned-provider-chart",
+    "buildDigest": "sha256:22a6fceab6d6af380f4988e2178b418b44c286accb6cdc806e73eaa8231035c7",
+    "components": [
+      "cluster-api-provider-provisioned-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "provisioned-provider-chart"
+  },
+  {
+    "artifactId": "package/spiffe-csi-image",
+    "buildDigest": "sha256:983ae56bdbc266cbfb9301cb0a711af1636cca404f8bb4a124cd12c8dc13514b",
+    "components": [
+      "spiffe-csi-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spiffe-csi-image/linux/amd64/spiffe-csi-image",
+          "buildDigest": "sha256:6fcaad1dc3c560e306f9408dafb1a0539c56e42fc64d844b29860cf75ed6bc99",
+          "buildTarget": "spiffe-csi-image/linux/amd64",
+          "component": "spiffe-csi-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spiffe-csi-image/linux/amd64/spiffe-csi-image",
+          "sbomArtifactId": "sbom/spiffe-csi-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spiffe-csi-image/linux/arm64/spiffe-csi-image",
+          "buildDigest": "sha256:50015618daa7d8fda79a5cc3a1cccaba0be5a7cb214bc9bc6e25405f35923a1b",
+          "buildTarget": "spiffe-csi-image/linux/arm64",
+          "component": "spiffe-csi-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spiffe-csi-image/linux/arm64/spiffe-csi-image",
+          "sbomArtifactId": "sbom/spiffe-csi-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spiffe-csi-image"
+  },
+  {
+    "artifactId": "package/spire",
+    "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
+    "components": [
+      "spire-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "spire"
+  },
+  {
+    "artifactId": "package/spire-agent-image",
+    "buildDigest": "sha256:3fc5fcc96f47f4b902a9d313aa6fb80e7f5d6cede4306014f2923bac5f5a40c7",
+    "components": [
+      "spire-agent-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-agent-image/linux/amd64/spire-agent-image",
+          "buildDigest": "sha256:9139091ef9c2dac51549e797bffb30a0f4bc80cae982d8d7d097de7e4acc9c34",
+          "buildTarget": "spire-agent-image/linux/amd64",
+          "component": "spire-agent-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-agent-image/linux/amd64/spire-agent-image",
+          "sbomArtifactId": "sbom/spire-agent-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-agent-image/linux/arm64/spire-agent-image",
+          "buildDigest": "sha256:2e39b4456591bb34dac09d2f9091d03ab72dd4c44bf7e86c770221c570287c45",
+          "buildTarget": "spire-agent-image/linux/arm64",
+          "component": "spire-agent-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-agent-image/linux/arm64/spire-agent-image",
+          "sbomArtifactId": "sbom/spire-agent-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-agent-image"
+  },
+  {
+    "artifactId": "package/spire-bash-image",
+    "buildDigest": "sha256:4742c4dff37a0735644d4568fb9c4d1412bc0daf514795c1f0bc6d1a6ae92650",
+    "components": [
+      "spire-bash-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-bash-image/linux/amd64/spire-bash-image",
+          "buildDigest": "sha256:4f31487ce9d0449c51e46e4b8c4ebdff4a5b9b9abc339f564442c888bbf034ea",
+          "buildTarget": "spire-bash-image/linux/amd64",
+          "component": "spire-bash-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-bash-image/linux/amd64/spire-bash-image",
+          "sbomArtifactId": "sbom/spire-bash-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-bash-image/linux/arm64/spire-bash-image",
+          "buildDigest": "sha256:9d3f790c60ec31be517aec900aa3fc9f3e0d2dbbf6932ac6530d62995144f9f0",
+          "buildTarget": "spire-bash-image/linux/arm64",
+          "component": "spire-bash-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-bash-image/linux/arm64/spire-bash-image",
+          "sbomArtifactId": "sbom/spire-bash-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-bash-image"
+  },
+  {
+    "artifactId": "package/spire-controller-manager-image",
+    "buildDigest": "sha256:90f013728f06758c0c1edb480816148e9c1fc840d471be0f077d9f2d05d9af27",
+    "components": [
+      "spire-controller-manager-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-controller-manager-image/linux/amd64/spire-controller-manager-image",
+          "buildDigest": "sha256:760d549a6125060296941199bb87fe731aff26320b7c995030b8139314b53058",
+          "buildTarget": "spire-controller-manager-image/linux/amd64",
+          "component": "spire-controller-manager-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-controller-manager-image/linux/amd64/spire-controller-manager-image",
+          "sbomArtifactId": "sbom/spire-controller-manager-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-controller-manager-image/linux/arm64/spire-controller-manager-image",
+          "buildDigest": "sha256:7b4a4c1229fc0cca304ac02ea00b289ed5c56e45e7f84686f394f0322215f739",
+          "buildTarget": "spire-controller-manager-image/linux/arm64",
+          "component": "spire-controller-manager-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-controller-manager-image/linux/arm64/spire-controller-manager-image",
+          "sbomArtifactId": "sbom/spire-controller-manager-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-controller-manager-image"
+  },
+  {
+    "artifactId": "package/spire-crds",
+    "buildDigest": "sha256:d73672244fa7ed51044ae2c8654eae25e0921f567ba480e3f92626361bd9948a",
+    "components": [
+      "spire-crds-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "spire-crds"
+  },
+  {
+    "artifactId": "package/spire-oidc-image",
+    "buildDigest": "sha256:96116280fe1f6365f2108f96e0451d1283c219e3bc1c268086c8a4d9e6c27ca0",
+    "components": [
+      "spire-oidc-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-oidc-image/linux/amd64/spire-oidc-image",
+          "buildDigest": "sha256:74a1ef761a096f7651199c75e6e325c388f5b688f13cf27a3119e63a5bb5a819",
+          "buildTarget": "spire-oidc-image/linux/amd64",
+          "component": "spire-oidc-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-oidc-image/linux/amd64/spire-oidc-image",
+          "sbomArtifactId": "sbom/spire-oidc-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-oidc-image/linux/arm64/spire-oidc-image",
+          "buildDigest": "sha256:f0adf46c0aa27c34b6b196419daae876b8bd6029deb359078153e4dc34a0152e",
+          "buildTarget": "spire-oidc-image/linux/arm64",
+          "component": "spire-oidc-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-oidc-image/linux/arm64/spire-oidc-image",
+          "sbomArtifactId": "sbom/spire-oidc-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-oidc-image"
+  },
+  {
+    "artifactId": "package/spire-server-image",
+    "buildDigest": "sha256:c2730cfb32a95d79c7111ad3c7c6f80832b59968f89dca0c33c20f1c2b780212",
+    "components": [
+      "spire-server-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-server-image/linux/amd64/spire-server-image",
+          "buildDigest": "sha256:a0c1137422ba8aceb262737530d933193e7a062cfa5088b86e6330ca0135cf32",
+          "buildTarget": "spire-server-image/linux/amd64",
+          "component": "spire-server-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-server-image/linux/amd64/spire-server-image",
+          "sbomArtifactId": "sbom/spire-server-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-server-image/linux/arm64/spire-server-image",
+          "buildDigest": "sha256:2832f5fa5e0f88211a4b7e7e3f6cfb02c629b4506a8da8a490700bce2705f97a",
+          "buildTarget": "spire-server-image/linux/arm64",
+          "component": "spire-server-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-server-image/linux/arm64/spire-server-image",
+          "sbomArtifactId": "sbom/spire-server-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-server-image"
+  },
+  {
+    "artifactId": "package/spire-test-busybox-image",
+    "buildDigest": "sha256:a239ff731b542313975be3a68a70bffa8e212b161f94b73236c034e5183aba59",
+    "components": [
+      "spire-test-busybox-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-test-busybox-image/linux/amd64/spire-test-busybox-image",
+          "buildDigest": "sha256:992cdab61632476c86f18bec2fc118ec3b1cf35e3893361e144aa20a84a0dcdc",
+          "buildTarget": "spire-test-busybox-image/linux/amd64",
+          "component": "spire-test-busybox-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-test-busybox-image/linux/amd64/spire-test-busybox-image",
+          "sbomArtifactId": "sbom/spire-test-busybox-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-test-busybox-image/linux/arm64/spire-test-busybox-image",
+          "buildDigest": "sha256:a626abb08a01d5f5abd6a0e10c442be494d3741f777d1e178f9e3762fc4d3a94",
+          "buildTarget": "spire-test-busybox-image/linux/arm64",
+          "component": "spire-test-busybox-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-test-busybox-image/linux/arm64/spire-test-busybox-image",
+          "sbomArtifactId": "sbom/spire-test-busybox-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-test-busybox-image"
+  },
+  {
+    "artifactId": "package/spire-test-step-image",
+    "buildDigest": "sha256:1c6f4d81db8cd351836dd8673e913b5d63ab8c87a801cfd0d6c36768aea56ee1",
+    "components": [
+      "spire-test-step-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-test-step-image/linux/amd64/spire-test-step-image",
+          "buildDigest": "sha256:6fc8dac6e4df3d844ea41371ad6c10fe3e755c172f6b7d03bec12dbdf447b678",
+          "buildTarget": "spire-test-step-image/linux/amd64",
+          "component": "spire-test-step-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-test-step-image/linux/amd64/spire-test-step-image",
+          "sbomArtifactId": "sbom/spire-test-step-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-test-step-image/linux/arm64/spire-test-step-image",
+          "buildDigest": "sha256:d58aeba53ff343eb30ac9c20cc4546e4d731c37ea9f0d2ad27b0b21306279cae",
+          "buildTarget": "spire-test-step-image/linux/arm64",
+          "component": "spire-test-step-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-test-step-image/linux/arm64/spire-test-step-image",
+          "sbomArtifactId": "sbom/spire-test-step-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-test-step-image"
+  },
+  {
+    "artifactId": "package/spire-test-toolkit-image",
+    "buildDigest": "sha256:3978b9e4e79d7aeb163dfea41af8f25eafa3717180e8130076ff0fbd1b05ce31",
+    "components": [
+      "spire-test-toolkit-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-test-toolkit-image/linux/amd64/spire-test-toolkit-image",
+          "buildDigest": "sha256:cf64c05a58db84656a02fa0fb87e1e86120d31c429b5f58ad3a4579f87e0124b",
+          "buildTarget": "spire-test-toolkit-image/linux/amd64",
+          "component": "spire-test-toolkit-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-test-toolkit-image/linux/amd64/spire-test-toolkit-image",
+          "sbomArtifactId": "sbom/spire-test-toolkit-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-test-toolkit-image/linux/arm64/spire-test-toolkit-image",
+          "buildDigest": "sha256:dfc767adcd5cd3812da512a1d5815c461186c63052a0e01c43f83ba87f91697c",
+          "buildTarget": "spire-test-toolkit-image/linux/arm64",
+          "component": "spire-test-toolkit-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-test-toolkit-image/linux/arm64/spire-test-toolkit-image",
+          "sbomArtifactId": "sbom/spire-test-toolkit-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-test-toolkit-image"
+  },
+  {
+    "artifactId": "package/spire-tpm-server-image",
+    "buildDigest": "sha256:b738f81235cab31a3c4c6cac9ead9e25ee5aa4f0b89c099b1399d59bc215176b",
+    "components": [
+      "spire-tpm-server-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/spire-tpm-server-image/linux/amd64/spire-tpm-server-image",
+          "buildDigest": "sha256:ee34fed3afe84d8a309eb0c7521c4fd106033cf17f1fc174437bf8b402184942",
+          "buildTarget": "spire-tpm-server-image/linux/amd64",
+          "component": "spire-tpm-server-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/spire-tpm-server-image/linux/amd64/spire-tpm-server-image",
+          "sbomArtifactId": "sbom/spire-tpm-server-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/spire-tpm-server-image/linux/arm64/spire-tpm-server-image",
+          "buildDigest": "sha256:16133e77e766dacca17bfb36bee68779e069ca4f6ad0daaf62217353eab119bb",
+          "buildTarget": "spire-tpm-server-image/linux/arm64",
+          "component": "spire-tpm-server-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/spire-tpm-server-image/linux/arm64/spire-tpm-server-image",
+          "sbomArtifactId": "sbom/spire-tpm-server-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "spire-tpm-server-image"
+  },
+  {
+    "artifactId": "package/temporal",
+    "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
+    "components": [
+      "temporal-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "temporal"
+  },
+  {
+    "artifactId": "package/temporal-admin-tools-image",
+    "buildDigest": "sha256:8a8e02638ec794885fd4211934549e75b9f6ae0c9cc9b1d53f59c3d253d1288a",
+    "components": [
+      "temporal-admin-tools-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/temporal-admin-tools-image/linux/amd64/temporal-admin-tools-image",
+          "buildDigest": "sha256:e46d4f843dd7a8b4c09161d6fd7e8cec125718b2661d037d6a76137d52ec732a",
+          "buildTarget": "temporal-admin-tools-image/linux/amd64",
+          "component": "temporal-admin-tools-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/temporal-admin-tools-image/linux/amd64/temporal-admin-tools-image",
+          "sbomArtifactId": "sbom/temporal-admin-tools-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/temporal-admin-tools-image/linux/arm64/temporal-admin-tools-image",
+          "buildDigest": "sha256:79b32d592e035fed3d5f04ac5b81b5664508907b9fbad2a0d8162783d5b2abed",
+          "buildTarget": "temporal-admin-tools-image/linux/arm64",
+          "component": "temporal-admin-tools-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/temporal-admin-tools-image/linux/arm64/temporal-admin-tools-image",
+          "sbomArtifactId": "sbom/temporal-admin-tools-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "temporal-admin-tools-image"
+  },
+  {
+    "artifactId": "package/temporal-server-image",
+    "buildDigest": "sha256:68bb948c0215dba1a477eda3e56ad9711972c55e24f3ab5fa0d8625e22e233b2",
+    "components": [
+      "temporal-server-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/temporal-server-image/linux/amd64/temporal-server-image",
+          "buildDigest": "sha256:a2450673fa6c783b933c90f26061d52a74923e61127a755e5943d04ab5bceb03",
+          "buildTarget": "temporal-server-image/linux/amd64",
+          "component": "temporal-server-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/temporal-server-image/linux/amd64/temporal-server-image",
+          "sbomArtifactId": "sbom/temporal-server-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/temporal-server-image/linux/arm64/temporal-server-image",
+          "buildDigest": "sha256:05a60e33878bb7c03ba7b19054f291f563b904ecbe1d196e9a572d47405e711b",
+          "buildTarget": "temporal-server-image/linux/arm64",
+          "component": "temporal-server-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/temporal-server-image/linux/arm64/temporal-server-image",
+          "sbomArtifactId": "sbom/temporal-server-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "temporal-server-image"
+  },
+  {
+    "artifactId": "package/temporal-ui-image",
+    "buildDigest": "sha256:afea0e5e23fa4477f5dfdfaac9a0f3dd23c21ba4e6896b659f4e0e6114cdb936",
+    "components": [
+      "temporal-ui-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/temporal-ui-image/linux/amd64/temporal-ui-image",
+          "buildDigest": "sha256:2e4cb267c62cfbdb0c5fce9fe4feee4c5f2b775d66727a73b51519be6c1f54c6",
+          "buildTarget": "temporal-ui-image/linux/amd64",
+          "component": "temporal-ui-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/temporal-ui-image/linux/amd64/temporal-ui-image",
+          "sbomArtifactId": "sbom/temporal-ui-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/temporal-ui-image/linux/arm64/temporal-ui-image",
+          "buildDigest": "sha256:95894a501b7342e910eb4f9796927b6938b83cbdba983e4dd490da2c71fdb142",
+          "buildTarget": "temporal-ui-image/linux/arm64",
+          "component": "temporal-ui-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/temporal-ui-image/linux/arm64/temporal-ui-image",
+          "sbomArtifactId": "sbom/temporal-ui-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "temporal-ui-image"
+  }
+]

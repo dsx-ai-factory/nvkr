@@ -17,6 +17,29 @@ func GenerateFiles(ctx context.Context, definitionPath, environmentPath, generat
 	return generateFiles(ctx, definitionPath, environmentPath, generatorVersion, engine, root, check, false)
 }
 
+// GenerationNoticeFiles describes exports captured without hosted signing.
+// It reads authored inputs only and grants no execution or release authority.
+func GenerationNoticeFiles(ctx context.Context, definitionPath, environmentPath string) (string, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return "", err
+	}
+	input, err := LoadDefinitionInput(ctx, definitionPath)
+	if err != nil {
+		return "", err
+	}
+	if len(input.Definition.Exports) == 0 {
+		return "", nil
+	}
+	if environment.GitHubDevelopment {
+		return "Development exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	if environment.Publication == nil {
+		return "Build-only exports are captured in the Plan but are not signed or pushed.", nil
+	}
+	return "", nil
+}
+
 // GenerateRuntimeFiles admits the reviewed provider contract before refreshing
 // the dispatch's pinned Plan data. Check mode admits that contract without writes.
 func GenerateRuntimeFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check bool) (string, error) {
@@ -33,25 +56,30 @@ func GenerateRuntimeSourceFiles(ctx context.Context, definitionPath, environment
 }
 
 func generateFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check, runtimePlan bool, sourceCommit ...string) (string, error) {
+	// GitLab has its own native invocation and transfer admission. GitHub's
+	// runtime/source refresh and diagnostic projection cannot supply it, even
+	// when a caller requests check mode. Refuse before loading authored inputs.
+	if strings.EqualFold(strings.TrimSpace(engine), factory.EngineGitLab) {
+		if runtimePlan {
+			return "", e.New(e.CodeEngineCapability, "GitLab generation does not support runtime Plan or source refresh")
+		}
+		if factory.ProjectionAdapterSelected(ctx) {
+			return "", e.New(e.CodeEngineCapability, "GitLab generation does not support the GitHub projection pilot")
+		}
+	}
 	if err := factory.ValidateGenerationEngine(engine); err != nil {
 		return "", err
 	}
-	if runtimePlan && factory.ProjectionAdapterSelected(ctx) {
-		return "", e.New(e.CodeEngineCapability, "runtime Plan refresh is unavailable for a selected projection adapter")
-	}
 	if runtimePlan {
-		environment, err := LoadEnvironment(ctx, environmentPath)
-		if err != nil {
+		if err := admitRuntimeGeneration(ctx, environmentPath, check, sourceCommit); err != nil {
 			return "", err
 		}
-		if !environment.GitHubRuntimePlan {
-			return "", e.New(e.CodeEngineCapability, "runtime Plan preparation requires githubRuntimePlan")
-		}
-		if environment.GitHubRuntimeSource != nil && len(sourceCommit) == 0 && !check {
-			return "", e.New(e.CodeUnpinnedSource, "runtime source preparation requires an exact source commit")
-		}
 	}
-	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, engine, root, check || runtimePlan)
+	if err != nil {
+		return "", err
+	}
+	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
 	if err != nil {
 		return "", err
 	}
@@ -69,17 +97,15 @@ func generateFiles(ctx context.Context, definitionPath, environmentPath, generat
 		if err := factory.PrepareGitHubRuntimeBundle(ctx, plan, root, true); err != nil {
 			return "", err
 		}
-		plan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, sourceCommit[0])
+		plan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, sourceCommit[0], factory.CompileOptions{Exports: plan.Exports})
 		if err != nil {
 			return "", err
 		}
 	}
 	if runtimePlan {
-		if len(plan.Environment.GitHubRuntimeSources) != 0 && !check {
-			plan, err = factory.FreezeRuntimeSources(ctx, root, definitionPath, environmentPath, generatorVersion)
-			if err != nil {
-				return "", err
-			}
+		plan, err = freezeRuntimeGeneration(ctx, plan, root, definitionPath, environmentPath, generatorVersion, check)
+		if err != nil {
+			return "", err
 		}
 		if err := factory.PrepareGitHubRuntimeBundle(ctx, plan, root, check); err != nil {
 			return "", err
@@ -95,4 +121,87 @@ func generateFiles(ctx context.Context, definitionPath, environmentPath, generat
 		return plan.Digest()
 	}
 	return factory.Generate(ctx, plan, engine, root, check)
+}
+
+// CompileRuntimeGeneration preserves the runtime owner's input admission and
+// source freeze for coordinated generation. It writes no generated bundle;
+// the caller must admit the compiled Plan against its committed provider bundle.
+func CompileRuntimeGeneration(ctx context.Context, definitionPath, environmentPath, generatorVersion, root string, check bool) (*factory.Plan, error) {
+	if err := admitRuntimeGeneration(ctx, environmentPath, check, nil); err != nil {
+		return nil, err
+	}
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, factory.EngineGitHub, root, true)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
+	if err != nil {
+		return nil, err
+	}
+	return freezeRuntimeGeneration(ctx, plan, root, definitionPath, environmentPath, generatorVersion, check)
+}
+
+func admitRuntimeGeneration(ctx context.Context, environmentPath string, check bool, sourceCommit []string) error {
+	if factory.ProjectionAdapterSelected(ctx) {
+		return e.New(e.CodeEngineCapability, "runtime Plan refresh is unavailable for a selected projection adapter")
+	}
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return err
+	}
+	if !environment.GitHubRuntimePlan {
+		return e.New(e.CodeEngineCapability, "runtime Plan preparation requires githubRuntimePlan")
+	}
+	if environment.GitHubRuntimeSource != nil && len(sourceCommit) == 0 && !check {
+		return e.New(e.CodeUnpinnedSource, "runtime source preparation requires an exact source commit")
+	}
+	return nil
+}
+
+func freezeRuntimeGeneration(ctx context.Context, plan *factory.Plan, root, definitionPath, environmentPath, generatorVersion string, check bool) (*factory.Plan, error) {
+	if len(plan.Environment.GitHubRuntimeSources) != 0 && !check {
+		return factory.FreezeRuntimeSources(ctx, root, definitionPath, environmentPath, generatorVersion)
+	}
+	return plan, nil
+}
+
+func generationExportOptions(ctx context.Context, definitionPath, environmentPath, engine, root string, reuse bool) (factory.CompileOptions, error) {
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if err := environment.ValidateGitHubCarrier(engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
+	input, err := LoadDefinitionInput(ctx, definitionPath)
+	if err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if len(input.Definition.Exports) == 0 {
+		return factory.CompileOptions{FetchExports: !reuse}, nil
+	}
+	if engine == "" {
+		engine = factory.EngineGitHub
+		if environment.GitLab != nil {
+			engine = factory.EngineGitLab
+		} else if environment.Tekton != nil {
+			engine = factory.EngineTekton
+		}
+	}
+	if err := factory.AdmitReleaseExportGeneration(input.Definition, environment, engine); err != nil {
+		return factory.CompileOptions{}, err
+	}
+	if !reuse {
+		return factory.CompileOptions{FetchExports: true}, nil
+	}
+	return factory.GeneratedExportOptions(ctx, root, engine, environment)
+}
+
+// CompileGenerationFiles repeats generation with committed export data in check mode.
+func CompileGenerationFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, engine, root string, check bool) (*factory.Plan, error) {
+	options, err := generationExportOptions(ctx, definitionPath, environmentPath, engine, root, check)
+	if err != nil {
+		return nil, err
+	}
+	return CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, options)
 }

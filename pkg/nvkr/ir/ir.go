@@ -10,7 +10,9 @@ package ir
 
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // SchemaVersion identifies the IR shape; it participates in the digest so a schema
@@ -74,6 +76,8 @@ type PackerConfig struct {
 	BuildLogDirectoryVariable string               `json:"buildLogDirectoryVariable,omitempty"`
 	HTTPDirectoryVariable     string               `json:"httpDirectoryVariable,omitempty"`
 	AcquisitionArchive        string               `json:"acquisitionArchive,omitempty"`
+	GuestSBOMFile             string               `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding       string               `json:"guestScannerBinding,omitempty"`
 	Variables                 []PackerVariable     `json:"variables,omitempty"`
 }
 
@@ -151,10 +155,13 @@ type ArchiveMember struct {
 // Node is one vertex of the build DAG. Field presence depends on Kind; unused
 // fields are omitted from serialization so the digest stays tight.
 type Node struct {
-	ImageParentDigest string   `json:"imageParentDigest,omitempty"`
-	ID                string   `json:"id"`
-	Kind              string   `json:"kind"`
-	Needs             []string `json:"needs,omitempty"` // upstream node IDs (sorted)
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
+	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree                `json:"files,omitempty"`
+	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
+	ID                string                             `json:"id"`
+	Kind              string                             `json:"kind"`
+	Needs             []string                           `json:"needs,omitempty"` // upstream node IDs (sorted)
 	// Requirements is the deterministic runner request for this step. Build nodes are
 	// the currently admitted kind; other kinds fail closed until their compiler
 	// projection exists. It travels with executable bytes but is excluded from
@@ -188,7 +195,11 @@ type Node struct {
 	// BuilderType selects the from-source build substrate (oci-hermetic | nix,
 	// ADR-10). It is a build-semantic input, so it participates in buildDigest; the
 	// runner dispatches on it and records the observed engineClass for verify.
-	BuilderType string `json:"builderType,omitempty"`
+	BuilderType     string `json:"builderType,omitempty"`
+	BuildKitProfile string `json:"buildKitProfile,omitempty"`
+	// BuildKitProfileGrant is the compiler's matched Environment policy. Both
+	// request and grant enter Build identity; neither substitutes for a probe.
+	BuildKitProfileGrant string `json:"buildKitProfileGrant,omitempty"`
 	// Tool names the catalog tool a pinned-tool build runs. Artifact carries its
 	// release URL as transport, Digest its executable digest and ExecutableArchive
 	// its archive digest and member; together they bind the shared tool/<name>
@@ -203,6 +214,9 @@ type Node struct {
 	FlakeOutput     string `json:"flakeOutput,omitempty"`
 	FlakeLockDigest string `json:"flakeLockDigest,omitempty"`
 	Toolchain       string `json:"toolchain,omitempty"` // OCI image pinned by @sha256: digest
+	// ProducedToolchain replaces a prebuilt image with a separately selected
+	// logical Build. Its observed image digest belongs to Run evidence only.
+	ProducedToolchain *ProducedToolchain `json:"producedToolchain,omitempty"`
 	// ToolchainPlatform is the identity-bearing host platform used to select a
 	// VM toolchain or the explicit local Mac executable cross-build toolchain.
 	// It is distinct from Platform, which describes the guest/output payload.
@@ -225,6 +239,10 @@ type Node struct {
 	SourceCommit     string `json:"sourceCommit,omitempty"`
 	SourceTreeHash   string `json:"sourceTreeHash,omitempty"`
 	VendorSpecDigest string `json:"vendorSpecDigest,omitempty"`
+	// SourcePreparation is the fetch-only transport description. Its digest
+	// binds both fetch and build to the exact child pins and ordered patches.
+	SourcePreparation       *sourceinput.Preparation `json:"sourcePreparation,omitempty"`
+	SourcePreparationDigest string                   `json:"sourcePreparationDigest,omitempty"`
 	// Isolation contract that makes independent build nodes safe to run in
 	// parallel: the shared source is mounted read-only, and each build gets its
 	// own fresh writable WriteDir (a subdir of Workdir, e.g. _output) so concurrent
@@ -240,6 +258,23 @@ type Node struct {
 	OutputType   string            `json:"outputType,omitempty"`   // host-package | oci-image | ...
 	ArtifactPath string            `json:"artifactPath,omitempty"` // built artifact, relative to Workdir
 	Version      string            `json:"version,omitempty"`      // component version (from the pin tag), for packaging
+}
+
+// RuntimeProducer binds a consumer's logical identity to an exact internal build.
+// The execution owner must separately authenticate its original production receipt.
+type RuntimeProducer struct {
+	Name        string `json:"name"`
+	BuildDigest string `json:"buildDigest"`
+	Component   string `json:"component"`
+	Platform    string `json:"platform"`
+}
+
+func cloneRuntimeProducer(producer *RuntimeProducer) *RuntimeProducer {
+	if producer == nil {
+		return nil
+	}
+	copy := *producer
+	return &copy
 }
 
 // Graph is the whole resolved pipeline IR.

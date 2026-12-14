@@ -1,0 +1,1024 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+components:
+  aicr-inventory:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    outputType: file
+    artifactPath: inventory.yaml
+    platforms: [linux/amd64, linux/arm64]
+    materials:
+      controller-chart: controller-chart
+      nvke-controller: nvke-controller
+      postgresql: postgresql
+      spire: spire
+      spire-crds: spire-crds
+      temporal: temporal
+  capi-controller-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/cluster-api/cluster-api-controller:v1.13.6
+    source: capi
+  capi-kubeadm-bootstrap-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/cluster-api/kubeadm-bootstrap-controller:v1.13.6
+    source: capi
+  capi-kubeadm-control-plane-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/cluster-api/kubeadm-control-plane-controller:v1.13.6
+    source: capi
+  capnico-controller:
+    artifactPath: bin/capnico-controller-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src --opt platform=linux/{{.Arch}} --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+      --output type=oci,dest=/src/bin/capnico-controller-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: capnico
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  cert-manager-acmesolver-image:
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-acmesolver:v1.21.1
+    source: cert-manager
+  cert-manager-chart:
+    outputType: raw
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      url: https://charts.jetstack.io/charts/cert-manager-{{.Tag}}.tgz
+      evidence:
+        none: true
+    source: cert-manager
+  cert-manager-cainjector-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-cainjector:v1.21.1
+    source: cert-manager
+  cert-manager-controller-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-controller:v1.21.1
+    source: cert-manager
+  cert-manager-startupapicheck-image:
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-startupapicheck:v1.21.1
+    source: cert-manager
+  cert-manager-webhook-image:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-webhook:v1.21.1
+    source: cert-manager
+  cluster-api-provider-provisioned:
+    artifactPath: bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/cluster-api-provider-provisioned --opt platform=linux/{{.Arch}}
+      --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --output type=oci,dest=/src/bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: '{{.ModuleTag}}'
+    writeDir: bin
+  cluster-api-provider-provisioned-chart:
+    fromSource: true
+    source: nvke-provisioned-provider
+    builderType: oci-hermetic
+    toolchainTool: provisioned-provider-chart-runtime
+    platforms: [linux/amd64, linux/arm64]
+    outputType: tarball
+    writeDir: charts
+    helm:
+      chart: .
+      images:
+        manager:
+          values:
+            digest: manager.image.digest
+    sourceRecipe:
+      commitVersion: 0.1.0
+      artifactPath: charts/cluster-api-provider-provisioned-{{.ReleaseVersion}}.tgz
+      buildCommand:
+      - make
+      - -C
+      - cluster-api-provider-provisioned
+      - chart-package
+      - GOBIN=/tmp
+      - CHART_OUTPUT_DIR=/src/charts
+      - CHART_VERSION={{.ReleaseVersion}}
+      - CHART_APP_VERSION={{.Tag}}
+  provisioned-provider-chart-runtime:
+    fromSource: true
+    source: nvke-provisioned-provider
+    builderType: buildkit-rootless
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    platforms: [linux/amd64, linux/arm64]
+    outputType: oci-image
+    writeDir: out
+    artifactPath: out/provisioned-provider-chart-runtime.oci.tar
+    buildCommand:
+    - sh
+    - -euc
+    - |
+      mkdir -p out/runtime
+      cat > out/runtime/Dockerfile <<'EOF'
+      FROM docker.io/alpine/helm:4.2.4@sha256:76c375eed56144c68d6197c55bc5a4552fb42002190b796729901cbab3ae6e51 AS helm
+      FROM docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS tools
+      # Keep the Run-built runtime inside NVKR's OCI archive size limit.
+      FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      COPY --from=helm /usr/bin/helm /usr/local/bin/helm
+      COPY --from=tools /usr/bin/make /usr/local/bin/make
+      RUN command -v bash && make --version && helm version
+      EOF
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/out/runtime --local dockerfile=/src/out/runtime \
+        --opt platform=linux/{{.Arch}} \
+        --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        --output type=oci,dest=/src/out/provisioned-provider-chart-runtime.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+  cluster-api-provider-provisioned-native-site:
+    artifactPath: bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/cluster-api-provider-provisioned --opt platform=linux/{{.Arch}}
+      --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --output type=oci,dest=/src/bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-controller
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: git-{{.Commit}}
+    writeDir: bin
+  nvke-controller-module-tags:
+    artifactPath: bin/nvke-controller.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src --local
+      dockerfile=/src/controller --opt platform=linux/amd64 --opt "build-arg:BUILD_VERSION=$BUILD_VERSION"
+      --opt "build-arg:GIT_VERSION=$GIT_VERSION" --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+      --output type=oci,dest=/src/bin/nvke-controller.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    source: nvke-controller-module-tags
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: '{{.ModuleTag}}'
+      GIT_VERSION: '{{.Commit}}'
+    writeDir: bin
+  management-nktp-chart:
+    fromSource: true
+    outputType: tarball
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    source: management-nktp
+    sourceRecipe:
+      artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
+      buildCommand:
+        - sh
+        - -euc
+        - .nvkr-tools/helm package nktp --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/
+      commitVersion: 0.3.0
+    writeDir: charts
+  management-nktp-collector-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: otel/opentelemetry-collector-k8s:0.164.0
+    source: management-nktp
+  management-nktp-kube-state-metrics-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
+    source: management-nktp
+  management-nktp-kubectl-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/kubectl:v1.35.10
+    source: management-nktp
+  management-nktp-lgtm-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: grafana/otel-lgtm:0.41.0
+    source: management-nktp
+  management-nktp-metrics-server-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/metrics-server/metrics-server:v0.9.0
+    source: management-nktp
+  management-nktp-node-exporter-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/prometheus/node-exporter:v1.12.1
+    source: management-nktp
+  management-nktp-operator-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.162.0
+    source: management-nktp
+  management-nktp-target-allocator-image:
+    outputType: oci-image
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.162.0
+    source: management-nktp
+  nvke-controller:
+    artifactPath: bin/nvke-controller-image-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt "build-arg:BUILD_VERSION=$BUILD_VERSION"
+      --opt "build-arg:GIT_VERSION=$GIT_VERSION" --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+      --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: '{{.ModuleTag}}'
+      GIT_VERSION: '{{.Commit}}'
+    writeDir: bin
+  nvke-controller-chart:
+    fromSource: true
+    helm:
+      chart: .
+      images:
+        controller:
+          values:
+            digest: image.digest
+    outputType: tarball
+    patches:
+      - name: patches/controller-tests-toggle.patch
+        sha256: sha256:e93b0a0ad1a7be0d4f915bdb6983e43331718ec93e310989e483f0fc78de5e1a
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-helm
+    writeDir: charts
+    sourceRecipe: {"artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz", "buildCommand": ["package", "controller/deploy/charts/controller", "--version={{.ReleaseVersion}}", "--app-version={{.Tag}}", "--destination=charts/"], "commitVersion": "0.24.1"}
+  nvke-controller-chart-local-site:
+    fromSource: true
+    helm:
+      chart: .
+      images:
+        controller:
+          values:
+            digest: image.digest
+    outputType: tarball
+    platforms:
+    - linux/arm64
+    source: nvke-controller-helm
+    writeDir: charts
+    sourceRecipe: {"artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz", "buildCommand": ["sh", "-euc", "helm package controller/deploy/charts/controller --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/"], "commitVersion": "0.24.1"}
+  nvke-controller-chart-native-site:
+    artifactPath: charts/nvke-controller-0.0.0.tgz
+    buildCommand:
+    - .nvkr-tools/helm
+    - package
+    - controller/deploy/charts/controller
+    - --destination=charts/
+    fromSource: true
+    helm:
+      chart: .
+      images:
+        controller:
+          values:
+            digest: image.digest
+    outputType: tarball
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-controller-helm-native-site
+    writeDir: charts
+  nvke-controller-native-site:
+    artifactPath: bin/nvke-controller-image-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --opt "build-arg:GIT_VERSION=$GIT_VERSION"
+      --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-controller
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: '{{.Commit}}'
+      GIT_VERSION: '{{.Commit}}'
+    writeDir: bin
+  nvke-controller-profiles-image:
+    artifactPath: bin/nvke-controller-profiles-image-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/nvkr-controller-profiles --opt platform=linux/{{.Arch}}
+      --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-profiles-image-{{.Arch}}.oci.tar,oci-mediatypes=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    patches:
+    - name: patches/profiles-image.patch
+      sha256: sha256:e324612924f15eadeeb02f4ac73eeb9c265ae571fe781e0c741811c291dd9849
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  nvke-helm:
+    artifactPath: bin/nvke-helm.tar
+    buildCommand:
+    - sh
+    - -ec
+    - tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner
+      -C /src/controller/deploy/charts -cf /src/bin/nvke-helm.tar controller
+    fromSource: true
+    helm:
+      chart: .
+      images:
+        controller:
+          values:
+            digest: image.digest
+    outputType: tarball
+    platforms:
+    - linux/amd64
+    source: nvke-controller-module-tags
+    writeDir: bin
+  nvke-local-profiles:
+    artifactPath: bin/nvke-local-profiles-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - |
+      : "${SOURCE_DATE_EPOCH:?}"
+      # Exact pinned source bytes keep the named Alpine context exhaustive.
+      # This is blob integrity, not Dockerfile parsing or Release authority.
+      test -f controller/profiles/example/Dockerfile
+      test ! -L controller/profiles/example/Dockerfile
+      printf '%s\n' '789f7ad1e406b82f0f55a52152eff7b08846b4122582145fade588c7d931cc3e  controller/profiles/example/Dockerfile' \
+        | sha256sum -c -
+      mkdir -p bin/profiles-context/profiles/configProfiles
+      cp -R controller/test/fixtures/runbooks bin/profiles-context/
+      cp controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml \
+        controller/test/fixtures/profiles/configProfiles/nico-vms-worker.yaml bin/profiles-context/profiles/configProfiles/
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/bin/profiles-context \
+        --local dockerfile=/src/controller/profiles/example \
+        --opt platform=linux/{{.Arch}} \
+        --opt context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 \
+        --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        --output type=oci,dest=/src/bin/nvke-local-profiles-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-profiles
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  nvke-local-profiles-nvidia:
+    artifactPath: bin/nvke-local-profiles-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - |
+      : "${SOURCE_DATE_EPOCH:?}"
+      # Exact pinned source bytes keep the named Alpine context exhaustive.
+      # This is blob integrity, not Dockerfile parsing or Release authority.
+      test -f controller/profiles/example/Dockerfile
+      test ! -L controller/profiles/example/Dockerfile
+      printf '%s\n' '789f7ad1e406b82f0f55a52152eff7b08846b4122582145fade588c7d931cc3e  controller/profiles/example/Dockerfile' \
+        | sha256sum -c -
+      mkdir -p bin/profiles-context/profiles/configProfiles
+      cp -R nvkr-local-profiles/osProfiles bin/profiles-context/profiles/
+      cp -R controller/test/fixtures/runbooks bin/profiles-context/
+      cp controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml \
+        controller/test/fixtures/profiles/configProfiles/nico-vms-worker.yaml bin/profiles-context/profiles/configProfiles/
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/bin/profiles-context \
+        --local dockerfile=/src/controller/profiles/example \
+        --opt platform=linux/{{.Arch}} \
+        --opt context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:260479a1cfaf304c4c20da7f8405d3ce313513dcd534bb743257bdd2fe0f3e2d \
+        --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        --output type=oci,dest=/src/bin/nvke-local-profiles-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    patches:
+    - name: patches/local-profile.patch
+      sha256: sha256:3928811f56ba0a47011afd16dc066c54189be06c238da43d801e92ae3fd02e22
+    platforms:
+    - linux/arm64
+    source: nvke-profiles
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  nvke-local-profiles-upstream:
+    artifactPath: bin/nvke-local-profiles-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - |
+      : "${SOURCE_DATE_EPOCH:?}"
+      # Exact pinned source bytes keep the named Alpine context exhaustive.
+      # This is blob integrity, not Dockerfile parsing or Release authority.
+      test -f controller/profiles/example/Dockerfile
+      test ! -L controller/profiles/example/Dockerfile
+      printf '%s\n' '789f7ad1e406b82f0f55a52152eff7b08846b4122582145fade588c7d931cc3e  controller/profiles/example/Dockerfile' \
+        | sha256sum -c -
+      mkdir -p bin/profiles-context/profiles/configProfiles
+      cp -R nvkr-local-profiles/osProfiles bin/profiles-context/profiles/
+      cp -R controller/test/fixtures/runbooks bin/profiles-context/
+      cp controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml \
+        controller/test/fixtures/profiles/configProfiles/nico-vms-worker.yaml bin/profiles-context/profiles/configProfiles/
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/bin/profiles-context \
+        --local dockerfile=/src/controller/profiles/example \
+        --opt platform=linux/{{.Arch}} \
+        --opt context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:260479a1cfaf304c4c20da7f8405d3ce313513dcd534bb743257bdd2fe0f3e2d \
+        --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        --output type=oci,dest=/src/bin/nvke-local-profiles-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    patches:
+    - name: patches/controller-profiles-upstream-arm64/local-profile.patch
+      sha256: sha256:41af243d2d6fe768bddfdbeebb0d90aee574e6886a3d7f8288a62d052ada3e87
+    platforms:
+    - linux/arm64
+    source: nvke-profiles
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  nvke-nico-reference-profiles:
+    artifactPath: bin/nico-reference-profiles-fixture-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -euc
+    - |
+      mkdir -p bin/profiles-context/profiles/configProfiles
+      cp controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml \
+        controller/test/fixtures/profiles/configProfiles/nico-vms-worker.yaml bin/profiles-context/profiles/configProfiles/
+      cp -R controller/test/fixtures/runbooks bin/profiles-context/
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src/bin/profiles-context \
+        --local dockerfile=/src/controller/test/fixtures \
+        --opt 'platform=linux/{{.Arch}}' \
+        --opt context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 \
+        --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        --output 'type=oci,dest=/src/bin/nico-reference-profiles-fixture-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true'
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-content
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: bin
+  nvkectl-arm64:
+    artifactPath: cli/bin/nvkectl
+    buildCommand:
+    - bash
+    - -euc
+    - |
+      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor
+      make -C cli build NVKECTL_TREE=clean
+    cgo: false
+    fromSource: true
+    outputType: host-package
+    platforms:
+    - linux/arm64
+    source: nvke-cli
+    versionStamp:
+      NVKECTL_COMMIT: '{{.Commit}}'
+      NVKECTL_DATE: '{{.Date}}'
+      NVKECTL_VERSION: '{{.Tag}}'
+    writeDir: cli/bin
+  nvkectl-native-site:
+    artifactPath: cli/bin/nvkectl
+    buildCommand:
+    - bash
+    - -euc
+    - |
+      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor
+      make -C cli build NVKECTL_TREE=clean
+    cgo: false
+    fromSource: true
+    outputType: host-package
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke-cli-local-site
+    versionStamp:
+      NVKECTL_COMMIT: '{{.Commit}}'
+      NVKECTL_DATE: '{{.Date}}'
+      NVKECTL_VERSION: git-{{.Commit}}
+    writeDir: cli/bin
+  nktp-chart-ngc:
+    outputType: raw
+    pinnedBy: nvke
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: nktp
+        repository: https://helm.ngc.nvidia.com/nvidia
+      evidence:
+        none: true
+  nktp-chart-ngc-native-site:
+    outputType: raw
+    pinnedBy: nvke-deploy
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: nktp
+        repository: https://helm.ngc.nvidia.com/nvidia
+      evidence:
+        none: true
+  postgresql-chart:
+    outputType: raw
+    pinnedBy: nvke
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: postgresql
+        repository: oci://registry-1.docker.io/bitnamicharts
+      evidence:
+        none: true
+  postgresql-chart-native-site:
+    outputType: raw
+    pinnedBy: nvke-deploy
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: postgresql
+        repository: oci://registry-1.docker.io/bitnamicharts
+      evidence:
+        none: true
+  spire-chart:
+    outputType: raw
+    pinnedBy: nvke
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: spire
+        repository: https://spiffe.github.io/helm-charts-hardened/
+      evidence:
+        none: true
+  spire-chart-native-site:
+    outputType: raw
+    pinnedBy: nvke-deploy
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: spire
+        repository: https://spiffe.github.io/helm-charts-hardened/
+      evidence:
+        none: true
+  spire-crds-chart:
+    outputType: raw
+    pinnedBy: nvke
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: spire-crds
+        repository: https://spiffe.github.io/helm-charts-hardened/
+      evidence:
+        none: true
+  spire-crds-chart-native-site:
+    outputType: raw
+    pinnedBy: nvke-deploy
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: spire-crds
+        repository: https://spiffe.github.io/helm-charts-hardened/
+      evidence:
+        none: true
+  temporal-chart:
+    outputType: raw
+    pinnedBy: nvke
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: temporal
+        repository: https://go.temporal.io/helm-charts
+      evidence:
+        none: true
+  temporal-chart-native-site:
+    outputType: raw
+    pinnedBy: nvke-deploy
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      chart:
+        name: temporal
+        repository: https://go.temporal.io/helm-charts
+      evidence:
+        none: true
+imports:
+- path: ../shared/build-actions.yaml
+  sha256: 9b03582303c0ee5f475c61f8e8fd2c755e1c1e70bba3434160bc412b832fbd51
+  sources:
+    checkout: checkout
+    download-artifact: download-artifact
+    google-auth: google-auth
+    setup-go: setup-go
+    upload-artifact: upload-artifact
+- components:
+    nvke-controller-local-site: nvke-controller
+    nvkectl: nvkectl-release
+  path: ../shared/nvke.yaml
+  sha256: 24566db1c0affeaad376e884d8b46236cd139d5480a5d901ead798abef485b81
+  sources:
+    nvke-cli: nvke-cli
+    nvke-cli-local-site: nvke-cli-local-site-arm64
+    nvke-controller: nvke-controller
+- path: ../shared/syft.yaml
+  sha256: 79eece1d502d8de4642bbefca09daceac564d15f0bfa4fcca3a2578aadc09435
+  sources:
+    syft: syft-native
+- path: ../shared/controller-profiles.yaml
+  sha256: 5f61508ab75352cf6d21860d13e42812521e11decaae95ed7505a4cf0b5c34ed
+  sources:
+    nvke-profiles: nvke-profiles
+- path: ../shared/capnico.yaml
+  sha256: 2294171ecac0527c58478fdca7b7f13295e076947de8b416000a404c3ec517f6
+  sources:
+    capnico: capnico
+- components:
+    nvkectl-local-site: nvkectl
+  path: ../shared/nvke.yaml
+  sha256: 24566db1c0affeaad376e884d8b46236cd139d5480a5d901ead798abef485b81
+  sourceNames:
+    nvke-cli: nvke-cli-local-site
+- components:
+    nvkectl-module-tags: nvkectl-release
+  path: ../shared/nvke.yaml
+  sha256: 24566db1c0affeaad376e884d8b46236cd139d5480a5d901ead798abef485b81
+  sourceNames:
+    nvke-cli: nvke-cli
+kind: SourceBuildRegistry
+metadata:
+  description: Shared nvke domain catalog; explicit producer variants preserve existing
+    build and acquisition contracts.
+  name: nvke
+sources:
+  capi:
+    constraint: 1.13.6
+    repo: https://github.com/kubernetes-sigs/cluster-api
+    toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  cert-manager:
+    constraint: 1.21.1
+    repo: https://github.com/cert-manager/cert-manager
+    toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  cosign:
+    constraint: 3.1.6
+    repo: https://github.com/sigstore/cosign
+    tool:
+      executablePath: cosign-linux-amd64
+      format: raw
+      platform: linux/amd64
+      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-amd64
+  cosign-module-tags:
+    constraint: 3.1.x
+    repo: https://github.com/sigstore/cosign
+    tool:
+      executablePath: cosign-linux-amd64
+      format: raw
+      platform: linux/amd64
+      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-amd64
+  nvke:
+    constraint: v0.24.1
+    pinSet:
+      accounted:
+        capnico:
+          type: manifest
+        controller:
+          chartName: nvke-controller
+          path: ../../controller/deploy/charts/controller
+          type: helm
+        nvke-base-config:
+          type: template
+        spire-oidc-provider-nodeport:
+          type: manifest
+        spire-server-nodeport:
+          type: manifest
+        spire-tpm-pubhashes:
+          type: manifest
+      file: deploy/nico/nvke-deploy.yaml
+      format: nvke-deploy-v1
+      members:
+        nktp:
+          artifact: nktp-chart-ngc
+        postgresql:
+          artifact: postgresql-chart
+        spire:
+          artifact: spire-chart
+        spire-crds:
+          artifact: spire-crds-chart
+        temporal:
+          artifact: temporal-chart
+    repo: https://github.com/dsx-ai-factory/nvke
+    toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  nvke-content:
+    constraint: v0.24.1
+    repo: https://github.com/dsx-ai-factory/nvke
+    toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  nvke-controller-helm:
+    constraint: v0.24.1
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    toolchainImagesByArch:
+      arm64: sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0
+    vendorCommand:
+    - helm
+    - dependency
+    - build
+    - controller/deploy/charts/controller
+  nvke-controller-helm-native-site:
+    constraint: v0.24.1
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    toolchainImagesByArch:
+      amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+      arm64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+    vendorCommand:
+    - sh
+    - -euc
+    - |
+      target_arch={{.Arch}}
+      helm_digest() {
+        case "$1" in
+          amd64) printf '%s' c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
+          arm64) printf '%s' 564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1 ;;
+          *) echo 'Unsupported Helm architecture' >&2; exit 1 ;;
+        esac
+      }
+      case "$(uname -m)" in
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo 'Unsupported Helm execution architecture' >&2; exit 1 ;;
+      esac
+      digest=$(helm_digest "$arch")
+      curl --fail --location --max-time 120 --output /tmp/helm.tar.gz "https://get.helm.sh/helm-v4.2.4-linux-$arch.tar.gz"
+      printf '%s  %s\n' "$digest" /tmp/helm.tar.gz | sha256sum -c -
+      tar --no-same-owner -xzf /tmp/helm.tar.gz -C /tmp "linux-$arch/helm"
+      # The vendor sandbox's /tmp is noexec; only the held source volume executes.
+      host_tools=$(mktemp -d .nvkr-helm-host.XXXXXX)
+      trap 'rm -rf -- "$host_tools"' EXIT
+      cp "/tmp/linux-$arch/helm" "$host_tools/helm"
+      pins="$(sha256sum controller/deploy/charts/controller/Chart.yaml)"
+      timeout --kill-after=10s 120s "$host_tools/helm" dependency build controller/deploy/charts/controller
+      printf '%s\n' "$pins" | sha256sum -c -
+      # The captured source bytes and vendor identity bind the build target,
+      # independently of the utility host used to resolve chart dependencies.
+      if [ "$target_arch" != "$arch" ]; then
+        digest=$(helm_digest "$target_arch")
+        curl --fail --location --max-time 120 --output /tmp/helm-target.tar.gz "https://get.helm.sh/helm-v4.2.4-linux-$target_arch.tar.gz"
+        printf '%s  %s\n' "$digest" /tmp/helm-target.tar.gz | sha256sum -c -
+        tar --no-same-owner -xzf /tmp/helm-target.tar.gz -C /tmp "linux-$target_arch/helm"
+      fi
+      mkdir -p .nvkr-tools
+      cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
+  nvke-controller-module-tags:
+    constraint: v0.24.1
+    repo: https://github.com/dsx-ai-factory/nvke
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+  nvke-deploy:
+    constraint: v0.24.1
+    pinSet:
+      accounted:
+        capnico:
+          type: manifest
+        controller:
+          chartName: nvke-controller
+          path: ../../controller/deploy/charts/controller
+          type: helm
+        nvke-base-config:
+          type: template
+        spire-oidc-provider-nodeport:
+          type: manifest
+        spire-server-nodeport:
+          type: manifest
+        spire-tpm-pubhashes:
+          type: manifest
+      file: deploy/nico/nvke-deploy.yaml
+      format: nvke-deploy-v1
+      members:
+        nktp:
+          artifact: nktp-chart-ngc-native-site
+        postgresql:
+          artifact: postgresql-chart-native-site
+        spire:
+          artifact: spire-chart-native-site
+        spire-crds:
+          artifact: spire-crds-chart-native-site
+        temporal:
+          artifact: temporal-chart-native-site
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  nvke-helm:
+    constraint: v0.24.1
+    repo: https://github.com/dsx-ai-factory/nvke
+    toolchainImage: alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
+    vendorCommand:
+    - dependency
+    - build
+    - controller/deploy/charts/controller
+  # Management selects NKTP 0.3.0 independently of the NKTP 0.2.0 that NVKE installs from NGC.
+  management-nktp:
+    constraint: 0.3.0
+    repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline
+    tagPrefix: nktp/v
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+    vendorCommand:
+      - sh
+      - -euc
+      - |
+        target_arch={{.Arch}}
+        case "$target_arch" in amd64|arm64) ;; *) echo 'Unsupported Helm target architecture' >&2; exit 1 ;; esac
+        case "$(uname -m)" in
+          x86_64) arch=amd64; digest=c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
+          aarch64) arch=arm64; digest=564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1 ;;
+          *) echo 'Unsupported Helm execution architecture' >&2; exit 1 ;;
+        esac
+        curl --fail --location --max-time 120 --output /tmp/helm.tar.gz "https://get.helm.sh/helm-v4.2.4-linux-$arch.tar.gz"
+        printf '%s  %s\n' "$digest" /tmp/helm.tar.gz | sha256sum -c -
+        tar --no-same-owner -xzf /tmp/helm.tar.gz -C /tmp "linux-$arch/helm"
+        mkdir -p .nvkr-tools
+        cp "/tmp/linux-$arch/helm" .nvkr-tools/helm
+        export HELM_REPOSITORY_CONFIG=/tmp/nktp-repositories.yaml
+        export HELM_REPOSITORY_CACHE=/tmp/nktp-cache
+        pins="$(sha256sum nktp/Chart.yaml nktp/Chart.lock)"
+        timeout --kill-after=10s 120s .nvkr-tools/helm repo add nktp-otel https://open-telemetry.github.io/opentelemetry-helm-charts
+        timeout --kill-after=10s 120s .nvkr-tools/helm repo add nktp-prometheus https://prometheus-community.github.io/helm-charts
+        timeout --kill-after=10s 120s .nvkr-tools/helm repo add nktp-metrics https://kubernetes-sigs.github.io/metrics-server/
+        timeout --kill-after=10s 120s .nvkr-tools/helm dependency build nktp --skip-refresh
+        printf '%s\n' "$pins" | sha256sum -c -
+        printf '%s\n' \
+          'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
+          '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
+          'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
+          '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
+          > /tmp/nktp-dependency-checksums.txt
+        # Chart.lock is the pinned Helm-generated name/repository/version list.
+        awk '/^- name: / { name=$3 } /^  repository: / { repo=$2 } /^  version: / { if (repo !~ /^file:/) print "nktp/charts/" name "-" $2 ".tgz" }' nktp/Chart.lock | LC_ALL=C sort > /tmp/nktp-remote-archives.txt
+        awk '{ print $2 }' /tmp/nktp-dependency-checksums.txt | LC_ALL=C sort > /tmp/nktp-checked-archives.txt
+        cmp /tmp/nktp-remote-archives.txt /tmp/nktp-checked-archives.txt
+        awk '/^- name: / { name=$3 } /^  version: / { print "nktp/charts/" name "-" $2 ".tgz" }' nktp/Chart.lock | LC_ALL=C sort > /tmp/nktp-locked-archives.txt
+        printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > /tmp/nktp-vendored-archives.txt
+        cmp /tmp/nktp-locked-archives.txt /tmp/nktp-vendored-archives.txt
+        sha256sum -c /tmp/nktp-dependency-checksums.txt
+        # Dependency resolution uses the utility host; packaging uses the target.
+        if [ "$target_arch" != "$arch" ]; then
+          case "$target_arch" in
+            amd64) digest=c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
+            arm64) digest=564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1 ;;
+          esac
+          curl --fail --location --max-time 120 --output /tmp/helm-target.tar.gz "https://get.helm.sh/helm-v4.2.4-linux-$target_arch.tar.gz"
+          printf '%s  %s\n' "$digest" /tmp/helm-target.tar.gz | sha256sum -c -
+          tar --no-same-owner -xzf /tmp/helm-target.tar.gz -C /tmp "linux-$target_arch/helm"
+          cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
+        fi
+  nvke-provisioned-provider:
+    repo: https://github.com/dsx-ai-factory/nvke
+  syft-module-tags:
+    constraint: 1.57.2
+    repo: https://github.com/anchore/syft
+    tool:
+      executablePath: syft
+      format: tar-gzip
+      platforms:
+      - linux/amd64
+      - linux/arm64
+      url: https://github.com/anchore/syft/releases/download/{{.Tag}}/syft_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz

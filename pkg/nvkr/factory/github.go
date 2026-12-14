@@ -86,7 +86,7 @@ func githubBundleLayout(name string) generationLayout {
 		manifestPath: root + "/manifest.json", planPath: root + "/plan.json"}
 }
 
-// RenderGitHub emits a locally inspectable workflow and its complete canonical Plan,
+// RenderGitHub emits a locally inspectable workflow and its complete Plan tree,
 // then runs the semantic static validator before returning any bytes.
 func RenderGitHub(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 	return renderGitHub(ctx, plan, true)
@@ -98,8 +98,10 @@ func renderGitHub(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 	if err != nil {
 		return nil, err
 	}
-	if plan.Environment.GitHubExecutionPartitions {
-		entry, workers, err := lowerGitHubPartitions(ctx, plan, bundle.Files[bundle.WorkflowPath])
+	flat := bundle.Files[bundle.WorkflowPath]
+	switch {
+	case githubPartitionsEngaged(plan, flat):
+		entry, workers, err := lowerGitHubPartitions(ctx, plan, flat)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +109,16 @@ func renderGitHub(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			bundle.Files[path] = raw
 		}
 		bundle.Files[bundle.WorkflowPath] = entry
+		addGitHubNavigationHeader(bundle.Files)
+		data := bundle.githubActionData
 		bundle = newGeneratedBundle(EngineGitHub, githubLayoutFor(plan), bundle.Files, bundle.PlanDigest)
+		bundle.githubActionData = data
+	case plan.Environment.GitHubExecutionPartitions:
+		// A permitted fallback that does not engage leaves the flat workflow
+		// subject to every admission bound, as without the setting.
+		if err := validateGitHubWorkflowSize(flat); err != nil {
+			return nil, err
+		}
 	}
 	if validate {
 		if err := ValidateGitHubBundle(ctx, plan, bundle); err != nil {
@@ -117,8 +128,24 @@ func renderGitHub(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 	return bundle, nil
 }
 
+// githubForcePartitionFallback lets partition-fallback tests engage the
+// fallback on small fixtures. It only adds engagement: the production limits
+// still decide every real overflow.
+var githubForcePartitionFallback bool
+
+// Partitioned execution is a fallback. The admitted Environment permits it, and
+// it engages only when the flat workflow exceeds the provider's file-size
+// ceiling or parser event cap. GitHub's 256-job limit is for matrix expansion
+// and is not a trigger.
+func githubPartitionsEngaged(plan *Plan, flat []byte) bool {
+	return plan.Environment.GitHubExecutionPartitions && (githubForcePartitionFallback || githubWorkflowOverflows(flat))
+}
+
 // The flat rendering is the semantic reference for exact partition projection.
 func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*GeneratedBundle, error) {
+	if plan != nil && plan.Environment.GitLab != nil {
+		return nil, e.New(e.CodeEngineCapability, "GitHub generation cannot ignore Environment.gitlab")
+	}
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "GitHub factory rendering requires a context")
 	}
@@ -128,10 +155,19 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if plan.Environment.Tekton != nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton execution policy cannot be lowered to GitHub")
 	}
+	if err := admitGenerationEnvironment(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
 	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if err := plan.Validate(); err != nil {
+		return nil, err
+	}
+	if err := admitInternalToolExecution(plan); err != nil {
 		return nil, err
 	}
 	if err := rejectUnjoinedDebianPlan(plan, "GitHub generation"); err != nil {
@@ -245,11 +281,14 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 					command = githubRuntimeGenerationCommand(plan) + " --check"
 				}
 				if len(plan.Environment.GitHubRuntimeSources) != 0 {
-					command = "./nvkr-exec factory github check-runtime-inputs --plan " + shellQuote(layout.planPath)
+					command = "./nvkr-exec factory github stage-runtime-inputs --plan " + shellQuote(layout.planPath)
 				}
 			}
 		}
 		writeCatalogValidationStep(&body, plan, "Verify committed Run generation is current", "validate-catalog", command)
+		if plan.Environment.GitHubRuntimePlan && !(runner != sortedKeys(bootstrapJobs)[0] && len(plan.Environment.GitHubRuntimeSources) != 0) {
+			writeGitHubShellStep(&body, "Stage packed runtime inputs", []string{"./nvkr-exec factory github stage-runtime-inputs --plan " + shellQuote(layout.planPath)})
+		}
 		if plan.Environment.GitHubRuntimePlan && runner == sortedKeys(bootstrapJobs)[0] {
 			writeGitHubRuntimeInputsUpload(&body, plan, actions)
 		}
@@ -291,7 +330,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 		fmt.Fprintf(&body, "    needs: [%s]\n", strings.Join(needs, ", "))
 		fmt.Fprintf(&body, "    if: %s\n", stage.condition(plan, preflightJobs...))
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			fmt.Fprintf(&body, "    environment: %s\n", yamlSingle(githubARCEnvironmentFor(plan)))
 		}
 		if githubProtectedPublication(plan, node) {
@@ -307,7 +346,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		for k, v := range plan.Environment.Runtime.Variables {
 			env[k] = v
 		}
-		if node.Kind == NodePublish || signFamilyNode(node.Kind) {
+		// Release operations share one job, so each registry credential stays
+		// on the step that uses it. An object publication keeps its own job.
+		if IsObjectPublicationNode(plan, node.ID) {
 			registryEnv, err := githubRegistryEnvironment(plan, node.Kind, node.Target)
 			if err != nil {
 				return nil, err
@@ -315,16 +356,17 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			for key, value := range registryEnv {
 				env[key] = value
 			}
-		}
-		if token := githubPublicationRepositoryToken(plan, node); token != "" {
-			env[githubRepositoryTokenEnv] = token
-		}
-		if IsObjectPublicationNode(plan, node.ID) {
 			destination, err := objectPublicationDestination(plan, node.Target)
 			if err != nil {
 				return nil, err
 			}
 			env["NVKR_S3_ROLE_ARN"] = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+			if owner := objectBucketOwnerExpression(destination); owner != "" {
+				env[ObjectBucketOwnerEnv] = owner
+			}
+			if token := bootReaderTokenExpression(destination); token != "" {
+				env[BootReaderTokenEnv] = token
+			}
 		}
 		if len(env) > 0 {
 			fmt.Fprintln(&body, "    env:")
@@ -336,7 +378,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if err := writeGitHubPlatformCheck(&body, plan, node.RunsOn); err != nil {
 			return nil, err
 		}
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			check := githubKVMAccessCheck()
 			fmt.Fprintf(&body, "      - name: %s\n        timeout-minutes: %d\n        run: |-\n", check.Name, check.TimeoutMinutes)
 			for _, line := range strings.Split(check.Run, "\n") {
@@ -370,20 +412,35 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "prepare-images", "stage", stage.ID))
 		}
 		if stage.DiskOutput != "" {
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				writeStagedDiskPreflight(&body)
+			}
 			fmt.Fprintf(&body, "      - name: %s\n        id: run-disk\n", yamlSingle(stage.Name))
 			if minutes := githubDiskStepTimeoutMinutes(stage); minutes != 0 {
 				fmt.Fprintf(&body, "        timeout-minutes: %d\n", minutes)
 			}
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput))
-			writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
-			if githubDiskInspectionRequired(plan) {
-				// Diagnostics are short-lived descriptions, never planned evidence
-				// carriers. Preserve them even when the live inspection fails.
-				diagnostic := githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)
-				fmt.Fprintf(&body, "      - name: %s\n        uses: %s\n        if: %s\n        continue-on-error: %t\n        timeout-minutes: %d\n        with:\n          name: %s\n          path: %s\n          include-hidden-files: %s\n          if-no-files-found: %s\n          retention-days: %s\n",
-					diagnostic.Name, diagnostic.Uses, diagnostic.If, diagnostic.ContinueOnError, diagnostic.TimeoutMinutes,
-					yamlSingle(diagnostic.With["name"]), yamlSingle(diagnostic.With["path"]), diagnostic.With["include-hidden-files"], diagnostic.With["if-no-files-found"], diagnostic.With["retention-days"])
+			if !plan.debianPublicationTarget(stage.DiskOutput) {
+				writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
 			}
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				fmt.Fprintln(&body, "      - name: Stage disk at destination by digest\n        id: stage-disk\n        timeout-minutes: 35\n        env:")
+				for _, key := range sortedKeys(stagedDiskEnvironment()) {
+					fmt.Fprintf(&body, "          %s: %s\n", key, yamlSingle(stagedDiskEnvironment()[key]))
+				}
+				fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "stage-disk", "output", stage.DiskOutput))
+			}
+			for _, member := range stage.Nodes {
+				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
+			}
+			continue
+		}
+		if stage.RuntimeGroup != "" {
+			minutes, err := githubStageTimeoutMinutes(stage)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(&body, "      - name: %s\n        id: run-runtime\n        timeout-minutes: %d\n        run: %s\n", yamlSingle(stage.Name), minutes, githubRunnerCommand(plan, "run-runtime", "stage", stage.ID))
 			for _, member := range stage.Nodes {
 				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
 			}
@@ -392,11 +449,14 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		for _, node := range stage.Nodes {
 			fmt.Fprintf(&body, "      - name: %s\n", yamlSingle(githubNodeLabel(plan, node)))
 			fmt.Fprintf(&body, "        id: %s\n", githubJobID(node.ID))
-			sourceEnv := githubSourceEnvironment(plan, node)
-			if len(sourceEnv) > 0 {
+			stepEnv, err := githubNodeStepEnvironment(plan, node)
+			if err != nil {
+				return nil, err
+			}
+			if len(stepEnv) > 0 {
 				fmt.Fprintln(&body, "        env:")
-				for _, key := range sortedKeys(sourceEnv) {
-					fmt.Fprintf(&body, "          %s: %s\n", key, yamlSingle(sourceEnv[key]))
+				for _, key := range sortedKeys(stepEnv) {
+					fmt.Fprintf(&body, "          %s: %s\n", key, yamlSingle(stepEnv[key]))
 				}
 			}
 			fmt.Fprintln(&body, "        run: |")
@@ -450,6 +510,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
+		}
 		fmt.Fprintln(&body, "    steps:")
 		if err := writeGitHubPlatformCheck(&body, plan, runner); err != nil {
 			return nil, err
@@ -471,6 +534,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if githubQualificationHandoffEnabled(plan) {
 			writeGitHubQualificationHandoffStep(&body, plan, actions)
 		}
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
+		}
 		summary := githubRunEndSummary(len(allNeeds))
 		if len(needsProjection.Collectors) != 0 {
 			summary = githubCollectedRunEndSummary(len(allNeeds))
@@ -485,6 +552,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if err != nil {
 		return nil, err
 	}
+	workflow, err = appendGitHubExports(plan, workflow, actions)
+	if err != nil {
+		return nil, err
+	}
 	workflow, err = lowerGitHubNeeds(ctx, plan, workflow)
 	if err != nil {
 		return nil, err
@@ -496,13 +567,23 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	for name, raw := range actionFiles {
 		files[name] = raw
 	}
+	// Without the permitted fallback an oversized flat workflow fails closed.
 	if !plan.Environment.GitHubExecutionPartitions {
 		if err := validateGitHubWorkflowSize(workflow); err != nil {
 			return nil, err
 		}
 	}
 	files[layout.workflowPath] = append([]byte(nil), workflow...)
+	addGitHubNavigationHeader(files)
+	if !plan.Environment.GitHubExecutionPartitions {
+		if err := validateGitHubWorkflowSize(files[layout.workflowPath]); err != nil {
+			return nil, err
+		}
+	}
+	data := files[githubActionDataPathFor(plan)]
+	delete(files, githubActionDataPathFor(plan))
 	bundle := newGeneratedBundle(EngineGitHub, layout, files, planDigest)
+	bundle.githubActionData = data
 	if validate {
 		if err := validateGitHubBundleFlat(ctx, plan, bundle); err != nil {
 			return nil, err
@@ -605,6 +686,26 @@ func githubRegistryEnvironment(plan *Plan, kind, targetName string) (map[string]
 	return map[string]string{"NVKR_CREDENTIAL": "${{ secrets." + secret + " }}", "NVKR_REGISTRY_USER": user}, nil
 }
 
+// githubNodeStepEnvironment is the exact credential environment of one
+// execution step: a source fetch's source credential, or a release operation's
+// registry credential and repository token. No other step receives either.
+func githubNodeStepEnvironment(plan *Plan, node Node) (map[string]string, error) {
+	if IsObjectPublicationNode(plan, node.ID) || (node.Kind != NodePublish && !signFamilyNode(node.Kind)) {
+		return githubSourceEnvironment(plan, node), nil
+	}
+	env, err := githubRegistryEnvironment(plan, node.Kind, node.Target)
+	if err != nil {
+		return nil, err
+	}
+	if token := githubPublicationRepositoryToken(plan, node); token != "" {
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[githubRepositoryTokenEnv] = token
+	}
+	return env, nil
+}
+
 // GHCR privacy admission authenticates the source repository with the automatic
 // workflow token. Package inspection and writes keep the publisher's credential.
 // Only publication performs this admission; producers and other release stages
@@ -649,7 +750,7 @@ func (actions githubActionRefs) writeUploadStep(out *bytes.Buffer, plan *Plan, l
 	}
 	if plan.Environment.GitHubRuntimePlan && label == "NVKR runner" {
 		fmt.Fprintf(out, "      - name: %s\n        uses: %s\n        with:\n          name: %s\n          path: |\n            nvkr-exec\n", yamlSingle("Upload "+label), actions.Upload, yamlSingle(name))
-		for _, member := range githubRuntimeInputPaths(plan) {
+		for _, member := range githubRuntimeInputPaths() {
 			fmt.Fprintf(out, "            %s\n", member)
 		}
 		fmt.Fprintf(out, "          include-hidden-files: 'true'\n          if-no-files-found: error\n          retention-days: %d\n", days)
@@ -664,13 +765,12 @@ func githubRuntimeInstallCommand(plan *Plan) string {
 	return "./nvkr-exec factory github install-runtime-inputs --plan " + shellQuote(githubLayoutFor(plan).planPath)
 }
 
-func githubRuntimeInputPaths(plan *Plan) []string {
-	layout := githubLayoutFor(plan)
-	return []string{layout.planPath, filepath.ToSlash(filepath.Join(filepath.Dir(layout.planPath), "action-data.json")), layout.manifestPath}
+func githubRuntimeInputPaths() []string {
+	return []string{githubRuntimeExportDirectory + "/plan.json", githubRuntimeExportDirectory + "/manifest.json"}
 }
 
 func githubRuntimeGenerationCommand(plan *Plan) string {
-	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime"
+	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime-plan"
 	if plan.Environment.GitHubRuntimeSource != nil {
 		command += ` --source-commit "$NVKR_RUNTIME_SOURCE_COMMIT"`
 	}
@@ -683,7 +783,7 @@ func writeGitHubRuntimeInputsUpload(out *bytes.Buffer, plan *Plan, actions githu
 		fmt.Fprint(out, "        if: ${{ github.run_attempt == 1 }}\n")
 	}
 	fmt.Fprintf(out, "        with:\n          name: %s\n          path: |\n", githubRuntimeInputsArtifact)
-	for _, member := range githubRuntimeInputPaths(plan) {
+	for _, member := range githubRuntimeInputPaths() {
 		fmt.Fprintf(out, "            %s\n", member)
 	}
 	fmt.Fprintf(out, "          include-hidden-files: 'true'\n          if-no-files-found: error\n          retention-days: %d\n", plan.GitHubArtifactRetentionDays())
@@ -825,16 +925,21 @@ func prepareHelperRunFor(plan *Plan) string {
 	}
 	var command strings.Builder
 	fmt.Fprintln(&command, "set -eu")
-	members := append([]string{"nvkr-exec"}, githubRuntimeInputPaths(plan)...)
+	members := append([]string{"nvkr-exec"}, githubRuntimeInputPaths()...)
 	for _, member := range members {
 		source := shellQuote(githubHelperDownloadPath(plan) + "/" + member)
 		fmt.Fprintf(&command, "[ -f %s ] && [ ! -L %s ] || { printf 'nvkr: [NVKR-E-PIPELINE-DRIFT] incomplete runtime input carrier\\n' >&2; exit %d; }\n", source, source, e.ExitCode(e.New(e.CodePipelineDrift, "")))
 	}
+	fmt.Fprintf(&command, "mkdir -- %s\n", shellQuote(githubRuntimeInputDirectory))
 	for _, member := range members {
-		fmt.Fprintf(&command, "mv -- %s %s\n", shellQuote(githubHelperDownloadPath(plan)+"/"+member), shellQuote(member))
+		destination := member
+		if member != "nvkr-exec" {
+			destination = githubRuntimeInputDirectory + "/" + filepath.Base(member)
+		}
+		fmt.Fprintf(&command, "mv -- %s %s\n", shellQuote(githubHelperDownloadPath(plan)+"/"+member), shellQuote(destination))
 	}
 	fmt.Fprintln(&command, prepareHelperRun)
-	fmt.Fprintf(&command, "./nvkr-exec factory github check-runtime-inputs --plan %s\n", shellQuote(githubLayoutFor(plan).planPath))
+	fmt.Fprintln(&command, "./nvkr-exec factory github install-stage-runtime-inputs --plan "+shellQuote(githubLayoutFor(plan).planPath))
 	return strings.TrimSuffix(command.String(), "\n")
 }
 

@@ -6,14 +6,14 @@
     "description": "Native Linux ARM64 KVM build of the local demo; retains the selected source pins, materials and network artifacts. Adds version-matched Kubernetes conformance tools in the same fresh Run."
   },
   "catalog": {
-    "base": "../../catalogs/nvke/module-cli-arm64"
+    "base": "../../catalogs/nvke"
   },
   "outputs": [
     {
       "name": "busybox-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/images"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
         "busybox-image"
@@ -24,7 +24,7 @@
       "name": "capi-exec-init-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/native"
+        "base": "../../catalogs/tools"
       },
       "components": [
         "native-capi-exec-init-image"
@@ -35,7 +35,7 @@
       "name": "capi-exec-plugin-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/native"
+        "base": "../../catalogs/tools"
       },
       "components": [
         "native-capi-exec-plugin-image"
@@ -46,7 +46,7 @@
       "name": "capnico-controller-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/capnico/local"
+        "base": "../../catalogs/capnico"
       },
       "components": [
         "capnico-controller"
@@ -57,7 +57,7 @@
       "name": "cluster-api-provider-provisioned-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/release"
+        "base": "../../catalogs/nvke"
       },
       "components": [
         "cluster-api-provider-provisioned"
@@ -68,10 +68,10 @@
       "name": "conformance-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/images-1.36"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
-        "conformance-image"
+        "conformance-image-1-36"
       ],
       "format": "oci"
     },
@@ -79,15 +79,15 @@
       "name": "controller-chart",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/local-site-arm64"
+        "base": "../../catalogs/nvke"
       },
       "components": [
-        "nvke-controller-chart"
+        "nvke-controller-chart-local-site"
       ],
       "format": "helm-oci",
       "helm": {
         "images": {
-          "controller": "cwe"
+          "controller": "nvke-controller"
         }
       }
     },
@@ -95,10 +95,10 @@
       "name": "controller-profiles-upstream-ovn",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/controller-profiles/upstream-arm64"
+        "base": "../../catalogs/nvke"
       },
       "components": [
-        "nvke-local-profiles"
+        "nvke-local-profiles-upstream"
       ],
       "format": "oci"
     },
@@ -114,21 +114,10 @@
       "format": "oci"
     },
     {
-      "name": "cwe",
-      "platform": "linux/arm64",
-      "catalog": {
-        "base": "../../catalogs/nvke/local-site-arm64"
-      },
-      "components": [
-        "nvke-controller"
-      ],
-      "format": "oci"
-    },
-    {
       "name": "hydrophone-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/hydrophone"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
         "hydrophone"
@@ -139,7 +128,7 @@
       "name": "hydrophone-darwin-arm64",
       "platform": "darwin/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/hydrophone"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
         "hydrophone"
@@ -150,14 +139,14 @@
       "name": "installer-tools-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/installer-local-arm64"
+        "base": "../../catalogs/tools"
       },
       "components": [
-        "clusterctl",
-        "helm",
-        "kind",
-        "kubectl",
-        "oras"
+        "clusterctl-installer-local",
+        "helm-installer-local",
+        "kind-installer-local",
+        "kubectl-installer-local",
+        "oras-installer-local"
       ],
       "format": "executable"
     },
@@ -165,7 +154,7 @@
       "name": "kubectl-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/kubectl"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
         "kubectl"
@@ -176,7 +165,7 @@
       "name": "kubectl-darwin-arm64",
       "platform": "darwin/arm64",
       "catalog": {
-        "base": "../../catalogs/kubernetes-conformance/kubectl"
+        "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
         "kubectl"
@@ -187,7 +176,7 @@
       "name": "nicosim-tools-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/native"
+        "base": "../../catalogs/tools"
       },
       "components": [
         "nico-sim",
@@ -200,18 +189,40 @@
       "name": "nktp",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/local-site-arm64"
+        "base": "../../catalogs/nvke"
       },
       "components": [
-        "nktp-chart"
+        "nktp-chart-ngc"
       ],
       "format": "helm-oci"
     },
     {
+      "name": "nvke-controller",
+      "platform": "linux/arm64",
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "nvke-controller-local-site"
+      ],
+      "format": "oci"
+    },
+    {
+      "runtimeTools": {
+        "nvke-agent": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-cni-calico": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-doca-ovs": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-image-inputs": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-node-sysconfig": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-kubeadm-distro": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-node-image": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-patched-installer-iso": "nvke-node-image-upstream-ovn-arm64-runtime",
+        "nvke-spire-agent": "nvke-node-image-upstream-ovn-arm64-runtime"
+      },
       "name": "nvke-node-image-upstream-ovn-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/node-images/release",
+        "base": "../../catalogs/node-images",
         "overlays": [
           "../../catalogs/node-images/variants/nvidia-tcg.json",
           "../../catalogs/node-images/variants/upstream-tcg.json",
@@ -219,6 +230,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -226,6 +238,7 @@
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
         "nvke-node-image",
+        "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
         "nvke-spire-agent",
         "ovn-kube-ubuntu",
@@ -238,10 +251,10 @@
       "name": "nvkectl",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/local-site-arm64"
+        "base": "../../catalogs/nvke"
       },
       "components": [
-        "nvkectl"
+        "nvkectl-local-site"
       ],
       "format": "executable"
     },
@@ -249,11 +262,11 @@
       "name": "operator-tools",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/operator-arm64"
+        "base": "../../catalogs/tools"
       },
       "components": [
-        "helm",
-        "kubectl"
+        "helm-operator",
+        "kubectl-operator"
       ],
       "format": "executable"
     },
@@ -261,7 +274,7 @@
       "name": "postgresql",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/release"
+        "base": "../../catalogs/nvke"
       },
       "components": [
         "postgresql-chart"
@@ -294,7 +307,7 @@
       "name": "spire",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/release"
+        "base": "../../catalogs/nvke"
       },
       "components": [
         "spire-chart"
@@ -338,7 +351,7 @@
       "name": "spire-crds",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/release"
+        "base": "../../catalogs/nvke"
       },
       "components": [
         "spire-crds-chart"
@@ -382,7 +395,7 @@
       "name": "temporal",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/nvke/release"
+        "base": "../../catalogs/nvke"
       },
       "components": [
         "temporal-chart"
@@ -426,7 +439,7 @@
       "name": "upstream-ovn-chart-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/ovn-upstream"
+        "base": "../../catalogs/ovn/upstream"
       },
       "components": [
         "ovn-kubernetes-chart"
@@ -442,7 +455,7 @@
       "name": "upstream-ovn-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/ovn-upstream"
+        "base": "../../catalogs/ovn/upstream"
       },
       "components": [
         "ovn-kube-ubuntu"
@@ -453,12 +466,27 @@
       "name": "workload-image-arm64",
       "platform": "linux/arm64",
       "catalog": {
-        "base": "../../catalogs/tools/native"
+        "base": "../../catalogs/tools"
       },
       "components": [
         "native-workload-image"
       ],
       "format": "oci"
+    }
+  ],
+  "internalTools": [
+    {
+      "name": "nvke-node-image-upstream-ovn-arm64-runtime",
+      "platform": "linux/arm64",
+      "catalog": {
+        "base": "../../catalogs/tools/packer-runtime"
+      },
+      "components": [
+        "nvkr-packer-runtime"
+      ],
+      "result": "nvkr-packer-runtime",
+      "format": "oci",
+      "sbomTool": "syft-arm64"
     }
   ]
 }

@@ -5,22 +5,22 @@ package factory
 
 import "context"
 
-// Leave reusable-workflow headroom below the provider limit for later growth.
-const githubTargetExecutionPartitions = 30
+// Split locally when adjacent bounded finish times differ by at least 30 minutes.
+const githubExecutionPartitionGapMinutes = 30
 
 // githubExecutionModel binds scheduling to typed stages before YAML rendering.
 // Provider support operations share accounting but do not become build nodes.
 // Each operation's declared job timeout bounds its partition placement.
 func githubExecutionModel(ctx context.Context, plan *Plan, projection *githubNeedsProjection) (*executionGraph, executionPartitioning, error) {
 	layout := executionPartitioning{Bounds: map[string]int{}, Pinned: map[string]bool{},
-		MaxJobs: githubMaximumResultInputs, Target: githubTargetExecutionPartitions}
+		MaxJobs: githubMaximumResultInputs, Gap: githubExecutionPartitionGapMinutes}
 	stages, _, err := githubStages(plan)
 	if err != nil {
 		return nil, layout, err
 	}
 	operations := map[string]executionOperation{}
 	for id, parents := range projection.Reduced {
-		if id == githubFinalizerJobID || projection.Collectors[id] != nil {
+		if id == githubFinalizerJobID || projection.Collectors[id] != nil || isGitHubExportJob(plan, id) {
 			continue
 		}
 		// Non-stage operations are the bounded runner bootstrap jobs.
@@ -46,8 +46,10 @@ func githubExecutionModel(ctx context.Context, plan *Plan, projection *githubNee
 	return graph, layout, err
 }
 
+// A job that starts with its own source or producer runs after success. A
+// terminal observation that is not in its producer's job stays unconditional.
 func (stage githubStage) executionCondition() executionCondition {
-	if stage.DiskOutput != "" || githubProducerStage(stage) {
+	if stage.DiskOutput != "" || githubProducerStage(stage) || stage.Nodes[0].Kind == NodeFetch {
 		return executionAfterSuccess
 	}
 	for _, node := range stage.Nodes {

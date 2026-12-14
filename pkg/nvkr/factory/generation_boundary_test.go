@@ -22,8 +22,7 @@ import (
 // describes committed bytes through the core projection alone, and committed
 // generated closures invoke NVKR only through core stage commands.
 
-// forbidGenerationSeam traps Render's projection and the projection adapter
-// launcher, and fails the test if any caller reaches either.
+// forbidGenerationSeam traps Render's projection and fails if any caller reaches it.
 func forbidGenerationSeam(t *testing.T) {
 	t.Helper()
 	previous, reached := renderSelected, 0
@@ -31,23 +30,18 @@ func forbidGenerationSeam(t *testing.T) {
 		reached++
 		return nil, e.New(e.CodeEngineCapability, "generated stage reached the generation seam")
 	}
-	previousLaunch, launched := launchProjectionAdapter, 0
-	launchProjectionAdapter = func(context.Context, ProjectionAdapter, []byte, int) ([]byte, error) {
-		launched++
-		return nil, e.New(e.CodeEngineCapability, "generated stage launched the projection adapter")
-	}
 	t.Cleanup(func() {
-		renderSelected, launchProjectionAdapter = previous, previousLaunch
-		if reached != 0 || launched != 0 {
-			t.Errorf("generation seam reached %d times; projection adapter launched %d times", reached, launched)
+		renderSelected = previous
+		if reached != 0 {
+			t.Errorf("generation seam reached %d times", reached)
 		}
 	})
 }
 
-// leakedProjectionSelection selects an adapter that does not exist, so a
+// leakedProjectionSelection selects an unsupported transport, so a
 // stage owner that consulted the selection would fail instead of passing.
 func leakedProjectionSelection(ctx context.Context) context.Context {
-	return WithProjectionAdapter(ctx, ProjectionAdapter{Transport: ProjectionOutOfProcess, Path: "/nonexistent/nvkr-projection-adapter", Release: "trap"})
+	return WithProjectionAdapter(ctx, ProjectionAdapter{Transport: "unsupported-transport", Release: "trap"})
 }
 
 func TestRenderIsTheGenerationSeam(t *testing.T) {
@@ -62,7 +56,7 @@ func TestRenderIsTheGenerationSeam(t *testing.T) {
 		return previous(ctx, plan, engine)
 	}
 	t.Cleanup(func() { renderSelected = previous })
-	assertFactoryErrorCode(t, func() error { _, err := Render(t.Context(), plan, EngineGitLab); return err }(), e.CodeEngineCapability)
+	assertFactoryErrorCode(t, func() error { _, err := Render(t.Context(), plan, EngineArgo); return err }(), e.CodeEngineCapability)
 	got, err := Render(t.Context(), plan, EngineGitHub)
 	if err != nil || reached != 1 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Render did not take the seam exactly once for the admitted engine: reached=%d err=%v", reached, err)
@@ -77,6 +71,55 @@ func TestRenderIsTheGenerationSeam(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	if reached != 3 {
 		t.Fatalf("Generate pilot check did not take the seam: reached=%d", reached)
+	}
+}
+
+func TestRenderGitLabTakesTheGenerationSeam(t *testing.T) {
+	_, plan := gitlabFixture(t, 1)
+	want, err := RenderGitLab(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, reached := renderSelected, 0
+	renderSelected = func(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, error) {
+		reached++
+		return previous(ctx, plan, engine)
+	}
+	t.Cleanup(func() { renderSelected = previous })
+	got, err := Render(t.Context(), plan, EngineGitLab)
+	if err != nil || reached != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Render did not take the seam exactly once for the admitted native GitLab engine: reached=%d err=%v", reached, err)
+	}
+	// A GitLab Environment is not silently ignored by another engine.
+	_, err = Render(t.Context(), plan, EngineGitHub)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if reached != 1 {
+		t.Fatalf("refused GitHub generation reached the seam: reached=%d", reached)
+	}
+}
+
+func TestTektonGenerationRefusesGitLabPolicyInWriteAndCheckModes(t *testing.T) {
+	plan := tektonTestPlan(t)
+	root := t.TempDir()
+	if _, err := Generate(t.Context(), plan, EngineTekton, root, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckGenerated(t.Context(), plan, EngineTekton, root); err != nil {
+		t.Fatalf("ordinary Tekton bundle refused: %v", err)
+	}
+	_, gitlab := gitlabFixture(t, 1)
+	plan.Environment.GitLab = gitlab.Environment.GitLab
+	forbidGenerationSeam(t)
+	for _, engine := range []string{EngineTekton, " TekTon "} {
+		t.Run(engine, func(t *testing.T) {
+			_, err := Render(t.Context(), plan, engine)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertFactoryErrorCode(t, CheckGenerated(t.Context(), plan, engine, root), e.CodeEngineCapability)
+			for _, check := range []bool{false, true} {
+				_, err := Generate(t.Context(), plan, engine, root, check)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			}
+		})
 	}
 }
 
@@ -100,21 +143,28 @@ func TestGeneratedStageOwnersNeverTakeTheGenerationSeam(t *testing.T) {
 			_, err := Generate(ctx, plan, EngineGitHub, root, true)
 			return err
 		}, e.CodePipelineDrift, true},
-		{"run generate --runtime --source-commit --check", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan --source-commit --check", func(ctx context.Context, root string) error {
 			return CheckGenerated(ctx, plan, EngineGitHub, root)
 		}, e.CodePipelineDrift, false},
-		{"run generate --runtime --check", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan --check", func(ctx context.Context, root string) error {
 			return PrepareGitHubRuntimeBundle(ctx, fresh, root, true)
 		}, e.CodePipelineDrift, false},
-		{"run generate --runtime", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan", func(ctx context.Context, root string) error {
 			return PrepareGitHubRuntimeBundle(ctx, fresh, root, false)
 		}, e.CodePipelineDrift, false},
 		{"check-runtime-inputs", func(ctx context.Context, root string) error {
 			return CheckGitHubRuntimeInputs(ctx, plan, root)
 		}, e.CodePipelineDrift, false},
+		{"stage-runtime-inputs", func(ctx context.Context, root string) error {
+			return StageGitHubRuntimeInputs(ctx, plan, root)
+		}, e.CodePipelineDrift, false},
 		{"install-runtime-inputs", func(ctx context.Context, root string) error {
 			stageGitHubRuntimeInputs(t, root, fresh)
 			return InstallGitHubRuntimeInputs(ctx, plan, root)
+		}, e.CodePipelineDrift, false},
+		{"install-stage-runtime-inputs", func(ctx context.Context, root string) error {
+			stageGitHubRuntimeInputs(t, root, fresh)
+			return InstallGitHubStageRuntimeInputs(ctx, plan, root)
 		}, e.CodePipelineDrift, false},
 		{"describe-action", func(ctx context.Context, root string) error {
 			return WriteGitHubActionData(ctx, plan, selector, filepath.Join(root, "github-output"))
@@ -232,17 +282,19 @@ var (
 	// bytes, add it to the seam-trap table above. Remove a command here when
 	// generation stops emitting it.
 	generatedStageCommands = map[string]bool{
-		"factory github check-runtime-inputs": true, "factory github ci-download": true,
+		"factory github ci-download":       true,
 		"factory github ci-fetch-locators": true, "factory github ci-upload": true,
 		"factory github describe-action": true, "factory github install-runtime-inputs": true,
+		"factory github stage-runtime-inputs": true, "factory github install-stage-runtime-inputs": true,
 		"factory github pack-outputs": true, "factory github prepare-images": true,
-		"factory github preflight-images": true,
-		"factory github recover":          true, "factory github run-disk": true, "factory github run-node": true,
+		"factory github preflight-images": true, "factory github run-runtime": true,
+		"factory github stage-disk": true,
+		"factory github recover":    true, "factory github run-disk": true, "factory github run-node": true,
 		"run finalize": true, "run generate": true,
 		"run qualification-source": true, "run qualify": true, "run smoke-worker": true,
 	}
 	generatedGenerationFlags = map[string]bool{"--engine": true, "--definition": true, "--environment": true,
-		"--root": true, "--check": true, "--runtime": true, "--source-commit": true}
+		"--root": true, "--check": true, "--runtime-plan": true, "--source-commit": true}
 	generatedInvocation = regexp.MustCompile(`(?m)(?:^|[\s;&|(])(?:exec[ \t]+)?\./(?:\.nvkr/ci-bootstrap/)?nvkr-exec[ \t]+(.*)$`)
 )
 
@@ -278,7 +330,7 @@ func generatedScriptViolations(script string, seen map[string]int) []string {
 			if strings.HasPrefix(word, "--") && !generatedGenerationFlags[word] {
 				violations = append(violations, "selects generation with "+word+": "+match[1])
 			}
-			admission = admission || word == "--check" || word == "--runtime"
+			admission = admission || word == "--check" || word == "--runtime-plan"
 		}
 		if !admission {
 			violations = append(violations, "regenerates inside a stage: "+match[1])

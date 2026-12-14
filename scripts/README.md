@@ -13,46 +13,107 @@ The SDK is verified against [official download checksums](../toolchains/quicksta
 Git must already be installed. Supported Docker package installs are shown for approval; they are never performed without consent.
 It selects the checkout's required Go compiler, compiles a native NVKR CLI, then builds
 the three [quickstart](../docs/quickstart.md) artifacts and dependency SBOMs.
-Each invocation retains a fresh attempt and prints its output path.
+Each invocation prints the Definition and Plan, retains a fresh attempt, and prints
+its output path plus inspection commands. `--build-only` stops after compiling NVKR;
+the [hello demo](../demos/hello/README.md) uses this setup and reuses its Go SDK.
+An inherited non-redirect Git configuration is refused before compilation with
+instructions to unset `GIT_CONFIG_COUNT`.
 The launcher runs in a child shell, so failure does not change the caller's SSH shell settings.
 
 ## Repository CI tests
 
-`test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
-and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
+`make management-catalog-check` verifies pinned tools and chart inputs on native
+Linux, then resolves, bundles, verifies and renders every management config.
+`prepare-management-check-inputs.sh` fills a fresh diagnostic directory from
+catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
+fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
+describes standalone use and the limits of fixture evidence.
+
+`bash scripts/generate-management-image-values.sh --write` generates chart image
+values and their coverage inventory from catalog image-index pins. Use `--check`
+to reject drift. The mapping selects each chart's tag/digest fields; missing
+platform pins and artifact pins from another source release are rejected.
+
+`bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
+compares Helm-rendered image fields with an AICR-validated inventory. It requires
+Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
+reference, optionally with a tag alongside the digest. Mutable tags without a
+digest, unknown digests and native-child inventory entries fail.
+The explicit `--allow-temporal-0.74.0-tags` option permits three exact Temporal
+tags only for the pinned chart archive and resources with its Helm chart label;
+[the catalog guide](../inputs/catalogs/management-clusters/README.md#rendered-image-checks)
+lists this temporary exception and its removal issue.
+The check covers nested pod templates and operator resources. Chart-specific checks
+must also cover images assembled inside ConfigMap strings or scripts. It does not
+authenticate the inventory, fetch charts or establish installation acceptance.
+
+`bash scripts/check-management-crds.sh RENDERED_YAML...` checks the combined Helm
+renders for duplicate CRD names and conversion webhooks. Pass every selected
+chart render together so ownership conflicts cannot be hidden by separate checks.
+It requires Mike Farah yq v4 and jq. Chart-specific checks own the expected CRD
+names and retention settings.
+
+`bash scripts/check-management-chart-versions.sh DATA INVENTORY` requires chart
+versions in the inventory and Helm overlay refs to match the component registry's
+checked versions. AICR otherwise accepts replacement inventory versions. This
+check does not authenticate chart archives; the catalog check must also compare
+their hashes and render their values.
+
+`bash scripts/check-management-dynamic-paths.sh CONFIG DATA RESOLVED_RECIPE`
+checks each dynamic export against the selected component's authored values.
+AICR can create missing dynamic paths; this check rejects them, duplicate exports
+and exports for unselected components. AICR separately rejects exports that
+intersect inventory-owned image fields.
+
+`merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
+fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
+a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
+
+`test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
+outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
+The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
 command; it needs no publishing secrets. This explicit integration test fails when prerequisites are absent.
 
-`ci-test-shard.py` discovers the ordinary Go suite and partitions it across the Merge Gate's eleven
+`test-gitlab-docker.sh` runs the single-output NVKE CLI Definition through a real GitLab server and
+Docker-executor Runner. It requires a local native AMD64/ARM64 Docker daemon, four CPUs and 12 GiB RAM.
+The [development guide](../DEVELOPMENT.md#test-the-gitlab-adapter-against-a-real-server) describes owned
+resources, token isolation, HTTPS trust, API submission and retained evidence. It is opt-in and fails
+when prerequisites are absent. This is an ordinary unsigned build, not signing or qualification.
+
+`boot-s3-harness.sh` starts a throwaway loopback SeaweedFS, pinned by multi-arch digest, with a fresh
+one-day TLS CA, a fixed public test key pair and a bucket that serves anonymous reads. `make test-boot-s3`
+runs `boot-s3-harness.sh test`: selective boot-asset preparation, publication and S3-only verification
+against that service, then a same-size payload replacement that the pinned S3 read must refuse. Each run publishes
+a synthetic non-FDE disk and imager for the host architecture; Merge Gate runs it on AMD64 and ARM64 hosted
+runners without secrets. `up DIR` and `down DIR` keep a service running for other local tests; `DIR/env` names
+its endpoint, CA, bucket and test keys. Only `DIR/service` (config, certificate and server key) is
+mounted into the container. `down` stops only the labeled container started from that directory and fails on
+Docker errors other than an already absent container; `test` keeps its temporary root and prints its path.
+Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
+signing or a produced disk.
+
+`go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's nineteen
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix
 entry; `make test` still runs the full suite. Each child command may retain at most 32 MiB of stdout;
 exceeding that limit fails the shard and stops its process group while preserving diagnostics already
-read. `ci-test-summary.py` summarizes the retained Go JSON events. Partition, completeness, parser and
+read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, completeness, parser and
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
-
-`check-status-restated.py BASE [HEAD]` backs the rule that validation status lives in the
-[reconciliation ledger](../docs/adr/reconciliation/README.md). It fails when a Markdown line added since the
-merge base, outside the ledger directory and `docs/evidence/`, matches one of a fixed list of status phrases
-taken from fixed review findings. Other phrasings pass, it cannot judge whether a sentence is true, and it
-ignores text already in the tree. Each finding names the owner's `adr-NN.md` ledger file when the file, or the
-matched paragraph or list item, cites an ADR, and the ledger index otherwise. The Merge Gate runs it on every
-pull request against the PR's base and head. `make status-restated-check` runs it locally against
-`origin/main` and the working tree, including uncommitted and untracked files; set `STATUS_BASE` when
-`origin/main` is not your base, and `STATUS_HEAD` to check a commit instead. For a deliberate exception, add
-`<!-- status-ok: reason -->` to the matched line; an escape without a reason is itself a finding.
 
 ## CLI artifact validation baseline
 
 ```sh
 GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
-bin/nvkr validators run --profile /path/to/validation.yaml --keep
+bin/nvkr validators run --run .nvkr/runs/<attempt> nvke/nvkectl/contract
 ```
 
-Imports the matching pinned NVKE tests and invokes their `test-artifact` target
-against a supplied NVKR-built binary, without rebuilding it. See
-[artifact testing](../docs/artifact-testing.md) for prerequisites and a profile example.
+Imports the NVKE tests from the `nvkectl` output's own source commit and invokes their
+`test-artifact` target against that output's executable from the completed Run, without
+rebuilding it. Selecting `nvke/nvkectl` also runs `nvke/nvkectl/cli`, the upstream `make test`
+source tests. See
+[artifact testing](../docs/artifact-testing.md) for prerequisites and the registration route.
 This trusted-input diagnostic is implemented in Go. The guide separates prior
 Python-adapter runtime results from validation of the Go replacement.
 The current production pin lacks the upstream entrypoint; upstream adoption and
@@ -61,16 +122,38 @@ results from committed regressions.
 
 ## Definition → Run
 
-`generate-maintained.py` drives `make workflows-generate` and `make workflows-check` from
-`inputs/policies/maintained-generation.json`. That authored list selects every maintained Plan bundle and
-the default qualifier policy. Contract tests compare the list with committed Plans and manifests, so a
-new bundle must enter the same image-access contract. Group-specific Make targets use this list too.
+`make workflows-generate` invokes `generate-maintained.sh`, which coordinates writes through
+`run generate-set` with
+`inputs/policies/maintained-generation.json`, then regenerates the catalog-refresh workflow.
+`make nvke-generate` and `make pipeline-dev-generate` regenerate that complete producer/qualifier set too:
+shared stable records require coordinated owners even when only one group motivated the edit.
+The read-only `workflows-check`, `nvke-check` and `pipeline-dev-check` targets retain their respective
+all/group scopes through `generate-maintained.sh`. Contract tests compare the authored inventory with
+committed Plans and manifests, so a new bundle must enter the same image-access contract.
+The inventory `runtime` flag selects runtime admission only for checks. Writes regenerate the reviewed
+baseline without freezing dispatch-time source heads; the Environment owns runtime policy.
+
+`gate-plan-identities.sh BASE_SHA` reports each maintained Plan's recomputed identity before and after
+a change. The gate selects the pull-request base, merge-group base or push predecessor. A dispatch or
+initial push without a baseline labels that side unavailable. The script reads an archived baseline's
+frozen records with the current CLI; it never executes baseline code. Added and removed inventory entries
+are explicit. A baseline predating the inventory or an unreadable baseline Plan is labeled unavailable
+and does not fail the report. The checked-out commit may be GitHub's synthetic merge commit. Current-side
+read failures still fail the script, but the workflow treats the entire identity report as informational:
+report failures remain visible in diagnostics and never change the generated-file drift verdict.
+The drift job retains the independently reconstructed navigation index as `merge-gate-plan-index` for
+seven days. Diagnostics run after an attempted drift check, including a failed check, and cannot turn a
+red drift result green. An index from a failed check may omit missing owners and grants no completeness
+or execution authority. Hosted producer Run attachments remain a separate follow-up.
+`make plan-index-check` runs the same required reconstruction locally and in the gate; `make ci-check`
+includes it. `PLAN_INDEX_OUTPUT` optionally retains the completed JSON through a staged rename;
+without it the check discards descriptive output.
 
 For repository pipeline changes, `make pipeline-dev-run PIPELINE_DEV_REPO=owner/repo` checks the generated
-development bundle and calls `pipeline-dev.py`. The helper requires a clean named branch matching the
+development bundle and calls `pipeline-dev.sh`. The helper requires a clean named branch matching the
 remote commit and an active registered `nvkr-dev.yml`, then dispatches that branch explicitly. It performs
 no commit, push, environment-policy update or registry cleanup. `--check` runs only its provider preflight.
-See [pipeline development](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) for full M2 branch
+See [pipeline development](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) for full NVKE branch
 execution, separate development signing/publication credentials, and attempt-scoped registry cleanup.
 Controlled dispatch-adapter tests run with `make test-ci-tools`; registry cleanup is owned by the Go
 development module and the separate default-branch cleanup workflow.
@@ -94,27 +177,26 @@ one measured Packer toolchain, including Helm 4.3.1 and ORAS 1.3.6. Profiles are
 data bundles, not a separate container image. No publication/signing is enabled.
 The launcher prints its exact shell-escaped `nvkr` invocations to stderr before execution, without printing environment values.
 
-Contract tests: `go test ./internal/nvkedemo ./cmd/nvke-demo -count=1`.
+Contract tests: `go -C demos/nvke test ./internal/nvkedemo ./cmd/nvke-demo -count=1`.
 For qualification, add `--qualify-local` to `nvke-demo build` or `nvke-demo e2e`.
 It prepares fresh local keys, a Plan-bound demo policy, pinned cosign, scratch and an owned disk-backed
 loopback registry, then stops that registry after qualification while retaining data and evidence.
 See [local qualification setup](../docs/local-development.md#qualify-local-artifacts)
 for prerequisites and the advanced explicit setup/stop commands.
-See [reconciliation](../docs/adr/reconciliation/README.md) for recorded runtime results;
-the reduced flow has not passed a new clean-machine end-to-end run. This is not
+The reduced flow has not passed a new clean-machine end-to-end run. This is not
 a [full source-built distribution](../docs/full-nvke-source-build.md).
 
 ```sh
 # Plan only: validates and creates no attempt storage.
-nvkr run plan --definition docs/examples/nvke-tutorial/definition.yaml --environment docs/examples/nvke-tutorial/environment-local.yaml
+nvkr run plan --definition docs/examples/nvke-module-tags/definition.yaml --environment docs/examples/nvke-module-tags/environment-local.yaml
 
 # Local execution; Docker, Go and acquisition/build network access are required.
-# Despite its historical name, the M1 script executes CLI + CWE + Helm.
+# Despite its historical name, the M1 script executes CLI + nvke-controller + Helm.
 NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 ```
 
 `demo-m1-local.sh` generates and checks its three-output GitHub bundle in a fresh temporary directory,
-whose path it prints for inspection. The repository's committed bundle selects the 34-output M2 candidate.
+whose path it prints for inspection. The repository's committed bundle selects the 66-output NVKE composite.
 The local walkthrough publishes to its loopback registry using dry-run signing. Local attempts are immutable and
 `unqualified-local-execution`; plans remain `static-unqualified`. See the
 [M1 walkthrough and acceptance limits](../demos/m1-local.md).
@@ -198,26 +280,16 @@ Signer-policy rejection is covered by the owning consumer contract tests.
 
 ## Focused supporting contracts
 
-`prepare-native-toolchains.sh` retains native Packer/inspector archives and measurements;
-`verify-native-toolchains.sh` shares the committed-pin and candidate native checks.
-The [toolchain maintenance workflow](../docs/toolchain-maintenance.md) delegates subject admission,
-publication, read-back and authored pin changes to `pkg/nvkr/toolchainmaintenance`, then regenerates
-through the existing owners. `propose-toolchain-refresh.py` publishes only the checked review diff with
-the repository App. `report-native-toolchains.py` compares measured manifests with
-committed pins and routes actionable reports to one labeled tracking issue; both
-scripts' offline behavior tests run with `make test-ci-tools`.
-
-The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` and
-`TestNightlyPublishedCandidate` remain as uninvoked legacy code pending removal;
-no maintained nightly supplies their dispatch or consumer inputs. The current
+The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` remains as
+uninvoked legacy code pending removal; no maintained nightly supplies its dispatch inputs.
+The current
 [nightly](../docs/nvke-nightly.md) builds and tests locally on public hosted AMD64.
 
 - `demo-catalog-change.sh` exercises previewed and machine-managed source pin
   changes against an isolated catalog copy.
-- `demo-tamper-detection.sh` demonstrates canonical identity changes, corrupt
-  transport rejection, and path-containment failures.
+- `demo-tamper-detection.sh` demonstrates rejection of changed OCI payload bytes before
+  extraction, corrupt transport rejection, and path-containment failures.
 
-Package representation details remain covered
-by contract tests rather than parallel public workflows. Workspaces live below
-`.nvkr/`; scripts either create immutable attempts or require their own workspace
+Package representation details remain covered by contract tests rather than parallel public workflows.
+Workspaces live below `.nvkr/`; scripts either create immutable attempts or require their own workspace
 marker before resetting derived output.

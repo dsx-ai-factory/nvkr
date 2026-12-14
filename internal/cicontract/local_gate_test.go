@@ -38,9 +38,17 @@ var (
 	// Run steps that prepare sources, install a tool or report results, keyed by job and step name.
 	supportSteps = [][2]string{
 		{"workflows-regen", "Fetch public NVKE validation inputs"},
+		{"workflows-regen", "Compare maintained Plan identities"},
 		{"docs", "Install Fern CLI"},
 		{"lint", "Install checksum-pinned golangci-lint"},
+		{"demo", "Install checksum-pinned golangci-lint"},
 		{"tests", "Summarize test timings"},
+		// D1 diagnostics are report-only, not local/hosted merge gates.
+		{"vulnerabilities", "Nested Go tool vulnerabilities (report-only)"},
+		{"vulnerabilities", "Nested tool coverage"},
+		// Z1 is an optional diagnostic, not a local or hosted admission gate.
+		{"actionlint", "zizmor report (offline)"},
+		{"actionlint", "Report incomplete zizmor collection"},
 	}
 	// Hosted targets that run a slice of a local target.
 	hostedSlices = map[string]string{"test-shard": "test"}
@@ -59,6 +67,38 @@ func TestCompleteLocalGateMatchesMergeGate(t *testing.T) {
 	}
 	if err := checkLocalGate(hosted, makePrerequisites(t)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// D1 may report new findings without weakening the existing root gate.
+func TestDependencyReportsRemainNonblocking(t *testing.T) {
+	jobs := readMergeGateJobs(t)
+	for _, tc := range []struct {
+		job, name, run, uses, condition string
+		soft                            bool
+	}{
+		{"check-paths", "Dependency changes (report-only)", "", "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec", "github.event_name == 'pull_request'", true},
+		{"vulnerabilities", "Nested Go tool vulnerabilities (report-only)", "make vulncheck-tools", "", "always()", true},
+		{"vulnerabilities", "Go vulnerability check", "make vulncheck", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := jobs[tc.job].Steps
+			index := slices.IndexFunc(steps, func(s mergeGateStep) bool { return s.Name == tc.name })
+			if index < 0 {
+				t.Fatalf("missing step %s", tc.name)
+			}
+			s := steps[index]
+			if s.Run != tc.run || s.Uses != tc.uses || s.If != tc.condition || (s.ContinueOnError == true) != tc.soft {
+				t.Fatalf("unexpected report/gate contract: %+v", s)
+			}
+			if tc.uses != "" {
+				for key, want := range map[string]any{"comment-summary-in-pr": "never", "warn-only": true, "license-check": false, "show-openssf-scorecard": false} {
+					if s.With[key] != want {
+						t.Errorf("%s = %v, want %v", key, s.With[key], want)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -104,6 +144,14 @@ func TestLocalGateRejectsInventoryDrift(t *testing.T) {
 		{"conditional step", `check step "vet" must run unconditionally`,
 			func(t *testing.T, jobs map[string]mergeGateJob) {
 				step(t, jobs, "check", "vet").If = "github.event_name == 'push'"
+			}},
+		{"index skips failed drift", `must run unconditionally`,
+			func(t *testing.T, jobs map[string]mergeGateJob) {
+				step(t, jobs, "workflows-regen", "Reconstruct Plan-store navigation").If = "steps.drift.outcome == 'success'"
+			}},
+		{"index soft failure", `must run unconditionally`,
+			func(t *testing.T, jobs map[string]mergeGateJob) {
+				step(t, jobs, "workflows-regen", "Reconstruct Plan-store navigation").ContinueOnError = true
 			}},
 		{"soft failure", `check step "vet" must run unconditionally`,
 			func(t *testing.T, jobs map[string]mergeGateJob) { step(t, jobs, "check", "vet").ContinueOnError = true }},
@@ -356,7 +404,14 @@ func appendUnused(stale []string, used map[string]bool, key string) []string {
 // requireUnconditional rejects a counted step that may not run or whose
 // failure would not fail its job.
 func requireUnconditional(job string, step mergeGateStep) error {
-	if step.If != "" || step.ContinueOnError != nil && step.ContinueOnError != false {
+	condition := step.If
+	// This check remains required after either drift verdict. Its condition
+	// broadens execution beyond GitHub's implicit success-only default.
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}" //nolint:misspell // GitHub expression function spelling.
+	if job == "workflows-regen" && step.ID == "plan-index" && step.Run == "make plan-index-check" && condition == afterDrift {
+		condition = ""
+	}
+	if condition != "" || step.ContinueOnError != nil && step.ContinueOnError != false {
 		return fmt.Errorf("%s step %q must run unconditionally and propagate failures", job, step.Name)
 	}
 	return nil

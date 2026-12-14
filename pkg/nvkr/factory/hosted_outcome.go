@@ -43,6 +43,11 @@ func validateHostedRestores(ctx context.Context, workspace string, plan *Plan) e
 	if PerOutputPublication(plan) {
 		raw, err := readSmallFactoryFile(ctx, HostedRestoreOutcomePath(workspace, "all-provider-jobs"), "provider job closure")
 		if err != nil || string(raw) != "restored:success\n" {
+			if err == nil {
+				if detail := githubProviderFailureMessage(plan, strings.TrimSuffix(string(raw), "\n")); detail != "" {
+					return classifyContext(ctx, e.New(e.CodeProvenanceMissing, "%s; complete provider job closure did not succeed", detail))
+				}
+			}
 			return classifyContext(ctx, e.New(e.CodeProvenanceMissing, "complete provider job closure did not succeed"))
 		}
 	}
@@ -115,6 +120,9 @@ func validateHostedOutcomes(ctx context.Context, workspace string, plan *Plan) e
 	observedBuilds := map[string]bool{}
 	evidenceSets := map[string][]delivery.ObjectInput{}
 	for _, artifact := range artifacts {
+		if plan.Environment.GitLab != nil && gitlabDiskOutput(plan, nodes[artifact.Producer]) != "" {
+			continue
+		}
 		path, err := local(artifact.Path)
 		if err != nil {
 			return err
@@ -176,11 +184,33 @@ func validateHostedOutcomes(ctx context.Context, workspace string, plan *Plan) e
 			}
 			observedBuilds[node.BuildTarget] = true
 		case "sbom-set":
+			if err := validateInternalToolUseEvidence(ctx, plan, nodes[artifact.Producer], path, artifacts, local); err != nil {
+				return err
+			}
 			evidence, err := sbomPublicationObjects(ctx, plan, artifact, artifacts, local)
 			if err != nil {
 				return err
 			}
 			evidenceSets[artifact.ID] = evidence
+		}
+	}
+	if plan.Environment.GitLab != nil {
+		localized := make(map[string]Artifact, len(artifacts))
+		for id, artifact := range artifacts {
+			var err error
+			artifact.Path, err = local(artifact.Path)
+			if err != nil {
+				return err
+			}
+			localized[id] = artifact
+		}
+		for _, expected := range plan.LifecycleOutputs {
+			if expected.Kind == PackageDiskImage {
+				if _, err := ObserveGitLabDisk(ctx, plan, expected, localized); err != nil {
+					return err
+				}
+				observedBuilds[expected.Name] = true
+			}
 		}
 	}
 	for _, build := range plan.Builds {
@@ -289,6 +319,16 @@ func (r hostedPredicateRun) FinishedOn() time.Time { return r.finishedOn }
 
 func validateHostedProductionPredicate(raw []byte, plan *Plan, signing *definition.Signing) error {
 	builder, invocation := "", ""
+	if plan.Environment.LocalPublication != nil {
+		// The profile's key names the signer; the predicate names the local
+		// builder and this Run's one invocation.
+		// Only an executing Run knows its invocation; nothing else may check one.
+		invocation, err := LocalRunInvocation(plan)
+		if err != nil {
+			return err
+		}
+		return validateProductionPredicateOrigin(raw, plan, signing, provenance.LocalBuilderID, invocation)
+	}
 	if plan.Environment.GitHubDevelopment {
 		digest, err := plan.IdentityDigest()
 		if err != nil {
@@ -325,7 +365,7 @@ func validateProductionPredicateOrigin(raw []byte, plan *Plan, signing *definiti
 		return err
 	}
 	identity, err := regexp.Compile(signing.Identity)
-	if err != nil || !identity.MatchString(predicate.RunDetails.Builder.ID) {
+	if plan.Environment.LocalPublication == nil && (err != nil || !identity.MatchString(predicate.RunDetails.Builder.ID)) {
 		return e.New(e.CodeVerifyFailed, "hosted production predicate builder does not match the signing identity policy")
 	}
 	if builder != "" && (predicate.RunDetails.Builder.ID != builder || predicate.RunDetails.Metadata["invocationId"] != invocation) {
@@ -340,10 +380,14 @@ func validateProductionPredicateOrigin(raw []byte, plan *Plan, signing *definiti
 	if err != nil {
 		return e.Wrap(e.CodeProvenanceMissing, err, "decoding hosted production predicate finish time")
 	}
+	materials, err := declaredDerivedDependencies(plan, predicate.BuildDefinition.ResolvedDependencies)
+	if err != nil {
+		return err
+	}
 	expected, err := productionPredicateForRun(plan, signing, hostedPredicateRun{
 		builderID: predicate.RunDetails.Builder.ID, invocationID: predicate.RunDetails.Metadata["invocationId"],
 		startedOn: startedOn, finishedOn: finishedOn,
-	})
+	}, materials...)
 	if err != nil {
 		return err
 	}

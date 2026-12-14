@@ -43,10 +43,20 @@ type activityLaunchLockRuntime struct {
 // cancellation. This exercises the same Close lock contention as a blocked
 // Start, without a heldfile test hook or a deliberately kernel-stuck process.
 func (runtime *activityLaunchLockRuntime) lockedCommand(ctx context.Context) error {
+	// heldfile also uses this grace as exec.Cmd.WaitDelay. Keep it longer than
+	// the test deadlines so pipe closure cannot race the copier entering Write.
+	// Wait still joins the blocked writer and returns promptly after release.
+	const terminationGrace = 30 * time.Second
+	// This deadline is only a backstop for a stuck helper and is independent
+	// of the observer's 50 ms stop deadline.
+	const helperTimeout = 30 * time.Second
+	commandCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperTimeout)
+	defer cancel()
 	capability := runtime.runtime.capability
-	return heldfile.RunContext(ctx, capability, nil, heldfile.RunOptions{
+	// This helper represents a client that keeps its launch lock despite cancellation.
+	return heldfile.RunContext(commandCtx, capability, nil, heldfile.RunOptions{
 		Stdout: runtime.writer, Stderr: io.Discard, Env: []string{"PATH=/nonexistent"},
-		TerminationGrace: time.Millisecond,
+		TerminationGrace: terminationGrace,
 	}, capability)
 }
 
@@ -135,7 +145,7 @@ func TestPackerActivityUnjoinedRuntimeDoesNotBlockSessionClose(t *testing.T) {
 			}
 			select {
 			case <-runtime.writer.started:
-			default:
+			case <-time.After(time.Second):
 				t.Fatal("blocked command did not hold the executable lock")
 			}
 			closed := make(chan struct{})

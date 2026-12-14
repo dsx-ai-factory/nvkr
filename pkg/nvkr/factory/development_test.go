@@ -158,7 +158,7 @@ func TestDevelopmentHostedAdmissionRejectsContextBeforeEffects(t *testing.T) {
 func TestDevelopmentRejectsForeignSubjectsBeforeSigningOrRegistryReads(t *testing.T) {
 	for _, operation := range []string{NodeSign, NodeVerifyPublication} {
 		for _, repository := range []string{
-			"ghcr.io/example/nvkr/m2-candidate/releases",
+			"ghcr.io/example/nvkr/candidate/releases",
 			"ghcr.io/example/nvkr/development/runs/12345/attempts/2/releases",
 			"ghcr.io/example/nvkr/development/runs/54321/attempts/1/releases",
 			"ghcr.io/example/nvkr/development/runs/12345/attempts/1/releases-worker",
@@ -264,7 +264,7 @@ func assertDevelopmentRejectsForeignMetadataBeforePublication(t *testing.T, plan
 	})
 	t.Cleanup(func() { remote.DefaultTransport = original })
 	err := executePublishWithAdmission(t.Context(), plan, node, artifacts, io.Discard,
-		func(context.Context, string, []string, cistore.Options) error { return nil })
+		func(context.Context, string, []string, cistore.PublicationOptions) error { return nil })
 	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 	if calls != 0 {
 		t.Fatal("stale development metadata reached registry")

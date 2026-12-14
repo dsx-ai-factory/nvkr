@@ -106,12 +106,23 @@ func TestEmbeddedCheckAdmitsBeforeSourceWork(t *testing.T) {
 	}{
 		{"unknown", []string{"unknown"}, e.CodeInvalidCatalog},
 		{"duplicate", []string{"tool", "tool"}, e.CodeInvalidCatalog},
+		{"excluded", []string{"excluded"}, e.CodeInvalidCatalog},
+		{"release inventory", []string{"aicr-inventory"}, ""},
+		{"duplicate inventory", []string{"aicr-inventory", "aicr-inventory"}, e.CodeInvalidCatalog},
 		{"not applicable", []string{"tool"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			component := goodComponent()
 			cat := base(component)
-			cat.Components = map[string]Component{"tool": component}
+			cat.Components = map[string]Component{
+				"tool":     component,
+				"excluded": {Platforms: []string{"linux/amd64"}, ExclusionReason: "not distributed"},
+				"aicr-inventory": {
+					BuilderType: BuilderReleaseInventory, Schema: "aicr-inventory-v1",
+					Platforms: []string{"linux/amd64"}, OutputType: "file", ArtifactPath: "inventory.yaml",
+					Materials: map[string]string{"chart": "chart-output"},
+				},
+			}
 			receipt, err := checkEmbeddedComponents(t.Context(), cat, tc.selected, func(context.Context, Source, Pin) (pinnedTree, error) {
 				t.Fatal("unexpected source acquisition")
 				return nil, nil

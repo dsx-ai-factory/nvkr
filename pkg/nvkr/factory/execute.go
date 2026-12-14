@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,12 +18,14 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/releaseasset"
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -39,40 +42,91 @@ func LoadPlanContext(ctx context.Context, path string) (*Plan, error) {
 	return plan, err
 }
 
-// loadPlanDocument retains the exact admitted document's blob integrity separately
-// from producer Build identity. No second read can describe a different Plan.
+// loadPlanDocument retains the admitted packed Plan's blob integrity separately
+// from producer Build identity, reconstructing tree storage before hashing.
 func loadPlanDocument(ctx context.Context, path string) (*Plan, string, error) {
+	plan, blob, _, err := loadPlanDocumentIdentity(ctx, path, false)
+	return plan, blob, err
+}
+
+func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Plan, string, string, error) {
 	if ctx == nil {
-		return nil, "", e.New(e.CodeUsage, "factory plan load requires a context")
+		return nil, "", "", e.New(e.CodeUsage, "factory plan load requires a context")
 	}
-	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "run-plan", MaxBytes: MaxPlanBytes})
+	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "run-plan", MaxBytes: maxGeneratedFileBytes})
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
 	}
 	defer func() { _ = held.Close() }()
-	raw, err := held.ReadAllContext(ctx, MaxPlanBytes)
+	raw, err := held.ReadAllContext(ctx, maxGeneratedFileBytes)
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
 	}
-	var plan Plan
-	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
+	var fields planFields
+	if err := json.Unmarshal(raw, &fields); err == nil && fields["storage"] != nil &&
+		string(fields["storage"]) != `"`+packedPlanStorage+`"` {
+		return loadPlanTreeIdentity(ctx, path, raw)
 	}
-	if err := plan.Validate(); err != nil {
-		return nil, "", err
+	plan, packed, err := decodePackedPlan(ctx, raw)
+	if err != nil {
+		return nil, "", "", err
 	}
-	return &plan, held.Digest(), nil
+	var digest string
+	if typed {
+		digest, err = plan.admittedDigest()
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	return plan, pipeline.FileDigest(packed), digest, nil
 }
 
 // ExecuteNode validates and executes one operation from the complete Plan in
 // this process. It is the execute-node helper's projection of the shared
 // operation session that local and hosted execution also use.
 func ExecuteNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr io.Writer) error {
-	node, err := admitOperation(ctx, plan, nodeID)
+	return executeNode(ctx, plan, nodeID, false, stdout, stderr)
+}
+
+// ExecuteLocalNode is ExecuteNode for a contained operation its local Run
+// launched. It admits in-Run tools with the local Run's rules.
+func ExecuteLocalNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr io.Writer) error {
+	return executeNode(ctx, plan, nodeID, true, stdout, stderr)
+}
+
+func executeNode(ctx context.Context, plan *Plan, nodeID string, local bool, stdout, stderr io.Writer) error {
+	node, err := admitOperation(ctx, plan, nodeID, local)
+	if err != nil {
+		return err
+	}
+	plan, err = localRunFromEnvironment(plan, os.Getenv)
 	if err != nil {
 		return err
 	}
 	return newOperationSession(plan, compiledPlacement(plan), stdout, stderr).dispatch(ctx, plan, node)
+}
+
+// localRunFromEnvironment propagates the Run-wide start its launcher names, so
+// a contained operation binds the same invocation. The value is descriptive and
+// caller-supplied, not proof that RunLocal launched the operation; it grants
+// nothing, and signing still needs its own key admission. An operation with no
+// start has no invocation to bind, so none runs; other Plans are unchanged.
+func localRunFromEnvironment(plan *Plan, lookup func(string) string) (*Plan, error) {
+	if plan.Environment.LocalPublication == nil {
+		return plan, nil
+	}
+	raw := lookup(localRunStartedVariable)
+	if raw == "" {
+		return nil, e.New(e.CodeEngineCapability, "local publication profile operations require the start their local Run names in %s", localRunStartedVariable)
+	}
+	started, err := time.Parse(time.RFC3339Nano, raw)
+	// The zero instant is how a Plan says it has no local Run.
+	if err != nil || started.IsZero() {
+		return nil, e.New(e.CodeUsage, "%s requires a nonzero RFC 3339 instant", localRunStartedVariable)
+	}
+	run := *plan
+	run.localRun = started.UTC()
+	return &run, nil
 }
 
 func planIndex(plan *Plan) (map[string]Node, map[string]Artifact) {
@@ -296,11 +350,14 @@ func executeObservationWithHeldDisk(ctx context.Context, plan *Plan, node Node,
 }
 
 func executePublish(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, stdout io.Writer) error {
-	return executePublishWithAdmission(ctx, plan, node, artifacts, stdout, cistore.AdmitPrivatePublication)
+	if route, ok := preparedEvidenceRoute(plan, node); ok && stagedDiskRoute(plan, route.Name) {
+		return executeStagedDiskPublish(ctx, plan, node, artifacts, stdout)
+	}
+	return executePublishWithAdmission(ctx, plan, node, artifacts, stdout, cistore.AdmitPublication)
 }
 
 func executePublishWithAdmission(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, stdout io.Writer,
-	admit func(context.Context, string, []string, cistore.Options) error,
+	admit func(context.Context, string, []string, cistore.PublicationOptions) error,
 ) error {
 	metadataOnlySigner := PerOutputPublication(plan) && node.Target != "release"
 	expectedOutputs := 1
@@ -358,7 +415,8 @@ func executePublishWithAdmission(ctx context.Context, plan *Plan, node Node, art
 	}
 	// Admit credentials and every metadata-derived destination before consuming
 	// the original preparation. Completion and Push both bind this exact root.
-	expectedRoot, err := admitGitHubPublication(ctx, target, admissionSource, admit)
+	allowPublicPackages := plan.Environment.Publication != nil && plan.Environment.Publication.AllowPublicPackages
+	expectedRoot, err := admitGitHubPublication(ctx, target, allowPublicPackages, admissionSource, admit)
 	if err != nil {
 		return err
 	}
@@ -431,12 +489,7 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	if info.Mode().IsRegular() {
-		held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "factory-artifact", MaxBytes: 64 << 30})
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = held.Close() }()
-		return held.Digest(), nil
+		return digestFactoryFile(ctx, path)
 	}
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a regular file or directory", path)
@@ -463,14 +516,11 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 			row.Kind = "directory"
 		case info.Mode().IsRegular():
 			row.Kind = "file"
-			held, err := heldfile.OpenContext(ctx, current, heldfile.Options{Label: "factory-tree-entry", MaxBytes: 64 << 30})
+			digest, err := digestFactoryFile(ctx, current)
 			if err != nil {
 				return err
 			}
-			row.Digest = held.Digest()
-			if err := held.Close(); err != nil {
-				return err
-			}
+			row.Digest = digest
 		default:
 			return fmt.Errorf("tree contains unsupported entry %s", rel)
 		}
@@ -482,6 +532,31 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
 	return canonical.Digest(canonical.KindFactoryObservation, rows)
+}
+
+// Observing a digest does not require retaining an immutable copy of the file.
+// The 64 GiB admission check uses the size seen at open. Hashing uses CopyContext
+// to read to EOF under ctx, then rejects changes detected during the read.
+func digestFactoryFile(ctx context.Context, path string) (string, error) {
+	if ctx == nil {
+		return "", e.New(e.CodeUsage, "factory file observation requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", e.Wrap(e.CodeTimeout, err, "factory file observation canceled")
+	}
+	file, before, err := securepath.OpenRegular(path)
+	if err != nil {
+		return "", e.Wrap(e.CodeVerifyFailed, err, "opening factory file")
+	}
+	defer file.Close()
+	if before.Size() < 0 || before.Size() > 64<<30 {
+		return "", e.New(e.CodeVerifyFailed, "factory file exceeds its byte bound")
+	}
+	digest, _, _, err := ociclosure.HashOpenRegularContext(ctx, file, before)
+	if err != nil {
+		return "", classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "hashing factory file"))
+	}
+	return digest, nil
 }
 
 func writeFactoryFile(ctx context.Context, path string, raw []byte, mode os.FileMode) error {

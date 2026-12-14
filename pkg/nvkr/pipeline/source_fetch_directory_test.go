@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 func TestOrdinaryFetchFailureExplainsCredentialPolicy(t *testing.T) {
@@ -242,6 +244,64 @@ func TestSourceFetchHeldGitDoesNotInheritAmbientCredentials(t *testing.T) {
 	}
 }
 
+func TestSourceFetchHeldCheckoutScopesMask(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("held checkout requires Linux")
+	}
+	if os.Getenv("NVKR_TEST_HELD_MASK") == "" {
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mask := range []string{"002", "077"} {
+			t.Run(mask, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `umask "$1"; exec "$2" -test.run '^TestSourceFetchHeldCheckoutScopesMask$' -test.timeout=45s`, "held-mask", mask, binary)
+				cmd.Env = append(os.Environ(), "NVKR_TEST_HELD_MASK="+mask)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("held checkout mask %s: %v\n%s", mask, err, out)
+				}
+			})
+		}
+		return
+	}
+	mask, err := strconv.ParseUint(os.Getenv("NVKR_TEST_HELD_MASK"), 8, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"ordinary", "prepared parent", "prepared child"} {
+		t.Run(scenario, func(t *testing.T) {
+			node, dir, opts := pristineClosureFixture(t)
+			wantMode := os.FileMode(0o666) &^ os.FileMode(mask)
+			switch scenario {
+			case "prepared parent":
+				node.SourcePreparation = &sourceinput.Preparation{}
+				opts.fetchInstruction = &node
+				wantMode = 0o644
+			case "prepared child":
+				opts.preparedSourceChild = true
+				wantMode = 0o644
+			}
+			if err := os.Rename(filepath.Join(dir, "input"), filepath.Join(t.TempDir(), "original")); err != nil {
+				t.Fatal(err)
+			}
+			checkout, err := holdSourceFetchDirectory(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			opts.fetchDirectory = checkout
+			if _, err := sourceFetchGitOut(opts, dir, "checkout", "-q", "HEAD", "--", "input"); err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(filepath.Join(dir, "input")); err != nil || info.Mode().Perm() != wantMode {
+				t.Fatalf("held checkout did not create mode %04o: %v %v", wantMode, info, err)
+			}
+		})
+	}
+}
+
 func TestSourceFetchHeldDirectoryAndReceiptSurviveParentSubstitution(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("held Git directory execution is Linux-only")
@@ -409,9 +469,9 @@ func TestSourceFetchHeldWorkspaceRejectsUnsafeRelativePathsBeforeCreation(t *tes
 }
 
 func TestSourceFetchHeldWorkspaceMisuseFailsBeforeWork(t *testing.T) {
-	for _, misuse := range []string{"build", "not launched", "qualified", "whole graph", "environment-only whole graph", "environment without workspace"} {
+	for _, misuse := range []string{"build", "not launched", "environment without workspace"} {
 		t.Run(misuse, func(t *testing.T) {
-			issued := misuse == "build" || misuse == "not launched" || misuse == "qualified"
+			issued := misuse == "build" || misuse == "not launched"
 			if issued && runtime.GOOS != "linux" {
 				t.Skip("misuse of an issued source workspace requires Linux")
 			}
@@ -433,20 +493,14 @@ func TestSourceFetchHeldWorkspaceMisuseFailsBeforeWork(t *testing.T) {
 				node = completeTestBuild(ir.Node{ID: "build-source", Kind: ir.KindBuild, Component: "source"}, node)
 			case "not launched":
 				opts.Launch = false
-			case "qualified":
-				opts.Qualification = &QualifiedExecution{}
-			case "environment without workspace", "environment-only whole graph":
+			case "environment without workspace":
 				opts.SourceWorkspace = nil
 				opts.SourceGitEnvironment = []string{"LC_ALL=C"}
 			}
 			if err := node.Validate(); err != nil {
 				t.Fatalf("misuse fixture must otherwise be a valid producer: %v", err)
 			}
-			if misuse == "whole graph" || misuse == "environment-only whole graph" {
-				_, err = (Local{}).Run(nil, "", opts)
-			} else {
-				_, err = (Local{}).ExecNode(node, opts)
-			}
+			_, err = (Local{}).ExecNode(node, opts)
 			if code(err) != e.CodeEngineCapability {
 				t.Fatalf("held capability misuse admitted: %v", err)
 			}

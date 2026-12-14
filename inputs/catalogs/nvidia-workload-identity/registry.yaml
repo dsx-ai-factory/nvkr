@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: nvidia-workload-identity
+  description: Source-built NVIDIA Workload Identity DSX IMDS NodeAttestor agent executable from public v1.15.0. Additive opt-in support; no image, chart, server-plugin or runtime acceptance.
+imports:
+- path: ../shared/nvidia-workload-identity.yaml
+  sha256: 6d6a3c149eaef0ddf4f62ba28015110a5b17e4b254f6eae82c4dbb5b90a09bcc
+  sources:
+    nvidia-workload-identity: nvidia-workload-identity
+  components:
+    dsx-imds-node-attestor-agent: dsx-imds-node-attestor-agent
+- sources:
+    checkout: checkout
+    download-artifact: download-artifact
+    google-auth: google-auth
+    setup-go: setup-go
+    upload-artifact: upload-artifact
+  path: "../shared/build-actions.yaml"
+  sha256: 9b03582303c0ee5f475c61f8e8fd2c755e1c1e70bba3434160bc412b832fbd51

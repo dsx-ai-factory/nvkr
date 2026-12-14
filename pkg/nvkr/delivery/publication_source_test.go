@@ -21,12 +21,13 @@ import (
 func TestPublicationSourceDescriptionsBindExactEvidence(t *testing.T) {
 	const repo = "https://example.test/product.git"
 	commit := strings.Repeat("a", 40)
+	tree := strings.Repeat("b", 40)
 	for _, test := range []struct {
 		name       string
 		properties []sbom.Property
 		want       *PublicationSource
 	}{
-		{"source", []sbom.Property{{Name: "nvkr:fromSource", Value: "true"}, {Name: "nvkr:repo", Value: repo}, {Name: "nvkr:commit", Value: commit}}, &PublicationSource{Repo: repo, Commit: commit}},
+		{"source", []sbom.Property{{Name: "nvkr:fromSource", Value: "true"}, {Name: "nvkr:repo", Value: repo}, {Name: "nvkr:tag", Value: "cli/v1.2.3"}, {Name: "nvkr:treeHash", Value: tree}, {Name: "nvkr:commit", Value: commit}}, &PublicationSource{Repo: repo, Tag: "cli/v1.2.3", Commit: commit, TreeHash: tree}},
 		{"redacted repository", []sbom.Property{{Name: "nvkr:fromSource", Value: "true"}, {Name: "nvkr:source", Value: "nvkr:source/cli"}, {Name: "nvkr:commit", Value: commit}}, &PublicationSource{Commit: commit}},
 		{"missing commit", []sbom.Property{{Name: "nvkr:fromSource", Value: "true"}, {Name: "nvkr:repo", Value: repo}}, &PublicationSource{Repo: repo}},
 		{"missing source fields", []sbom.Property{{Name: "nvkr:fromSource", Value: "true"}}, &PublicationSource{}},

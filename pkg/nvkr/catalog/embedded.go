@@ -141,7 +141,9 @@ func checkEmbeddedComponents(ctx context.Context, snapshot *Catalog, selected []
 	// Admit the whole request before any source acquisition.
 	for i, name := range names {
 		component, exists := snapshot.Components[name]
-		if !exists || (i > 0 && names[i-1] == name) || (!component.FromSource && component.Prebuilt == nil) {
+		// SnapshotDigest validated every producer, including package-derived
+		// inventories and pinned tools that have neither source nor prebuilt inputs.
+		if !exists || (i > 0 && names[i-1] == name) || component.producerMode() == ProducerExcluded {
 			return nil, e.New(e.CodeInvalidCatalog, "embedded checks have an unknown, duplicate or excluded producer %q", name)
 		}
 		components[i] = component

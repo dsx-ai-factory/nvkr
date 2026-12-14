@@ -1,0 +1,110 @@
+[
+  {
+    "label": "controller authentication disabled",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.enabled) = false"
+  },
+  {
+    "label": "controller authentication permissive",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.permissive) = true"
+  },
+  {
+    "label": "controller authentication issuer lost",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.issuers) = []"
+  },
+  {
+    "label": "swapped tenant subjects",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .decoded[\"manifest.yaml\"][] | .subjects[]? | .name) |= (if . == \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" then \"spiffe://example.org/nvke-service/capd-system/capd-manager\" elif . == \"spiffe://example.org/nvke-service/capd-system/capd-manager\" then \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" else . end)"
+  },
+  {
+    "label": "wrong tenant role",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .decoded[\"manifest.yaml\"][] | select(.kind == \"ClusterRoleBinding\" and .metadata.name == \"nvke:cwe\") | .roleRef.name) = \"cluster-admin\""
+  },
+  {
+    "label": "misnamed tenant ConfigMap",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .metadata.name) = \"unrelated\""
+  },
+  {
+    "label": "misplaced tenant ConfigMap",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .metadata.namespace) = \"wrong\""
+  },
+  {
+    "label": "missing management namespace",
+    "mutation": ".controller |= map(select(.kind != \"Namespace\"))"
+  },
+  {
+    "label": "duplicate tenant ConfigMap",
+    "mutation": ".controller += [.controller[] | select(.metadata.name == \"nvke-rbac\")]"
+  },
+  {
+    "label": "excluding namespace selector",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server-spire-nvke-service\") | .spec.namespaceSelector.matchExpressions) += [{key:\"kubernetes.io/metadata.name\",operator:\"NotIn\",values:[\"capd-system\"]}]"
+  },
+  {
+    "label": "additional namespace matchLabels",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server-spire-nvke-service\") | .spec.namespaceSelector.matchLabels) = {denied:\"true\"}"
+  },
+  {
+    "label": "stale SPIRE admin ID",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.admin_ids) = [\"spiffe://example.org/nvke-service/nke-controller\"]"
+  },
+  {
+    "label": "additional SPIRE admin ID",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.admin_ids) += [\"spiffe://example.org/unexpected\"]"
+  },
+  {
+    "label": "wrong SPIRE server domain",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.trust_domain) = \"other.example\""
+  },
+  {
+    "label": "auth projection renamed file",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"nvke-controller-config\") | .configMap.items) = [{key:\"config.yaml\",path:\"wrong.yaml\"}]"
+  },
+  {
+    "label": "auth subPath",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPath) = \"config.yaml\""
+  },
+  {
+    "label": "auth subPathExpr",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPathExpr) = \"$(MISSING)\""
+  },
+  {
+    "label": "missing auth mount",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts) |= map(select(.name != \"nvke-controller-config\"))"
+  },
+  {
+    "label": "auth env on wrong container",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[0].name) = \"sidecar\""
+  },
+  {
+    "label": "controller settings from wrong ConfigMap",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.configMap.name == \"nvke-controller-config\") | .configMap.name) = \"unrelated\""
+  },
+  {
+    "label": "duplicate controller deployment",
+    "mutation": ".controller += [.controller[] | select(.kind == \"Deployment\")]"
+  },
+  {
+    "label": "lost collector",
+    "mutation": ".nktp |= map(select(.metadata.name != \"nktp-gateway-logs\"))"
+  },
+  {
+    "label": "collector without exporter",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-gateway-logs\") | .spec.config.exporters) = {}"
+  },
+  {
+    "label": "collector wrong endpoint",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-gateway-logs\") | .spec.config.exporters.otlp_grpc.endpoint) = \"wrong:4317\""
+  },
+  {
+    "label": "cluster env moved to other collector",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-watchdog\") | .spec.env) |= map(select(.name != \"K8S_CLUSTER_NAME\")) | (.nktp[] | select(.metadata.name == \"nktp-cluster-events\") | .spec.env) += [{name:\"K8S_CLUSTER_NAME\",value:\"management-site\"}]"
+  },
+  {
+    "label": "duplicate default test hook",
+    "mutation": ".controller_defaults += [.controller_defaults[] | select(.kind == \"Pod\")]"
+  },
+  {
+    "label": "test hook in wrong namespace",
+    "mutation": "(.controller_defaults[] | select(.kind == \"Pod\") | .metadata.namespace) = \"wrong\""
+  }
+]

@@ -37,7 +37,7 @@ func rejectUnusedArguments(c *cli.Context, flag string) error {
 func cmdDefinition() *cli.Command {
 	return &cli.Command{Name: "definition", Usage: "start, validate, inspect and pin authored product definitions", Subcommands: []*cli.Command{
 		definitionInitCommand(),
-		{Name: "validate", Usage: "validate a Definition or composite Definition and print its exact identity", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true}), Action: func(c *cli.Context) error {
+		{Name: "validate", Usage: "validate a Definition or composite Definition and print its exact identity", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true, Usage: "Definition or composite Definition YAML"}), Action: func(c *cli.Context) error {
 			if err := rejectUnusedArguments(c, "definition"); err != nil {
 				return err
 			}
@@ -59,7 +59,7 @@ func cmdDefinition() *cli.Command {
 			fmt.Printf("definition: %s\ndigest: %s\noutputs: %d\n", input.Definition.Metadata.Name, input.Digest, len(input.Definition.Outputs))
 			return nil
 		}},
-		{Name: "inspect", Usage: "emit the validated Definition, or a composite's description, as canonical JSON", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true}), Action: func(c *cli.Context) error {
+		{Name: "inspect", Usage: "emit the validated Definition, or a composite's description, as canonical JSON", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true, Usage: "Definition or composite Definition YAML"}), Action: func(c *cli.Context) error {
 			if err := rejectUnusedArguments(c, "definition"); err != nil {
 				return err
 			}
@@ -129,8 +129,9 @@ func cmdRun() *cli.Command {
 type localLifecycleExecutor func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error)
 
 func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
-	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github or tekton"})
-	return &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
+	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (unsigned; ADR-20 GitLab publication remains proposed)"})
+	command := &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
+		cmdRunFinalizeGitLab(),
 		{Name: "finalize", Hidden: true, Usage: "finalize one generated hosted Run from restored carriers", Flags: append(lifecycleInputFlags(),
 			&cli.StringFlag{Name: "plan", Required: true}, &cli.StringFlag{Name: "attempt", Required: true},
 			&cli.StringFlag{Name: "workspace", Value: ".nvkr/factory"}, &cli.StringFlag{Name: "out", Value: ".nvkr/run.json"},
@@ -148,7 +149,25 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			fmt.Printf("hosted Run %s: %s (%d observed outputs)\n", run.Attempt, run.Status, len(run.Observed))
 			return nil
 		}},
+		{Name: "generate-set", Hidden: true, Usage: "regenerate a coordinated maintained bundle inventory", Flags: []cli.Flag{
+			&cli.StringFlag{Name: "inventory", Required: true},
+			&cli.StringFlag{Name: "group"},
+			&cli.StringFlag{Name: "root", Value: "."},
+			&cli.StringFlag{Name: "projection-pilot", Hidden: true},
+		}, Action: func(c *cli.Context) error {
+			if err := rejectUnusedArguments(c, "inventory"); err != nil {
+				return err
+			}
+			if c.IsSet("projection-pilot") {
+				var err error
+				if c.Context, err = selectProjectionPilot(c.Context, c.String("projection-pilot"), factory.EngineGitHub); err != nil {
+					return err
+				}
+			}
+			return qualification.GenerateInventory(c.Context, c.String("inventory"), c.String("group"), factoryGeneratorVersion(), c.String("root"))
+		}},
 		cmdRunPlan(),
+		cmdRunIndex(),
 		cmdArtifactTestInputs(),
 		cmdRunGraph(),
 		cmdRunDiff(),
@@ -162,13 +181,16 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		{Name: "generate", Usage: "generate and statically validate a hosted CI run", Flags: append(generationFlags,
 			&cli.StringFlag{Name: "root", Value: ".", Usage: "repository root receiving generated files"},
 			&cli.StringFlag{Name: "qualification-policy", Usage: "also generate hosted qualification from this independent policy"},
-			&cli.BoolFlag{Name: "runtime", Usage: "refresh named production Plan data within its reviewed workflow contract"},
-			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime)"},
+			&cli.BoolFlag{Name: "runtime-plan", Aliases: []string{"runtime"}, Usage: "refresh named production Plan data within its reviewed workflow contract"},
+			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime-plan)"},
 			&cli.BoolFlag{Name: "check", Usage: "write nothing; fail on generated drift"},
-			&cli.StringFlag{Name: "projection-pilot", Hidden: true, Usage: "diagnostic: render through the reference projection plugin over `TRANSPORT` (in-process or out-of-process)"}), Action: func(c *cli.Context) error {
+			&cli.StringFlag{Name: "projection-pilot", Hidden: true, Usage: "diagnostic: render through the reference projection plugin over `TRANSPORT` (in-process)"}), Action: func(c *cli.Context) error {
 			view, err := selectCommandPresentation(c)
 			if err != nil {
 				return err
+			}
+			if err := admitGitLabGenerationFlags(c); err != nil {
+				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Generation failed; no execution or release acceptance."}, err)
 			}
 			if c.IsSet("projection-pilot") {
 				if c.Context, err = selectProjectionPilot(c.Context, c.String("projection-pilot"), c.String("engine")); err != nil {
@@ -176,15 +198,15 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 				}
 			}
 			var digest string
-			if c.IsSet("source-commit") && !c.Bool("runtime") {
-				return e.New(e.CodeUsage, "--source-commit requires --runtime")
+			if c.IsSet("source-commit") && !c.Bool("runtime-plan") {
+				return e.New(e.CodeUsage, "--source-commit requires --runtime-plan")
 			}
-			if c.Bool("runtime") && c.IsSet("qualification-policy") {
+			if c.Bool("runtime-plan") && c.IsSet("qualification-policy") {
 				return e.New(e.CodeUsage, "runtime Plan preparation does not generate qualification workflows")
 			}
-			if c.Bool("runtime") && c.IsSet("source-commit") {
+			if c.Bool("runtime-plan") && c.IsSet("source-commit") {
 				digest, err = lifecycle.GenerateRuntimeSourceFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.String("source-commit"), c.Bool("check"))
-			} else if c.Bool("runtime") {
+			} else if c.Bool("runtime-plan") {
 				digest, err = lifecycle.GenerateRuntimeFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.Bool("check"))
 			} else if c.IsSet("qualification-policy") {
 				digest, err = qualification.GenerateFiles(c.Context, c.String("definition"), c.String("environment"), c.String("qualification-policy"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.Bool("check"))
@@ -194,12 +216,19 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			if err != nil {
 				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Generation failed; no execution or release acceptance."}, err)
 			}
+			notice, err := lifecycle.GenerationNoticeFiles(c.Context, c.String("definition"), c.String("environment"))
+			if err != nil {
+				return err
+			}
 			if view.tui {
 				state := "written"
 				if c.Bool("check") {
 					state = "current"
 				}
-				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: "Static generation; no execution or release acceptance.", Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+				return showCommandResult(c, view, commandDisplay{Title: "Run generation", Note: strings.TrimSpace("Static generation; no execution or release acceptance. " + notice), Fields: commandFields("Engine", c.String("engine"), "Plan digest", digest, "Files", state)}, nil)
+			}
+			if notice != "" {
+				fmt.Println(notice)
 			}
 			if c.Bool("check") {
 				fmt.Printf("generated run is current: %s\n", digest)
@@ -208,12 +237,17 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			fmt.Printf("generated %s hosted run\nplanDigest: %s\n", c.String("engine"), digest)
 			return nil
 		}},
-		{Name: "local", Usage: "execute a local run; publication remains opt-in", Flags: append(lifecycleInputFlags(),
+		{Name: "local", Usage: "execute a local run; publication remains opt-in", Flags: append([]cli.Flag{
+			&cli.StringFlag{Name: "definition", Required: true, Usage: "Definition YAML"},
+			&cli.StringFlag{Name: "environment", Usage: "Environment YAML (default: recorded built-in build-only local policy)"},
+		},
 			&cli.StringFlag{Name: "attempt", Required: true, Usage: "new immutable attempt name"},
-			&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs"}, &cli.StringFlag{Name: "runner-source", Value: "."},
+			&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs", Usage: "parent directory for immutable Run attempts"}, &cli.StringFlag{Name: "runner-source", Value: ".", Usage: "NVKR source checkout used to build execution helpers"},
 			&cli.StringFlag{Name: "capture-inputs-root", Usage: "retain compiler inputs beneath this root; definition and environment paths must be repository-relative"},
-			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1}, &cli.StringFlag{Name: "runtime", Value: "docker"},
-			&cli.StringFlag{Name: "go", Value: "go"}, &cli.BoolFlag{Name: "publish"}, &cli.BoolFlag{Name: "dry-run"},
+			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1, Usage: "maximum concurrent local build jobs"}, &cli.StringFlag{Name: "runtime", Usage: "container executable matching the Environment (default: Environment runtime)"},
+			&cli.StringFlag{Name: "go", Value: "go", Usage: "Go executable used to build execution helpers"}, &cli.BoolFlag{Name: "publish", Usage: "publish artifacts after successful local execution"}, &cli.BoolFlag{Name: "dry-run", Usage: "compile and describe the Run without executing producers; input preparation may fetch sources and create temporary Git stores"},
+			&cli.BoolFlag{Name: "verbose", Usage: "include exact operation IDs in local build output"},
+			&cli.BoolFlag{Name: "native-only", Usage: "run only host-native operations on linux/amd64 or linux/arm64 and record a partial Run; publication, VM builds and disk outputs are unavailable; input preparation may fetch sources and create temporary Git stores"},
 			&cli.IntFlag{Name: "build-activity-fd", Hidden: true, Value: -1},
 			&cli.StringFlag{Name: "ui", Value: "auto", Usage: "auto, plain, or tui presentation"},
 			&cli.BoolFlag{Name: "json", Usage: "emit one safe descriptive local Run result"},
@@ -221,11 +255,27 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			return runLocalCommand(c, executeLocal)
 		}},
 	}}
-}
-
-func compileLifecycleInput(c *cli.Context) (*factory.Plan, error) {
-	if c.String("definition") == "" || c.String("environment") == "" {
-		return nil, e.New(e.CodeUsage, "run requires --definition and --environment")
+	for _, leaf := range command.Subcommands {
+		if leaf.Name == "generate" {
+			deprecatedNames(leaf, map[string]string{"--runtime": "--runtime-plan"})
+		}
+		if leaf.Name == "local" {
+			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
+		}
+		if leaf.Hidden {
+			continue
+		}
+		switch leaf.Name {
+		case "plan", "graph", "diff":
+			leaf.Category = "plan"
+		case "generate", "local":
+			leaf.Category = "execute"
+		case "check-artifacts", "qualify", "qualify-local":
+			leaf.Category = "evidence"
+		case "inspect", "list", "index":
+			leaf.Category = "records"
+		}
 	}
-	return lifecycle.CompileFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion())
+	command.CustomHelpTemplate = stageHelpTemplate("plan", "execute", "evidence", "records")
+	return command
 }

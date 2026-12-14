@@ -56,7 +56,7 @@ func TestWorkflowIsDeterministicAndConfinesWritePermissionToItsOwnJob(t *testing
 	for _, want := range []string{
 		"schedule:", "'0 2 * * *'", "cancel-in-progress: true", "group: catalog-maintenance-${{ github.ref }}",
 		"if-no-files-found: error", "fromJSON(needs.discover.outputs.definitions)", "fromJSON(needs.select.outputs.legs)",
-		"find inputs/policies -mindepth 1 -maxdepth 1 -name '*-catalog-maintenance.yaml'", "catalog refresh --config", "jq -er --arg definition",
+		"find inputs/policies -mindepth 1 -maxdepth 1 -name '*-catalog-maintenance.yaml'", "catalog refresh --maintenance-policy", "jq -er --arg definition",
 		"catalog-maintenance/${DEFINITION}", "gh pr create", "GH_TOKEN: ${{ steps.app.outputs.token }}",
 		"client-id: ${{ secrets.RELEASE_BOT_CLIENT }}", "private-key: ${{ secrets.RELEASE_BOT_SECRET }}",
 		"uses: " + appTokenAction + "  # " + appTokenVersion, "permission-contents: write", "permission-pull-requests: write", "permission-workflows: write", "gh pr list --head", "git/commits", "git/refs", "-ldflags '-X main.version=test -X main.commit=deadbeef'",
@@ -98,7 +98,7 @@ func TestWorkflowSourceCheckoutAndOptionAdmission(t *testing.T) {
 		t.Fatal("an empty schedule must mean manual dispatch only")
 	}
 	_, tail, _ := strings.Cut(text, "\n  pull-request:\n")
-	if !strings.Contains(text, "catalog refresh --config") || !strings.Contains(text, " --source-repository example/nvke --json") {
+	if !strings.Contains(text, "catalog refresh --maintenance-policy") || !strings.Contains(text, " --source-repository example/nvke --format json") {
 		t.Fatal("the refresh must be told which repository the workflow transports")
 	}
 	if strings.Count(text, "secrets.SOURCE_TOKEN") != 1 || strings.Contains(tail, "SOURCE_TOKEN") || !strings.Contains(text, "https://github.com/example/nvke") {
@@ -167,10 +167,12 @@ func TestWorkflowPatchSelectsTheGeneratedBundleLayout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := `git add -- "$POLICY_CATALOG/pins.lock.yaml" '` + test.directory + "' '" + test.workflow + "'"; !bytes.Contains(raw, []byte(want)) {
+			directories := []string{test.directory, factory.PlanStoreDirectory}
+			sort.Strings(directories)
+			if want := `git add -- "$POLICY_CATALOG/pins.lock.yaml" '` + strings.Join(directories, "' '") + "' '" + test.workflow + "'"; !bytes.Contains(raw, []byte(want)) {
 				t.Fatalf("review patch omits selected bundle paths: %s", raw)
 			}
-			if want := `"$catalog/pins.lock.yaml" | '` + test.directory + `'/* | '` + test.workflow + `')`; !bytes.Contains(raw, []byte(want)) {
+			if want := `"$catalog/pins.lock.yaml" | '` + strings.Join(directories, `'/* | '`) + `'/* | '` + test.workflow + `')`; !bytes.Contains(raw, []byte(want)) {
 				t.Fatalf("patch admission omits selected bundle paths: %s", raw)
 			}
 			if bytes.Contains(raw, []byte(test.excluded)) {

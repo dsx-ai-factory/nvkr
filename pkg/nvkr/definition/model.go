@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -28,6 +30,7 @@ const (
 	DefinitionKind                    = "Definition"
 	EnvironmentAPIVersion             = "nvkr.dev/environment/v1"
 	EnvironmentObjectStoresAPIVersion = "nvkr.dev/environment/v2"
+	EnvironmentBootAPIVersion         = "nvkr.dev/environment/v3"
 	EnvironmentKind                   = "Environment"
 	OutputExecutable                  = "executable"
 	OutputOCI                         = "oci"
@@ -45,6 +48,12 @@ const (
 var dispatchBranchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
+
+// ValidName reports whether value follows the name rule of Definition outputs:
+// lowercase letters, digits, '.', '_' and '-', starting and ending with a
+// letter or digit. Such a name is also one file name, never "." or "..".
+func ValidName(value string) bool { return namePattern.MatchString(value) }
+
 var containerPinPattern = regexp.MustCompile(`(?:@|^)sha256:[0-9a-f]{64}$`)
 
 type Metadata struct {
@@ -52,16 +61,32 @@ type Metadata struct {
 	Description string `json:"description,omitempty"`
 }
 
+// Export selects a consumer-owned spec from the root catalog lock.
+type Export struct {
+	// Push overrides the publication/profile default when present.
+	Push *bool         `json:"push,omitempty"`
+	Name string        `json:"name"`
+	Spec ExportFileRef `json:"spec"`
+}
+
+type ExportFileRef struct {
+	Pin string `json:"pin"`
+}
+
 // Definition declares named outputs and their exact producer selections. Its compiler
 // derives package envelopes, routes, plans, and execution graphs.
 type Definition struct {
+	Exports    []Export           `json:"exports,omitempty"`
 	APIVersion string             `json:"apiVersion"`
 	Kind       string             `json:"kind"`
 	Metadata   Metadata           `json:"metadata"`
 	Catalog    Catalog            `json:"catalog"`
+	Catalogs   []Catalog          `json:"catalogs,omitempty"`
 	SBOMTool   string             `json:"sbomTool,omitempty"`
 	CosignTool string             `json:"cosignTool,omitempty"`
 	Outputs    []DefinitionOutput `json:"outputs"`
+	// InternalTools selects required Run producers, never delivered output slots.
+	InternalTools []InternalTool `json:"internalTools,omitempty"`
 }
 
 type Catalog struct {
@@ -72,14 +97,19 @@ type Catalog struct {
 // DefinitionOutput is a named artifact slot frozen before a run. Components
 // selects exact outputs of one build; format selects the standard envelope.
 type DefinitionOutput struct {
-	Name       string      `json:"name"`
-	Platform   string      `json:"platform,omitempty"`
-	Platforms  []string    `json:"platforms,omitempty"`
-	Catalog    *Catalog    `json:"catalog,omitempty"`
-	Components []string    `json:"components,omitempty"`
-	Format     string      `json:"format"`
-	APT        *APTOutput  `json:"apt,omitempty"`
-	Helm       *HelmOutput `json:"helm,omitempty"`
+	// RuntimeTools binds exact producer components to required in-Run OCI tools.
+	// These are build inputs, not Environment overrides or delivery members.
+	RuntimeTools map[string]string        `json:"runtimeTools,omitempty"`
+	Derived      *derivedoutput.Selection `json:"derived,omitempty"`
+	Name         string                   `json:"name"`
+	Platform     string                   `json:"platform,omitempty"`
+	Platforms    []string                 `json:"platforms,omitempty"`
+	Catalog      *Catalog                 `json:"catalog,omitempty"`
+	Components   []string                 `json:"components,omitempty"`
+	Format       string                   `json:"format"`
+	APT          *APTOutput               `json:"apt,omitempty"`
+	Helm         *HelmOutput              `json:"helm,omitempty"`
+	Imager       *ImagerOutput            `json:"imager,omitempty"`
 }
 
 // HelmOutput maps chart image slots to named OCI outputs. Repository locations
@@ -99,14 +129,21 @@ type Environment struct {
 	// Tekton selects the explicit cluster execution and signer trust contract.
 	// It contains public configuration only; credentials stay in scoped Secrets.
 	Tekton *TektonExecution `json:"tekton,omitempty"`
+	// GitLab explicitly selects native runner routes for the GitLab adapter.
+	// Runner selectors and bootstrap pins are configuration, not runtime proof.
+	GitLab *GitLab `json:"gitlab,omitempty"`
+	// LocalPublication admits loopback publication and a fixed local signer for
+	// local execution only (ADR-18 §8). No generated engine accepts it.
+	LocalPublication *LocalPublication `json:"localPublication,omitempty"`
 	// GitHubBundle selects an independent generated workflow namespace; empty
 	// preserves the original generated Run paths. Paths are never authored.
 	GitHubBundle string `json:"githubBundle,omitempty"`
 	// GitHubRuntimePlan compiles current catalog pins at dispatch while retaining
 	// the reviewed named production workflow and its complete execution policy.
 	GitHubRuntimePlan bool `json:"githubRuntimePlan,omitempty"`
-	// GitHubExecutionPartitions distributes one Run across same-commit worker
-	// workflows while preserving the Definition's single release boundary.
+	// GitHubExecutionPartitions permits one Run to be distributed across
+	// same-commit worker workflows when its flat workflow exceeds a provider
+	// size limit, while preserving the Definition's single release boundary.
 	GitHubExecutionPartitions bool `json:"githubExecutionPartitions,omitempty"`
 	// GitHubRuntimeSource permits one exact repository revision to be frozen
 	// for this production runtime Plan; the coordinator selects the main commit.
@@ -119,18 +156,27 @@ type Environment struct {
 	// GitHubARC explicitly selects the trusted native KVM pool policy. It is
 	// configuration, not provider isolation or runtime-capacity evidence.
 	GitHubARC string `json:"githubARC,omitempty"`
-	// DiskEvidence selects the M2 producer-evidence contract; empty requires deep inspection.
+	// GitHubCarrier selects the explicit job-token carrier policy; omission
+	// preserves dedicated storage credentials and the unlinked package policy.
+	GitHubCarrier string `json:"githubCarrier,omitempty"`
+	// DiskEvidence selects the disk evidence contract; empty selects build provenance.
 	DiskEvidence string `json:"diskEvidence,omitempty"`
+	// DiskEvidenceOverrides selects an explicit evidence contract for an exact disk output.
+	DiskEvidenceOverrides map[string]string `json:"diskEvidenceOverrides,omitempty"`
 	// GitHubDispatchBranches adds exact branch names to default-branch manual execution.
-	GitHubDispatchBranches []string                         `json:"githubDispatchBranches,omitempty"`
-	APIVersion             string                           `json:"apiVersion"`
-	Kind                   string                           `json:"kind"`
-	Metadata               Metadata                         `json:"metadata"`
-	RunsOn                 string                           `json:"runsOn,omitempty"`
-	ExecutionClasses       []execution.Class                `json:"executionClasses,omitempty"`
-	DiskInspectionProfiles map[string]DiskInspectionProfile `json:"diskInspectionProfiles,omitempty"`
-	UtilityContainer       string                           `json:"utilityContainer"`
-	UtilityPlatform        string                           `json:"utilityPlatform"`
+	GitHubDispatchBranches []string          `json:"githubDispatchBranches,omitempty"`
+	APIVersion             string            `json:"apiVersion"`
+	Kind                   string            `json:"kind"`
+	Metadata               Metadata          `json:"metadata"`
+	RunsOn                 string            `json:"runsOn,omitempty"`
+	ExecutionClasses       []execution.Class `json:"executionClasses,omitempty"`
+
+	PackageInspectionProfiles map[string]PackageInspectionProfile `json:"packageInspectionProfiles,omitempty"`
+	UtilityContainer          string                              `json:"utilityContainer"`
+	UtilityPlatform           string                              `json:"utilityPlatform"`
+	// UtilityContainers enables native output utilities with an exhaustive platform map.
+	// UtilityPlatform still selects release and aggregate operations.
+	UtilityContainers map[string]string `json:"utilityContainers,omitempty" yaml:"utilityContainers,omitempty"`
 	// GitHubRunners selects explicit native hosted routes by execution platform.
 	GitHubRunners map[string]string `json:"githubRunners,omitempty"`
 
@@ -158,6 +204,7 @@ type Publication struct {
 	// OCIRepresentation is an authored construction choice, never negotiated by push.
 	OCIRepresentation ociformat.Representation `json:"ociRepresentation,omitempty"`
 	ObjectStores      []ObjectStoreDestination `json:"objectStores,omitempty" yaml:"objectStores,omitempty"`
+	BootSelection     *BootSelection           `json:"bootSelection,omitempty" yaml:"bootSelection,omitempty"`
 	// Transports is a sorted, unique selection. Omission preserves the OCI route.
 	// APT is recognized but unavailable until its publication adapter is admitted.
 	Transports []string `json:"transports,omitempty"`
@@ -169,6 +216,9 @@ type Publication struct {
 	CredentialRef    string            `json:"credentialRef,omitempty"`
 	Anonymous        bool              `json:"anonymous,omitempty"`
 	PlainHTTP        bool              `json:"plainHTTP,omitempty"`
+	// AllowPublicPackages permits public GHCR destinations only with the GitHub
+	// platform token. Omission preserves private/internal package admission.
+	AllowPublicPackages bool `json:"allowPublicPackages,omitempty"`
 }
 
 // NativeToolchain locates an existing local NVKR binary-bundle output.
@@ -185,6 +235,8 @@ type NativeToolchain struct {
 }
 
 type Runtime struct {
+	// BuildKitProfiles independently allows versioned rootless inner-build privileges.
+	BuildKitProfiles    []string                   `json:"buildKitProfiles,omitempty"`
 	NativeToolchains    map[string]NativeToolchain `json:"nativeToolchains,omitempty"`
 	PodmanStorageDriver PodmanStorageDriver        `json:"podmanStorageDriver,omitempty"`
 	Runtime             string                     `json:"runtime,omitempty"`
@@ -211,12 +263,39 @@ type Signing struct {
 	Issuer   string `json:"issuer"`
 }
 
+func validateExports(exports []Export) error {
+	names := make(map[string]bool, len(exports))
+	for _, export := range exports {
+		if !namePattern.MatchString(export.Name) || !namePattern.MatchString(export.Spec.Pin) || names[export.Name] {
+			return e.New(e.CodeInvalidCatalog, "export %q requires a unique canonical name and spec pin", export.Name)
+		}
+		names[export.Name] = true
+	}
+	return nil
+}
+
 func (definition Definition) Validate() error {
+	if err := validateExports(definition.Exports); err != nil {
+		return err
+	}
 	if definition.APIVersion != DefinitionAPIVersion || definition.Kind != DefinitionKind {
 		return e.New(e.CodeInvalidCatalog, "definition has unsupported apiVersion/kind %q/%q", definition.APIVersion, definition.Kind)
 	}
 	if !namePattern.MatchString(definition.Metadata.Name) || definition.Catalog.Base == "" || len(definition.Outputs) == 0 {
 		return e.New(e.CodeInvalidCatalog, "definition requires a canonical name, catalog and outputs")
+	}
+	if len(definition.Catalogs) > 64 {
+		return e.New(e.CodeInvalidCatalog, "definition catalogs exceeds 64 stacks")
+	}
+	for i, candidate := range definition.Catalogs {
+		if candidate.Base == "" {
+			return e.New(e.CodeInvalidCatalog, "definition catalogs[%d] has an empty base", i)
+		}
+		for _, earlier := range definition.Catalogs[:i] {
+			if sameCatalog(candidate, earlier) {
+				return e.New(e.CodeInvalidCatalog, "definition repeats catalog stack %q", candidate.Base)
+			}
+		}
 	}
 	for _, tool := range []string{definition.SBOMTool, definition.CosignTool} {
 		if tool != "" && !namePattern.MatchString(tool) {
@@ -226,6 +305,9 @@ func (definition Definition) Validate() error {
 	previous := ""
 	outputs := make(map[string]bool, len(definition.Outputs))
 	for _, output := range definition.Outputs {
+		if err := definition.validateRuntimeTools(output); err != nil {
+			return err
+		}
 		if !namePattern.MatchString(output.Name) || output.Name <= previous || outputs[output.Name] {
 			return e.New(e.CodeInvalidCatalog, "definition output %q is invalid, repeated, empty, or has an invalid platform", output.Name)
 		}
@@ -238,11 +320,14 @@ func (definition Definition) Validate() error {
 		if output.Format != OutputExecutable && output.Format != OutputOCI && output.Format != OutputAPT && output.Format != OutputHelm && output.Format != OutputBundle && output.Format != OutputDiskImage && output.Format != OutputDebianPackage {
 			return e.New(e.CodeInvalidCatalog, "definition output %q has unsupported format %q", output.Name, output.Format)
 		}
+		if err := output.validateImager(); err != nil {
+			return err
+		}
 		if output.Format == OutputHelm {
 			if len(output.Components) != 1 {
 				return e.New(e.CodeInvalidCatalog, "definition Helm output %q requires exactly one source archive or acquired chart component", output.Name)
 			}
-		} else if len(output.Components) == 0 {
+		} else if len(output.Components) == 0 && output.Derived == nil {
 			return e.New(e.CodeInvalidCatalog, "definition output %q requires components", output.Name)
 		}
 		if output.Format == OutputOCI && len(output.Components) != 1 {
@@ -286,7 +371,10 @@ func (definition Definition) Validate() error {
 		previous = output.Name
 	}
 
-	return nil
+	if err := definition.validateDerivedOutputs(); err != nil {
+		return err
+	}
+	return definition.validateInternalTools()
 }
 
 func (definition Definition) Digest() (string, error) {
@@ -297,10 +385,16 @@ func (definition Definition) Digest() (string, error) {
 }
 
 func (environment Environment) Validate() error {
-	if (environment.APIVersion != EnvironmentAPIVersion && environment.APIVersion != EnvironmentObjectStoresAPIVersion) || environment.Kind != EnvironmentKind || !namePattern.MatchString(environment.Metadata.Name) {
+	if (environment.APIVersion != EnvironmentAPIVersion && environment.APIVersion != EnvironmentObjectStoresAPIVersion && environment.APIVersion != EnvironmentBootAPIVersion) || environment.Kind != EnvironmentKind || !namePattern.MatchString(environment.Metadata.Name) {
 		return e.New(e.CodeInvalidCatalog, "environment has unsupported apiVersion/kind or invalid name")
 	}
+	if err := environment.ValidateGitHubCarrier(""); err != nil {
+		return err
+	}
 	if err := environment.validateObjectStores(); err != nil {
+		return err
+	}
+	if err := environment.validateLocalPublication(); err != nil {
 		return err
 	}
 	if err := environment.validateTekton(); err != nil {
@@ -355,10 +449,16 @@ func (environment Environment) Validate() error {
 	if !containerPinPattern.MatchString(environment.UtilityContainer) {
 		return e.New(e.CodeUnpinnedSource, "environment utilityContainer must be digest-pinned")
 	}
+	if err := environment.validateUtilityContainers(); err != nil {
+		return err
+	}
 	if strings.ContainsAny(environment.RunsOn, "\r\n\x00") {
 		return e.New(e.CodeInvalidCatalog, "environment runner contains control characters")
 	}
 	if err := validateGitHubRunners(environment.GitHubRunners, environment.RunsOn); err != nil {
+		return err
+	}
+	if err := environment.validateGitLab(); err != nil {
 		return err
 	}
 	if len(environment.GitHubDispatchBranches) > 32 {
@@ -367,8 +467,8 @@ func (environment Environment) Validate() error {
 	if environment.GitHubARC != "" && environment.GitHubARC != "native-kvm-v1" {
 		return e.New(e.CodeEngineCapability, "unsupported GitHub ARC policy %q", environment.GitHubARC)
 	}
-	if environment.DiskEvidence != "" && (environment.DiskEvidence != "build-provenance-v1" || environment.GitHubARC != "native-kvm-v1" || environment.Publication == nil) {
-		return e.New(e.CodeEngineCapability, "disk evidence mode requires the explicit native ARC publication route")
+	if err := environment.validateDiskEvidence(); err != nil {
+		return err
 	}
 	previousBranch := ""
 	for _, branch := range environment.GitHubDispatchBranches {
@@ -382,17 +482,21 @@ func (environment Environment) Validate() error {
 		}
 		previousBranch = branch
 	}
+	for _, class := range environment.ExecutionClasses {
+		if environment.GitLab == nil && class.RunsOn == "" {
+			return e.New(e.CodeInvalidCatalog, "execution class %q requires a nonempty runsOn route outside GitLab", class.Name)
+		}
+	}
 	if err := execution.ValidateClasses(environment.ExecutionClasses); err != nil {
 		return err
 	}
-	profilePlatforms := make([]string, 0, len(environment.DiskInspectionProfiles))
-	for platform := range environment.DiskInspectionProfiles {
-		profilePlatforms = append(profilePlatforms, platform)
+	packagePlatforms := make([]string, 0, len(environment.PackageInspectionProfiles))
+	for platform := range environment.PackageInspectionProfiles {
+		packagePlatforms = append(packagePlatforms, platform)
 	}
-	sort.Strings(profilePlatforms)
-	for _, platform := range profilePlatforms {
-		profile := environment.DiskInspectionProfiles[platform]
-		if err := profile.Validate(platform); err != nil {
+	sort.Strings(packagePlatforms)
+	for _, platform := range packagePlatforms {
+		if err := environment.PackageInspectionProfiles[platform].Validate(platform); err != nil {
 			return err
 		}
 	}
@@ -428,6 +532,9 @@ func (environment Environment) Validate() error {
 		repository, err := name.NewRepository(prefix, name.StrictValidation)
 		if err != nil || repository.Name() != prefix || strings.ContainsAny(prefix[strings.LastIndex(prefix, "/")+1:], ":@") || strings.Contains(prefix, "@") || publication.Anonymous == (publication.CredentialRef != "") {
 			return e.New(e.CodeInvalidCatalog, "publication requires a canonical untagged repositoryPrefix and exactly one credential mode")
+		}
+		if publication.AllowPublicPackages && (publication.CredentialRef != "github:GITHUB_TOKEN" || repository.RegistryStr() != "ghcr.io" || publication.PlainHTTP || environment.GitLab != nil || environment.Tekton != nil) {
+			return e.New(e.CodeEngineCapability, "publication allowPublicPackages requires the GitHub platform-token GHCR profile")
 		}
 	}
 	if environment.Signing != nil {
@@ -531,10 +638,7 @@ func sortedUnique(label string, values []string) error {
 }
 
 func (profile Environment) RuntimeBinary() string {
-	if r := strings.TrimSpace(profile.Runtime.Runtime); r != "" {
-		return r
-	}
-	return "podman"
+	return containerruntime.Default(profile.Runtime.Runtime)
 }
 
 func (profile Runtime) validate() error {
@@ -563,8 +667,8 @@ func (profile Runtime) validate() error {
 	if profile.BuilderImage != "" {
 		return e.New(e.CodeEngineCapability, "runtime builderImage requires the retired GitLab bootstrap adapter")
 	}
-	if profile.Runtime != "" && profile.Runtime != "podman" && profile.Runtime != "docker" {
-		return e.New(e.CodeInvalidCatalog, "delivery runtime %q is unsupported (podman|docker)", profile.Runtime)
+	if _, err := containerruntime.Select(profile.Runtime, ""); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "delivery runtime")
 	}
 	for label, image := range map[string]string{"runtimeImage": profile.RuntimeImage, "helperImage": profile.HelperImage} {
 		if image != "" && !strings.Contains(image, "@sha256:") {
@@ -590,6 +694,9 @@ func (profile Runtime) validate() error {
 		return e.New(e.CodeEngineCapability, "runtime.toolchainRegistry is retired; declare exact runtime.imageLocations source/repository bindings")
 	}
 	if err := validateImageLocations(profile.ImageLocations); err != nil {
+		return err
+	}
+	if err := execution.ValidateBuildKitProfiles(profile.BuildKitProfiles); err != nil {
 		return err
 	}
 	if profile.BuildNetworkPolicy != "" && profile.BuildNetworkPolicy != BuildNetworkOfflineOnly &&

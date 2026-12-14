@@ -1,0 +1,230 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: ArtifactBindings
+charts:
+  capnico-chart:
+    component: capnico
+    crdOwnership: retain
+  cert-manager:
+    component: cert-manager
+    crdOwnership: retain
+  controller-chart:
+    component: controller
+    crdOwnership: retain
+  postgresql:
+    component: postgres
+    crdOwnership: retain
+  spire:
+    component: spire
+    crdOwnership: retain
+  spire-crds:
+    component: spire-crds
+    crdOwnership: retain
+  temporal:
+    component: temporal
+    crdOwnership: retain
+  nktp:
+    component: nktp
+    crdOwnership: retain
+images:
+  capnico-controller:
+    targets:
+    - component: capnico
+      valuesFile: components/capnico/values.yaml
+      write:
+        reference: "/manager/image/repository"
+  cert-manager-acmesolver-image:
+    targets:
+    - component: cert-manager
+      valuesFile: components/cert-manager/values.yaml
+      write:
+        repository: "/acmesolver/image/repository"
+        digest: "/acmesolver/image/digest"
+        clearTag: "/acmesolver/image/tag"
+  cert-manager-cainjector-image:
+    targets:
+    - component: cert-manager
+      valuesFile: components/cert-manager/values.yaml
+      write:
+        repository: "/cainjector/image/repository"
+        digest: "/cainjector/image/digest"
+        clearTag: "/cainjector/image/tag"
+  cert-manager-controller-image:
+    targets:
+    - component: cert-manager
+      valuesFile: components/cert-manager/values.yaml
+      write:
+        repository: "/image/repository"
+        digest: "/image/digest"
+        clearTag: "/image/tag"
+  cert-manager-startupapicheck-image:
+    targets:
+    - component: cert-manager
+      valuesFile: components/cert-manager/values.yaml
+      write:
+        repository: "/startupapicheck/image/repository"
+        digest: "/startupapicheck/image/digest"
+        clearTag: "/startupapicheck/image/tag"
+  cert-manager-webhook-image:
+    targets:
+    - component: cert-manager
+      valuesFile: components/cert-manager/values.yaml
+      write:
+        repository: "/webhook/image/repository"
+        digest: "/webhook/image/digest"
+        clearTag: "/webhook/image/tag"
+  controller-profiles:
+    targets:
+    - component: controller
+      valuesFile: components/controller/site-values.yaml
+      write:
+        repository: "/profiles/image/repository"
+        digest: "/profiles/image/digest"
+        clearTag: "/profiles/image/tag"
+  csi-node-driver-registrar-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-csi-driver/nodeDriverRegistrar/image/repository"
+        digest: "/spiffe-csi-driver/nodeDriverRegistrar/image/tag"
+  nvke-controller:
+    targets:
+    - component: controller
+      valuesFile: components/controller/site-values.yaml
+      write:
+        repository: "/image/repository"
+        digest: "/image/digest"
+        clearTag: "/image/tag"
+  postgresql-image:
+    targets:
+    - component: postgres
+      valuesFile: components/postgres/site-values.yaml
+      write:
+        repository: "/image/repository"
+        digest: "/image/digest"
+        clearTag: "/image/tag"
+  spiffe-csi-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-csi-driver/image/repository"
+        digest: "/spiffe-csi-driver/image/tag"
+  spire-agent-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-agent/image/repository"
+        digest: "/spire-agent/image/tag"
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/tests/agent/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/tests/agent/image/tag"
+  spire-bash-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-agent/socketAlternate/image/repository"
+        digest: "/spire-agent/socketAlternate/image/tag"
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-agent/fsGroupFix/image/repository"
+        digest: "/spire-agent/fsGroupFix/image/tag"
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-server/tests/bash/image/repository"
+        digest: "/spire-server/tests/bash/image/tag"
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/tests/bash/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/tests/bash/image/tag"
+  spire-controller-manager-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-server/controllerManager/image/repository"
+        digest: "/spire-server/controllerManager/image/tag"
+  spire-oidc-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/image/tag"
+  spire-server-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-server/image/repository"
+        digest: "/spire-server/image/tag"
+  spire-test-busybox-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/tests/busybox/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/tests/busybox/image/tag"
+  spire-test-step-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/tests/step/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/tests/step/image/tag"
+  spire-test-toolkit-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spiffe-oidc-discovery-provider/tests/toolkit/image/repository"
+        digest: "/spiffe-oidc-discovery-provider/tests/toolkit/image/tag"
+  spire-tpm-server-image:
+    targets:
+    - component: spire
+      valuesFile: components/spire/site-values.yaml
+      write:
+        repository: "/spire-server/nodeAttestor/tpmDirect/image/repository"
+        digest: "/spire-server/nodeAttestor/tpmDirect/image/tag"
+ignoredArtifacts:
+  temporal-admin-tools-image:
+    reason: Temporal 0.74.0 tag exception; https://github.com/dsx-ai-factory/nvkr/issues/644
+  temporal-server-image:
+    reason: Temporal 0.74.0 tag exception; https://github.com/dsx-ai-factory/nvkr/issues/644
+  temporal-ui-image:
+    reason: Temporal 0.74.0 tag exception; https://github.com/dsx-ai-factory/nvkr/issues/644
+  nktp-collector-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-kube-state-metrics-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-kubectl-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-lgtm-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-metrics-server-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-node-exporter-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-operator-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.
+  nktp-target-allocator-image:
+    reason: NKTP image values are generated from the NVKR image-index pins and checked
+      against pinned-images.yaml.

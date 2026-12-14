@@ -28,7 +28,7 @@ func sharedGitHubActionData(t *testing.T, bundle *GeneratedBundle) githubActionD
 	if bundle.PlanPath != "" {
 		dataPath = filepath.ToSlash(filepath.Join(filepath.Dir(bundle.PlanPath), "action-data.json"))
 	}
-	if err := canonical.UnmarshalExact(bundle.Files[dataPath], &data); err != nil {
+	if err := canonical.UnmarshalExact(githubTestExpansionFiles(bundle)[dataPath], &data); err != nil {
 		t.Fatal(err)
 	}
 	if len(data.Entries) == 0 {
@@ -290,12 +290,6 @@ func TestGitHubSharedAttemptUploadNamesPreserveProviderContext(t *testing.T) {
 		fixture func(*testing.T) *Plan
 		want    func(*Plan, githubActionRefs) githubStep
 	}{
-		{"inspection amd64", func(t *testing.T) *Plan { return arcTestPlan(t, "linux/amd64") }, func(plan *Plan, actions githubActionRefs) githubStep {
-			return githubInspectionDiagnosticStep(plan, actions, plan.LifecycleOutputs[0].Name)
-		}},
-		{"inspection arm64", func(t *testing.T) *Plan { return arcTestPlan(t, "linux/arm64") }, func(plan *Plan, actions githubActionRefs) githubStep {
-			return githubInspectionDiagnosticStep(plan, actions, plan.LifecycleOutputs[0].Name)
-		}},
 		{"qualification handoff", referenceTestPlan, func(plan *Plan, actions githubActionRefs) githubStep {
 			return githubQualificationHandoffStep(plan, actions)
 		}},
@@ -377,15 +371,15 @@ func TestGitHubSharedUploadRejectsOtherProviderNames(t *testing.T) {
 	plan := githubTestPlan(t)
 	actions := testActionRefs(t, plan)
 	for _, test := range []struct{ name, artifact, path string }{
-		{"different provider context", "nvkr-inspection-disk-${{ github.sha }}", githubInspectionLogPath("disk")},
-		{"reversed attempt fields", "nvkr-inspection-disk-${{ github.run_attempt }}-${{ github.run_id }}", githubInspectionLogPath("disk")},
-		{"unowned name", "arbitrary" + githubAttemptUploadNameSuffix, githubInspectionLogPath("disk")},
-		{"mismatched diagnostic path", "nvkr-inspection-disk" + githubAttemptUploadNameSuffix, githubInspectionLogPath("other")},
+		{"different provider context", "nvkr-inspection-disk-${{ github.sha }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"reversed attempt fields", "nvkr-inspection-disk-${{ github.run_attempt }}-${{ github.run_id }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"unowned name", "arbitrary" + githubAttemptUploadNameSuffix, ".nvkr/diagnostics/inspection/disk.jsonl"},
+		{"mismatched diagnostic path", "nvkr-inspection-disk" + githubAttemptUploadNameSuffix, ".nvkr/diagnostics/inspection/other.jsonl"},
 		{"mismatched handoff path", githubQualificationHandoffName, ".nvkr/run.json"},
-		{"secret expression", "${{ secrets.TEST_SOURCE_READ_TOKEN }}", githubInspectionLogPath("disk")},
+		{"secret expression", "${{ secrets.TEST_SOURCE_READ_TOKEN }}", ".nvkr/diagnostics/inspection/disk.jsonl"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			diagnostic := githubInspectionDiagnosticStep(plan, actions, "disk")
+			diagnostic := githubQualificationHandoffStep(plan, actions)
 			diagnostic.With["name"], diagnostic.With["path"] = test.artifact, test.path
 			document := githubWorkflowDocument{Jobs: map[string]githubJob{"diagnostic": {RunsOn: "ubuntu-24.04", Steps: []githubStep{
 				{Uses: actions.Checkout, With: map[string]string{"persist-credentials": "false"}},
@@ -420,7 +414,7 @@ func TestGitHubSharedActionsRejectDescriptorAndInterfaceTampering(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		changed.Files[GitHubActionDataPath] = raw
+		changed.githubActionData = raw
 	}
 	for _, test := range []struct {
 		name       string
@@ -428,11 +422,11 @@ func TestGitHubSharedActionsRejectDescriptorAndInterfaceTampering(t *testing.T) 
 		diagnostic string
 		mutate     func(*GeneratedBundle)
 	}{
-		{name: "missing data member", code: e.CodePipelineDrift, mutate: func(changed *GeneratedBundle) {
-			delete(changed.Files, GitHubActionDataPath)
+		{name: "empty transient data", code: e.CodePipelineDrift, mutate: func(changed *GeneratedBundle) {
+			changed.githubActionData = []byte{}
 		}},
 		{name: "noncanonical data", code: e.CodePipelineDrift, mutate: func(changed *GeneratedBundle) {
-			changed.Files[GitHubActionDataPath] = append(bytes.Clone(changed.Files[GitHubActionDataPath]), '\n')
+			changed.githubActionData = append(bytes.Clone(changed.githubActionData), '\n')
 		}},
 		{name: "missing job entry", code: e.CodePipelineDrift, mutate: func(changed *GeneratedBundle) {
 			rewriteData(changed, func(data *githubActionDataDocument) { delete(data.Entries, sortedKeys(data.Entries)[0]) })
@@ -587,7 +581,7 @@ func TestWriteGitHubActionDataDerivesBoundedOutputFromPlan(t *testing.T) {
 			}
 			retained, err := os.ReadFile(githubActionDataPathFor(plan))
 			if err != nil || !bytes.Equal(retained, untrusted) {
-				t.Fatalf("action description modified the checked-in data file: %v", err)
+				t.Fatalf("action description modified the unrelated data file: %v", err)
 			}
 		})
 	}
@@ -618,4 +612,18 @@ func TestWriteGitHubActionDataRejectsBeforeOutput(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Supply transient data only to the test's logical step expansion. Production
+// admission derives its own data from the Plan, independent of this field.
+func githubTestExpansionFiles(bundle *GeneratedBundle) map[string][]byte {
+	files := maps.Clone(bundle.Files)
+	if len(bundle.githubActionData) != 0 {
+		name := GitHubActionDataPath
+		if bundle.PlanPath != "" {
+			name = filepath.ToSlash(filepath.Join(filepath.Dir(bundle.PlanPath), "action-data.json"))
+		}
+		files[name] = bundle.githubActionData
+	}
+	return files
 }

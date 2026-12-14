@@ -1,0 +1,111 @@
+{
+  "engine": "github",
+  "members": [
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/actions-github.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@99723b671a02.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/definition-wli-imds-agent.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/environment-wli-imds-agent-github-nvkr-run-wli-imds-agent.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/outputs-wli-imds-agent.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/targets-wli-imds-agent-nvkr-run-wli-imds-agent.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@02badc6df48c.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@18cf4d2c7d58.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@2a5eadb3b9fb.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@77d64edb7ca3.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-amd64/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-arm64/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/bootstrap-linux-amd64/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/bootstrap-linux-arm64/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/ci-bootstrap-download/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/ci-download/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/ci-upload/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/jobs/preflight-images-ubuntu-24-04-arm/part-1/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/jobs/preflight-images-ubuntu-24-04/part-1/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/prepare-runner/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/shared/download-carriers/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/shared/execute-node/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/shared/prepare-stage/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/actions/shared/recover-inputs/action.yml"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-run-wli-imds-agent/plan.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/workflows/nvkr-run-wli-imds-agent.yml"
+    }
+  ],
+  "schemaVersion": "nvkr.dev/generated-run/v2",
+  "workflowPath": ".github/workflows/nvkr-run-wli-imds-agent.yml"
+}

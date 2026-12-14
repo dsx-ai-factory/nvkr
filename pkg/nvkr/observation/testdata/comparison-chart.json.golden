@@ -1,0 +1,89 @@
+{
+  "Assertion": "live-observed",
+  "Source": {
+    "Length": 0,
+    "SHA256": ""
+  },
+  "CaptureCoverage": "complete",
+  "Gaps": null,
+  "TargetIdentity": {
+    "ExpectedClusterUID": "cluster-uid",
+    "ObservedClusterUID": "cluster-uid",
+    "Status": "matched"
+  },
+  "ReleaseID": "registry.example/releases@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "BaselineAuthenticated": true,
+  "OverallOutcome": "unverified",
+  "Outputs": [
+    {
+      "Selected": {
+        "OutputName": "app",
+        "Class": "helm-chart",
+        "DigestDomain": "helm-chart-archive",
+        "SubjectDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Repository": "",
+        "ExpectedNativeManifests": null
+      },
+      "Installation": {
+        "Status": "owner-record-unavailable",
+        "PlacementID": "",
+        "Detail": ""
+      },
+      "Outcome": "unverified",
+      "Placements": [
+        {
+          "PlacementID": "main",
+          "Selector": {
+            "Namespace": "ns-a",
+            "PodNamePrefix": "",
+            "LabelSelector": "",
+            "ContainerName": "main",
+            "ContainerType": ""
+          },
+          "ExpectedPlatform": "",
+          "ExpectedCount": 1,
+          "ObservedCount": 1,
+          "Coverage": {
+            "Status": "complete",
+            "NamespaceCovered": true,
+            "SelectorCovered": true,
+            "NodesCovered": true,
+            "Gaps": null
+          },
+          "Outcome": "unverified",
+          "Instances": [
+            {
+              "Namespace": "ns-a",
+              "PodName": "pod-1",
+              "PodUID": "uid-1",
+              "NodeName": "node-1",
+              "NodeUID": "nuid-1",
+              "NodePlatform": "linux/arm64",
+              "ContainerName": "main",
+              "ContainerType": "regular",
+              "RequestedImage": "registry.example/app@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "RawImageID": "registry.example/app@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "Outcome": "unverified",
+              "Measurement": {
+                "IdentityLevel": "none",
+                "ObservedDigest": "",
+                "ObservedDigestKind": "unknown",
+                "LocalConfigID": "",
+                "ExpectedNativeDigest": "",
+                "NativeChildMeasured": false,
+                "RequestedMatchesIndex": false,
+                "ScopeNote": "API-reported image identity only; no writable-layer or memory measurement; index identity does not independently measure its native child"
+              },
+              "Reason": "unsupported-runtime-identity"
+            }
+          ],
+          "AmbiguousInstances": null,
+          "Reason": "required-instances-matched"
+        }
+      ],
+      "Reason": "unsupported-installation-join"
+    }
+  ],
+  "Unexpected": null,
+  "Ambiguous": null
+}

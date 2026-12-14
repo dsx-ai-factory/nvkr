@@ -1,0 +1,1176 @@
+{
+  "controller": {
+    "authentication": [
+      {
+        "apiVersion": "apps/v1",
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "CONTROLLER_CONFIG_PATH",
+                "value": "/etc/nvke/controller-config/config.yaml"
+              }
+            ],
+            "name": "nke-controller",
+            "volumeMounts": [
+              {
+                "mountPath": "/etc/nvke/controller-config",
+                "name": "nvke-controller-config",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/profiles",
+                "name": "profiles",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/spiffe-workload-api",
+                "name": "spiffe-workload-api",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "kind": "Deployment",
+        "name": "nke-controller",
+        "namespace": "nke-controller",
+        "serviceAccount": "nke-controller",
+        "volumes": [
+          {
+            "configMap": {
+              "name": "nvke-controller-config"
+            },
+            "name": "nvke-controller-config"
+          },
+          {
+            "emptyDir": {},
+            "name": "profiles"
+          },
+          {
+            "csi": {
+              "driver": "csi.spiffe.io",
+              "readOnly": true
+            },
+            "name": "spiffe-workload-api"
+          }
+        ]
+      }
+    ],
+    "hooks": [],
+    "namespaces": [
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "name": "nvke-system",
+        "namespace": null
+      }
+    ],
+    "settings": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "apiAuth": {
+              "audiences": [
+                "https://controller.invalid"
+              ],
+              "enabled": true,
+              "issuers": [
+                {
+                  "admit": {
+                    "serviceAccounts": [
+                      {
+                        "name": "fixture-client",
+                        "namespace": "fixture-clients"
+                      }
+                    ]
+                  },
+                  "algorithms": [
+                    "RS256",
+                    "ES256"
+                  ],
+                  "issuer": "https://issuer.invalid",
+                  "jwks": {
+                    "uri": "https://jwks.invalid/keys"
+                  },
+                  "name": "fixture-issuer"
+                }
+              ],
+              "permissive": false
+            },
+            "apiAuthz": {
+              "authorizer": {
+                "localBundle": {
+                  "dir": ""
+                }
+              },
+              "enabled": false,
+              "permissive": false
+            },
+            "managementNamespace": "nvke-system",
+            "rbacConfigMapName": "nvke-rbac"
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "nvke-controller-config",
+        "namespace": "nke-controller"
+      }
+    ],
+    "tenantRBAC": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRole",
+            "name": "nvke:cwe",
+            "namespace": null,
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "nodes"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "patch",
+                  "update",
+                  "delete"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "nodes/status"
+                ],
+                "verbs": [
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods"
+                ],
+                "verbs": [
+                  "list",
+                  "delete"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods/eviction"
+                ],
+                "verbs": [
+                  "create"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "kube-system"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "tigera-operator"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "ovn-kubernetes"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resources": [
+                  "certificatesigningrequests"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resources": [
+                  "certificatesigningrequests/approval"
+                ],
+                "verbs": [
+                  "update"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resourceNames": [
+                  "kubernetes.io/kubelet-serving"
+                ],
+                "resources": [
+                  "signers"
+                ],
+                "verbs": [
+                  "approve"
+                ]
+              },
+              {
+                "nonResourceURLs": [
+                  "/"
+                ],
+                "verbs": [
+                  "get"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRoleBinding",
+            "name": "nvke:capi-cluster-admin",
+            "namespace": null,
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "cluster-admin"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-system/capi-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-kubeadm-control-plane-system/capi-kubeadm-control-plane-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-kubeadm-bootstrap-system/capi-kubeadm-bootstrap-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capd-system/capd-manager"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRoleBinding",
+            "name": "nvke:cwe",
+            "namespace": null,
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller/nke-controller"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "name": "nvke:cwe",
+            "namespace": "kube-node-lease",
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  "coordination.k8s.io"
+                ],
+                "resources": [
+                  "leases"
+                ],
+                "verbs": [
+                  "get"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "name": "nvke:cwe",
+            "namespace": "kube-system",
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "serviceaccounts",
+                  "services",
+                  "configmaps"
+                ],
+                "verbs": [
+                  "get",
+                  "create",
+                  "patch",
+                  "update"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "apps"
+                ],
+                "resources": [
+                  "daemonsets",
+                  "deployments"
+                ],
+                "verbs": [
+                  "get",
+                  "create",
+                  "patch",
+                  "update"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "name": "nvke:cwe",
+            "namespace": "kube-node-lease",
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller/nke-controller"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "name": "nvke:cwe",
+            "namespace": "kube-system",
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller/nke-controller"
+              }
+            ]
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "nvke-rbac",
+        "namespace": "nvke-system"
+      }
+    ]
+  },
+  "controllerDefaults": {
+    "hooks": [
+      {
+        "apiVersion": "v1",
+        "hook": "test",
+        "kind": "Pod",
+        "name": "nke-controller-test-connection",
+        "namespace": "nke-controller"
+      }
+    ],
+    "tenantRBAC": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRole",
+            "name": "nvke:cwe",
+            "namespace": null,
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "nodes"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "patch",
+                  "update",
+                  "delete"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "nodes/status"
+                ],
+                "verbs": [
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods"
+                ],
+                "verbs": [
+                  "list",
+                  "delete"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods/eviction"
+                ],
+                "verbs": [
+                  "create"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "kube-system"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "tigera-operator"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resourceNames": [
+                  "ovn-kubernetes"
+                ],
+                "resources": [
+                  "namespaces"
+                ],
+                "verbs": [
+                  "get",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resources": [
+                  "certificatesigningrequests"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resources": [
+                  "certificatesigningrequests/approval"
+                ],
+                "verbs": [
+                  "update"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "certificates.k8s.io"
+                ],
+                "resourceNames": [
+                  "kubernetes.io/kubelet-serving"
+                ],
+                "resources": [
+                  "signers"
+                ],
+                "verbs": [
+                  "approve"
+                ]
+              },
+              {
+                "nonResourceURLs": [
+                  "/"
+                ],
+                "verbs": [
+                  "get"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRoleBinding",
+            "name": "nvke:capi-cluster-admin",
+            "namespace": null,
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "cluster-admin"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-kubeadm-control-plane-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capi-kubeadm-bootstrap-manager"
+              },
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/capd-manager"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "ClusterRoleBinding",
+            "name": "nvke:cwe",
+            "namespace": null,
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "name": "nvke:cwe",
+            "namespace": "kube-node-lease",
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  "coordination.k8s.io"
+                ],
+                "resources": [
+                  "leases"
+                ],
+                "verbs": [
+                  "get"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "name": "nvke:cwe",
+            "namespace": "kube-system",
+            "roleRef": null,
+            "rules": [
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "pods"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "patch"
+                ]
+              },
+              {
+                "apiGroups": [
+                  ""
+                ],
+                "resources": [
+                  "serviceaccounts",
+                  "services",
+                  "configmaps"
+                ],
+                "verbs": [
+                  "get",
+                  "create",
+                  "patch",
+                  "update"
+                ]
+              },
+              {
+                "apiGroups": [
+                  "apps"
+                ],
+                "resources": [
+                  "daemonsets",
+                  "deployments"
+                ],
+                "verbs": [
+                  "get",
+                  "create",
+                  "patch",
+                  "update"
+                ]
+              }
+            ],
+            "subjects": null
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "name": "nvke:cwe",
+            "namespace": "kube-node-lease",
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller"
+              }
+            ]
+          },
+          {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "name": "nvke:cwe",
+            "namespace": "kube-system",
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "nvke:cwe"
+            },
+            "rules": null,
+            "subjects": [
+              {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "User",
+                "name": "spiffe://example.org/nvke-service/nke-controller"
+              }
+            ]
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "nvke-rbac",
+        "namespace": "nvke-system"
+      }
+    ]
+  },
+  "nktp": [
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [],
+      "exporters": {
+        "otlp_grpc": "nktp-gateway-logs-collector:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-cluster-events",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [],
+      "exporters": {
+        "otlp_grpc/logs": "nktp-gateway-logs-collector:4317",
+        "otlp_grpc/metrics": "nktp-gateway-metrics-collector:4317",
+        "otlp_grpc/traces": "nktp-gateway-traces-collector:4317",
+        "otlp_grpc/watchdog": "nktp-watchdog-collector:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-daemonset",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [
+        {
+          "name": "K8S_CLUSTER_NAME",
+          "value": "management-site"
+        }
+      ],
+      "exporters": {
+        "otlp_grpc": "lgtm:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-gateway-logs",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [
+        {
+          "name": "K8S_CLUSTER_NAME",
+          "value": "management-site"
+        }
+      ],
+      "exporters": {
+        "otlp_grpc": "lgtm:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-gateway-metrics",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [
+        {
+          "name": "K8S_CLUSTER_NAME",
+          "value": "management-site"
+        }
+      ],
+      "exporters": {
+        "otlp_grpc": "lgtm:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-gateway-traces",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [],
+      "exporters": {
+        "otlp_grpc": "nktp-gateway-metrics-collector:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-large-target-metrics",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [],
+      "exporters": {
+        "otlp_grpc": "nktp-gateway-metrics-collector:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-nodeless-metrics",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [],
+          "exporters": [
+            {
+              "otlp_grpc": "nktp-watchdog-collector:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    },
+    {
+      "apiVersion": "opentelemetry.io/v1beta1",
+      "clusterEnv": [
+        {
+          "name": "K8S_CLUSTER_NAME",
+          "value": "management-site"
+        }
+      ],
+      "exporters": {
+        "otlp_grpc": "lgtm:4317"
+      },
+      "kind": "OpenTelemetryCollector",
+      "name": "nktp-watchdog",
+      "namespace": "nktp",
+      "sidecars": [
+        {
+          "clusterEnv": [
+            {
+              "name": "K8S_CLUSTER_NAME",
+              "value": "management-site"
+            }
+          ],
+          "exporters": [
+            {
+              "otlp_grpc": "lgtm:4317"
+            }
+          ],
+          "name": "otc-sidecar"
+        }
+      ]
+    }
+  ],
+  "spire": {
+    "agent": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "trust_domain": "example.org"
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "spire-agent",
+        "namespace": "spire-system"
+      }
+    ],
+    "identities": [
+      {
+        "apiVersion": "spire.spiffe.io/v1alpha1",
+        "kind": "ClusterSPIFFEID",
+        "name": "spire-server-spire-default",
+        "namespace": null,
+        "spec": {
+          "className": "spire-mgmt-spire",
+          "fallback": true,
+          "hint": "default",
+          "namespaceSelector": {
+            "matchExpressions": [
+              {
+                "key": "kubernetes.io/metadata.name",
+                "operator": "NotIn",
+                "values": [
+                  "nke-controller"
+                ]
+              },
+              {
+                "key": "kubernetes.io/metadata.name",
+                "operator": "NotIn",
+                "values": [
+                  "spire-server",
+                  "spire-system"
+                ]
+              }
+            ]
+          },
+          "spiffeIDTemplate": "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+        }
+      },
+      {
+        "apiVersion": "spire.spiffe.io/v1alpha1",
+        "kind": "ClusterSPIFFEID",
+        "name": "spire-server-spire-nvke-service",
+        "namespace": null,
+        "spec": {
+          "className": "spire-mgmt-spire",
+          "hint": "nvke-service",
+          "namespaceSelector": {
+            "matchExpressions": [
+              {
+                "key": "kubernetes.io/metadata.name",
+                "operator": "In",
+                "values": [
+                  "nke-controller",
+                  "capi-system",
+                  "capi-kubeadm-control-plane-system",
+                  "capi-kubeadm-bootstrap-system",
+                  "capd-system"
+                ]
+              }
+            ]
+          },
+          "spiffeIDTemplate": "spiffe://{{.TrustDomain}}/nvke-service/{{.PodMeta.Namespace}}/{{.PodSpec.ServiceAccountName}}"
+        }
+      },
+      {
+        "apiVersion": "spire.spiffe.io/v1alpha1",
+        "kind": "ClusterSPIFFEID",
+        "name": "spire-server-spire-oidc-discovery-provider",
+        "namespace": null,
+        "spec": {
+          "autoPopulateDNSNames": true,
+          "className": "spire-mgmt-spire",
+          "dnsNameTemplates": [
+            "oidc-discovery.{{ .TrustDomain }}"
+          ],
+          "hint": "oidc-discovery-provider",
+          "namespaceSelector": {
+            "matchExpressions": [
+              {
+                "key": "kubernetes.io/metadata.name",
+                "operator": "In",
+                "values": [
+                  "spire-server",
+                  "spire-system"
+                ]
+              }
+            ]
+          },
+          "podSelector": {
+            "matchLabels": {
+              "component": "oidc-discovery-provider",
+              "release": "spire",
+              "release-namespace": "spire-server"
+            }
+          },
+          "spiffeIDTemplate": "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+        }
+      },
+      {
+        "apiVersion": "spire.spiffe.io/v1alpha1",
+        "kind": "ClusterSPIFFEID",
+        "name": "spire-server-spire-test-keys",
+        "namespace": null,
+        "spec": {
+          "className": "spire-mgmt-spire",
+          "hint": "test-keys",
+          "namespaceSelector": {
+            "matchExpressions": [
+              {
+                "key": "kubernetes.io/metadata.name",
+                "operator": "In",
+                "values": [
+                  "spire-server",
+                  "spire-system"
+                ]
+              }
+            ]
+          },
+          "podSelector": {
+            "matchLabels": {
+              "component": "test-keys",
+              "release": "spire",
+              "release-namespace": "spire-server"
+            }
+          },
+          "spiffeIDTemplate": "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+        }
+      }
+    ],
+    "manager": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "className": "spire-mgmt-spire",
+            "filterByClassName": false,
+            "trustDomain": "example.org",
+            "watchClassless": false
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "spire-controller-manager",
+        "namespace": "spire-server"
+      }
+    ],
+    "namespaces": [
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "name": "spire-system",
+        "namespace": null
+      }
+    ],
+    "oidc": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "trust_domain": "example.org"
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "spire-spiffe-oidc-discovery-provider",
+        "namespace": "spire-server"
+      }
+    ],
+    "server": [
+      {
+        "apiVersion": "v1",
+        "documents": [
+          {
+            "admin_ids": [
+              "spiffe://example.org/nvke-service/nke-controller/nke-controller"
+            ],
+            "trust_domain": "example.org"
+          }
+        ],
+        "kind": "ConfigMap",
+        "name": "spire-server",
+        "namespace": "spire-server"
+      }
+    ]
+  }
+}

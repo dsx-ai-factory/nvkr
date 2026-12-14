@@ -100,6 +100,8 @@ func (c *Catalog) Discover(platform, outputType string) ([]Discovery, error) {
 
 func (c Component) producerMode() string {
 	switch {
+	case c.BuilderType == BuilderReleaseInventory:
+		return BuilderReleaseInventory
 	case c.BuilderType == BuilderPinnedTool:
 		return ProducerPinnedTool
 	case c.FromSource:

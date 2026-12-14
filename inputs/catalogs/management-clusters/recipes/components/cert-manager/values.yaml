@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# cert-manager v1.21.1 retains its six chart CRDs.
+# ServiceMonitor requires NKTP's monitoring CRDs and stays disabled here.
+fullnameOverride: cert-manager
+crds:
+  enabled: true
+  keep: true
+prometheus:
+  servicemonitor:
+    enabled: false
+image:
+  repository: registry.invalid/cert-manager-controller-image
+  digest: ""
+  tag: ""
+webhook:
+  image:
+    repository: registry.invalid/cert-manager-webhook-image
+    digest: ""
+    tag: ""
+cainjector:
+  image:
+    repository: registry.invalid/cert-manager-cainjector-image
+    digest: ""
+    tag: ""
+startupapicheck:
+  image:
+    repository: registry.invalid/cert-manager-startupapicheck-image
+    digest: ""
+    tag: ""
+acmesolver:
+  image:
+    repository: registry.invalid/cert-manager-acmesolver-image
+    digest: ""
+    tag: ""

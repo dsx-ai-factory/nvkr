@@ -16,11 +16,16 @@ const (
 	RunPending  = "pending"
 	RunFailed   = "failed"
 	RunComplete = "complete"
+	RunPartial  = "partial"
 )
 
 // PrepareRun freezes required output slots before execution. The returned Run
 // is descriptive state; it is not a resumable execution or release capability.
 func PrepareRun(definition Definition, environment Environment, plan *factory.Plan, attempt string) (*Run, error) {
+	return prepareRun(definition, environment, plan, attempt, nil)
+}
+
+func prepareRun(definition Definition, environment Environment, plan *factory.Plan, attempt string, destination **factory.ProgressSource) (*Run, error) {
 	if plan == nil {
 		return nil, e.New(e.CodeUsage, "run preparation requires a compiled plan")
 	}
@@ -44,10 +49,22 @@ func PrepareRun(definition Definition, environment Environment, plan *factory.Pl
 		}
 		schema, definitionDigest = CompositeRunSchemaVersion, plan.DefinitionDigest
 	}
+	if plan.BootPublication != nil {
+		schema = BootRunSchemaVersion
+	}
 	if plan.DefinitionDigest != definitionDigest || plan.EnvironmentDigest != environmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "compiled plan does not bind the supplied Definition and Environment")
 	}
-	planDigest, err := plan.Digest()
+	var planDigest string
+	var source *factory.ProgressSource
+	if destination == nil {
+		planDigest, err = plan.Digest()
+	} else {
+		source, err = factory.NewProgressSource(plan)
+		if err == nil {
+			planDigest, err = source.PlanDigest()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +94,7 @@ func PrepareRun(definition Definition, environment Environment, plan *factory.Pl
 		}
 
 		slot := requiredOutput{Name: output.Name, Kind: output.Format, ArtifactID: artifactID, MemberArtifactID: memberArtifactID,
+			Derived:     compiledOutput.Derived.Clone(),
 			BuildDigest: compiledOutput.BuildDigest, Components: append([]string(nil), output.Components...), ImageIndex: compiledOutput.ImageIndex.Clone()}
 		bindings, err := requiredProducerBindings(slot)
 		if err != nil {
@@ -92,6 +110,9 @@ func PrepareRun(definition Definition, environment Environment, plan *factory.Pl
 		run.Expected = append(run.Expected, slot)
 	}
 	sort.Slice(run.Expected, func(i, j int) bool { return run.Expected[i].Name < run.Expected[j].Name })
+	if destination != nil {
+		*destination = source
+	}
 	return run, nil
 }
 
@@ -127,7 +148,7 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		if artifact.Kind != slot.Kind || artifact.BuildDigest != slot.BuildDigest || !equalStrings(artifact.Components, slot.Components) {
 			return nil, e.New(e.CodeVerifyFailed, "run artifact %q does not satisfy its frozen kind/build/component slot", artifact.Name)
 		}
-		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
+		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex, Derived: slot.Derived}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
 			return nil, err
 		}
 		if artifact.Kind == OutputDiskImage && (artifact.Disk == nil || artifact.Disk.PlanDigest != run.PlanDigest) {
@@ -138,11 +159,6 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		copyRun.Observed = append(copyRun.Observed, cloneArtifact(artifact))
 	}
 	sort.Slice(copyRun.Observed, func(i, j int) bool { return copyRun.Observed[i].Name < copyRun.Observed[j].Name })
-	if len(run.diskInventories) != 0 {
-		if err := validateInstalledInventorySubjects(&copyRun); err != nil {
-			return nil, err
-		}
-	}
 	if len(seen) == len(required) {
 		copyRun.Status = RunComplete
 	} else {
@@ -153,13 +169,32 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 	return &copyRun, nil
 }
 
-// validateRunComposition admits v4 Runs without a composition record and v5
-// Runs with a complete record attributing exactly the frozen outputs.
+// bindPartialObserved retains every frozen requirement and uses the ordinary
+// exact-slot join for observations. Native-only execution never issues complete
+// status or a content subject, even when every declared output happens to run.
+func bindPartialObserved(run *Run, artifacts []Artifact, selection *factory.NativeSelectionDescription) (*Run, error) {
+	if err := selection.Validate(); err != nil {
+		return nil, err
+	}
+	bound, err := bindObserved(run, artifacts)
+	if err != nil {
+		return nil, err
+	}
+	bound.Status, bound.Failure, bound.ContentSubject = RunPartial, nil, ""
+	bound.NativeSelection = selection.Clone()
+	return bound, nil
+}
+
+// validateRunComposition admits v4 Runs without a composition record, v5
+// Runs with a complete record attributing exactly the frozen outputs and v6
+// selective boot Runs with or without one.
 func validateRunComposition(run *Run) error {
 	switch {
-	case run.SchemaVersion == RunSchemaVersion && run.Composition == nil:
+	case run.SchemaVersion == RunSchemaVersion && run.Composition == nil,
+		run.SchemaVersion == BootRunSchemaVersion && run.Composition == nil:
 		return nil
-	case run.SchemaVersion == CompositeRunSchemaVersion && run.Composition != nil:
+	case run.SchemaVersion == CompositeRunSchemaVersion && run.Composition != nil,
+		run.SchemaVersion == BootRunSchemaVersion && run.Composition != nil:
 		names := make([]string, 0, len(run.Expected))
 		for _, output := range run.Expected {
 			names = append(names, output.Name)
@@ -181,6 +216,17 @@ func validateRun(run *Run) error {
 	if err := validateRunComposition(run); err != nil {
 		return err
 	}
+	if err := validateRunBootInventories(run); err != nil {
+		return err
+	}
+	if run.NativeSelection != nil {
+		if err := run.NativeSelection.Validate(); err != nil {
+			return err
+		}
+		if run.Status == RunComplete || run.ContentSubject != "" || (run.Lane != LaneUnqualified && run.Lane != factory.TierLocalExecution.String()) {
+			return e.New(e.CodeVerifyFailed, "native selection cannot carry complete status, release content or a hosted evidence lane")
+		}
+	}
 	switch run.Status {
 	case RunPending:
 		if run.Failure != nil || len(run.Observed) != 0 {
@@ -194,14 +240,23 @@ func validateRun(run *Run) error {
 		if run.Failure != nil || len(run.Observed) != len(run.Expected) {
 			return e.New(e.CodeVerifyFailed, "complete run does not contain exact observations")
 		}
+	case RunPartial:
+		if run.NativeSelection == nil || run.Failure != nil || run.ContentSubject != "" || run.Lane != factory.TierLocalExecution.String() {
+			return e.New(e.CodeVerifyFailed, "partial Run requires a local native selection and no failure or content subject")
+		}
 	default:
 		return e.New(e.CodeVerifyFailed, "run status %q is unsupported", run.Status)
 	}
 	previous := ""
 	for _, slot := range run.Expected {
 		if !namePattern.MatchString(slot.Name) || slot.Name <= previous || slot.ArtifactID == "" || slot.MemberArtifactID == "" || !canonical.IsDigest(slot.BuildDigest) ||
-			(slot.Kind != OutputHelm && len(slot.Components) == 0) {
+			(slot.Kind != OutputHelm && slot.Derived == nil && len(slot.Components) == 0) {
 			return e.New(e.CodeVerifyFailed, "run required outputs must be canonical, sorted, unique, and complete")
+		}
+		if slot.Derived != nil {
+			if err := slot.Derived.ValidateOutput(slot.Name, slot.Kind, slot.BuildDigest, slot.Components); err != nil {
+				return err
+			}
 		}
 		bindings, err := requiredProducerBindings(slot)
 		if err != nil {
@@ -225,7 +280,8 @@ func failedRun(run *Run, cause error) *Run {
 	copyRun.Expected = cloneRequired(run.Expected)
 	copyRun.Composition = run.Composition.Clone()
 	copyRun.Observed = nil
-	copyRun.diskInventories = nil
+	copyRun.NativeSelection = run.NativeSelection.Clone()
+	copyRun.BootInventories = nil
 	copyRun.Status = RunFailed
 	code := e.CodeInternal
 	var coded *e.Error
@@ -252,9 +308,36 @@ func cloneRequired(source []requiredOutput) []requiredOutput {
 	clone := make([]requiredOutput, len(source))
 	for index, slot := range source {
 		clone[index] = slot
+		clone[index].Derived = slot.Derived.Clone()
 		clone[index].ImageIndex = slot.ImageIndex.Clone()
 		clone[index].Components = append([]string(nil), slot.Components...)
 		clone[index].ComponentResults = append([]string(nil), slot.ComponentResults...)
 	}
 	return clone
+}
+
+// validateRunBootInventories admits locators only on a complete v6 Run, one per
+// sorted unique destination. Finalization binds each key to the exact aggregate;
+// here the record must at least be a well-formed pinned locator.
+func validateRunBootInventories(run *Run) error {
+	if run.SchemaVersion != BootRunSchemaVersion || run.Status != RunComplete {
+		if len(run.BootInventories) != 0 {
+			return e.New(e.CodeVerifyFailed, "only a complete selective boot Run carries boot inventory locators")
+		}
+		return nil
+	}
+	if len(run.BootInventories) == 0 {
+		return e.New(e.CodeVerifyFailed, "complete selective boot Run omits its boot inventory locators")
+	}
+	previous := ""
+	for _, locator := range run.BootInventories {
+		if err := locator.Validate(); err != nil {
+			return err
+		}
+		if !namePattern.MatchString(locator.Destination) || locator.Destination <= previous {
+			return e.New(e.CodeVerifyFailed, "boot inventory locators must be sorted by unique destination")
+		}
+		previous = locator.Destination
+	}
+	return nil
 }

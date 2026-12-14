@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# What NVKE's end-to-end suite is given when an NVKR release is validated. The
+# subject is nvkr, and its version is the digest of the release.
+#
+# components are the parts supplied by the release. Each takes the tag of the
+# source that built the release output the registry names for it, and that
+# output's digest-pinned reference as its location.
+#
+# dependencies are the other values a run needs. The node images and the
+# command-line binaries come from the release, one per architecture. The
+# bootloader is versioned apart from the image and declared here because
+# nothing derives it. kind, clusterctl and nerdctl are tools the test harness
+# runs, and kube and cni-ovn are what the node image carries. All five are read
+# from NVKE's source at the commit the release was built from.
+
+apiVersion: nvke.nvidia.com/v1alpha1
+kind: Qualification
+metadata:
+  name: nvkr
+  description: What is given to NVKE's end-to-end suite when an NVKR release is validated.
+spec:
+  subject: nvkr
+
+  components:
+    - {name: controller,       selectors: [latest]}
+    - {name: capi-provisioned, selectors: [latest]}
+    # The source the node image was built from. The versions of what the image
+    # carries are read from it, at the commit the release records.
+    - {name: os-image,         selectors: [latest]}
+
+  dependencies:
+    # The Kubernetes minor of the stream the target runs in, which the registry
+    # turns into an exact version.
+    - {name: kube, constraintFrom: {capability: kube}}
+    # The OVN minor to validate, which the lock files turn into an exact version.
+    # Quote it, because YAML reads an unquoted one as a number.
+    - {name: cni-ovn, constraint: "2.4"}
+
+    - {name: cli-amd64}
+    - {name: cli-arm64}
+    - {name: os-image-amd64}
+    - {name: os-image-arm64}
+    - {name: os-image-bootloader-amd64, value: nke-isos/qcow/efi/x86_64/2026-06-25/1782410681/qcow-imager.efi}
+    - {name: os-image-bootloader-arm64, value: nke-isos/qcow/efi/aarch64/2026-06-25/1782410719/qcow-imager.efi}
+    - {name: kind}
+    - {name: clusterctl}
+    - {name: nerdctl}

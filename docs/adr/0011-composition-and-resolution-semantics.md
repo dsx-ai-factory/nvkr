@@ -1,11 +1,11 @@
 # ADR-11 — Direct producer selection & build graph derivation
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-11 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-02 (identity over the resolved graph), ADR-12 (target inputs), ADR-07 (reproduction identity),
   ADR-05 (inventory).
@@ -23,8 +23,28 @@ complete required build graph directly from those producers.
 
 ### 1. Exact producer selection
 
-Each Definition output declares a concrete target platform, or an explicit required platform set for an OCI image index, and a nonempty explicit component selection.
-The output uses the Definition's catalog stack unless it supplies its own.
+Each ordinary Definition output declares a concrete target platform, or an explicit required platform set for an OCI image index, and a nonempty explicit component selection.
+An explicit output catalog stack takes precedence. Otherwise, an optional ordered `catalogs` list
+selects from at most 64 distinct stacks. One stack must contain every explicitly selected component
+and support every required platform; selection never unions producers across stacks. Zero matching
+stacks returns `no-match`; multiple matching stacks return `ambiguous`, even when their producers
+are identical. The author must provide an output override to disambiguate. Order fixes inspection and
+snapshot order, never precedence among matches. All candidates are admitted before selection.
+Without this list, the output uses the Definition's singular `catalog` stack as before. Internal tool
+selections follow the same rule. The singular stack continues to own shared action and utility pins.
+Generated Plans retain all candidate snapshots and their ordered authored locators; executable Plan
+validation rechecks selection against those snapshots and binds each native Build to its selected
+catalog digest. A platform set must select one stack for the whole set, not one per child.
+Composite members must share the same rebased ordered list, just as they share the singular stack.
+
+The inventory contract selects a catalog `release-inventory` component with
+`schema: aicr-inventory-v1`, a `file` result and explicit named chart/image output materials. It participates
+in catalog selection; its concrete platform schedules in-process projection after sibling packaging.
+A consuming bundle selects its root, recipe and complete component material closure. ADR-20 owns the
+publication-bound derivation and [ADR-34](0034-management-cluster-bundle-inputs.md) owns captured files,
+directory staging and plan-time names/kinds. Current authoring rejects the former producer-less `derived`
+declaration. Historical saved records retain their original interpretation under ADR-26's migration.
+
 Catalog sources, tools and components are reusable. There is no authored Recipe, reusable build
 group, criteria query, wildcard, specificity rule, inheritance chain, mixin, enable/disable merge, or reserved-axis
 activation. Removed fields and reserved legacy `overlays/` and `mixins/` directory layouts fail closed; they
@@ -48,14 +68,20 @@ use this same owner rather than implementing another resolver.
 ### 2. Generated closure and identity
 
 The compiler selects exactly the requested producers and their pinned inputs. It lowers supported
-fetch/build/acquire/terminal-verification relationships plus declared VM material edges; it does not infer an
+fetch/build/acquire/terminal-verification relationships plus declared VM and pinned-tool material edges; it does not infer an
 arbitrary producer dependency language. Duplicate fetches of the same pinned source can be shared within one graph. Every selected producer
 must be covered by the terminal node, and the full graph is validated before identity or execution.
 
 The generated graph uses `nvkr.dev/ir/v4`; its transport-independent logical projection is identified under
 `nvkr.build` (ADR-01/02). An unrelated catalog producer cannot change the selected graph's identity. Changing
 selected membership, target, pins or output-affecting instructions must change it.
-Output labels, packaging and Environment settings remain outside build identity and inside their owning records.
+For ordinary payloads, output labels, packaging and Environment settings remain outside build identity
+and inside their owning records. ADR-20 separately binds the inventory schema, prefix and exact material
+names, output names, kinds and Build identities. Its package dependencies are explicit acyclic Plan edges;
+resolution cannot add a sibling or treat an equal-digest sibling as the selected use. Under ADR-34,
+inventory production follows authenticated sibling packaging and precedes consuming
+recipe/bundle builds. These package-before-build dependencies belong to the complete acyclic Plan and
+remain exact across hosted job partitioning; no registry readback supplies them.
 Deployment categories, node roles and cluster composition are removed rather than transported as unused metadata.
 
 For an image index, the compiler expands the single named output into independent native producer uses
@@ -69,7 +95,7 @@ index digest only when its declared platform is covered by the required set.
 Each output remains independently accountable even if two output graphs have identical Build Digests. Initial
 execution may produce shared components twice. Cross-output reuse requires a separate authenticated reuse
 contract; a digest match alone cannot satisfy another output's required execution or evidence slot.
-Proposed ADR-30 keys cross-Run reuse by named output and refuses sibling substitution; it is not implemented.
+ADR-30 keys cross-Run reuse by named output and refuses sibling substitution; it is not implemented.
 
 ### 3. Component catalog overlays and trust
 
@@ -126,5 +152,4 @@ and identity/full-graph tests in `pkg/nvkr/ir`. Preserve source pins, complete t
 admission, source deduplication within a graph, deterministic ordering, transport purity and target sensitivity.
 Deleted matching/merge mechanisms need rejection coverage, not replacement golden inheritance fixtures.
 
-Focused IR vectors and producer-selection tests exercise these contracts. The completion
-gate, generated-bundle checks and external evidence limits remain recorded in reconciliation.
+Focused IR vectors and producer-selection tests exercise these contracts.

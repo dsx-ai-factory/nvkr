@@ -27,9 +27,9 @@ func TestCLIClosedStdoutPreservesCheckedStatus(t *testing.T) {
 	if scenario := os.Getenv("NVKR_TEST_CLOSED_STDOUT"); scenario != "" {
 		switch scenario {
 		case "plan":
-			os.Args = []string{"nvkr", "run", "plan", "--plan", ".github/nvkr-run/plan.json", "--json"}
+			os.Args = []string{"nvkr", "run", "plan", "--plan", ".github/nvkr-run-nvke/plan.json", "--json"}
 		case "plain plan":
-			os.Args = []string{"nvkr", "run", "plan", "--plan", ".github/nvkr-run/plan.json"}
+			os.Args = []string{"nvkr", "run", "plan", "--plan", ".github/nvkr-run-nvke/plan.json"}
 		case "dry-run":
 			os.Args = localPresentationArgs("--dry-run", "--ui=plain")
 		case "JSON dry-run":
@@ -41,7 +41,7 @@ func TestCLIClosedStdoutPreservesCheckedStatus(t *testing.T) {
 		case "plain inspection":
 			os.Args = []string{"nvkr", "run", "inspect", "--record", os.Getenv("NVKR_TEST_RECORD_PATH")}
 		case "unchecked definition":
-			os.Args = []string{"nvkr", "definition", "validate", "--definition", "docs/examples/nvke-tutorial/definition.yaml"}
+			os.Args = []string{"nvkr", "definition", "validate", "--definition", "docs/examples/nvke-module-tags/definition.yaml"}
 		default:
 			t.Fatal("unknown process fixture")
 		}

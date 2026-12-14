@@ -15,6 +15,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 func (g *githubLocatorClient) downloadLocator(ctx context.Context, request Request, artifact githubLocatorArtifact, allowEarlier bool) ([]byte, error) {
@@ -28,7 +29,7 @@ func (g *githubLocatorClient) downloadLocator(ctx context.Context, request Reque
 		if err != nil {
 			return nil, err
 		}
-		response, err = g.get(ctx, download, maxGitHubLocatorZIPBytes)
+		response, err = g.get(ctx, download, MaxGitHubLocatorZIPBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -84,20 +85,45 @@ func unpackGitHubLocator(ctx context.Context, raw []byte, request Request, allow
 	if ctx.Err() != nil {
 		return nil, safeIOError(ctx, e.CodeTimeout, "CI locator ZIP decoding canceled")
 	}
-	if len(raw) == 0 || len(raw) > maxGitHubLocatorZIPBytes {
+	if len(raw) == 0 || len(raw) > MaxGitHubLocatorZIPBytes {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP exceeds its byte bound")
 	}
-	// The entire ZIP, including the central directory, is bounded before the
-	// standard parser allocates entries. Only one regular member is admitted.
-	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil || len(archive.File) != 1 {
+	archive, err := boundedzip.NewReader(ctx, bytes.NewReader(raw), int64(len(raw)), MaxGitHubLocatorZIPBytes)
+	if ctx.Err() != nil {
+		return nil, safeIOError(ctx, e.CodeTimeout, "CI locator ZIP decoding canceled")
+	}
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding CI locator ZIP directory")
+	}
+	if len(archive.File) != 1 {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP must contain exactly one regular locator")
 	}
 	member := archive.File[0]
 	if member.Name != request.Name+locatorSuffix || !member.Mode().IsRegular() || member.UncompressedSize64 == 0 || member.UncompressedSize64 > MaxMetadataRecordBytes {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member has invalid name, type or size")
 	}
+	locator, err := readGitHubLocatorMember(ctx, member)
+	if err != nil {
+		return nil, err
+	}
+	description, err := DecodeLocator(locator)
+	if err != nil {
+		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member is not a canonical locator")
+	}
+	if _, err := githubSourceRequest(request, description, allowEarlier); err != nil {
+		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member differs from the exact source request")
+	}
+	return locator, nil
+}
+
+func readGitHubLocatorMember(ctx context.Context, member *zip.File) ([]byte, error) {
 	file, err := member.Open()
+	if ctx.Err() != nil {
+		if file != nil {
+			_ = file.Close()
+		}
+		return nil, safeIOError(ctx, e.CodeTimeout, "CI locator ZIP decoding canceled")
+	}
 	if err != nil {
 		return nil, e.New(e.CodeVerifyFailed, "opening CI locator ZIP member failed")
 	}
@@ -108,13 +134,6 @@ func unpackGitHubLocator(ctx context.Context, raw []byte, request Request, allow
 	}
 	if readErr != nil || closeErr != nil || len(locator) > MaxMetadataRecordBytes || uint64(len(locator)) != member.UncompressedSize64 {
 		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member integrity failed")
-	}
-	description, err := DecodeLocator(locator)
-	if err != nil {
-		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member is not a canonical locator")
-	}
-	if _, err := githubSourceRequest(request, description, allowEarlier); err != nil {
-		return nil, e.New(e.CodeVerifyFailed, "CI locator ZIP member differs from the exact source request")
 	}
 	return locator, nil
 }

@@ -1,11 +1,11 @@
 # ADR-22 — Catalog pinning & the lock contract (declare vs. resolve)
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-22 in the consolidated NVKR ADR set (added to give the pin/lock model a decided home).
 - **Relates to:** ADR-02 (what enters `buildDigest`), ADR-10 (toolchain / builder pins), ADR-11 (the catalog
   the lock feeds resolution), ADR-12 (the output/composition shape a curated set takes), ADR-13 (the aggregate
@@ -32,11 +32,33 @@ both `resolve` and `catalog bump`.
 
 - **`registry.yaml`** — hand-authored, changes rarely. Declares **sources** (an upstream repo + a version
   *constraint* + the **digest-pinned** toolchain image) and the **components** built from each source (build
-  command, output form, CGO/flags, version stamps). **No commit SHAs live here.**
+  command, output form, CGO/flags, version stamps). The root registry also declares export files. **No commit
+  SHAs live here.**
 - **`pins.lock.yaml`** — machine-generated, changes often. One entry per source: the resolved
   `{tag, commit, treeHash, sourceDateEpoch}`, plus an **`artifacts:`** section of per-arch content digests for
-  prebuilt (no-compile) components. A source-version bump changes the lock, then regenerates explicitly
-  maintained producer copies and Run bundles; the registry's source-derived bindings stay unchanged.
+  prebuilt (no-compile) components, and entries for declared export files. A source-version bump changes the
+  lock, then regenerates explicitly maintained producer copies and Run bundles; the registry's source-derived
+  bindings stay unchanged.
+
+An ordinary source may declare `submodules` as a map from parent-relative gitlink path to another catalog
+source name. Every child has its own lock entry; its commit must match the parent's gitlink and its repository
+must match the pinned descriptor. Source-level `patches` use the existing ordered `{name, sha256}` declarations
+and provider-authenticated bytes, applied before source closure hashing. Component patches retain their later
+private-build phase. Child references and source patches resolve into the complete producer snapshot; their
+logical preparation digest binds paths, child commit/tree pins and patch bytes while excluding repository
+transport. Cycles, overlapping paths, missing pins and altered patch bytes fail closed. ADR-18 owns acquisition
+and restore authentication; this declaration does not authorize recursive Git or unpinned child discovery.
+
+Maintained catalog metadata uses the slash-separated directory identity relative to `inputs/catalogs/`,
+for example `ovn/nvidia`. This is descriptive naming, not a schema or producer-key rename.
+Existing catalog names remain accepted. Renaming metadata changes the catalog snapshot digest;
+rebind authored overlay predecessors through the snapshot/stack owner and regenerate generated copies
+and dependent Plans through their owners. Update explicit name-keyed local toolchain binding selectors in the same migration. Lock bytes and selected producer Build Digests remain unchanged
+when only names change. Previously captured Plans retain their original bytes and identities.
+The maintained Definition retains the `nvke` name and the composite generation inventory owns workflow
+names and result paths. Historical results and registry namespaces containing `m2-candidate` remain
+compatibility identifiers; catalog metadata migration does not rewrite them.
+
 
 Both files carry explicit `apiVersion` and `kind`. Readers dispatch to an exact versioned schema, reject unknown
 versions/kinds/fields, and never interpret a future lock as the current version. A missing lock is an input error,
@@ -57,7 +79,9 @@ snapshot is admitted; there is no wildcard or general deep merge. Catalog snapsh
 rejects removed classification fields even when the caller supplies the current version. Registry v3 accepts
 the explicit pin-set declarations in §7.
 Lock v1 retains its version and adds optional `derivedFrom` provenance to source and artifact pins; older strict
-readers reject these new fields rather than ignoring them.
+readers reject these new fields rather than ignoring them. The accepted multi-platform tool
+contract also adds an optional `tools` list under each source pin, exclusive with `tool`, without changing
+lock v1. Its exact platform membership and compatibility rules are defined in "Tool release assets" below. Older strict readers reject an unknown `tools` field with `invalid-catalog`.
 
 **Shared declarations.** Registry `imports` select sources and components from
 `nvkr.dev/catalog-fragment/v1` / `CatalogFragment` documents. Each import declares a canonical relative
@@ -82,8 +106,39 @@ providers allow explicit sibling references; compile snapshot providers addition
 the captured repository root. Captures include fragment bytes, and replay has no filesystem fallback. Missing,
 changed or unsupported inputs fail closed before a catalog is returned.
 
+**File-backed command operands (both evidence lanes).** An element of `buildCommand`,
+`buildCommandByPlatform` or source `vendorCommand` may be `{file: scripts/build.sh}`.
+Catalog loading substitutes the exact UTF-8 file bytes, including trailing newlines, into that argv
+element. There is no new shell mode or command field. Paths are canonical relative paths beneath the
+declaring registry or fragment directory: absolute paths, any `..` segment, symlink parents/leaves,
+non-regular files and invalid UTF-8 fail closed. The fragment import's sibling-path permission does
+not apply to operands. Context-bound providers enforce the existing per-file and aggregate limits;
+captured compile inputs include the script bytes and replay never consults working script files.
+The fragment hash still binds only the fragment document; scripts are additional captured inputs.
+Resolved catalog, Build and VendorSpec identities bind expanded argv bytes, excluding operand paths.
+Moving identical inline bytes into a file therefore preserves those identities. Authored input snapshots
+can differ in transport identity; they must be authenticated by their existing consuming boundary.
+This authoring form establishes no execution or release acceptance.
+
 Multiple components may share one source and therefore **bump atomically** (e.g. the Kubernetes-core binaries
 move together on a single lock entry).
+
+**Source-derived command operands.** Optional `sourceRecipe` binds one bounded argv array and artifact path
+to the selected source pin. It is exclusive with ordinary `buildCommand`, `buildCommandByPlatform` and
+`artifactPath` declarations. `Tag` is the exact source tag; `ReleaseVersion` normalizes its semantic version,
+including a leading `v` and prerelease identifiers. `Arch` retains the existing runtime token. Unknown tokens,
+unsafe tag text and unsupported producer contracts fail closed. Commit-only `ReleaseVersion` use requires an explicit semantic
+`commitVersion` packaging stream; this is an authored producer choice, not an inferred upstream release.
+In commit-only mode `Tag` is the exact commit, including chart app-version bindings. The explicit
+packaging stream remains separately authored and appears in maintenance previews.
+Resolved snapshots retain the declaration and validate its rendered values. Source substitution rerenders it
+from the new pin; ordinary command contracts remain unchanged. The existing `sourceMetadata.ReleaseVersion`
+remains tag-only. This opt-in form neither introduces recipe selection nor changes source identity.
+
+An explicit maintenance `family` selects catalog/source roots across the policy's generated closure.
+`catalog bump --all FAMILY` without a catalog path uses that selection; `--all --catalog PATH` retains one-catalog
+semantics. Family members must share exact constraint and tag-prefix text and resolve one release identity,
+while retaining distinct fetch and producer contracts. ADR-21 owns candidate preparation and commitment.
 
 **Per-module tag prefixes.** A source MAY declare a **`tagPrefix`** (for example `cli/`) when the upstream is a
 monorepo whose modules tag independently. Pin and bump then consider **only** tags under that prefix, and the
@@ -203,7 +258,16 @@ parent acquire that exact immutable parent, not a possibly moved tag. Native man
 including Docker schema-2 media, and complete native closures are verified before atomic publication.
 
 Metadata responses remain bounded to 8 MiB and acquisition to five minutes, including membership,
-config and complete layer materialization within the callback. Large images that cannot finish within
+config and complete layer materialization within the callback. Native pipeline acquisition permits at
+most three attempts, separated by cancellable five- and twenty-second waits, all within that same
+five-minute budget (or the caller's earlier deadline). Only transient network reads and HTTP 429/5xx
+responses are retried; the owner's own expiry, verification, policy, authentication and local I/O
+failures are final. Each attempt uses fresh connections, with a one-minute response-header timeout
+per request; idle connections close after metadata resolution or the lazy native consumer finishes.
+Image pin maintenance and source-image resolution use the same fresh, header-bounded transport
+but do not retry the complete resolution; their five-minute metadata-resolution budget is unchanged.
+The pinned OCI library's bounded request retries remain within these owner deadlines.
+Large images that cannot finish within
 this fixed acquisition budget fail closed; extending it requires an owning capability change, not a
 caller bypass. Only authenticated native
 layer descriptors widen a compressed blob response; HTTPS redirect continuations retain that exact bound.
@@ -212,9 +276,16 @@ No second fetch by a caller-supplied child, standalone unbounded layer client, o
 store substitutes for the parent's selected image. This is pipeline-attested acquisition-origin evidence,
 not an upstream signature, build reproduction, source approval or production delivery claim.
 
-- `catalog pin --dir <catalog> --tag vX.Y.Z <source>` — resolve that tag to
+Pin-tree acquisition retries only transient fetch failures, at most three attempts with five- and
+twenty-second waits. Each private-tree attempt has a two-minute bound. Export-file reads and export
+resolution during pin updates additionally share an outer two-minute budget, so their own expiry is
+final and only early network failures can benefit from a retry. Catalog pin-set derivation and source
+revision tree reads have no such outer wrapper; caller cancellation always stops retries. Git diagnostics
+are forced to the C locale for deterministic classification.
+
+- `catalog pin --catalog <catalog> --tag vX.Y.Z <source>` — resolve that tag to
   `{tag, commit, treeHash, sourceDateEpoch}` and update the lock.
-- `catalog pin --dir <catalog> --commit <full-commit> <source>` pins an exact Git
+- `catalog pin --catalog <catalog> --commit <full-commit> <source>` pins an exact Git
   source revision through the same acquisition and atomic lock writer. It cannot
   be combined with `--tag` or bump. The held Git commit, tree and epoch are checked;
   the lock's descriptive `tag` is that full commit, not an invented release tag.
@@ -224,9 +295,9 @@ not an upstream signature, build reproduction, source approval or production del
   `bump` rejects selected commit-mode pins (`tag == commit`) before upstream work;
   moving one requires explicit `pin --commit` or `pin --tag` intent, not a routine
   automatic conversion to the newest release tag.
-- `catalog bump --dir <catalog> [--all] [source...]` — resolve the newest tag matching each selected source's
+- `catalog bump --catalog <catalog> [--all] [source...]` — resolve the newest tag matching each selected source's
   `constraint` (e.g. `1.32.x`). `--all` selects independent roots and visits each explicitly nested set once.
-- `catalog pin-artifacts --dir <catalog> [--all] [component...]` — resolve the complete declared architecture
+- `catalog pin-artifacts --catalog <catalog> [--all] [component...]` — resolve the complete declared architecture
   set of prebuilt digests through the existing URL or image acquisition path.
 
 - `catalog pin` and `catalog bump` accept `--check`: resolve and print the complete update without writing.
@@ -252,7 +323,9 @@ provenance may advance to a new umbrella with unchanged member bytes. Interactiv
 remain explicit and unchanged. No constraint is widened automatically. The maintenance workflow owner is
 defined in ADR-21.
 
-Every write follows ADR-21's same-filesystem stage, fsync, original-digest compare-and-swap, and atomic rename.
+Single-catalog writes follow ADR-21's same-filesystem stage, fsync, original-digest compare-and-swap, and atomic rename.
+Coordinated family publication uses ADR-21's retained-destination and no-replace protocol, including its
+briefly absent path and checkout-repair boundary.
 Lock snapshots and writes share the bounded context-aware file boundary. Cancellation before rename aborts and
 removes the stage; after rename, commit wins and durability work completes. Concurrent same-checkout bumps never
 use last-writer-wins; one returns the coded write conflict. `--check` runs the identical resolver/serializer and
@@ -260,7 +333,7 @@ differs only by withholding the commit.
 
 ### 5. The lock is DATA and ships on its own train, decoupled from the tool
 
-Because the lock is data, a newer lock ships as a **catalog release**, consumed via `--data` / a catalog
+Because the lock is data, a newer lock ships as a **catalog release**, consumed via `--catalog` / a catalog
 reference, on its **own cadence independent of `nvkr` releases**. `nvkr` (the tool) is released only when
 its *logic* changes; the embedded default lock is a **periodically-refreshed known-good default**, not the
 mechanism operators rely on to stay current. An operator tracking security fixes pulls a **newer catalog, not a
@@ -342,6 +415,8 @@ layers or grant image-delivery, scanner or publication acceptance.
 `catalog pin`, `catalog bump` and `catalog pin-artifacts` retain `--runtime` (and the
 artifact command's `--docker` alias) only for maintenance API compatibility; it no longer
 selects a process or ambient runtime credentials for image pinning.
+`--runtime` prints a deprecation notice; omit it to use the default transport.
+The `--docker` alias remains unchanged until its separate alias migration.
 Only the empty/default `docker` spelling is admitted; non-default values return
 `CodeUsage` before catalog reads or upstream work rather than silently ignoring
 a requested runtime's credential store.
@@ -393,6 +468,11 @@ failure leaves the original lock intact. Full catalog loads and lock writes re-d
 Catalogs with pin sets therefore require access to pinned Git objects when loaded; ordinary catalogs retain
 local loading. Offline pin-set transport remains deferred.
 
+Offline catalog discovery is a descriptive exception: it validates local registry/import bytes and lock
+structure, resolves recorded pins, and returns descriptions only, never an executable catalog or receipt.
+It does not re-derive upstream pin-set versions and must label that limit. Root browsing, exact-name search,
+and the generated inventory share this path; normal loading and lock updates retain full derivation checks.
+
 **NVKE deploy adapter.** `format: nvke-deploy-v1` reads the declared deploy document and each Helm item's
 `release.yaml` from the same pinned tree. Every deploy item must appear in `members` or `accounted`;
 unknown, missing, duplicate or reclassified items fail before chart acquisition. External members bind the
@@ -420,6 +500,23 @@ chart dependency resolution and pins for images referenced inside charts are out
 
 Direct output selection remains unchanged. `curatedBy` build-graph identity and aggregate SBOM curation edges
 remain follow-ups owned by ADR-11/13; this pinning contract does not implement them.
+
+### 8. Export files: declared in the registry, pinned with their source
+
+The root `registry.yaml` declares an `exportFiles` map. Each named entry supplies a declared `source` and a
+clean repository-relative `path`. `catalog pin` and `catalog bump` read each file from that source's pinned
+tree and record an `export-file/v1` entry with `type`, `source`, `commit`, `path` and `sha256` in the same
+atomic CAS lock write as the source pin. Its commit always equals the source pin's commit. A bump moves the
+source and its files together; `catalog pin --check` reports `NVKR-E-DIFF` (exit 3) if a spec or schema would
+change.
+
+The lock has exactly one entry for each declaration. A missing entry returns `NVKR-E-UNPINNED-SOURCE`; an
+orphan or an entry that mismatches its declaration or source pin returns `NVKR-E-INVALID-CATALOG`. The lock
+has no dialect field: the schema's `$schema` declares its dialect. Export files are excluded from the catalog
+snapshot digest; the Plan records their metadata and bytes. To move a spec on its own cadence, declare a
+separate source for the same repository and pin it independently.
+
+This ADR-33 feature is proposed and contract-tested only; no real Run has exercised it.
 
 ## Consequences
 
@@ -505,11 +602,17 @@ on supported filesystems and publication of a separately versioned catalog-data 
 
 ## Tool release assets
 
-A source may declare `tool` with `format` (`raw` or `tar-gzip`), a version-rendered HTTPS `url`,
+A source may declare `tool` with `format` (`raw`, `tar-gzip` or `zip`), a version-rendered HTTPS `url`,
 `platform` (`linux/amd64` or `linux/arm64`), `executablePath`, and optional `companions`. Tool names are source names; they do not
 include release versions. The same source constraint and tag-prefix selection used by other sources governs
-`catalog pin` and `catalog bump`. Each declared tool currently selects one platform; multiple platforms use
-distinct source names. No platform fallback is inferred.
+`catalog pin` and `catalog bump`. A tool may instead declare nonempty sorted unique `platforms`,
+exclusive with `platform`, using the existing Linux AMD64/ARM64 and Darwin ARM64 executable domain.
+The multi-platform form expands `{{.OS}}` and `{{.Arch}}` in URL, executable member and companion paths.
+Each platform must select a distinct URL/member pair; unknown tokens fail admission. The lock uses a
+sorted `tools` list, exclusive with `tool`, with exactly one complete pin per declared platform.
+Missing entries are `unpinned-source`; extra, duplicate or competing forms are `invalid-catalog`.
+Pinning resolves one source release and acquires every platform before its single lock CAS write.
+Single-platform declarations and locks retain their canonical bytes. No platform fallback is inferred.
 
 Pinning resolves the upstream tag to commit/tree/epoch, downloads the release asset with bounded I/O, checks
 archive structure and computes both archive and selected-executable SHA-256 digests without running the tool.
@@ -519,11 +622,15 @@ lock snapshot/CAS writer, including `--check` no-write behavior; a failed downlo
 These hashes pin acquired bytes; they do not establish an upstream signature or reproducible build.
 
 The resolved catalog snapshot includes tool pins. Definition selects tools by purpose, and compilation
-requires each selected catalog tool to match the utility execution platform. Missing pins, invalid formats
+selects the exact tool pin matching each utility operation platform, failing `engine-capability` when absent.
+The optional resolved `toolPlatforms` snapshot field binds the complete per-source platform list.
+The original `tools` single-pin map remains unchanged for legacy catalogs. Missing pins, invalid formats
 or ambiguous declarations fail before execution. Regenerate the Run bundle after any tool bump.
 
 An acquired `host-package` producer may set `prebuilt.releaseExecutable: true`
-with one matching-platform source tool declaration. The source tool lock owns
+with a source tool declaration covering every component platform. Graph resolution selects the exact native
+record before lowering; the resulting native graph has the same identity as its single-platform declaration.
+The source tool lock owns
 both transport and selected executable pins; a second component artifact lock,
 authored URL/image/chart or resolved executable record is rejected. Raw assets
 retain their bytes. A tar-gzip asset uses the standard-library codecs to select
@@ -562,6 +669,32 @@ the selected executable's atomic digest-checked publication. Linux uses a sealed
 memfd; Darwin supports diagnostic anonymous read-only holding, not Linux execution
 authority. These finite byte bounds do not constitute runner capacity reservation.
 Production provenance records archive and selected-member digests independently (ADR-09).
+
+### Multi-platform tool declarations and lock entries
+
+The accepted ADR-28 §1–§2 contract is owned here.
+
+A tool may declare `platforms` instead of `platform`: a nonempty, sorted, unique list from
+`linux/amd64`, `linux/arm64` and `darwin/arm64`. The fields are mutually exclusive. Existing `platform`
+declarations retain their meaning and lock bytes. The URL, executable path and each companion path may
+use `{{.OS}}` and `{{.Arch}}`, rendered per platform with the existing `linux`/`darwin` and
+`amd64`/`arm64` spellings; version tokens retain their meaning. Two platforms rendering the same URL and
+executable path are rejected. Format and companion declarations apply to every platform. Different formats,
+companion lists or architecture spellings require separate sources; no spelling map or fallback is inferred.
+
+Lock v1's optional `tools` list is sorted by platform, exclusive with `tool`, and uses the existing
+single-platform tool record shape for each entry, including companion digests. A list distinguishes
+`linux/arm64` from `darwin/arm64`. Completeness requires exactly one entry per declared platform. Missing or
+inconsistent entries fail with `unpinned-source`; extra or duplicate entries fail with `invalid-catalog`.
+Older strict readers reject an unknown `tools` field with `invalid-catalog`. Source commit, tree and epoch remain shared across all entries.
+
+`catalog pin` and `catalog bump` resolve the tag once and acquire every declared platform through the
+existing bounded selector. All entries commit in one compare-and-swap write; any failure leaves the lock
+unchanged. `--check` reports every entry, and one platform cannot be pinned independently.
+Run-wide `sbomTool` and `cosignTool` select the utility execution platform's entry; pinned-tool producers
+select their target's entry. A missing execution-platform entry fails with `engine-capability` before
+acquisition. Utility selection uses per-platform entries; multi-platform executable producer lowering
+remains deferred. Single-platform acquisition and companion contracts remain unchanged.
 
 ## GitHub action dependencies
 

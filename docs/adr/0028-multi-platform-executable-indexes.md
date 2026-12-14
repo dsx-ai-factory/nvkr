@@ -1,36 +1,36 @@
 # ADR-28 — Multi-platform executables as OCI image indexes
 
-- **Decision status:** Proposed (design only; pending named-decider ratification)
-- **Implementation maturity:** Designed, not implemented. No multi-platform tool declaration, `tools` lock entry,
-  executable `platforms` output, executable-index identity projection or index packaging exists; see
-  `reconciliation/README.md`.
-- **Acceptance-test maturity:** None. The implementation units below name the contract suites that must pass;
-  no contract test, generated bundle, hosted Run or consumer verification exercises an executable index.
-- **Deciders:** Pending; catalog, release-engineering, delivery and evidence owners must be named before
-  ratification.
-- **Index:** Proposed ADR-28 supplements ADR-01–22 and proposed ADR-23/24/26/27; it remains outside the
-  consolidated contract set until accepted. It builds on the tool companion contract proposed in #286 (PR #294),
-  which is not on `main`. Implementation is tracked in #296 and the retrofit in #297.
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Multi-platform tool declarations, complete `tools` locks, native utility selection
+  and release-executable graph projection are implemented under ADR-22. The executable aggregate identity
+  and held packaging owner are implemented. Executable `platforms` output admission, lifecycle integration,
+  generation, publication, consumption and qualification remain unimplemented.
+- **Acceptance-test maturity:** Catalog and buildgraph contract tests cover declaration and lock admission,
+  all-platform acquisition failure, exact platform selection and native graph equivalence. Identity and
+  delivery tests cover the aggregate vector, standard child images and held file membership. No hosted Run or
+  consumer verification exercises an executable index.
+- **Deciders:** njhensley
+- **Index:** ADR-28 in the consolidated NVKR ADR set. The tool companion and native multi-platform catalog contracts are implemented under ADR-22.
+  Executable-index implementation and the remaining retrofit are tracked in #296; #297 was closed as a duplicate.
 - **Relates to:** ADR-01 (`nvkr.build` schemas), ADR-02 §2 (aggregate logical projection), ADR-03 (coded errors),
   ADR-04 (signing), ADR-11 §1–§2 (direct selection, no sibling reuse), ADR-12 §1 (concrete targets and the
-  executable-aggregate exclusion this decision lifts), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
+  executable platform-set admission), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
   and qualification), ADR-20 (Binary Bundle, runnable image indexes, `release pull`), ADR-21 (regeneration),
   ADR-22 (tool release assets, lock v1), ADR-27 §3 (one tool pin per platform).
-- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `static-unqualified` and
-  `pipeline-attested` lanes. Darwin children, qualification over an index output and the qualified lane are
-  deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
+- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `unqualified-local-execution` and
+  `pipeline-attested` lanes, with `static-unqualified` previews. Darwin children, qualification over an index
+  output and the qualified lane are deferred and fail closed. Single-platform executable outputs and their
+  Binary Bundle are unchanged.
 
 ## Context
 
 One upstream tool release usually ships an asset per platform, at a URL that differs only in OS and
-architecture. NVKR cannot express that in one declaration.
+architecture. ADR-22 now expresses those assets in one declaration; executable aggregation remains separate.
 
-- **Tool pins are single-platform.** An ADR-22 `tool` declaration has one `platform` and one URL; a second
-  platform needs a second source name. The maintained catalogs therefore repeat each tool. `tools/operator-amd64`
-  and `tools/operator-arm64` pin the same Helm and kubectl releases twice, `tools/native` declares Helm three
-  times (`helm`, `helm-linux`, `helm-linux-amd64`), `nvsentinel` declares `syft-amd64` and `syft-arm64`, and
-  PR #294 adds `tools/aicr-arm64` because the AICR source can carry only one URL. Each copy is pinned and bumped
-  on its own, and nothing checks that the copies stay on one version.
+- **Tool pins were single-platform.** A declaration previously had one `platform` and a lock had one `tool`
+  record. Native, operator and scanner assets therefore required separate source names. ADR-22 now admits one
+  source with a complete per-platform `tools` lock set. The domain catalogs consolidate equal-version assets;
+  different versions, build recipes and packaging contracts remain explicit variants.
 - **Executable outputs are single-platform.** ADR-12 §1 states that "the image-index contract does not create
   an executable aggregate". The NVKE Definitions publish `nvkectl` and `nvkectl-linux-arm64` as two outputs, and
   NVSentinel publishes 19 executables twice, from two Definitions.
@@ -39,7 +39,7 @@ architecture. NVKR cannot express that in one declaration.
   expects an image config, and Kubernetes guarantees image volumes only for the types the container image
   field accepts; the Binary Bundle's NVKR media types fall outside both. Consumers choose a platform by output
   name.
-- **Companions ride beside the executable.** PR #294 delivers `aicr-attestation.sigstore.json` beside `aicr` at
+- **Companions ride beside the executable.** The AICR release executable delivers `aicr-attestation.sigstore.json` beside `aicr` at
   mode 0644, because `aicr bundle --attest` reads it from beside `os.Executable()`.
 
 The catalog already has the per-platform pieces this needs. Prebuilt artifact URLs render `{{.Arch}}`, and the
@@ -50,10 +50,10 @@ publish one standard index over native children (ADR-12 §1, ADR-20). AICR v1.1.
 
 ## Placement
 
-This is a new ADR rather than an amendment. ADR-12 §1 explicitly excludes an executable aggregate, and the
-change spans the ADR-22 tool contract, ADR-20 publication, the ADR-01/02 identity projections, ADR-13
-evidence and ADR-27 §3. No existing decision owns all of it. On acceptance, each part folds into its owning
-ADR (Follow-ups).
+ADR-12 §1 owns executable platform-set admission, and ADR-22 owns multi-platform tool declarations and
+lock entries. Their accepted contracts incorporate §1–§2 and §4 below; current executable-index refusal and deferred
+index implementation remain in force. This ADR records the remaining cross-cutting identity, packaging, evidence
+and consumption contract and its implementation units.
 
 ## Decision
 
@@ -121,9 +121,9 @@ this decision; the archive digest matches `aicr_checksums.txt`. `catalog pin` pr
 - Lock v1 gains an optional `tools` list, sorted by platform and exclusive with `tool`. Each entry has exactly
   the single-platform `tool` record shape. Older strict readers reject the field, as they reject
   `derivedFrom` (ADR-22 §1).
-- The optional `companions` field, in the declaration and in each entry, is the companion contract proposed in
-  #286 (PR #294). It is not on `main`. Until it lands, the shape is the current `tool` record without
-  `companions`, and companion declarations remain unadmitted.
+- The optional `companions` field uses the implemented single-platform companion contract in the declaration
+  and in each `tools` entry. Multi-platform declarations and the `tools` lock list implement the tool-only
+  portion of E1; executable indexes remain deferred.
 - A list rather than an architecture-keyed map, as prebuilt artifacts use, because `darwin/arm64` and
   `linux/arm64` share an architecture.
 - Completeness is an exact key set: one entry per declared platform. A missing entry, or one that disagrees with
@@ -164,7 +164,7 @@ outputs:
     components: [aicr]
 ```
 
-ADR-12 §1's exclusion is lifted for `format: executable`. `platforms` is a nonempty, sorted, unique subset of
+ADR-12 §1 owns admission for `format: executable`. `platforms` is a nonempty, sorted, unique subset of
 `linux/amd64` and `linux/arm64`, exclusive with `platform`, exactly as for OCI aggregates; the existing
 validator rejects `darwin/arm64` in a set with `invalid-catalog`. Darwin stays a single-platform local
 diagnostic output.
@@ -206,17 +206,49 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   platform delivers today: every selected executable and its declared companions, with the same names and
   modes. It reuses the Binary Bundle layer encoding: PAX regular-file headers, owner 0:0 with empty names, the
   bundle's fixed modification time, and gzip with a zeroed header time. The one difference is that files
-  sit at the layer root instead of under `files/`. No directory, link or special entry is written. Equal inputs
+  sit at the layer root instead of under `files/`. Names beginning `.wh.` are refused because OCI reserves
+  them for whiteouts. No directory, link or special entry is written. Equal inputs
   give equal child bytes. The layer carries an `org.opencontainers.image.title`, so `oras pull` saves it as one
   tarball.
 - **The file record is unchanged.** The canonical document that the Binary Bundle stores as its config lists
   OS, architecture, purpose and each file's name, install suggestion, mode, SHA-256 and size. It becomes each
   child's semantic record, bound in the signed release metadata and named by the child descriptor's
   `dev.nvkr.semantic.digest` annotation. Verification recomputes it from the layer; the image config stays
-  standard.
+  standard. Signed output metadata must also bind each child's sorted, nonempty selected executable names
+  separately from its file record, in `executableIndex.description.children[].executables`. Consumers must
+  authenticate that per-child selection and use it in the expected description for held verification.
+  File modes and OCI bytes alone do not establish selected roles; different multi-executable selections
+  can share both the file record and OCI bytes. Publication and consumption integration remain deferred.
 - **The index is plain.** It is a standard OCI image index with one descriptor per platform, in sorted order,
-  each carrying its `platform`. It has no NVKR media type. The signed release metadata identifies the output's
+  each carrying its `platform`. Neither the index nor a child manifest sets `artifactType`, and their config
+  and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
+- **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
+  to the output name. When all selected executable producers share the same pinned source repository, tag,
+  commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
+  and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
+  is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
+  tag omits version. These values never come from the packaging clock, host, registry tag or first component.
+  For a bundle with distinct source identities, omit the source, version, revision and created annotations;
+  signed per-component records retain those identities. Description, URL, vendor and licenses are omitted
+  until an authored, validated source for each is admitted; do not infer them from repository ownership or
+  file names. The image config remains free of creation time.
+- **Payload type annotation.** The index, each child descriptor and each child manifest carry
+  `com.nvidia.artifact.type: binary`. This annotation describes executable payloads without changing OCI media
+  types or setting `artifactType`; it does not select a verifier or grant execution authority.
+- **Binary path annotation.** If a child contains exactly one selected executable, its descriptor and manifest
+  carry `com.nvidia.binary.path` with the absolute layer path `/<file-name>`. Declared companions do not count
+  as selected executables. The value describes the delivered file, not its installation suggestion. A child
+  with several executables, including operator-tools, omits this singular annotation; its signed semantic
+  record lists every file. Do not choose a primary executable or encode a list in this value. The index has
+  no binary path annotation, because paths belong to individual children.
+- **Annotation binding and admission.** Annotation bytes affect OCI digests but stay outside the aggregate
+  Build Digest (§5). They remain descriptive claims until the containing index or manifest is authenticated;
+  child descriptor and manifest values must agree with the frozen output and file membership. Publication
+  selects the source-annotation policy before packaging. The independent-credential GHCR profile omits only
+  `org.opencontainers.image.source`, preserving every other applicable annotation. Other profiles retain the
+  source annotation when the shared-source rule above applies. This deterministic packaging choice preserves
+  ADR-20's repository-linkage rule without refusing publication or changing already identified bytes.
 - **Release metadata.** PublicationRoot and Release metadata bind the aggregate Build Digest, the required
   platforms and each child's platform, native Build Digest, manifest digest and semantic record, as they do for
   image indexes. Adding this output kind follows ADR-01 versioning: a reader that does not know the kind
@@ -263,7 +295,7 @@ Verification Policy.
 
 - Existing `platform` tool declarations, `tool` lock records, single-platform executable outputs and Binary
   Bundles keep their bytes, Build Digests and meaning. Nothing migrates implicitly.
-- **AICR is the first migration.** Rename PR #294's `tools/aicr-arm64` to `tools/aicr`, declare
+- **AICR is the first index migration.** The acquired CLI now belongs to the `aicr` domain. Declare
   `platforms: [linux/amd64, linux/arm64]`, and pin v1.1.2 for both. Then change the nvke-core `aicr` output to
   `platforms: [linux/amd64, linux/arm64]`. The ARM64 producer keeps its Build Digest (§3), and a contract test
   must assert that. The output's identity becomes the new aggregate Build Digest, and consumers move from the
@@ -274,22 +306,22 @@ Verification Policy.
 
 ### 10. Retrofit inventory
 
-Every executable delivery in the maintained catalogs and Definitions, its current form and its migration.
-#297 tracks this list. Each row is its own reviewed change after the units it needs land.
+The catalog consolidation implements the native selection part of this inventory. #296 tracks the remaining
+output and consumer migrations; those require the index units below before changing existing Definitions.
 
-| Delivery | Current form | Migration |
+| Delivery | Current form | Remaining migration |
 |---|---|---|
-| AICR CLI | `tools/aicr-arm64` (PR #294): one ARM64 tool source and `releaseExecutable` component with a companion; nvke-core output `aicr`, ARM64 Binary Bundle | First slice (§9): one source with both platforms; `aicr` output with `platforms` |
-| `nvkectl` | From-source component for both platforms in `nvke/release`, `nvke/module-tags` and `nvke/native-site`; ARM64-only copies in `nvke/module-cli-arm64` (as `nvkectl-arm64`), `nvke/local-site-arm64` and `nvke/nightly-site-arm64`; outputs `nvkectl` (AMD64) and `nvkectl-linux-arm64` in `nvke/core.yaml` and `nvke/definition.yaml` | One `nvkectl` output with `platforms` in both Definitions. The catalog needs no change. The combined Definition's qualification requires native smoke for each executable member, so this waits for unit E7 |
-| Operator tools (Helm, kubectl) | `tools/operator-amd64` and `tools/operator-arm64` pin the same releases twice; `operator-tools` is AMD64 in the NVKE Definitions and ARM64 in demo and diagnostic Definitions | Merge into `tools/operator` with multi-platform sources (Helm's member becomes `linux-{{.Arch}}/helm`). The NVKE `operator-tools` output takes `platforms` |
-| Installer tools | `tools/installer-hosted-arm64` (Helm release asset; clusterctl, kind, kubectl and ORAS from source) and `tools/installer-local-arm64`; `installer-tools-arm64` outputs in demo and diagnostic Definitions | ARM64 only today. Move Helm to the multi-platform source form; add `platforms` when a consumer needs AMD64 |
-| Native demo tools | `tools/native` pins Helm, kubectl, kind, clusterctl and ORAS three times each (`<tool>` Darwin, `<tool>-linux` ARM64, `<tool>-linux-amd64`), Packer and its QEMU plugin twice, and vmnet-helper and vmnet-client for Darwin only; also from-source nerdctl, NICoSim, nvkectl and the site-identity helper. Outputs `native-tools-<platform>`, `installer-tools-amd64`, `site-startup-tools-<arch>` and `nicosim-tools-<arch>` in `demo/tools/*.json` and the demo site Definitions | Collapse each tool to one source whose `platforms` include `darwin/arm64`. Component renames move Build Digests (§3), and the native demo adapter that maps per-platform IDs to command names changes with them. These Definitions run on one host, so their outputs may stay single-platform; Darwin outputs must stay single-platform |
-| SBOM scanner (Syft) | Run-wide tool, not an output: AMD64 `syft` in `nvke/release` and `nvke/module-tags`, ARM64 `tools/sbom-arm64` (with a `releaseExecutable` component), `syft-amd64` and `syft-arm64` in `nvsentinel`; Definitions select `syft`, `syft-amd64` or `syft-arm64` | One `syft` source with both platforms; each Run uses its utility platform's entry (§2). Retires `tools/sbom-arm64` and the per-architecture names |
-| Signer (cosign) | Run-wide AMD64 tool in `nvke/release` and `nvke/module-tags` | No change until an ARM64 utility platform signs; then add `platforms` |
-| NVSentinel binaries | 19 from-source components for both platforms; 19 outputs each in `nvsentinel/binaries-amd64.yaml` and `binaries-arm64.yaml` | One Definition with 19 `platforms` outputs; retire the per-architecture Definitions after consumers move |
-| Kubernetes conformance tools | Hydrophone (Darwin, AMD64, ARM64) and kubectl (`kubectl`, `kubectl-1.34`; Darwin, ARM64) from source; outputs `hydrophone-arm64`, `kubectl-arm64` and Darwin variants | ARM64-only Linux use today; add `platforms` when AMD64 conformance needs it. Darwin outputs stay single-platform |
-| NICo simulator | From source in `nicosim` (ARM64) and `tools/native`; outputs `nicosim-tools-<arch>` | Demo use; as for native demo tools |
-| Examples and quickstart | `docs/examples/authoring-lab`, `docs/examples/nvke-tutorial` (per-architecture Definitions), `docs/examples/nvke-deploy`, `demos/quickstart` | Show the index form once implemented, and keep one single-platform example |
+| AICR CLI | `aicr` domain, ARM64 acquired release executable with companion | Add a separately verified AMD64 pin, then the index output (§9) |
+| `nvkectl` | `nvke` domain, explicit release, module and site variants with their original native platforms | Aggregate matching native outputs only after qualification supports each child (E7) |
+| Operator tools | `tools` domain, `helm-operator` and `kubectl-operator` each use one two-platform source and lock set | Aggregate the existing native operator outputs |
+| Installer tools | `tools` domain, explicit hosted/local recipes and packaging variants | Add platforms only when corresponding pins and consumers exist; do not conflate source builds with acquired releases |
+| Native demo tools | `tools` domain, shared release sources across their declared platforms; Darwin-only tools remain native | Host-specific outputs stay concrete; Darwin index children remain deferred |
+| SBOM scanner | NVKE and tools retain their independently pinned cohorts; NVSentinel selects native Syft from one multi-platform source | No executable index needed for Run-wide utilities |
+| Signer | Run-wide AMD64 cosign pin in `nvke` | Add another platform only with an admitted utility platform and its exact pin |
+| NVSentinel binaries | 19 from-source components, native outputs in the existing per-platform Definitions | One Definition with executable `platforms` outputs after index support and consumer migration |
+| Kubernetes conformance | One domain with explicit Kubernetes-version producers and native platforms | Add aggregate Linux outputs only when their consumers need them; Darwin stays concrete |
+| NICo simulator | `tools` domain, explicit patched and native producer variants | Preserve recipe distinctions; aggregate only compatible native deliveries |
+| Examples and quickstart | Existing concrete executable outputs | Show index form after implementation while retaining a single-platform example |
 
 Not in scope: toolchain images and helper pins under `toolchains/` (the execution helper, Packer, disk
 inspection and NVSentinel Debian toolchains, the quickstart Go SDK checksums and the govulncheck module) are
@@ -302,7 +334,7 @@ Admission runs before acquisition, packaging or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `static-unqualified` |
+| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `unqualified-local-execution`. Dry-run previews remain `static-unqualified`. Executable-index outputs remain unimplemented. `--native-only` does not enable them or shrink their platform set; under ADR-18 §8 a missing child prevents index assembly and observation, and successful selected execution records `partial` under ADR-17 §6. |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
@@ -318,7 +350,7 @@ The decision reuses existing ADR-03 codes.
 | Missing lock entry; an entry that disagrees with its declaration | `unpinned-source` |
 | Extra or duplicate lock entry | `invalid-catalog` |
 | Run-wide or producer tool without an entry for the platform that needs it; qualification over an index output; qualified lane | `engine-capability` |
-| Held child whose layer, file record, config platform or media types differ from the frozen expectation; missing or extra child; a child with NVKR media types | `verify-failed` |
+| Reserved whiteout file name; held index, child descriptor or child whose contents differ from the frozen expectation, including layer, file record, config platform, media types, annotations or semantic digest; missing or extra child; a child with NVKR media types | `verify-failed` |
 | Missing signature, provenance or SBOM membership on the index or a child | The code the image-index path returns for the same omission |
 
 ## Implementation plan
@@ -329,8 +361,8 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 |---|---|---|
 | E1 Catalog and lock | `pkg/nvkr/catalog`, `internal/releaseasset` | `platforms` declaration and exclusivity; `{{.OS}}` and `{{.Arch}}` in URL, member and companion paths; distinct-asset rule; `tools` entries with an exact platform key set; all-platform atomic pin, bump and `--check`; per-platform tool selection |
 | E2 Identity | `pkg/nvkr/buildgraph`, `pkg/nvkr/ir` | Per-platform node filled from its entry; unchanged node bytes for a migrated pin (AICR ARM64 fixture); `nvkr.dev/executable-index-build/v1` vector with an independently measured digest |
-| E3 Definition and compilation | `pkg/nvkr/definition`, `pkg/nvkr/factory` | Executable `platforms` admission; per-platform native closures plus one index package node; Plan and artifact-graph membership |
-| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms and NVKR child media types |
+| E3 Definition and compilation | `pkg/nvkr/definition`, `pkg/nvkr/factory` | Executable `platforms` admission, including a singleton set producing a one-child index; Darwin-set and simultaneous `platform`/`platforms` refusal with `invalid-catalog`; per-platform native closures plus one index package node; Plan and artifact-graph membership |
+| E4 Packaging | `pkg/nvkr/delivery` | Child image and layer encoding, semantic record and index assembly; byte-stable fixtures; held verification rejecting extra or missing files, non-regular entries, wrong platforms, NVKR child media types and annotation or semantic-digest mismatches |
 | E5 Evidence and publication | `pkg/nvkr/factory`, `pkg/nvkr/delivery`, `pkg/nvkr/releasemanifest` | Index and child signatures and provenance; child SBOM referrers; PublicationRoot and Release binding; reader rejection of the unknown kind |
 | E6 Consumption | `pkg/nvkr/delivery`, `pkg/nvkr/lifecycle` | `release pull` per-platform projection; artifact verification and retention for index outputs |
 | E7 Qualification and smoke | `pkg/nvkr/qualification`, `pkg/nvkr/lifecycle` | Per-child native smoke from the child's files; until it lands, index outputs fail qualification admission |
@@ -399,15 +431,23 @@ Each unit lands with table-driven contract tests that assert the coded error, no
 
 ## Follow-ups
 
-- **ADR-12 §1:** on acceptance, admit `platforms` for executable outputs and remove the exclusion sentence.
-- **ADR-22:** on acceptance, move §1–§2 into "Tool release assets" and lock v1. Per-platform `companions`
-  depend on #286 (PR #294) landing first.
-- **ADR-01/02:** add `nvkr.dev/executable-index-build/v1` beside the image-index projection.
+- **ADR-12 §1:** owns the accepted target contract; executable `platforms` output admission remains unimplemented.
+- **ADR-22:** native declarations, exact per-platform locks and selection from §1–§2 are implemented there;
+  executable-index publication remains governed by this accepted decision.
+- **ADR-01/02:** record `nvkr.dev/executable-index-build/v1` beside the image-index projection; the pure projection is implemented.
 - **ADR-20:** add the executable index publication form, its metadata binding and its `release pull` projection.
 - **ADR-13:** child SBOM referrers; verified upstream evidence referrers once #287 lands.
-- **ADR-27 §3:** replace the separate-source rule with per-platform lock entries.
-- **Retrofit:** #297 tracks §10.
+- **ADR-27 §3:** concrete pinned-tool producers select the exact native entry from the ADR-22 lock set.
+- **Retrofit:** #296 tracks §10.
 
 ## Acceptance evidence
 
-None yet. No executable index has been built, published, signed or consumed.
+Package contract evidence is in `pkg/nvkr/ir/executable_index_test.go` and
+`pkg/nvkr/delivery/executable_index_test.go`. It covers an independently computed aggregate digest,
+Linux singleton and two-platform sets, standard OCI reader access, deterministic packaging, source omission,
+multi-binary path omission, semantic file checks, held ownership, cancellation and no-replace layout writes.
+Malformed platform, file, config, layer, annotation and semantic bindings fail with coded errors.
+
+This is local contract evidence only. Public executable-platform admission remains disabled; no hosted
+executable index has been published, signed, qualified or consumed under a Verification Policy. Scanner,
+BuildKit, ORAS and Kubernetes acceptance remain unexercised for this format.

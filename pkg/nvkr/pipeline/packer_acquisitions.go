@@ -19,60 +19,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
-// ObserveAcquisitionsContext observes only the package carrier collected by the
-// same producer invocation as this still-open disk. No caller-selected path or
-// externally supplied observation can be attached to the artifact. The result
-// authenticates byte correspondence, not repository origin or complete coverage.
-func (artifact *PackerArtifact) ObserveAcquisitionsContext(ctx context.Context) (*material.AcquisitionObservation, error) {
-	if ctx == nil || artifact == nil {
-		return nil, e.New(e.CodeUsage, "observing acquisitions requires context and a held Packer artifact")
-	}
-	if err := lockDiskInspection(ctx, &artifact.mu); err != nil {
-		return nil, err
-	}
-	defer artifact.mu.Unlock()
-	if artifact.file == nil || artifact.acquisitions == nil {
-		return nil, e.New(e.CodeGateUnmet, "disk has no open producer-owned acquisition carrier")
-	}
-	return material.ObserveAcquisitionArchive(ctx, artifact.acquisitions)
-}
-
-// Size is only a capacity description of this original retained carrier. It is
-// not an acquisition observation: the later snapshot authenticates exact bytes,
-// and the material/helper owners still validate their complete archive content.
-func (artifact *PackerArtifact) acquisitionSizeContext(ctx context.Context) (int64, error) {
-	if ctx == nil || artifact == nil {
-		return 0, e.New(e.CodeUsage, "acquisition sizing requires context and original artifact")
-	}
-	if err := lockDiskInspection(ctx, &artifact.mu); err != nil {
-		return 0, err
-	}
-	defer artifact.mu.Unlock()
-	if artifact.file == nil || artifact.acquisitions == nil {
-		return 0, e.New(e.CodeGateUnmet, "original disk has no retained acquisitions")
-	}
-	return artifact.acquisitions.Size(), nil
-}
-
-// snapshotAcquisitionsContext copies the original collected carrier. Only the
-// runtime's registered operation admits capacity and closes this private copy.
-func (artifact *PackerArtifact) snapshotAcquisitionsContext(ctx context.Context) (*heldfile.File, error) {
-	if ctx == nil || artifact == nil {
-		return nil, e.New(e.CodeUsage, "acquisition snapshot requires context and original artifact")
-	}
-	if err := lockDiskInspection(ctx, &artifact.mu); err != nil {
-		return nil, err
-	}
-	defer artifact.mu.Unlock()
-	if artifact.file == nil || artifact.acquisitions == nil {
-		return nil, e.New(e.CodeGateUnmet, "original disk has no retained acquisitions")
-	}
-	if err := artifact.acquisitions.AssertUnchangedContext(ctx); err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "rechecking original acquisitions")
-	}
-	return heldfile.FromReaderContext(ctx, io.NewSectionReader(artifact.acquisitions, 0, artifact.acquisitions.Size()), heldfile.Options{Label: "same-attempt-acquisitions", MaxBytes: artifact.acquisitions.Size(), ExpectedDigest: artifact.acquisitions.Digest()})
-}
-
 // Collection uses the existing bounded Docker-copy archive adapter. The outer
 // transport contains exactly one declared file; the material owner validates the
 // inner capture without extraction. Both handles are closed on every failure.

@@ -28,6 +28,7 @@ type ImageIndexInput struct {
 // signer or release authority and cannot be submitted as an assembly receipt.
 type ImageIndexChild struct {
 	Platform       string
+	MediaType      string
 	ManifestDigest string
 	Size           int64
 	Entrypoint     []string
@@ -129,7 +130,7 @@ func AssembleImageIndex(ctx context.Context, requiredPlatforms []string, inputs 
 		children = append(children, checked[0])
 		parts := strings.Split(platform, "/")
 		index.Manifests = append(index.Manifests, runnableDescriptor{
-			Descriptor: Descriptor{MediaType: MediaOCIManifest, Digest: checked[0].ManifestDigest, Size: checked[0].Size},
+			Descriptor: Descriptor{MediaType: checked[0].MediaType, Digest: checked[0].ManifestDigest, Size: checked[0].Size},
 			Platform:   &runnablePlatform{OS: parts[0], Architecture: parts[1]},
 		})
 		err = closure.merge(child)

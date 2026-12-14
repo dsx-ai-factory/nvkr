@@ -448,8 +448,9 @@ func TestSimulatorLauncherUsesValidatedToolchainID(t *testing.T) {
 				}
 				write(path, data, 0600)
 			}
-			write("inputs/definitions/diagnostics/demo-arm64/simulator.json", []byte(`{"catalog":{"base":"../../../catalogs/tools/native"},"outputs":[{"name":"nicosim-tools-arm64"}]}`), 0600)
+			write("inputs/definitions/diagnostics/demo-arm64/simulator.json", []byte(`{"catalog":{"base":"../../../catalogs/tools"},"outputs":[{"name":"nicosim-tools-arm64"}]}`), 0600)
 			write("toolchains/nvkr-packer/build.sh", []byte(`#!/bin/sh
+[ "${NVKR_UBUNTU_SOURCE:-snapshot}" = snapshot ] || exit 98
 printf 'toolchain-build %s\n' "$*" >>"$TEST_CALLS"
 case " $* " in *' --print-validated-image-id '*) ;; *) exit 99;; esac
 printf '%s\n' "$TEST_RETURNED"
@@ -465,7 +466,7 @@ case "$1 $2" in
     if [ "$4" = .nvkr/laptop-bootstrap/id-probe/definition.json ]; then
       [ "$TEST_SELECTED_PLAN_EXIT" = 0 ] || exit "$TEST_SELECTED_PLAN_EXIT"
       jq -e '.outputs[0].catalog.overlays[-1] == "./toolchain-attempt.json" and
-        .catalog.base == "../../../inputs/definitions/diagnostics/demo-arm64/../../../catalogs/tools/native" and
+        .catalog.base == "../../../inputs/definitions/diagnostics/demo-arm64/../../../catalogs/tools" and
         .outputs[0].catalog.base == .catalog.base' "$4" >/dev/null || exit 99
       printf '%s\n' "$TEST_PLAN" | jq '. + {selected: true}'
     else printf '%s\n' "$TEST_PLAN"; fi;;
@@ -524,7 +525,7 @@ esac
 			}
 			cmd := exec.CommandContext(ctx, "bash", args...)
 			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"CONTAINER_RUNTIME=docker", "NVKE_LOCAL_CLONE=", "DOCKER_HOST=", "DOCKER_CONTEXT=", "COLIMA_PROFILE=",
+				"NVKR_UBUNTU_SOURCE=archive", "CONTAINER_RUNTIME=docker", "NVKE_LOCAL_CLONE=", "DOCKER_HOST=", "DOCKER_CONTEXT=", "COLIMA_PROFILE=",
 				"TEST_REPO="+dir, "TEST_PLAN="+plan, "TEST_RETURNED="+tc.returned, "TEST_BUILD_EXIT="+tc.buildExit,
 				"TEST_COVERAGE_EXIT="+map[bool]string{true: "42", false: "0"}[tc.name == "coverage failure prevents execution"], "TEST_VALIDATED="+validated, "TEST_CALLS="+filepath.Join(dir, "calls"), "NVKR_LOCAL_BOOTSTRAP="+shared, "TEST_INSPECTED="+tc.inspected,
 				"NVKE_SOURCE_TOKEN=command-log-environment-sentinel", "TEST_GRAPH_EXIT="+graphExit, "TEST_SELECTED_PLAN_EXIT="+selectedPlanExit)
@@ -665,7 +666,7 @@ esac
 				if err != nil {
 					t.Fatal(err)
 				}
-				wantCatalog := filepath.Join(physicalDir, "inputs/catalogs/tools/native")
+				wantCatalog := filepath.Join(physicalDir, "inputs/catalogs/tools")
 				definitionDir := filepath.Join(physicalDir, ".nvkr/laptop-bootstrap/id-probe")
 				if filepath.IsAbs(authored.Catalog.Base) || filepath.Join(definitionDir, authored.Catalog.Base) != wantCatalog || len(authored.Outputs) != 1 ||
 					filepath.IsAbs(authored.Outputs[0].Catalog.Base) || filepath.Join(definitionDir, authored.Outputs[0].Catalog.Base) != wantCatalog {
@@ -713,7 +714,7 @@ func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 				t.Fatalf("maintained input groups: %d", len(scopes))
 			}
 			for _, scope := range scopes {
-				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions) == 0 {
+				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions)+len(scope.Overlay.Components) == 0 {
 					t.Fatalf("incomplete scope: %+v", scope)
 				}
 			}

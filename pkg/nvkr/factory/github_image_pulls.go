@@ -41,13 +41,21 @@ func githubStagePrivateImages(plan *Plan, stage githubStage) []string {
 			images = append(images, node.Container)
 		}
 	}
-	if stage.DiskOutput != "" && githubDiskInspectionRequired(plan) {
-		image := plan.Environment.DiskInspectionProfiles[stage.Nodes[0].Platform].Image
-		if githubPrivateToolchain(plan, image) {
-			images = append(images, image)
+	return uniqueSorted(images)
+}
+
+// githubStageImagePlatform is the platform of a job's private images. A job
+// has one native runner, so its first private container names that platform;
+// a source fetch that leads the job names none.
+func githubStageImagePlatform(plan *Plan, stage githubStage) string {
+	if stage.DiskOutput == "" {
+		for _, node := range stage.Nodes {
+			if githubPrivateToolchain(plan, node.Container) {
+				return node.Platform
+			}
 		}
 	}
-	return uniqueSorted(images)
+	return stage.Nodes[0].Platform
 }
 
 func githubImageEnvironment(plan *Plan) map[string]string {
@@ -72,7 +80,7 @@ func PrepareGitHubImages(ctx context.Context, plan *Plan, stageID string, option
 		return err
 	}
 	stage, ok := byNodeForJob(stages, stageID)
-	if !ok || len(githubStagePrivateImages(plan, stage)) == 0 || runtime.GOOS != "linux" || stage.Nodes[0].Platform != "linux/"+runtime.GOARCH {
+	if !ok || len(githubStagePrivateImages(plan, stage)) == 0 || runtime.GOOS != "linux" || githubStageImagePlatform(plan, stage) != "linux/"+runtime.GOARCH {
 		return e.New(e.CodeEngineCapability, "private toolchain preparation requires an admitted native stage")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
@@ -96,7 +104,7 @@ func PrepareGitHubImages(ctx context.Context, plan *Plan, stageID string, option
 			if instruction.BuilderType == ir.BuilderVMImage {
 				admission, err := AdmitLocalVMBuild(ctx, plan, node.ID, workspace)
 				if err != nil {
-					return err
+					return githubRunnerCapabilityError(err, "prepare-images VM admission")
 				}
 				defer func() {
 					returnErr = joinFactoryCleanupError(returnErr, admission.Close(), "close image preparation admission")
@@ -104,7 +112,7 @@ func PrepareGitHubImages(ctx context.Context, plan *Plan, stageID string, option
 			}
 		}
 	}
-	return pullGitHubImages(ctx, githubStagePrivateImages(plan, stage), stage.Nodes[0].Platform,
+	return pullGitHubImages(ctx, githubStagePrivateImages(plan, stage), githubStageImagePlatform(plan, stage),
 		os.Getenv(githubImageUser), os.Getenv(githubImageToken), func(ctx context.Context, config, platform, image string) error {
 			command := githubImagePullCommand(ctx, config, platform, image)
 			command.Stdout, command.Stderr = options.Stdout, options.Stderr

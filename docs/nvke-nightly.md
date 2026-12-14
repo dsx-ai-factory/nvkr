@@ -14,7 +14,37 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.23.0
+After those site/tenant checks, before cleanup, `observe-site` and `observe-tenant`
+invoke `observe` with the same NVKR executable used to build the Runs. Each uses
+a fresh owner-only kubeconfig copy pinned by its exact SHA-256, an explicit context,
+the live kube-system UID, and all existing namespaces, including NVKE's namespaces.
+The CLI accepts at most
+64 namespaces; a larger inventory fails admission without narrowing the scope.
+The request budget is 256, allowing pagination beyond one request per list,
+with collection still bounded to one minute and by the collector's byte/page limits.
+The assertions require complete capture, both completed Node lists (initial and
+identity recheck), and one completed Pod list per namespace. They freeze deployed
+container placements before collection and require each inventoried container
+using a selected Run image to appear with the manifest digest verified during
+that Run's native image handoff.
+Digest assertions cover only Pods present in that inventory. Pods first appearing
+during collection are outside those assertions, even if they use a Run image at
+a different digest. A correctly imaged additional Pod is allowed; a replacement
+cannot satisfy a missing inventoried Pod UID, so either correctly or incorrectly
+imaged replacements fail when the original is absent.
+The site must include the NVKE controller, CAPNICo and OVN;
+the tenant must include OVN and the workload/DNS Job. Missing identities, changed
+placements or digest differences fail the E2E with a coded verification error.
+
+These are local Run assertions, not authenticated Release comparison. This nightly
+does not produce a signed published Release root, so `--release`/`--profile` remain
+uncovered. Image-volume contents, host binaries and chart identity are also outside
+these runtime container assertions. The temporary bootstrap cluster and its
+provisioned provider have already stopped before these subtests. Adding these tests
+does not establish a live acceptance result; that requires a successful workflow
+run at the candidate commit.
+
+Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.1
 catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
@@ -64,11 +94,14 @@ the existing loader and exact-source owner resolve these relative paths there.
 A fixed local attempt/output name is safe because each job gets a fresh
 workspace, runs once and publishes no build products.
 
-The explicit `small` profile selects a 7-GiB site, 3 GiB per tenant VM, four
-vCPUs per guest and 1 GiB headroom. The temporary 6-GiB bootstrap backend stops
-before tenant creation. Initial admission requires 14 GiB actually available:
+The nightly configuration selects the explicit `small` profile with a 7-GiB site,
+3 GiB per tenant VM, four vCPUs per guest and 512 MiB host/QEMU headroom.
+The temporary 6-GiB bootstrap backend stops before tenant creation.
+Initial admission requires 13,824 MiB (13.5 GiB) actually available:
 site plus the larger of bootstrap or two tenants, plus headroom. Tenant creation
-rechecks 7 GiB beside the existing site. These checks reserve no resources.
+rechecks 6,656 MiB (6.5 GiB) beside the existing site. Less memory or fewer than
+four host CPUs fails with `NVKR-E-ENGINE-CAPABILITY` before the associated work.
+These checks reserve no resources and do not guarantee freedom from later memory pressure.
 An unset profile retains the existing scheduling defaults. These allocations
 are functional-test settings, not proven hardware minima or performance qualification.
 The small profile also sets the site's system reservation and the tenant's
@@ -76,8 +109,31 @@ Reserved/SystemReserved/KubeReserved memory to 256Mi, appends the guest kubelet
 `--kube-reserved=cpu=1000m,memory=256Mi,ephemeral-storage=1Gi` override and restarts
 it, sets OVN control-plane/node-zone memory requests to 128Mi, and adds 64Mi
 memory requests to the seven site telemetry collector roles and three target
-allocators. Recorded small-profile runtime acceptance covers these settings,
-not the default reservations.
+allocators.
+
+The demo's default StorageClass has no dynamic provisioner. It supplies four
+1-GiB volumes and writable guest directories for NKTP's persistent queues, in
+addition to the PostgreSQL and SPIRE volumes. Queue data survives Pod restarts
+within the disposable site VM; deleting that VM removes the data.
+
+An optional Helm-rendering check can detect queue-storage drift before a full VM
+cycle. Use the NKTP chart selected by the exact frozen NVKE revision and that
+revision's `deploy/nico/nktp/values.yaml`; do not mix either input with a newer
+checkout. For example, NVKE `d36f0b61ad1b0369087ddb3a277eec99fe63dbdb` selects the
+NGC `nktp` chart at `0.2.0` in its
+[deployment declaration](https://github.com/dsx-ai-factory/nvke/blob/d36f0b61ad1b0369087ddb3a277eec99fe63dbdb/deploy/nico/nktp/release.yaml).
+Keep the chart archive digest (or exact chart-source commit) with the test result.
+With Helm available, replace these paths with that matching pair:
+
+```sh
+NVKR_NATIVE_PROFILE_NKTP_CHART=/path/to/selected/nktp-0.2.0.tgz \
+NVKR_NATIVE_PROFILE_NKTP_VALUES=/path/to/frozen-nvke/deploy/nico/nktp/values.yaml \
+  go -C demos/nvke test ./internal/nvkedemo -run '^TestNativeSiteStorageMatchesSourceNKTPChart$' -count=1
+```
+
+The check validates rendered queue count, size and binding constraints. It skips
+when both inputs are absent and fails when only one is supplied. It remains
+optional and does not replace the full hosted E2E or acquire inputs in default CI.
 
 The six-hour job passes its remaining deadline to Go, which preserves two hours
 for independently bounded cleanup. Setup requires a GitHub-hosted AMD64 machine,
@@ -103,8 +159,6 @@ invalid JSON, changed ownership, cancellation and unjoined work remain failures.
 
 ## Evidence and privacy
 
-The [reconciliation record](adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)
-owns completed runtime evidence, its exact NVKR/NVKE revisions and its limits.
 A passing run covers only its recorded revision; it does not prove the causes of
 earlier failures, minimum hardware, conformance or qualification.
 
@@ -115,36 +169,46 @@ OCI images, QCOW2 files and private diagnostics remain on the disposable runner.
 There is no public-error option. Trusted NVKE code retains sudo/Docker access on
 that runner; these unsigned diagnostics grant no release or publication authority.
 
-The ARM64 build/publish/consume nightly is retired. Generated ARM64 producer
-workflows retain their existing admission policies, but no nightly invokes them
-or the legacy published-artifact consumer.
+The ARM64 build/publish/consume nightly is retired. Its generated ARM64 producer workflows and two Definitions are removed; no nightly invokes
+the legacy published-artifact consumer. The maintained signed candidate is the composite below.
 
 ## Dispatch a complete floating GPU-site candidate
 
-The generated `nvkr-run-nvke-nightly-gpu-site.yml` producer uses the complete
-[GPU-site composite](../inputs/definitions/nvke/gpu-site.composite.yaml) with its own
-[Environment](../inputs/environments/github-nvke-nightly-gpu-site.yaml). On first dispatch
+The generated `nvkr-run-nvke-nightly.yml` producer uses the complete
+[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including its derived inventory, with its own
+[Environment](../inputs/environments/github-nvke-nightly.yaml). On first dispatch
 it freezes main once for `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
 `dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Toolchains, acquired
-dependencies and the Rancher source remain pinned. The production GPU-site workflow,
-namespace and pins are separate and unchanged.
+dependencies and the Rancher source remain pinned. Production retains its separate workflow and pins;
+future production releases publish below `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke`. References to any
+releases already published remain unchanged.
+
+The retained [site Go overlay](../inputs/catalogs/nvke/variants/nightly-go.json)
+and [tools Go overlay](../inputs/catalogs/tools/variants/nightly-go.json) select
+the Go 1.27.5 multi-architecture index at
+`sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4`
+for their named components, matching the base catalogs (except
+`nvkr-site-identity`, which retains Go 1.27.4 until its source pin advances).
+The overlays remain in place to carry the source-version stamp templates used
+when the nightly freezes NVKE `main`.
 
 After maintainer configuration and merge to main, dispatch the generated producer:
 
 ```sh
-gh workflow run nvkr-run-nvke-nightly-gpu-site.yml --repo dsx-ai-factory/nvkr --ref main
+gh workflow run nvkr-run-nvke-nightly.yml --repo dsx-ai-factory/nvkr --ref main
 ```
 
 The producer is manual-only. The first bootstrap uploads `nvkr-runtime-inputs`; its
 `plan.json` contains `runtimeInputs.sources` (repository/ref/commit/tree/timestamp) and
-the exact captured authored input files. Every partition receives that frozen Plan.
+the exact captured authored input files. Every job receives that frozen Plan.
 A retry restores the original same-Run artifact; it fails if that artifact has expired.
 Use a new dispatch to select newer main commits. Workflow topology or recipe changes
 still require reviewed regeneration.
 
-Publication is confined to `ghcr.io/dsx-ai-factory/nvkr/nightly/gpu-site` and its derived
-output repositories. The independent
-[qualification policy](../inputs/policies/nvke-nightly-gpu-site-qualification.yaml)
+Publication is confined to `ghcr.io/dsx-ai-factory/nvkr/nightly/nvke` and its derived
+output repositories for future releases. Any artifacts already published under `nightly/gpu-site` remain at their original
+paths; digest-pinned consumers must retain the original reference for those releases. The independent
+[qualification policy](../inputs/policies/nvke-composite-nightly-qualification.yaml)
 generates a complete-composite qualifier and native smoke pair. Finalization and
 qualification replay the saved inputs and exact Git commits without re-resolving main.
 Artifact checks and smoke do not establish GPU-site deployment or exact-byte reproduction.

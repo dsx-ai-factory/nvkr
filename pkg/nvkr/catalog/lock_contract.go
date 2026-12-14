@@ -43,6 +43,13 @@ func (r lockRevision) withRegistry(raw []byte) lockRevision {
 
 func decodePinLock(raw []byte, where string) (*PinLock, error) {
 	var lock PinLock
+	document, err := yaml.YAMLToJSONStrict(raw)
+	if err != nil {
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
+	}
+	if err := canonical.RejectFieldAliases(document, &lock); err != nil {
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
+	}
 	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
 	}
@@ -70,6 +77,9 @@ func validatePinLockShape(lock *PinLock) error {
 
 	for _, name := range sortedPinNames(lock.Pins) {
 		pin := lock.Pins[name]
+		if err := validateToolPinsShape(pin); err != nil {
+			return err
+		}
 		if pin.Tool != nil {
 			if err := validateToolPin(*pin.Tool); err != nil {
 				return err
@@ -129,6 +139,11 @@ func validatePinLockShape(lock *PinLock) error {
 			}
 		}
 	}
+	for _, name := range sortedExportFileNames(lock.ExportFiles) {
+		if err := validateExportFilePin(name, lock.ExportFiles[name]); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -167,6 +182,29 @@ func validateLockAgainstRegistry(reg *registryDoc, lock *PinLock, requireArtifac
 		if _, ok := reg.Sources[name]; !ok {
 			return e.New(e.CodeInvalidCatalog, "lock has orphan source pin %q", name)
 		}
+	}
+	for _, name := range sortedExportFileDeclarationNames(reg.ExportFiles) {
+		decl := reg.ExportFiles[name]
+		pin, ok := lock.ExportFiles[name]
+		if !ok {
+			return e.New(e.CodeUnpinnedSource, "declared export file %q has no pin; run catalog pin %s", name, decl.Source)
+		}
+		if pin.Source != decl.Source || pin.Path != decl.Path || pin.Commit != lock.Pins[decl.Source].Commit {
+			return e.New(e.CodeInvalidCatalog, "export file %q must match its declared source %q, path %q and source pin commit; run catalog pin %s", name, decl.Source, decl.Path, decl.Source)
+		}
+	}
+	type exportIdentity struct{ source, commit, path string }
+	exportDigests := make(map[exportIdentity]string, len(lock.ExportFiles))
+	for _, name := range sortedExportFileNames(lock.ExportFiles) {
+		if _, ok := reg.ExportFiles[name]; !ok {
+			return e.New(e.CodeInvalidCatalog, "lock has orphan export file pin %q", name)
+		}
+		pin := lock.ExportFiles[name]
+		identity := exportIdentity{pin.Source, pin.Commit, pin.Path}
+		if digest, exists := exportDigests[identity]; exists && digest != pin.SHA256 {
+			return e.New(e.CodeInvalidCatalog, "export file %q has a contradictory sha256 for source %q at commit %s path %q", name, pin.Source, pin.Commit, pin.Path)
+		}
+		exportDigests[identity] = pin.SHA256
 	}
 
 	prebuilt := make(map[string]rawComponent)
@@ -312,12 +350,14 @@ func sortedPinNames(m map[string]Pin) []string {
 }
 
 func clonePinLock(lock *PinLock) *PinLock {
-	out := &PinLock{APIVersion: lockAPIVersion, Kind: lockKind, Pins: make(map[string]Pin, len(lock.Pins))}
+	out := &PinLock{APIVersion: lockAPIVersion, Kind: lockKind, Pins: make(map[string]Pin, len(lock.Pins)), ExportFiles: cloneExportFiles(lock.ExportFiles)}
 	for name, pin := range lock.Pins {
+		pin.Tools = cloneToolPins(pin.Tools)
 		if pin.Tool != nil {
 			copy := pin.Tool.clone()
 			pin.Tool = &copy
 		}
+		pin.Tools = cloneToolPins(pin.Tools)
 		out.Pins[name] = pin
 	}
 	if len(lock.Artifacts) > 0 {

@@ -313,6 +313,10 @@ func stageBuildMaterials(ctx context.Context, root string, inputs []BuildMateria
 }
 
 func materializeHeldInput(ctx context.Context, root, relative string, material *heldfile.File) error {
+	return materializeHeldInputMode(ctx, root, relative, material, 0o444)
+}
+
+func materializeHeldInputMode(ctx context.Context, root, relative string, material *heldfile.File, mode os.FileMode) error {
 	parent, finalName, err := securepath.CreateParentBeneath(root, relative)
 	if err != nil {
 		return err
@@ -330,7 +334,7 @@ func materializeHeldInput(ctx context.Context, root, relative string, material *
 		_ = unix.Unlinkat(int(parent.Fd()), temporaryName, 0)
 	}()
 	written, writeErr := material.WriteToContext(ctx, temporary)
-	chmodErr := temporary.Chmod(0o444)
+	chmodErr := temporary.Chmod(mode)
 	syncErr := temporary.Sync()
 	closeErr := temporary.Close()
 	closed = true
@@ -406,6 +410,12 @@ func (materials *BuildMaterials) stageWithOps(
 	manifestPath := filepath.Join(root, "material-manifest.json")
 	if err := ops.materializeManifest(ctx, materials.manifest, manifestPath); err != nil {
 		return nil, err
+	}
+	// Reserve the authored-tree mountpoint before sealing the parent mount.
+	if len(node.Files) != 0 {
+		if err := os.Mkdir(filepath.Join(root, "files"), 0700); err != nil {
+			return nil, e.Wrap(e.CodeBuildFailed, err, "creating authored-file mountpoint")
+		}
 	}
 	if _, err := ops.stageInputs(ctx, root, materials.manifest.Digest(), materials.inputs); err != nil {
 		return nil, err

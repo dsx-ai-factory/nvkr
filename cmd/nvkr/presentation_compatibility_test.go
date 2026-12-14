@@ -70,16 +70,18 @@ func TestCIRestrictsAutomaticSelectionOnly(t *testing.T) {
 
 // These fixed bytes were captured with the pre-dashboard base executable at
 // 3558650e986cd7600558e4e38b77da5b89d780f0, not regenerated from this implementation.
-// Only input-dependent identities and relocated catalog paths are adapted below.
+// Input-dependent identities, relocated catalog paths and renamed producer/tool
+// selectors are adapted below.
+// The Definition inspection fixture was regenerated after its input names changed.
 func TestDefaultLeafBytesMatchPreDashboardFixtures(t *testing.T) {
 	lifecycleCommandRepo(t)
-	const maintainedPlan = ".github/nvkr-run/plan.json"
+	const maintainedPlan = ".github/nvkr-run-nvke/plan.json"
 	for _, test := range []struct {
 		name, fixture string
 		args          []string
 	}{
-		{"Definition validation", "definition-validate.txt", []string{"definition", "validate", "--definition", "docs/examples/nvke-tutorial/definition.yaml"}},
-		{"Definition inspection", "definition-inspect.json", []string{"definition", "inspect", "--definition", "docs/examples/nvke-tutorial/definition.yaml"}},
+		{"Definition validation", "definition-validate.txt", []string{"definition", "validate", "--definition", "docs/examples/nvke-module-tags/definition.yaml"}},
+		{"Definition inspection", "definition-inspect.json", []string{"definition", "inspect", "--definition", "docs/examples/nvke-module-tags/definition.yaml"}},
 		{"identical Plans", "identical-plans.txt", []string{"run", "diff", "--before", maintainedPlan, "--after", maintainedPlan}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -88,7 +90,7 @@ func TestDefaultLeafBytesMatchPreDashboardFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.fixture == "definition-validate.txt" || test.fixture == "definition-inspect.json" {
-				definition, err := lifecycle.LoadDefinition(t.Context(), "docs/examples/nvke-tutorial/definition.yaml")
+				definition, err := lifecycle.LoadDefinition(t.Context(), "docs/examples/nvke-module-tags/definition.yaml")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -102,12 +104,18 @@ func TestDefaultLeafBytesMatchPreDashboardFixtures(t *testing.T) {
 						t.Fatal(err)
 					}
 					want = bytes.ReplaceAll(want, []byte(capturedDigest), []byte(digest))
+					want = bytes.ReplaceAll(want, []byte("definition: nvke-v1\n"), []byte("definition: nvke-module-tags\n"))
 				} else {
-					const capturedCatalog = `"base":"./catalog"`
+					const capturedCatalog = `"base":"../../../inputs/catalogs/nvke/module-tags"`
 					if bytes.Count(want, []byte(capturedCatalog)) != 1 {
 						t.Fatal("Definition fixture lost its captured catalog path")
 					}
 					want = bytes.ReplaceAll(want, []byte(capturedCatalog), []byte(fmt.Sprintf(`"base":%q`, definition.Catalog.Base)))
+					want = []byte(strings.NewReplacer(`"cosignTool":"cosign"`, `"cosignTool":"cosign-module-tags"`,
+						`"sbomTool":"syft"`, `"sbomTool":"syft-module-tags"`,
+						`"components":["nvkectl"]`, `"components":["nvkectl-module-tags"]`,
+						`"components":["nvke-controller"]`, `"components":["nvke-controller-module-tags"]`,
+						`"name":"nvke-v1"`, `"name":"nvke-module-tags"`).Replace(string(want)))
 				}
 			}
 			if test.fixture == "identical-plans.txt" {

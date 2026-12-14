@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -29,22 +28,39 @@ type GeneratedBundle struct {
 	Files          map[string][]byte
 	WorkflowDigest string
 	PlanDigest     string
+
+	// Transient projection data; never a generated member or authority input.
+	githubActionData []byte
 }
 
 // ValidateGenerationEngine performs capability admission without reading factory
 // inputs. It is intentionally callable before catalog resolution.
 func ValidateGenerationEngine(engine string) error {
 	switch strings.ToLower(strings.TrimSpace(engine)) {
-	case EngineGitHub, EngineTekton:
+	case EngineGitHub, EngineGitLab, EngineTekton:
 		return nil
-	case EngineGitLab, EngineArgo:
+	case EngineArgo:
 		return e.New(e.CodeEngineCapability,
-			"factory generation for %s is unavailable; supported engines are github and tekton", engine)
+			"factory generation for %s is unavailable; supported engines are github, gitlab and tekton", engine)
 	case "local":
 		return e.New(e.CodeUsage, "local execution uses `run local`, not `run generate`")
 	default:
-		return e.New(e.CodeUsage, "unknown factory generation engine %q (github, tekton)", engine)
+		return e.New(e.CodeUsage, "unknown factory generation engine %q (github, gitlab, tekton)", engine)
 	}
+}
+
+// admitGenerationEnvironment checks provider-specific Environment selections
+// before generation. Local publication has no generated-engine projection.
+func admitGenerationEnvironment(plan *Plan, engine string) error {
+	if plan != nil {
+		if err := plan.Environment.ValidateGitHubCarrier(engine); err != nil {
+			return err
+		}
+	}
+	if plan != nil && plan.Environment.LocalPublication != nil {
+		return e.New(e.CodeEngineCapability, "%s generation cannot lower Environment.localPublication; use local execution", engine)
+	}
+	return nil
 }
 
 // Render selects a concrete topology/transport adapter at the engine seam. It
@@ -57,6 +73,16 @@ func ValidateGenerationEngine(engine string) error {
 func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, error) {
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return nil, err
+	}
+	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
+		return nil, err
+	}
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
+		return nil, err
+	}
+	if plan != nil && plan.Environment.GitLab != nil &&
+		!strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		return nil, e.New(e.CodeEngineCapability, "%s generation cannot ignore Environment.gitlab", engine)
 	}
 	return renderSelected(ctx, plan, strings.ToLower(strings.TrimSpace(engine)))
 }
@@ -72,11 +98,14 @@ var renderSelected = func(ctx context.Context, plan *Plan, engine string) (*Gene
 		}
 		return renderProjected(ctx, plan, engine, plugin, adapter.Release)
 	}
-	if engine == EngineTekton {
+	switch engine {
+	case EngineTekton:
 		if plan == nil {
 			return nil, e.New(e.CodeInvalidCatalog, "projection requires a plan")
 		}
 		return renderProjected(ctx, plan, engine, builtinProjection(engine, plan.GeneratorVersion), plan.GeneratorVersion)
+	case EngineGitLab:
+		return RenderGitLab(ctx, plan)
 	}
 	return RenderGitHub(ctx, plan)
 }
@@ -87,6 +116,23 @@ var renderSelected = func(ctx context.Context, plan *Plan, engine string) (*Gene
 func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error {
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return err
+	}
+	if err := admitReleaseExports(plan, engine); err != nil {
+		return err
+	}
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
+		return err
+	}
+	if plan != nil && plan.Environment.GitLab != nil &&
+		!strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		return e.New(e.CodeEngineCapability, "%s generation cannot ignore Environment.gitlab", engine)
+	}
+	if strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		bundle, err := RenderGitLab(ctx, plan)
+		if err != nil {
+			return err
+		}
+		return CheckGeneratedBundle(ctx, root, bundle)
 	}
 	if strings.EqualFold(strings.TrimSpace(engine), EngineTekton) {
 		bundle, err := renderTekton(ctx, plan)
@@ -104,6 +150,17 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 // The one exception is a top-level diagnostic check that selected a projection
 // adapter through WithProjectionAdapter; no generated command can select one.
 func Generate(ctx context.Context, plan *Plan, engine, root string, check bool) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		if err := admitGenerationEnvironment(plan, engine); err != nil {
+			return "", err
+		}
+		if err := ValidateGitLabPlan(ctx, plan); err != nil {
+			return "", err
+		}
+		if err := AdmitGitLabRoot(ctx, plan, root); err != nil {
+			return "", err
+		}
+	}
 	if check && !ProjectionAdapterSelected(ctx) {
 		if err := CheckGenerated(ctx, plan, engine, root); err != nil {
 			return "", err
@@ -151,9 +208,8 @@ type generationLayout struct {
 	planPath     string
 }
 
-// The complete Plan owns every producer graph. Provider jobs all execute that
-// single canonical document; standalone per-build graph files would duplicate
-// executable inputs without a separate owner or consumer.
+// The complete Plan owns every producer graph. GitHub stores its fields in a
+// tree; GitLab and Tekton use a compact carrier of the same canonical Plan.
 func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout) (map[string][]byte, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", e.Wrap(e.CodeTimeout, err, "factory rendering canceled")
@@ -162,7 +218,11 @@ func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout
 	if err != nil {
 		return nil, "", err
 	}
-	planBytes, err := canonical.Marshal(plan)
+	if _, github := githubWorkflowNamespace(layout.workflowPath); github {
+		files, err := renderPlanTree(ctx, plan, layout.planPath)
+		return files, planDigest, err
+	}
+	planBytes, err := marshalPlanCarrier(ctx, plan)
 	if err != nil {
 		return nil, "", err
 	}
@@ -184,6 +244,11 @@ func validateGeneratedInputs(ctx context.Context, plan *Plan, bundle *GeneratedB
 	}
 	if plan == nil || bundle == nil {
 		return nil, e.New(e.CodeUsage, "factory static validation requires a plan and generated bundle")
+	}
+	// This helper is the GitHub validator's boundary. Reject a substituted
+	// provider before interpreting the Plan under any provider-specific policy.
+	if bundle.Engine != EngineGitHub {
+		return nil, e.New(e.CodePipelineDrift, "generated bundle engine does not match GitHub validation")
 	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
@@ -208,19 +273,19 @@ func validateGeneratedInputs(ctx context.Context, plan *Plan, bundle *GeneratedB
 	if !ok || pipeline.FileDigest(workflow) != bundle.WorkflowDigest {
 		return nil, e.New(e.CodePipelineDrift, "%s workflow bytes do not match workflowDigest", bundle.Engine)
 	}
-	planBytes, ok := bundle.Files[bundle.PlanPath]
+	_, ok = bundle.Files[bundle.PlanPath]
 	if !ok {
 		return nil, e.New(e.CodePipelineDrift, "%s bundle omits %s", bundle.Engine, bundle.PlanPath)
 	}
-	var decodedPlan Plan
-	if err := canonical.UnmarshalExact(planBytes, &decodedPlan); err != nil {
+	decodedPlan, _, err := joinPlanTree(ctx, bundle.PlanPath, bundle.Files)
+	if err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding generated factory plan")
 	}
 	digest, err := decodedPlan.Digest()
 	if err != nil || digest != expectedPlanDigest {
 		return nil, e.New(e.CodePipelineDrift, "generated factory plan does not match planDigest")
 	}
-	if err := admitGitHubRequirements(&decodedPlan, bundle.Engine+" bundle validation"); err != nil {
+	if err := admitGitHubRequirements(decodedPlan, bundle.Engine+" bundle validation"); err != nil {
 		return nil, err
 	}
 

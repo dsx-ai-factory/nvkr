@@ -50,22 +50,26 @@ name: Merge Gate
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
 # touch. The push run is that watchdog, and it forces every check-paths output
 # true because a merged commit has no base to diff against.
+# Merge groups also run every category against the combined queue commit.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
-on:
+'on':
   pull_request:
     branches:
       - main
   push:
     branches:
       - main
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# Push runs key on the SHA, not the ref, and never cancel. Superseding a PR's
+# Push and merge-group runs key on the SHA and never cancel. Superseding a PR's
 # older run is the point of cancel-in-progress; superseding a merged commit's
 # run is how a broken commit goes unverified.
 concurrency:
@@ -76,7 +80,7 @@ jobs:
 
   check-paths:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     # `pull-requests: read` is required by dorny/paths-filter: on a
     # pull_request event it lists changed files via
     # GET /repos/{owner}/{repo}/pulls/{n}/files. On a public repository that
@@ -93,7 +97,10 @@ jobs:
     # here for. A workflow_dispatch likewise has no base — filtering there
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
+    # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
+      management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
+      demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
       actions: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.actions }}
       pipeline: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.pipeline }}
@@ -105,10 +112,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+        env:
+          GOTOOLCHAIN: local
+
       - name: Derive complete test matrix
         id: test-matrix
+        env:
+          GOTOOLCHAIN: local
         run: |
-          matrix=$(python3 -B scripts/ci-test-shard.py --matrix)
+          go build -o "$RUNNER_TEMP/ci-test-shard" ./internal/citestshard
+          matrix=$("$RUNNER_TEMP/ci-test-shard" --matrix)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       # Pull requests only: the outputs above already force every category
@@ -121,6 +138,40 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           filters: |
+            management:
+              - 'inputs/catalogs/management-clusters/**'
+              - 'inputs/catalogs/nvke/**'
+              - 'inputs/catalogs/capnico/**'
+              - 'inputs/catalogs/shared/**'
+              - 'inputs/catalogs/runtime-dependencies/**'
+              - 'inputs/catalogs/tools/**'
+              - 'scripts/*management*'
+              - 'Makefile'
+              - '.github/workflows/merge-gate.yaml'
+            demo:
+              # This separate module temporarily imports root libraries. Keep
+              # those compatibility checks before merge while excluding the
+              # demo from the root module's own compile/lint/test commands.
+              - 'demos/**'
+              # The offline dependency boundary also inspects the release CLI.
+              - 'cmd/**'
+              - 'client/**'
+              - 'pkg/**'
+              - 'internal/**'
+              - 'inputs/**'
+              - 'scripts/**'
+              - 'docs/examples/**'
+              - 'testdata/contracts/**'
+              - '.github/nvkr-run-nvke/**'
+              - '.github/nvkr-plan-store/**'
+              - 'toolchains/govulncheck/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'Makefile'
+              - '.go-version'
+              - '.golangci.yml'
+              - '.github/workflows/nvkr-nightly.yml'
+              - '.github/workflows/merge-gate.yaml'
             code:
               # Everything the repository jobs compile, lint, or test, plus the
               # files that define the check itself: the Makefile recipes, the
@@ -132,8 +183,6 @@ jobs:
               - 'inputs/**'
               # Watched so definitions-location-check runs on any re-addition.
               - 'definitions/**'
-              # Watched so reconciliation-location-check runs on any re-addition.
-              - 'docs/adr/reconciliation.md'
               - 'docs/examples/**'
               - 'scripts/**'
               - 'demos/**'
@@ -146,11 +195,11 @@ jobs:
               - '.golangci.yml'
               # Tests read the committed generated bundle:
               # pkg/nvkr/factory/{sbom_dependencies,github_labels}_test.go load
-              # .github/nvkr-run/plan.json. A PR touching only that bundle must
+              # .github/nvkr-run-nvke/plan.json. A PR touching only that bundle must
               # therefore still run `check`, or the tests guarding bundle
               # integrity silently do not run.
-              - '.github/nvkr-run/**'
-              - '.github/workflows/nvkr-run.yml'
+              - '.github/nvkr-run-nvke/**'
+              - '.github/workflows/nvkr-run-nvke.yml'
               - '.github/workflows/merge-gate.yaml'
               # `make license-header-check` also covers the stamped files here
               # (dependabot, issue templates, the other workflows).
@@ -158,6 +207,13 @@ jobs:
             actions:
               - '.github/actionlint.yaml'
               - '.github/workflows/**'
+              - '.github/**/action.yml'
+              - '.github/**/action.yaml'
+              - 'scripts/zizmor*'
+              - 'zizmor.yml'
+              - 'zizmor.yaml'
+              - '.github/zizmor.yml'
+              - '.github/zizmor.yaml'
               - '.github/actions/**'
               - '.github/scripts/**'
               # The pinned linter and its make recipe.
@@ -169,13 +225,12 @@ jobs:
               # define the check itself, so a change to the gate cannot skip the
               # gate it changes.
               - 'inputs/**'
-              - '.github/workflows/nvkr-run.yml'
-              - '.github/nvkr-run/**'
               - '.github/workflows/nvkr-run-*.yml'
               - '.github/nvkr-run-*/**'
-              - '.github/workflows/nvkr-qualify.yml'
-              - '.github/workflows/nvkr-smoke.yml'
-              - '.github/nvkr-qualification/**'
+              - '.github/nvkr-plan-store/**'
+              - '.github/workflows/nvkr-qualify-*.yml'
+              - '.github/workflows/nvkr-smoke-*.yml'
+              - '.github/nvkr-qualification-*/**'
               - '.github/workflows/nvkr-dev.yml'
               - '.github/nvkr-dev/**'
               - '.github/workflows/nvkr-dev-qualify.yml'
@@ -191,15 +246,18 @@ jobs:
               - '.go-version'
               - 'toolchains/**'
               - 'Makefile'
+              - 'scripts/gate-plan-identities.sh'
+              - 'scripts/check-plan-index.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
               # ./cmd/nvkr, plus the generator itself and the committed
               # notices file. Watching the dependency surface catches a new
               # dependency added without rerunning `make notices`.
+              - 'demos/nvke/**'
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
-              - 'scripts/gen_notices.py'
+              - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'
               - 'cmd/**'
@@ -217,10 +275,42 @@ jobs:
               # tree is watched rather than only the pages listed in the nav.
               - 'docs/**'
               - 'fern/**'
-              - 'tools/check-docs-mdx'
+              - 'internal/checkdocs/**'
+              - 'pkg/nvkr/errors/**'
+              - '.go-version'
+              - 'go.mod'
+              - 'go.sum'
               - 'tools/fern/**'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
+
+      - name: Dependency changes (report-only)
+        id: dependency-review
+        timeout-minutes: 1
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          comment-summary-in-pr: never
+          warn-only: true
+          license-check: false
+          show-openssf-scorecard: false
+
+      - name: Dependency graph coverage
+        if: always()
+        env:
+          REVIEW_OUTCOME: ${{ steps.dependency-review.outcome }}
+          HAS_DEPENDENCY_REPORT: ${{ steps.dependency-review.outputs.dependency-changes != '' }}
+        run: |
+          {
+            echo '## Dependency review coverage (report-only)'
+            if [ "$REVIEW_OUTCOME" != success ] || [ "$HAS_DEPENDENCY_REPORT" != true ]; then
+              echo 'INCOMPLETE: dependency review unavailable, failed, skipped, or returned no report. See action diagnostics for unsupported/disabled dependency graph or missing snapshots.'
+            else
+              echo 'GitHub returned a dependency-change report; consult its findings and snapshot warnings above.'
+            fi
+            echo 'Coverage is limited to changes GitHub recognizes. Missing/unsupported manifests and snapshots remain unverified, including nested tool modules and non-manifest artifact dependencies. An empty diff does not establish complete graph coverage; snapshot warnings mean incomplete coverage.'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # Repository checks — the same gates `make check` runs locally, plus build.
   # `make ci-check` runs these and every other locally reproducible job below.
@@ -235,7 +325,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -245,9 +335,6 @@ jobs:
 
       - name: definitions-location-check
         run: make definitions-location-check
-
-      - name: reconciliation-location-check
-        run: make reconciliation-location-check
 
       - name: license-header-check
         run: make license-header-check
@@ -276,7 +363,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -311,17 +398,68 @@ jobs:
           install-mode: none
           skip-cache: true
 
+  demo:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.demo == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      # Verify the public tool archive before extraction. Keep the binary in
+      # runner-local temporary storage instead of rebuilding it on every PR.
+      - name: Install checksum-pinned golangci-lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          lint_version=2.14.0
+          lint_archive="golangci-lint-${lint_version}-linux-amd64.tar.gz"
+          lint_install_root=$(mktemp -d "$RUNNER_TEMP/golangci-lint.XXXXXX")
+          curl --fail --silent --show-error --location \
+            --connect-timeout 10 --max-time 60 --retry 2 --retry-max-time 90 \
+            "https://github.com/golangci/golangci-lint/releases/download/v${lint_version}/${lint_archive}" \
+            --output "$lint_install_root/$lint_archive"
+          if ! printf '%s  %s\n' \
+            'ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab' \
+            "$lint_install_root/$lint_archive" | sha256sum --check --status; then
+            echo '::error::golangci-lint checksum verification failed'
+            exit 1
+          fi
+          tar -xzf "$lint_install_root/$lint_archive" -C "$lint_install_root" \
+            "golangci-lint-${lint_version}-linux-amd64/golangci-lint"
+          echo "$lint_install_root/golangci-lint-${lint_version}-linux-amd64" >> "$GITHUB_PATH"
+
+      - name: Check nested NVKE demo module
+        env:
+          GO_TEST_TIMEOUT: 10m
+          TMPDIR: ${{ runner.temp }}
+        run: make demo-check
+
+  demo-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.demo != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo "No demo changes — nested module checks not required"
+
   vulnerabilities:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -329,13 +467,33 @@ jobs:
       - name: Go vulnerability check
         run: make vulncheck
 
+      - name: Nested Go tool vulnerabilities (report-only)
+        id: tool-vulnerabilities
+        if: always()
+        timeout-minutes: 3
+        continue-on-error: true
+        run: make vulncheck-tools
+
+      - name: Nested tool coverage
+        if: always()
+        env:
+          SCAN_OUTCOME: ${{ steps.tool-vulnerabilities.outcome }}
+        run: |
+          {
+            echo '## Nested Go tool coverage (report-only)'
+            if [ "$SCAN_OUTCOME" = success ]; then
+              echo 'Both enumerated tool entry points scanned; see logs for findings and per-module results.'
+            else
+              echo 'INCOMPLETE: nested tool scanning failed or was skipped. See logs; no clean result is implied.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   tests:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     # Tests need disk-backed /tmp and GNU tools, unlike Ubuntu 26.04.
     runs-on: ubuntu-24.04
-    # The demo shard passed in 233s on a cold hosted runner; allow setup and
-    # result retention to finish within the same bounded job deadline.
+    # Allow setup and result retention within the bounded shard deadline.
     timeout-minutes: 10
     strategy:
       # Keep every shard's diagnostics when another fails. The aggregate gate
@@ -347,7 +505,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -367,7 +525,7 @@ jobs:
 
       - name: Summarize test timings
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
-        run: python3 scripts/ci-test-summary.py "$RUNNER_TEMP/go-test.jsonl" >> "$GITHUB_STEP_SUMMARY"
+        run: jq -nRr -f scripts/ci-test-summary.jq "$RUNNER_TEMP/go-test.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Retain test results
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
@@ -378,6 +536,68 @@ jobs:
             ${{ runner.temp }}/go-test.jsonl
           retention-days: 7
           if-no-files-found: error
+
+  hello:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Build and verify hello
+        run: make demo-hello
+
+  boot-s3:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.code == 'true'
+    # Selective boot-asset publication and S3-only verification against a
+    # throwaway loopback SeaweedFS on each hosted architecture. No secrets.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Publish and verify selected boot assets through S3
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make test-boot-s3
+
+  file-sbom:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Scan file payloads with native catalog-pinned Syft
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make test-file-sbom
 
   check-skip:
     needs: [check-paths]
@@ -397,13 +617,14 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.actions == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Preserve five minutes for required checks, plus bounded diagnostics and margin.
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -413,7 +634,7 @@ jobs:
       - name: actionlint
         run: make actionlint
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
@@ -421,6 +642,36 @@ jobs:
       # Workflow scripts required by triage, title lint and label guard.
       - name: test-workflow-scripts
         run: make test-workflow-scripts
+
+      # Z1 diagnostics only: findings and incomplete scans do not block merging.
+      - name: zizmor report (offline)
+        id: zizmor
+        timeout-minutes: 3
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          ZIZMOR_REPORT_DIR: ${{ runner.temp }}/zizmor-report
+        run: make zizmor-report
+
+      - name: Retain zizmor diagnostics
+        id: zizmor-artifact
+        timeout-minutes: 1
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zizmor-report
+          path: ${{ runner.temp }}/zizmor-report/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Report incomplete zizmor collection
+        timeout-minutes: 1
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.zizmor.outcome != 'success' || steps.zizmor-artifact.outcome != 'success') }}
+        run: |
+          echo '::warning::zizmor report or artifact collection INCOMPLETE; inspect retained diagnostics (not a clean scan).'
+          echo 'zizmor: INCOMPLETE — report-only; inspect diagnostics.' >> "$GITHUB_STEP_SUMMARY"
 
   actionlint-skip:
     needs: [check-paths]
@@ -445,34 +696,30 @@ jobs:
   # requires matching regeneration when a lock changes.
   #
   # PR drift checks live here; the generated nvkr-run workflow is manual-only.
-  # Fork PRs temporarily skip this check because NVKE inputs are private.
-  # Same-repository PRs and main retain the generation drift gate.
+  # Public inputs are fetched anonymously, so fork PRs use the same drift gate.
   #
   # Per ADR-21 §2 this job lives OUTSIDE the emitted pipeline and does not
   # self-check recursively.
 
   workflows-regen:
     needs: [check-paths]
-    if: >-
-      needs.check-paths.outputs.pipeline == 'true' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.check-paths.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Preserve the drift budget while retaining bounded review diagnostics.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
 
       # Catalog validation re-reads the pinned NVKE tree. Acquire it with a
       # bounded anonymous fetch before running checkout code.
-      # Forks skip this job; do not use
-      # pull_request_target to bypass that boundary.
+      # Keep fork checks on pull_request with no persisted credentials.
       - name: Fetch public NVKE validation inputs
         env:
           NVKE_REF: 6991e36bef8f15b42b6f6519ccff089c587a6e49
@@ -488,32 +735,61 @@ jobs:
           git -C .nvkr-inputs/nvke checkout --detach FETCH_HEAD
 
       - name: Verify committed producer, qualification and catalog refresh generation is current
+        id: drift
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: url.${{ github.workspace }}/.nvkr-inputs/nvke/.insteadOf
           GIT_CONFIG_VALUE_0: https://github.com/dsx-ai-factory/nvke
         run: make workflows-check
 
+      - name: Compare maintained Plan identities
+        id: plan-identities
+        if: ${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}
+        # Historical Plans need not be readable by today's compiler. Reporting
+        # failures must not change the preceding generated-file drift verdict.
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PLAN_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          if bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            :
+          else
+            status=$?
+            echo 'Plan identity report incomplete; consult step diagnostics. Drift verification is unchanged.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+
+      # This is descriptive navigation for this gate checkout. A red drift run
+      # can have omitted owners; the artifact never establishes completeness.
+      - name: Reconstruct Plan-store navigation
+        id: plan-index
+        if: ${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          PLAN_INDEX_OUTPUT: ${{ runner.temp }}/plan-store-index.json
+        run: make plan-index-check
+
+      - name: Retain Plan-store navigation
+        if: ${{ !cancelled() && steps.plan-index.outcome == 'success' }}
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-gate-plan-index
+          path: ${{ runner.temp }}/plan-store-index.json
+          if-no-files-found: error
+          retention-days: 7
+
   workflows-regen-skip:
     needs: [check-paths]
-    if: >-
-      needs.check-paths.outputs.pipeline != 'true' ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name != github.repository)
+    if: needs.check-paths.outputs.pipeline != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - name: Explain fork exemption
-        if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name != github.repository
-        run: >-
-          echo "Regeneration check skipped for fork PR —
-          private NVKE inputs are unavailable"
       - name: Explain unchanged inputs
-        if: >-
-          github.event_name != 'pull_request' ||
-          github.event.pull_request.head.repo.full_name == github.repository
         run: echo "No pipeline inputs changed — regeneration check not required"
 
   # Third-party notices drift — THIRD_PARTY_NOTICES.md must regenerate
@@ -531,7 +807,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -565,7 +841,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           package-manager-cache: false
@@ -583,40 +864,6 @@ jobs:
     timeout-minutes: 1
     steps:
       - run: echo "No docs or Fern inputs changed — docs check not required"
-
-  # Restated validation status
-  #
-  # Status lives in the per-section ledger under docs/adr/reconciliation/
-  # (index README.md, owner files adr-NN.md) and in docs/evidence/ records;
-  # other documents link the owning row instead of restating it. The check reads only
-  # the Markdown lines a PR adds, so it runs on pull requests only: a push or
-  # dispatch has no base to diff against. Full history is fetched so the
-  # merge base of the PR's base and head is available.
-
-  status-restated:
-    needs: [check-paths]
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check added docs for restated status
-        env:
-          STATUS_BASE: ${{ github.event.pull_request.base.sha }}
-          STATUS_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: make status-restated-check
-
-  status-restated-skip:
-    needs: [check-paths]
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - run: echo "Not a pull request — no base to check restated status against"
 
   # Static analysis (CodeQL)
   #
@@ -648,7 +895,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
@@ -663,7 +910,7 @@ jobs:
             exit 1
           fi
 
-      - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         env:
           CODEQL_OVERLAY_DATABASE_MODE: none
         with:
@@ -672,9 +919,16 @@ jobs:
           trap-caching: false
           dependency-caching: false
 
-      - run: go build ./...
+      - name: Build selected modules for CodeQL
+        env:
+          DEMO_CHANGED: ${{ needs.check-paths.outputs.demo }}
+        run: |
+          go build ./...
+          if [ "$DEMO_CHANGED" = true ]; then
+            go -C demos/nvke build ./...
+          fi
 
-      - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           upload-database: false
 
@@ -693,6 +947,31 @@ jobs:
   # A port of AICR's 197-line composite action; kept separate because it
   # introduces a new local action rather than reusing an upstream one.
 
+  management-catalog:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.management == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON('{"runner":["ubuntu-24.04","ubuntu-24.04-arm"]}') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve, bundle, verify and render every management config
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make management-catalog-check
+
+  management-catalog-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.management != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Management catalog inputs unchanged'
+
   gate:
     if: always()
     needs:
@@ -701,7 +980,12 @@ jobs:
       - lint
       - vulnerabilities
       - tests
+      - hello
+      - boot-s3
+      - file-sbom
       - check-skip
+      - demo
+      - demo-skip
       - actionlint
       - actionlint-skip
       - analyze
@@ -712,22 +996,19 @@ jobs:
       - notices-regen-skip
       - docs
       - docs-skip
-      - status-restated
-      - status-restated-skip
+      - management-catalog
+      - management-catalog-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
     timeout-minutes: 5
     steps:
       - name: Check gate
-        # Each `if:` above is mirrored here: the fork predicates exactly as
-        # workflows-regen and analyze evaluate them, and the pull request
-        # predicate as status-restated does.
+        # Each `if:` above is mirrored here: the fork predicate exactly as
+        # analyze evaluates it.
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SAME_REPOSITORY: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           FORK_PULL_REQUEST: ${{ github.event.pull_request.head.repo.fork == true }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
           echo "Gate results:"
@@ -747,9 +1028,7 @@ jobs:
           # any other result, a classifier value other than true/false, or a
           # dependency absent from this table fails the gate.
           if ! violations=$(jq -r \
-            --arg same_repository "$SAME_REPOSITORY" \
-            --arg fork_pull_request "$FORK_PULL_REQUEST" \
-            --arg pull_request "$PULL_REQUEST" '
+            --arg fork_pull_request "$FORK_PULL_REQUEST" '
             def flag($value; $label):
               if $value == "true" then true
               elif $value == "false" then false
@@ -757,22 +1036,22 @@ jobs:
               end;
             . as $needs
             | $needs["check-paths"].outputs as $paths
-            | flag($same_repository; "same-repository status") as $same_repository
             | flag($fork_pull_request; "fork status") as $fork_pull_request
-            | flag($pull_request; "pull request status") as $pull_request
             | [
-                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests"],
+                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"],
                  run: flag($paths.code; "code classification")},
+                {skip: "management-catalog-skip", jobs: ["management-catalog"],
+                 run: flag($paths.management; "management classification")},
+                {skip: "demo-skip", jobs: ["demo"],
+                 run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],
                  run: flag($paths.actions; "actions classification")},
                 {skip: "workflows-regen-skip", jobs: ["workflows-regen"],
-                 run: (flag($paths.pipeline; "pipeline classification") and $same_repository)},
+                 run: flag($paths.pipeline; "pipeline classification")},
                 {skip: "notices-regen-skip", jobs: ["notices-regen"],
                  run: flag($paths.notices; "notices classification")},
                 {skip: "docs-skip", jobs: ["docs"],
                  run: flag($paths.docs; "docs classification")},
-                {skip: "status-restated-skip", jobs: ["status-restated"],
-                 run: $pull_request},
                 {skip: "analyze-skip", jobs: ["analyze"],
                  run: (flag($paths.code; "code classification") and ($fork_pull_request | not))}
               ] as $pairs

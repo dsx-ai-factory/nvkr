@@ -1,0 +1,1400 @@
+{
+  "outputs": [
+    {
+      "digest": "sha256:47d92c7aa567da9c314f49de8943720cccd6e50eadfbf68ee176d71a2372d269",
+      "kind": "bundle-oci",
+      "name": "aicr-inventory",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/aicr-inventory@sha256:47d92c7aa567da9c314f49de8943720cccd6e50eadfbf68ee176d71a2372d269"
+    },
+    {
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
+      ],
+      "digest": "sha256:ffc15ff52c2a8a51005750825c6bd7762b6765353dfd12e65308ca3661528ddd",
+      "kind": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm@sha256:ffc15ff52c2a8a51005750825c6bd7762b6765353dfd12e65308ca3661528ddd"
+    },
+    {
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
+      ],
+      "digest": "sha256:47e73a6de24a194d28f722a92d580239bdfd42fdc0a9197c340147322374063b",
+      "kind": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-flux",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/aicr-nvke-gb200-ubuntu-training-kubeflow-flux@sha256:47e73a6de24a194d28f722a92d580239bdfd42fdc0a9197c340147322374063b"
+    },
+    {
+      "components": [
+        "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+      ],
+      "digest": "sha256:e26aefb1b9605c0fd1ab7a50277d0325c23bd9434f957c98e7927ac3e078c971",
+      "kind": "bundle-oci",
+      "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-helm",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/aicr-nvke-gb200-ubuntu-training-kubeflow-helm@sha256:e26aefb1b9605c0fd1ab7a50277d0325c23bd9434f957c98e7927ac3e078c971"
+    },
+    {
+      "components": [
+        "capi-controller-image"
+      ],
+      "digest": "sha256:0bd9a073959ec3bf769ced2a5e0cde2d666f0be35ea03d334bb4529e851ce46a",
+      "kind": "oci",
+      "name": "capi-controller-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-controller-image@sha256:0bd9a073959ec3bf769ced2a5e0cde2d666f0be35ea03d334bb4529e851ce46a"
+    },
+    {
+      "components": [
+        "capi-controller-image"
+      ],
+      "digest": "sha256:d496c463f0f88fe80ff821e843013d4d441cf67a11e3b06573ab79a5be78578b",
+      "kind": "oci",
+      "name": "capi-controller-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-controller-image-arm64@sha256:d496c463f0f88fe80ff821e843013d4d441cf67a11e3b06573ab79a5be78578b"
+    },
+    {
+      "components": [
+        "capi-kubeadm-bootstrap-image"
+      ],
+      "digest": "sha256:90d6d0a0eca123164a7be5c35d4ea51541b0c7f2851a914224b7c733c622e4ed",
+      "kind": "oci",
+      "name": "capi-kubeadm-bootstrap-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-kubeadm-bootstrap-image@sha256:90d6d0a0eca123164a7be5c35d4ea51541b0c7f2851a914224b7c733c622e4ed"
+    },
+    {
+      "components": [
+        "capi-kubeadm-bootstrap-image"
+      ],
+      "digest": "sha256:bde7f270a2d5aeb07fe9775017f0bd523fa2b3443c139fe4a71b622545e4570e",
+      "kind": "oci",
+      "name": "capi-kubeadm-bootstrap-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-kubeadm-bootstrap-image-arm64@sha256:bde7f270a2d5aeb07fe9775017f0bd523fa2b3443c139fe4a71b622545e4570e"
+    },
+    {
+      "components": [
+        "capi-kubeadm-control-plane-image"
+      ],
+      "digest": "sha256:98d120a9a3b8f6621e4e17c87d932a24db245929ee90a39ba8ffad35492c8eda",
+      "kind": "oci",
+      "name": "capi-kubeadm-control-plane-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-kubeadm-control-plane-image@sha256:98d120a9a3b8f6621e4e17c87d932a24db245929ee90a39ba8ffad35492c8eda"
+    },
+    {
+      "components": [
+        "capi-kubeadm-control-plane-image"
+      ],
+      "digest": "sha256:c8a8b6619aa84e0d93e880a23468b0f4bcb7c5711741a398d7ddaaf787f5496c",
+      "kind": "oci",
+      "name": "capi-kubeadm-control-plane-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capi-kubeadm-control-plane-image-arm64@sha256:c8a8b6619aa84e0d93e880a23468b0f4bcb7c5711741a398d7ddaaf787f5496c"
+    },
+    {
+      "components": [
+        "capnico-controller"
+      ],
+      "digest": "sha256:0fcb46902660c5e04aac2cfdf7471875f0c63c3a4906f9b6987eb0164e821f28",
+      "kind": "oci",
+      "name": "capnico-controller",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/capnico-controller@sha256:0fcb46902660c5e04aac2cfdf7471875f0c63c3a4906f9b6987eb0164e821f28"
+    },
+    {
+      "components": [
+        "cert-manager-cainjector-image"
+      ],
+      "digest": "sha256:1910ad7e134880e27d229e07affb43da1b07841a77f70c364f17467cb4e49bd9",
+      "kind": "oci",
+      "name": "cert-manager-cainjector-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-cainjector-image@sha256:1910ad7e134880e27d229e07affb43da1b07841a77f70c364f17467cb4e49bd9"
+    },
+    {
+      "components": [
+        "cert-manager-cainjector-image"
+      ],
+      "digest": "sha256:0c5930d51b9acc07b1d1f6befa46bdc3591fc52c0254f6209bf595eb5fdb3b7c",
+      "kind": "oci",
+      "name": "cert-manager-cainjector-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-cainjector-image-arm64@sha256:0c5930d51b9acc07b1d1f6befa46bdc3591fc52c0254f6209bf595eb5fdb3b7c"
+    },
+    {
+      "components": [
+        "cert-manager-controller-image"
+      ],
+      "digest": "sha256:4c2b5201fd66085b777dc6b256d96d7d346b6445404cec34db5f8aea86182cc5",
+      "kind": "oci",
+      "name": "cert-manager-controller-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-controller-image@sha256:4c2b5201fd66085b777dc6b256d96d7d346b6445404cec34db5f8aea86182cc5"
+    },
+    {
+      "components": [
+        "cert-manager-controller-image"
+      ],
+      "digest": "sha256:9a2807ada15c98aea85162bed3a9d602a5a4760206158661433be0b3ea133837",
+      "kind": "oci",
+      "name": "cert-manager-controller-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-controller-image-arm64@sha256:9a2807ada15c98aea85162bed3a9d602a5a4760206158661433be0b3ea133837"
+    },
+    {
+      "components": [
+        "cert-manager-webhook-image"
+      ],
+      "digest": "sha256:741084291faf115a2909bfe3515458b54926c67f039ac20effd821bac69817a4",
+      "kind": "oci",
+      "name": "cert-manager-webhook-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-webhook-image@sha256:741084291faf115a2909bfe3515458b54926c67f039ac20effd821bac69817a4"
+    },
+    {
+      "components": [
+        "cert-manager-webhook-image"
+      ],
+      "digest": "sha256:f6ed5d53a40429c99a28b68ce0429f3d75ac9588403519c6772a76df35f37695",
+      "kind": "oci",
+      "name": "cert-manager-webhook-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cert-manager-webhook-image-arm64@sha256:f6ed5d53a40429c99a28b68ce0429f3d75ac9588403519c6772a76df35f37695"
+    },
+    {
+      "components": [
+        "cluster-api-provider-provisioned"
+      ],
+      "digest": "sha256:c20b9bb1435734cb14ae838747448e2ddb2a212e048bc92f5eeae1d2b51b5ec1",
+      "kind": "oci",
+      "name": "cluster-api-provider-provisioned",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/cluster-api-provider-provisioned@sha256:c20b9bb1435734cb14ae838747448e2ddb2a212e048bc92f5eeae1d2b51b5ec1"
+    },
+    {
+      "components": [
+        "nvke-controller-chart"
+      ],
+      "digest": "sha256:7db20ac3ae968540bf507ca867e418767882fb3f83b01e2c21f5c61cea015de2",
+      "kind": "helm-oci",
+      "name": "controller-chart",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/controller-chart@sha256:7db20ac3ae968540bf507ca867e418767882fb3f83b01e2c21f5c61cea015de2"
+    },
+    {
+      "components": [
+        "nvke-nico-reference-profiles"
+      ],
+      "digest": "sha256:739e447ee783679ff86ea130eabf2ff545a2ab7d96f54f408afae5be11862c84",
+      "kind": "oci",
+      "name": "controller-profiles",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/controller-profiles@sha256:739e447ee783679ff86ea130eabf2ff545a2ab7d96f54f408afae5be11862c84"
+    },
+    {
+      "components": [
+        "csi-node-driver-registrar-image"
+      ],
+      "digest": "sha256:1ca23bdbb1504e41233d527e826d02dac98571c45a6cd74c5fb28be485d680fa",
+      "kind": "oci",
+      "name": "csi-node-driver-registrar-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/csi-node-driver-registrar-image@sha256:1ca23bdbb1504e41233d527e826d02dac98571c45a6cd74c5fb28be485d680fa"
+    },
+    {
+      "components": [
+        "csi-node-driver-registrar-image"
+      ],
+      "digest": "sha256:0898bf569379e23a39b9dbd640934c4b9e2563b2c023cbad3e8f686167fd8b99",
+      "kind": "oci",
+      "name": "csi-node-driver-registrar-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/csi-node-driver-registrar-image-arm64@sha256:0898bf569379e23a39b9dbd640934c4b9e2563b2c023cbad3e8f686167fd8b99"
+    },
+    {
+      "components": [
+        "local-path-helper-image"
+      ],
+      "digest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4",
+      "kind": "oci",
+      "name": "local-path-helper-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-helper-image@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+    },
+    {
+      "components": [
+        "local-path-helper-image"
+      ],
+      "digest": "sha256:d82c2ab94640ded77cf76514ce6a84870761105058a4a9e51b05a8a79be97a6c",
+      "kind": "oci",
+      "name": "local-path-helper-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-helper-image-arm64@sha256:d82c2ab94640ded77cf76514ce6a84870761105058a4a9e51b05a8a79be97a6c"
+    },
+    {
+      "components": [
+        "local-path-provisioner-chart"
+      ],
+      "digest": "sha256:eb3f536f37f9e60c8fd054c0572d07c24d9135be6f01f325b71bcb7097179605",
+      "kind": "helm-oci",
+      "name": "local-path-provisioner",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-provisioner@sha256:eb3f536f37f9e60c8fd054c0572d07c24d9135be6f01f325b71bcb7097179605"
+    },
+    {
+      "components": [
+        "local-path-provisioner-chart"
+      ],
+      "digest": "sha256:ff4b6c7453947ece7bcfffc3635b80ea6aca92960d5f43b316229ab96f0f92dd",
+      "kind": "helm-oci",
+      "name": "local-path-provisioner-arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-provisioner-arm64@sha256:ff4b6c7453947ece7bcfffc3635b80ea6aca92960d5f43b316229ab96f0f92dd"
+    },
+    {
+      "components": [
+        "local-path-provisioner-image"
+      ],
+      "digest": "sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08",
+      "kind": "oci",
+      "name": "local-path-provisioner-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-provisioner-image@sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08"
+    },
+    {
+      "components": [
+        "local-path-provisioner-image"
+      ],
+      "digest": "sha256:6a6bade778f51df4e3f9710db6b62ff6eb366cac897e7eccc3528ebd6d22e86c",
+      "kind": "oci",
+      "name": "local-path-provisioner-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/local-path-provisioner-image-arm64@sha256:6a6bade778f51df4e3f9710db6b62ff6eb366cac897e7eccc3528ebd6d22e86c"
+    },
+    {
+      "components": [
+        "nktp-chart-release"
+      ],
+      "digest": "sha256:dd3c5b7dcf327b9eb9a57ef82e1698cf057e4f3e074b8c5adc543c2a718c540e",
+      "kind": "helm-oci",
+      "name": "nktp",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp@sha256:dd3c5b7dcf327b9eb9a57ef82e1698cf057e4f3e074b8c5adc543c2a718c540e"
+    },
+    {
+      "components": [
+        "nktp-collector-image"
+      ],
+      "digest": "sha256:25510edb4dff3810d3dd7542db4d396ce0d870b2f57d32c93a8dcd6dde2677b6",
+      "kind": "oci",
+      "name": "nktp-collector-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-collector-image@sha256:25510edb4dff3810d3dd7542db4d396ce0d870b2f57d32c93a8dcd6dde2677b6"
+    },
+    {
+      "components": [
+        "nktp-collector-image"
+      ],
+      "digest": "sha256:d02f91eae487d99cfad338ca4a7d12ac108c9dd18e8c3a80950d70dceabd87ec",
+      "kind": "oci",
+      "name": "nktp-collector-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-collector-image-arm64@sha256:d02f91eae487d99cfad338ca4a7d12ac108c9dd18e8c3a80950d70dceabd87ec"
+    },
+    {
+      "components": [
+        "nktp-kube-state-metrics-image"
+      ],
+      "digest": "sha256:01171220c7c059afc85034ffe687bfe7249e41c0cc46fbe9a5128503ceee3016",
+      "kind": "oci",
+      "name": "nktp-kube-state-metrics-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-kube-state-metrics-image@sha256:01171220c7c059afc85034ffe687bfe7249e41c0cc46fbe9a5128503ceee3016"
+    },
+    {
+      "components": [
+        "nktp-kube-state-metrics-image"
+      ],
+      "digest": "sha256:92b46557c71ecac53825772e4827dbcd9fca876b1950060f8fb2f2ef0d7a27af",
+      "kind": "oci",
+      "name": "nktp-kube-state-metrics-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-kube-state-metrics-image-arm64@sha256:92b46557c71ecac53825772e4827dbcd9fca876b1950060f8fb2f2ef0d7a27af"
+    },
+    {
+      "components": [
+        "nktp-kubectl-image"
+      ],
+      "digest": "sha256:9d08603e52103e88c896a60fd42a7f660bd37566ec3de6f2b2c948d8b3a90119",
+      "kind": "oci",
+      "name": "nktp-kubectl-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-kubectl-image@sha256:9d08603e52103e88c896a60fd42a7f660bd37566ec3de6f2b2c948d8b3a90119"
+    },
+    {
+      "components": [
+        "nktp-kubectl-image"
+      ],
+      "digest": "sha256:9054520faf548fe1b9fa5409bc3bee50be0c230d0e4cd7a1f12474c8e7b5704a",
+      "kind": "oci",
+      "name": "nktp-kubectl-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-kubectl-image-arm64@sha256:9054520faf548fe1b9fa5409bc3bee50be0c230d0e4cd7a1f12474c8e7b5704a"
+    },
+    {
+      "components": [
+        "nktp-lgtm-image"
+      ],
+      "digest": "sha256:bf33fa01b1a0314edc88c5bc2a295067e65270cf9c3f678a943a4a2c2a2472fd",
+      "kind": "oci",
+      "name": "nktp-lgtm-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-lgtm-image@sha256:bf33fa01b1a0314edc88c5bc2a295067e65270cf9c3f678a943a4a2c2a2472fd"
+    },
+    {
+      "components": [
+        "nktp-lgtm-image"
+      ],
+      "digest": "sha256:61ffd7c074d354759207d7541a0361cc2b4a897f0e06003c9672384a6b8cc2f6",
+      "kind": "oci",
+      "name": "nktp-lgtm-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-lgtm-image-arm64@sha256:61ffd7c074d354759207d7541a0361cc2b4a897f0e06003c9672384a6b8cc2f6"
+    },
+    {
+      "components": [
+        "nktp-metrics-server-image"
+      ],
+      "digest": "sha256:6231fb0a1ffab76c92ab880f51a0d11b290f688373647bcedff85af025dfd8a9",
+      "kind": "oci",
+      "name": "nktp-metrics-server-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-metrics-server-image@sha256:6231fb0a1ffab76c92ab880f51a0d11b290f688373647bcedff85af025dfd8a9"
+    },
+    {
+      "components": [
+        "nktp-metrics-server-image"
+      ],
+      "digest": "sha256:9ece07f21cfaf3c2398bd4e0de1f127cfad23ec40d29ceffd8323b4f34744eb8",
+      "kind": "oci",
+      "name": "nktp-metrics-server-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-metrics-server-image-arm64@sha256:9ece07f21cfaf3c2398bd4e0de1f127cfad23ec40d29ceffd8323b4f34744eb8"
+    },
+    {
+      "components": [
+        "nktp-node-exporter-image"
+      ],
+      "digest": "sha256:da83fae85603c4e47e6c68369a7d746e2dda683dc35ea2e234b4f171e0d92798",
+      "kind": "oci",
+      "name": "nktp-node-exporter-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-node-exporter-image@sha256:da83fae85603c4e47e6c68369a7d746e2dda683dc35ea2e234b4f171e0d92798"
+    },
+    {
+      "components": [
+        "nktp-node-exporter-image"
+      ],
+      "digest": "sha256:c9ef89f9464f09e7234decaae68a80ab856ff0014435677a99fd48b03dd410ea",
+      "kind": "oci",
+      "name": "nktp-node-exporter-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-node-exporter-image-arm64@sha256:c9ef89f9464f09e7234decaae68a80ab856ff0014435677a99fd48b03dd410ea"
+    },
+    {
+      "components": [
+        "nktp-operator-image"
+      ],
+      "digest": "sha256:623759f8e8495109c937b18ef017a7ad345e7f969f7b9cab79c8018c6d644547",
+      "kind": "oci",
+      "name": "nktp-operator-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-operator-image@sha256:623759f8e8495109c937b18ef017a7ad345e7f969f7b9cab79c8018c6d644547"
+    },
+    {
+      "components": [
+        "nktp-operator-image"
+      ],
+      "digest": "sha256:e7f68d72660d0dd7bd82c0b27d488d7c626bc645124ebb9befead9209221d0b0",
+      "kind": "oci",
+      "name": "nktp-operator-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-operator-image-arm64@sha256:e7f68d72660d0dd7bd82c0b27d488d7c626bc645124ebb9befead9209221d0b0"
+    },
+    {
+      "components": [
+        "nktp-target-allocator-image"
+      ],
+      "digest": "sha256:179b8353c5b14660b5e3bebe6e418a0622d0009f81d95bbacf0d0d9b9c94b8fa",
+      "kind": "oci",
+      "name": "nktp-target-allocator-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-target-allocator-image@sha256:179b8353c5b14660b5e3bebe6e418a0622d0009f81d95bbacf0d0d9b9c94b8fa"
+    },
+    {
+      "components": [
+        "nktp-target-allocator-image"
+      ],
+      "digest": "sha256:2c5349827083e9eac333f6777f1283a6d9d30bc07da28f959dafaaeb3358caef",
+      "kind": "oci",
+      "name": "nktp-target-allocator-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nktp-target-allocator-image-arm64@sha256:2c5349827083e9eac333f6777f1283a6d9d30bc07da28f959dafaaeb3358caef"
+    },
+    {
+      "components": [
+        "nvke-controller"
+      ],
+      "digest": "sha256:7f2c336af3f3850a7403c4253b97bf19cd0bcbf48bba8cde4bca9379ad288a37",
+      "kind": "oci",
+      "name": "nvke-controller",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-controller@sha256:7f2c336af3f3850a7403c4253b97bf19cd0bcbf48bba8cde4bca9379ad288a37"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-amd64",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "digest": "sha256:8de4708b4e5cd653cabcb3b85bbbeeaebfa8bb1f06133438992a6fb081bd66c7",
+      "kind": "disk-image",
+      "name": "nvke-node-fde-amd64",
+      "payloadDigest": "sha256:7e478ee2650b324fd9695cc0a9b6422ddb8e99e933f00feea281bb95302e0d33",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-fde-amd64@sha256:8de4708b4e5cd653cabcb3b85bbbeeaebfa8bb1f06133438992a6fb081bd66c7"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-arm64",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "digest": "sha256:3055daedd1e5ca404e97407722cbeb0652cade3e43258f474883a76f660716b4",
+      "kind": "disk-image",
+      "name": "nvke-node-fde-arm64",
+      "payloadDigest": "sha256:d7adbcb87a7319c68732aeac4860765731009421d6772fa09b9aa6945e57edb6",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-fde-arm64@sha256:3055daedd1e5ca404e97407722cbeb0652cade3e43258f474883a76f660716b4"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-amd64",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "digest": "sha256:8f1dbad068aac5514fa78d598867d37c0d35223bf0c2de1207232e4a9f386b2c",
+      "kind": "disk-image",
+      "name": "nvke-node-fde-ubuntu24-amd64",
+      "payloadDigest": "sha256:25fc9c351eb7486c0361a55afefe0ae4921369849879cad7965f4592a0daf0fb",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-fde-ubuntu24-amd64@sha256:8f1dbad068aac5514fa78d598867d37c0d35223bf0c2de1207232e4a9f386b2c"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-fde-arm64",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "digest": "sha256:8b5ff9eb06a2fe1b123c72e05d3020411a84a2b627952c8f4e56f70f3c73836f",
+      "kind": "disk-image",
+      "name": "nvke-node-fde-ubuntu24-arm64",
+      "payloadDigest": "sha256:572a4a69454a8296dbf6cacabf563c05cdcb4d62ede3d2f98bb6d79b83367190",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-fde-ubuntu24-arm64@sha256:8b5ff9eb06a2fe1b123c72e05d3020411a84a2b627952c8f4e56f70f3c73836f"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image-amd64",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "digest": "sha256:1edf43c538129ef1852b002692431ac95f98cbfe9d8a5063005b48fecb240d9a",
+      "kind": "disk-image",
+      "name": "nvke-node-image-amd64",
+      "payloadDigest": "sha256:3a5486e21c1abd76e59e382ad760894d8ef04654d8f20ac0ee78648b25803637",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-image-amd64@sha256:1edf43c538129ef1852b002692431ac95f98cbfe9d8a5063005b48fecb240d9a"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "digest": "sha256:73a20178cb478e070c06b16a9442a815692a0de919d5d5689d09681f4d372781",
+      "kind": "disk-image",
+      "name": "nvke-node-image-arm64",
+      "payloadDigest": "sha256:dbc330de3d3734c59a990f276b1fc9725752cb5c8fd4c624f8f916fbb1053450",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-image-arm64@sha256:73a20178cb478e070c06b16a9442a815692a0de919d5d5689d09681f4d372781"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image-amd64",
+        "nvke-patched-installer-iso-amd64",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso-amd64"
+      ],
+      "digest": "sha256:5bc22e5a315c7b085e3544de9f9e5a56eb48b453a864a1e18d521178e9c02e7d",
+      "kind": "disk-image",
+      "name": "nvke-node-image-ubuntu24-amd64",
+      "payloadDigest": "sha256:b7277f4840e23e2cc23e26ac8c8426512de54910eb79ba4196c2bf38b16e56b1",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-image-ubuntu24-amd64@sha256:5bc22e5a315c7b085e3544de9f9e5a56eb48b453a864a1e18d521178e9c02e7d"
+    },
+    {
+      "components": [
+        "nvke-agent",
+        "nvke-cni-calico",
+        "nvke-cni-ovn",
+        "nvke-doca-ovs",
+        "nvke-image-inputs",
+        "nvke-kubeadm-distro",
+        "nvke-node-image",
+        "nvke-patched-installer-iso",
+        "nvke-spire-agent",
+        "ovn-kube-ubuntu",
+        "ovn-kubernetes-chart",
+        "ubuntu-installer-iso"
+      ],
+      "digest": "sha256:e76b4d6c833e4eeec048e46f42bff8ddb957cb93003024a027aeed2b85f9d885",
+      "kind": "disk-image",
+      "name": "nvke-node-image-ubuntu24-arm64",
+      "payloadDigest": "sha256:e2d4d30f2d2cded66ef02cf706732db612cdbcd588a27bd79581a92b20afb644",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvke-node-image-ubuntu24-arm64@sha256:e76b4d6c833e4eeec048e46f42bff8ddb957cb93003024a027aeed2b85f9d885"
+    },
+    {
+      "components": [
+        "nvkectl-module-tags"
+      ],
+      "digest": "sha256:9129b45db88472a2d8b1963f49dbb4d6cbf77f627626b80f9f4e36fbcf771074",
+      "kind": "executable",
+      "name": "nvkectl",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvkectl@sha256:9129b45db88472a2d8b1963f49dbb4d6cbf77f627626b80f9f4e36fbcf771074"
+    },
+    {
+      "components": [
+        "nvkectl-module-tags"
+      ],
+      "digest": "sha256:56dc4f88b0b9b2abb9587bbe6f9daf644d3a5116acd08c76a2c1a1fd3511e64c",
+      "kind": "executable",
+      "name": "nvkectl-linux-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/nvkectl-linux-arm64@sha256:56dc4f88b0b9b2abb9587bbe6f9daf644d3a5116acd08c76a2c1a1fd3511e64c"
+    },
+    {
+      "components": [
+        "helm-operator",
+        "kubectl-operator"
+      ],
+      "digest": "sha256:d05dc3219657710b712777dc507c688557317e3d6d8a4bd5d981312e222f06b3",
+      "kind": "executable",
+      "name": "operator-tools",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/operator-tools@sha256:d05dc3219657710b712777dc507c688557317e3d6d8a4bd5d981312e222f06b3"
+    },
+    {
+      "components": [
+        "helm-operator",
+        "kubectl-operator"
+      ],
+      "digest": "sha256:0eed074a9b135cf914caf71de790d611bccebac85cc923aa6d603783a68a1d36",
+      "kind": "executable",
+      "name": "operator-tools-linux-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/operator-tools-linux-arm64@sha256:0eed074a9b135cf914caf71de790d611bccebac85cc923aa6d603783a68a1d36"
+    },
+    {
+      "components": [
+        "postgresql-chart"
+      ],
+      "digest": "sha256:acd5f2a2f9fdfb4997c4d3de6c2206eab809f3b3aa52afe49ebe494dab8e3eee",
+      "kind": "helm-oci",
+      "name": "postgresql",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/postgresql@sha256:acd5f2a2f9fdfb4997c4d3de6c2206eab809f3b3aa52afe49ebe494dab8e3eee"
+    },
+    {
+      "components": [
+        "postgresql-image"
+      ],
+      "digest": "sha256:9ca5fe8db49a439acdfda55fcbd6ff1c44bc84facf5e775b7e170434d61ce18c",
+      "kind": "oci",
+      "name": "postgresql-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/postgresql-image@sha256:9ca5fe8db49a439acdfda55fcbd6ff1c44bc84facf5e775b7e170434d61ce18c"
+    },
+    {
+      "components": [
+        "postgresql-image"
+      ],
+      "digest": "sha256:b3dec5235745879ca095c08c230e5a53825f7cd795bcee6e6ac88eed91267d28",
+      "kind": "oci",
+      "name": "postgresql-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/postgresql-image-arm64@sha256:b3dec5235745879ca095c08c230e5a53825f7cd795bcee6e6ac88eed91267d28"
+    },
+    {
+      "components": [
+        "spiffe-csi-image"
+      ],
+      "digest": "sha256:b98766c90387033702ef64a3a4dce1aae252cb741b3ac2ef13f271dd7660bb1e",
+      "kind": "oci",
+      "name": "spiffe-csi-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spiffe-csi-image@sha256:b98766c90387033702ef64a3a4dce1aae252cb741b3ac2ef13f271dd7660bb1e"
+    },
+    {
+      "components": [
+        "spiffe-csi-image"
+      ],
+      "digest": "sha256:6bfd786d4ffd3f7435659a7b923d819a7a0bcc55cd05673908915d433e86c0a2",
+      "kind": "oci",
+      "name": "spiffe-csi-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spiffe-csi-image-arm64@sha256:6bfd786d4ffd3f7435659a7b923d819a7a0bcc55cd05673908915d433e86c0a2"
+    },
+    {
+      "components": [
+        "spire-chart"
+      ],
+      "digest": "sha256:910a1f4974b7f76fedc6f29eb73e72c8b8eb5e2b974bc5ec32eaa947204288f4",
+      "kind": "helm-oci",
+      "name": "spire",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire@sha256:910a1f4974b7f76fedc6f29eb73e72c8b8eb5e2b974bc5ec32eaa947204288f4"
+    },
+    {
+      "components": [
+        "spire-agent-image"
+      ],
+      "digest": "sha256:0d9c792d7f409b748d3a1fc93fe70b6d1450474c177d2a731ddc36e97a17e9fe",
+      "kind": "oci",
+      "name": "spire-agent-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-agent-image@sha256:0d9c792d7f409b748d3a1fc93fe70b6d1450474c177d2a731ddc36e97a17e9fe"
+    },
+    {
+      "components": [
+        "spire-agent-image"
+      ],
+      "digest": "sha256:0c94e29f29a13c885294ae73755033040438117ca6c1e257318c5df0868290ac",
+      "kind": "oci",
+      "name": "spire-agent-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-agent-image-arm64@sha256:0c94e29f29a13c885294ae73755033040438117ca6c1e257318c5df0868290ac"
+    },
+    {
+      "components": [
+        "spire-bash-image"
+      ],
+      "digest": "sha256:d49c2b6585ac8e6341adfe8cb214a656914ab5390fb7804a7ed9e90a5b785fba",
+      "kind": "oci",
+      "name": "spire-bash-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-bash-image@sha256:d49c2b6585ac8e6341adfe8cb214a656914ab5390fb7804a7ed9e90a5b785fba"
+    },
+    {
+      "components": [
+        "spire-bash-image"
+      ],
+      "digest": "sha256:8d29611142077489b9863426dfccf935c5ee9a27a3548d726c16de32692e71e3",
+      "kind": "oci",
+      "name": "spire-bash-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-bash-image-arm64@sha256:8d29611142077489b9863426dfccf935c5ee9a27a3548d726c16de32692e71e3"
+    },
+    {
+      "components": [
+        "spire-controller-manager-image"
+      ],
+      "digest": "sha256:fb3bfc8f98f24c769004543d6b760142380c8f2d3a0354391ee2bfdd48039e59",
+      "kind": "oci",
+      "name": "spire-controller-manager-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-controller-manager-image@sha256:fb3bfc8f98f24c769004543d6b760142380c8f2d3a0354391ee2bfdd48039e59"
+    },
+    {
+      "components": [
+        "spire-controller-manager-image"
+      ],
+      "digest": "sha256:99dae65b7e207a7d34f9bef2aff901d6cbba40bd5ed31093ebf51e6a063783bc",
+      "kind": "oci",
+      "name": "spire-controller-manager-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-controller-manager-image-arm64@sha256:99dae65b7e207a7d34f9bef2aff901d6cbba40bd5ed31093ebf51e6a063783bc"
+    },
+    {
+      "components": [
+        "spire-crds-chart"
+      ],
+      "digest": "sha256:4461e088e273421ed3caf05e287fa777ec0de8b2829c3ef306ee03353f7b5588",
+      "kind": "helm-oci",
+      "name": "spire-crds",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-crds@sha256:4461e088e273421ed3caf05e287fa777ec0de8b2829c3ef306ee03353f7b5588"
+    },
+    {
+      "components": [
+        "spire-oidc-image"
+      ],
+      "digest": "sha256:32f5e7d7b6329ed9dff97ad374e11d9156c43611ecfcb0693b7ca085b5328cdf",
+      "kind": "oci",
+      "name": "spire-oidc-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-oidc-image@sha256:32f5e7d7b6329ed9dff97ad374e11d9156c43611ecfcb0693b7ca085b5328cdf"
+    },
+    {
+      "components": [
+        "spire-oidc-image"
+      ],
+      "digest": "sha256:6adc68d480f285e586edb67f4053bfb8923816a02486bf22d117e29bdee54a78",
+      "kind": "oci",
+      "name": "spire-oidc-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-oidc-image-arm64@sha256:6adc68d480f285e586edb67f4053bfb8923816a02486bf22d117e29bdee54a78"
+    },
+    {
+      "components": [
+        "spire-server-image"
+      ],
+      "digest": "sha256:3aa2dce70fc1098d6718a87c629aa8cadb83e4672c71dd63c5575ea5d0603789",
+      "kind": "oci",
+      "name": "spire-server-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-server-image@sha256:3aa2dce70fc1098d6718a87c629aa8cadb83e4672c71dd63c5575ea5d0603789"
+    },
+    {
+      "components": [
+        "spire-server-image"
+      ],
+      "digest": "sha256:b2fb59ac8ec292b2d0e3685008b4a72726fc2298923a569ada9b2700f8b86380",
+      "kind": "oci",
+      "name": "spire-server-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-server-image-arm64@sha256:b2fb59ac8ec292b2d0e3685008b4a72726fc2298923a569ada9b2700f8b86380"
+    },
+    {
+      "components": [
+        "spire-tpm-server-image"
+      ],
+      "digest": "sha256:0ba43be0bd5cee7afc54fb351989692ddd07c106111ecda3cf6e9cbe23da137c",
+      "kind": "oci",
+      "name": "spire-tpm-server-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-tpm-server-image@sha256:0ba43be0bd5cee7afc54fb351989692ddd07c106111ecda3cf6e9cbe23da137c"
+    },
+    {
+      "components": [
+        "spire-tpm-server-image"
+      ],
+      "digest": "sha256:d5a0bd84d06ce4a7cd8d0cc5f7f05ca041ed3e1cdd0f8fd129831d871669f2bf",
+      "kind": "oci",
+      "name": "spire-tpm-server-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/spire-tpm-server-image-arm64@sha256:d5a0bd84d06ce4a7cd8d0cc5f7f05ca041ed3e1cdd0f8fd129831d871669f2bf"
+    },
+    {
+      "components": [
+        "temporal-chart"
+      ],
+      "digest": "sha256:b048e8baaa71248028ac96a654a0de6547ae28ba7404ba43f2af908a0788a3fa",
+      "kind": "helm-oci",
+      "name": "temporal",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal@sha256:b048e8baaa71248028ac96a654a0de6547ae28ba7404ba43f2af908a0788a3fa"
+    },
+    {
+      "components": [
+        "temporal-admin-tools-image"
+      ],
+      "digest": "sha256:f24c619953ba5724f36446cca514ba7dd865c2367873cbad70977caf58a02448",
+      "kind": "oci",
+      "name": "temporal-admin-tools-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-admin-tools-image@sha256:f24c619953ba5724f36446cca514ba7dd865c2367873cbad70977caf58a02448"
+    },
+    {
+      "components": [
+        "temporal-admin-tools-image"
+      ],
+      "digest": "sha256:2f90b7c95151bb7a3ddf41749681918f70528fd6c90b160a89e05970b678144a",
+      "kind": "oci",
+      "name": "temporal-admin-tools-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-admin-tools-image-arm64@sha256:2f90b7c95151bb7a3ddf41749681918f70528fd6c90b160a89e05970b678144a"
+    },
+    {
+      "components": [
+        "temporal-server-image"
+      ],
+      "digest": "sha256:1a71947754cd244b3e6f1beb61e2eb2408e9180f7f092fd30182849625db0ac7",
+      "kind": "oci",
+      "name": "temporal-server-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-server-image@sha256:1a71947754cd244b3e6f1beb61e2eb2408e9180f7f092fd30182849625db0ac7"
+    },
+    {
+      "components": [
+        "temporal-server-image"
+      ],
+      "digest": "sha256:77c887f311db18f086ce2b8ac3144e7f0ad59d73765d01c3e412dea9b8fb6e2c",
+      "kind": "oci",
+      "name": "temporal-server-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-server-image-arm64@sha256:77c887f311db18f086ce2b8ac3144e7f0ad59d73765d01c3e412dea9b8fb6e2c"
+    },
+    {
+      "components": [
+        "temporal-ui-image"
+      ],
+      "digest": "sha256:6734b3988aa3615286ac8edc83f4d40f10fba587b7109570702efe09478807f9",
+      "kind": "oci",
+      "name": "temporal-ui-image",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-ui-image@sha256:6734b3988aa3615286ac8edc83f4d40f10fba587b7109570702efe09478807f9"
+    },
+    {
+      "components": [
+        "temporal-ui-image"
+      ],
+      "digest": "sha256:0e7478fad0eebac6d135a9c1efcc21f50f5026e017064b32f034585b13674788",
+      "kind": "oci",
+      "name": "temporal-ui-image-arm64",
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/temporal-ui-image-arm64@sha256:0e7478fad0eebac6d135a9c1efcc21f50f5026e017064b32f034585b13674788"
+    }
+  ],
+  "plan": {
+    "origin": {
+      "attempt": "1",
+      "builderId": "https://github.com/dsx-ai-factory/nvkr/.github/workflows/nvkr-run-nvke.yml@refs/heads/main",
+      "commit": "30c7e9eff4c6af5924fd401552bb86f1f394ff47",
+      "defaultBranch": "main",
+      "invocationId": "https://github.com/dsx-ai-factory/nvkr/actions/runs/46413490880/attempts/1",
+      "ref": "refs/heads/main",
+      "repository": "dsx-ai-factory/nvkr",
+      "runId": "46413490880",
+      "workflow": ".github/workflows/nvkr-run-nvke.yml"
+    },
+    "outputSources": {
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm": [
+        {
+          "commit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
+          "components": [
+            "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
+          ],
+          "repo": "https://github.com/NVIDIA/aicr",
+          "tag": "v1.3.0",
+          "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43"
+        }
+      ],
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-flux": [
+        {
+          "commit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
+          "components": [
+            "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
+          ],
+          "repo": "https://github.com/NVIDIA/aicr",
+          "tag": "v1.3.0",
+          "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43"
+        }
+      ],
+      "aicr-nvke-gb200-ubuntu-training-kubeflow-helm": [
+        {
+          "commit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
+          "components": [
+            "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+          ],
+          "repo": "https://github.com/NVIDIA/aicr",
+          "tag": "v1.3.0",
+          "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43"
+        }
+      ],
+      "capnico-controller": [
+        {
+          "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+          "components": [
+            "capnico-controller"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+          "tag": "v0.0.45",
+          "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e"
+        }
+      ],
+      "cluster-api-provider-provisioned": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "cluster-api-provider-provisioned"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ],
+      "controller-chart": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-controller-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ],
+      "controller-profiles": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-nico-reference-profiles"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ],
+      "local-path-provisioner": [
+        {
+          "commit": "49b2be8e26d6d34c9afaa21fa33108d2e82f8955",
+          "components": [
+            "local-path-provisioner-chart"
+          ],
+          "repo": "https://github.com/rancher/local-path-provisioner",
+          "tag": "v0.0.37",
+          "treeHash": "bd2f817f389e539ec884bf65d737ebaa62bc95ec"
+        }
+      ],
+      "local-path-provisioner-arm64": [
+        {
+          "commit": "49b2be8e26d6d34c9afaa21fa33108d2e82f8955",
+          "components": [
+            "local-path-provisioner-chart"
+          ],
+          "repo": "https://github.com/rancher/local-path-provisioner",
+          "tag": "v0.0.37",
+          "treeHash": "bd2f817f389e539ec884bf65d737ebaa62bc95ec"
+        }
+      ],
+      "nktp": [
+        {
+          "commit": "a97548c56d101b41740e8a00e273166c84b442e7",
+          "components": [
+            "nktp-chart-release"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+          "tag": "nktp/v0.1.0",
+          "treeHash": "4125b283eacc8842210bf405e7dc5f04090e8b05"
+        }
+      ],
+      "nvke-controller": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-controller"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ],
+      "nvke-node-fde-amd64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-fde-amd64",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-fde-arm64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-fde-arm64",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-fde-ubuntu24-amd64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-fde-amd64",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-fde-ubuntu24-arm64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-fde-arm64",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-image-amd64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-image-amd64",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-image-arm64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-image",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-image-ubuntu24-amd64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-image-amd64",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvke-node-image-ubuntu24-arm64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-image",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke.git",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        },
+        {
+          "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+          "components": [
+            "nvke-cni-ovn",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+          "tag": "v2.4.2",
+          "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+        }
+      ],
+      "nvkectl": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ],
+      "nvkectl-linux-arm64": [
+        {
+          "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "repo": "https://github.com/dsx-ai-factory/nvke",
+          "tag": "v0.23.0",
+          "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+        }
+      ]
+    },
+    "planDigest": "sha256:30d93f991bce5fe51a454103b094b30d0e4b9c9e6ea09718c130c8d2877c8bf2",
+    "release": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/releases@sha256:36da45e6fe4c52583c1ce715b660f4f0e34ff668d698201f074a5f76a5931596",
+    "schemaVersion": "nvkr.dev/release-plan/v1",
+    "sources": [
+      {
+        "commit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
+        "components": [
+          "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm",
+          "aicr-nvke-gb200-ubuntu-training-kubeflow-flux",
+          "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
+        ],
+        "repo": "https://github.com/NVIDIA/aicr",
+        "tag": "v1.3.0",
+        "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43"
+      },
+      {
+        "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+        "components": [
+          "capnico-controller"
+        ],
+        "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+        "tag": "v0.0.45",
+        "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e"
+      },
+      {
+        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+        "components": [
+          "cluster-api-provider-provisioned",
+          "nvke-controller",
+          "nvke-controller-chart",
+          "nvke-nico-reference-profiles",
+          "nvkectl-module-tags"
+        ],
+        "repo": "https://github.com/dsx-ai-factory/nvke",
+        "tag": "v0.23.0",
+        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+      },
+      {
+        "commit": "a97548c56d101b41740e8a00e273166c84b442e7",
+        "components": [
+          "nktp-chart-release"
+        ],
+        "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+        "tag": "nktp/v0.1.0",
+        "treeHash": "4125b283eacc8842210bf405e7dc5f04090e8b05"
+      },
+      {
+        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+        "components": [
+          "nvke-agent",
+          "nvke-cni-calico",
+          "nvke-doca-ovs",
+          "nvke-image-inputs",
+          "nvke-kubeadm-distro",
+          "nvke-node-fde-amd64",
+          "nvke-node-fde-arm64",
+          "nvke-node-image",
+          "nvke-node-image-amd64",
+          "nvke-patched-installer-iso",
+          "nvke-patched-installer-iso-amd64",
+          "nvke-spire-agent"
+        ],
+        "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "tag": "v0.23.0",
+        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+      },
+      {
+        "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+        "components": [
+          "nvke-cni-ovn",
+          "ovn-kube-ubuntu",
+          "ovn-kubernetes-chart"
+        ],
+        "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+        "tag": "v2.4.2",
+        "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08"
+      },
+      {
+        "commit": "49b2be8e26d6d34c9afaa21fa33108d2e82f8955",
+        "components": [
+          "local-path-provisioner-chart"
+        ],
+        "repo": "https://github.com/rancher/local-path-provisioner",
+        "tag": "v0.0.37",
+        "treeHash": "bd2f817f389e539ec884bf65d737ebaa62bc95ec"
+      }
+    ]
+  }
+}

@@ -20,3 +20,11 @@ func platformCommand([]string) (string, []string, error) {
 	return "", nil, ErrUnsupported
 }
 func platformSupportsExecutable() bool { return false }
+
+func platformSnapshotKind() HoldKind                           { return HoldKindSnapshot }
+func requireReadOnlyDescriptor(*os.File, string, string) error { return ErrUnsupported }
+func leaseOpenFile(context.Context, *os.File, string, Options) (*File, error) {
+	return nil, ErrUnsupported
+}
+func verifyLeaseHeld(*os.File, int64, string) error     { return ErrUnsupported }
+func openLeasedChildFD(*File) (*os.File, func(), error) { return nil, nil, ErrUnsupported }

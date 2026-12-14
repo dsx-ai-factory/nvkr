@@ -13,11 +13,12 @@ and packages outputs. Helm binding embeds the selected image digest before packa
 signing/attestation, and signature verification have separate isolation and credentials.
 
 The top-level workflow shows jobs, dependencies, permissions and protected Environments in ordinary YAML.
-After native preflight and checkout, local composite calls point into `.github/nvkr-run/actions/` for shared
+After native preflight and checkout, local composite calls point into `.github/nvkr-run-nvke/actions/` for shared
 execution and transport interfaces. Calls such as `execute-node`, `execute-source` and `collect-node-outputs`
 name their operation. Grouped jobs repeat the same node interface; differing output counts use declared
 optional slots and further individual upload calls, without output-count or group-size action variants.
-Stable invocation keys select named node and carrier parameters in `.github/nvkr-run/action-data.json`.
+Stable invocation keys select named node and carrier parameters regenerated in memory from the Plan.
+No `action-data.json` is committed or transported.
 The helper admits the Plan and recomputes those values before the fixed operations use them. Parameters
 carry data, never shell scripts.
 A shared action prepares the downloaded helper. Operator setup
@@ -25,8 +26,8 @@ and timed producer execution retain their caller context inline. Controlled tran
 pinned upload/download; their conditions, timeouts and continue-on-error policy stay on the caller. Diagnostic
 paths from another step pass through explicit inputs. Referenced outcomes and outputs remain in caller
 scope, including the finalization step and final Run upload read by the closing summary. Recovery uses the
-shared `recover-inputs` action before inline finalization. These templates and invocation values are regenerated and checked with the workflow; they do not introduce another
-authored configuration surface.
+shared `recover-inputs` action before inline finalization. These templates are regenerated and checked with the workflow. Invocation values are derived at the point of use.
+Neither introduces another authored configuration surface.
 Repeated native preflight, pinned checkout, helper/parameter preparation and identical uncontrolled
 operation calls use descriptive aliases. Complete identical host sequences of preflight, credential-free
 checkout, current-job preparation and one or two node calls can share a `steps-<runner>-node` or
@@ -53,13 +54,14 @@ These diagnostic messages support investigation; authenticated records establish
 Start with the closing Run summary for required-job counts and the finalization outcome, then open the failed
 job's named step. Each executed operation logs its result, exit status, elapsed seconds
 and last phase. For example, `execute package/controller-chart` identifies the failed logical operation;
-`restore sbom/cwe` identifies a transport failure before the consumer could execute. Expected outputs are
+`restore sbom/nvke-controller` identifies a transport failure before the consumer could execute. Expected outputs are
 explicitly labeled; only a successful operation prints `Produced` for its outputs.
 
 The corresponding named step retains child-process output and the helper's original error. Stable execution
 step IDs still bind the exact Plan operation. Grouped offline processing jobs list the packaged outputs in
-the job name and mention Helm image binding when applicable. Builds, fetches, publication and signing retain
-separate jobs and their existing isolation, credentials and permissions.
+the job name and mention Helm image binding when applicable. A producer job is named for its Build target
+and a release job for its publication route. Each operation keeps its own named step, isolation and
+credentials; producer operations never share a job with release authority.
 
 Descriptions exclude raw recipe arguments, environment values, credentials, source/destination URLs and file
 contents. Raw arguments can contain literal authentication values; the canonical Plan retains those exact
@@ -105,11 +107,11 @@ distinct operation-and-part step names, pinned provider actions, credentials, pe
 For example, `collect node outputs part-3` identifies the operation within its job; expand it to see
 the exact producer in its original inner step labels. Identical complete calls can still share an alias
 across jobs without repeating an ambiguous label inside one job.
-The generated invocation-data member is not an authored transport manifest or an alternative Plan. Source-fetch credentials stay on `run-node`, while
+The generated invocation data is not an authored transport manifest or an alternative Plan. Source-fetch credentials stay on `run-node`, while
 `pack-outputs` remains a separate step.
 
 These excerpts illustrate the expanded controller-chart operations and finalizer. Exact names and node IDs
-come from the selected Plan; the repository currently selects the 69-output M2 Definition.
+come from the selected Plan; the repository currently selects the 59-output NVKE release composite.
 Composite shell steps preserve the original default with `bash -e {0}` on
 the host or `sh -e {0}` in a job container. Caller-only
 expressions such as `toJSON(needs)` are passed as explicit inputs and mapped to the original consuming field.
@@ -119,10 +121,10 @@ Source credentials likewise reach only the source step's environment, never the 
       - name: 'Build nvke-controller-chart (controller-chart)'
         id: nvkr-controller-chart-build-nvke-controller-chart
         run: |
-          ./nvkr-exec factory github run-node --plan .github/nvkr-run/plan.json --node controller-chart/build-nvke-controller-chart
+          ./nvkr-exec factory github run-node --plan .github/nvkr-run-nvke/plan.json --node controller-chart/build-nvke-controller-chart
       - name: 'Prepare output carriers: Build nvke-controller-chart (controller-chart)'
         run: |
-          ./nvkr-exec factory github pack-outputs --plan .github/nvkr-run/plan.json --node controller-chart/build-nvke-controller-chart
+          ./nvkr-exec factory github pack-outputs --plan .github/nvkr-run-nvke/plan.json --node controller-chart/build-nvke-controller-chart
 ```
 
 ```yaml
@@ -130,7 +132,7 @@ Source credentials likewise reach only the source step's environment, never the 
         id: recover-artifacts
         env:
           NVKR_JOB_RESULTS: ${{ toJSON(needs) }}
-        run: ./nvkr-exec factory github recover --plan .github/nvkr-run/plan.json
+        run: ./nvkr-exec factory github recover --plan .github/nvkr-run-nvke/plan.json
 ```
 
 The recovery helper bounds and validates the provider JSON before touching carriers. It requires exactly the
@@ -141,7 +143,7 @@ failure to persist outcomes stops recovery. The finalizer still authenticates co
 ## Historical six-output workflow comparison
 
 The October 4 compact-helper review used the six-output `nke-deploy` Definition (now `nvke-deploy`) and identical canonical Plan bytes.
-These measurements describe that review, rather than the current M2 workflow:
+These measurements describe that review, rather than the current NVKE workflow:
 
 | Item | Initial PR #90 (`582ab01`) | Compact helper |
 |---|---:|---:|

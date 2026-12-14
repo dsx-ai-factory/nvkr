@@ -4,7 +4,6 @@
 package qualificationorigin
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 const (
@@ -135,12 +135,12 @@ func (g *GitHub) DownloadNativeSmoke(ctx context.Context, invocation *Invocation
 			return nil, e.New(e.CodeProvenanceMissing, "native smoke requires exactly one %s artifact for its latest worker attempt", platform)
 		}
 		artifact := listing.Artifacts[0]
-		if err := artifact.validate(name, worker); err != nil {
+		size, err := artifact.validate(name, worker, maxNativeSmokeArchiveBytes)
+		if err != nil {
 			return nil, err
 		}
-		size, err := strconv.ParseInt(string(artifact.Size), 10, 64)
-		if err != nil || size > maxNativeSmokeArchiveBytes || artifact.WorkflowRun.RepositoryID != repository.ID {
-			return nil, e.New(e.CodeVerifyFailed, "native smoke artifact repository or archive size does not match its admitted invocation")
+		if artifact.WorkflowRun.RepositoryID != repository.ID {
+			return nil, e.New(e.CodeVerifyFailed, "native smoke artifact repository does not match its admitted invocation")
 		}
 		archive, err := g.downloadArtifactArchive(ctx, require, origin.Repository, artifact.ID, maxNativeSmokeArchiveBytes)
 		if admission := require(); admission != nil {
@@ -276,8 +276,7 @@ func readNativeSmokeArchive(ctx context.Context, archive io.ReaderAt, size int64
 	if size < 0 || size > maxNativeSmokeArchiveBytes {
 		return NativeSmokeArtifact{}, e.New(e.CodeVerifyFailed, "native smoke archive exceeds its byte bound")
 	}
-	bounded := &handoffZIPReaderAt{ctx: ctx, reader: archive, metadata: true, remaining: maxQualificationZIPMetadataBytes}
-	reader, err := zip.NewReader(bounded, size)
+	reader, err := boundedzip.NewReader(ctx, archive, size, boundedzip.MemberLimitsOnly)
 	if err != nil {
 		if ctx.Err() != nil {
 			return NativeSmokeArtifact{}, e.Wrap(e.CodeTimeout, ctx.Err(), "native smoke archive metadata decoding canceled")
@@ -297,7 +296,6 @@ func readNativeSmokeArchive(ctx context.Context, archive io.ReaderAt, size int64
 		}
 		seen[member.Name] = true
 	}
-	bounded.metadata = false
 	var result NativeSmokeArtifact
 	for _, member := range reader.File {
 		input, err := member.Open()

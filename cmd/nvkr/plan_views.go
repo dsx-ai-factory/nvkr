@@ -11,7 +11,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/planview"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/urfave/cli/v2"
 )
 
@@ -24,7 +26,7 @@ func planViewInputFlags() []cli.Flag {
 }
 
 func cmdRunPlan() *cli.Command {
-	return &cli.Command{Name: "plan", Usage: "compile or inspect a complete Plan; views grant no execution authority", Flags: append(planViewInputFlags(),
+	return deprecatedNames(jsonOutputFormat(&cli.Command{Name: "plan", Usage: "compile or inspect a complete Plan; views grant no execution authority", Flags: append(planViewInputFlags(),
 		&cli.BoolFlag{Name: "json", Usage: "emit exact canonical generated Plan bytes"},
 		&cli.BoolFlag{Name: "pretty", Usage: "emit a display-only indented JSON view"},
 		&cli.StringFlag{Name: "ui", Value: "plain", Usage: "plain, auto, or tui Plan exploration"},
@@ -37,11 +39,7 @@ func cmdRunPlan() *cli.Command {
 			defer checkedOutputSignals()()
 		}
 		if view.tui {
-			plan, err := loadPlanInspection(c)
-			if err != nil {
-				return err
-			}
-			monitor, err := factory.NewProgress(plan, "")
+			monitor, err := loadPlanProgress(c)
 			if err != nil {
 				return err
 			}
@@ -63,7 +61,18 @@ func cmdRunPlan() *cli.Command {
 			return err
 		}
 		return writePlanView(c.Context, raw)
-	}}
+	}}), map[string]string{"--json": "--format json"})
+}
+
+func loadPlanProgress(c *cli.Context) (*progress.Monitor, error) {
+	path, err := selectPlanViewInput(c)
+	if err != nil {
+		return nil, err
+	}
+	if path != "" {
+		return factory.LoadProgress(c.Context, path)
+	}
+	return lifecycle.CompileProgressFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion())
 }
 
 func cmdRunGraph() *cli.Command {
@@ -162,20 +171,30 @@ func loadPlanView(c *cli.Context) (*planview.Document, error) {
 }
 
 func loadPlanInspection(c *cli.Context) (*factory.Plan, error) {
-	if c.Args().Present() {
-		return nil, e.New(e.CodeUsage, "run %s accepts flags only", c.Command.Name)
-	}
-	if c.String("plan") != "" {
-		if c.IsSet("definition") || c.IsSet("environment") {
-			return nil, e.New(e.CodeUsage, "select --plan or --definition and --environment")
-		}
-		return factory.LoadPlanContext(c.Context, c.String("plan"))
-	}
-	plan, err := compileLifecycleInput(c)
+	path, err := selectPlanViewInput(c)
 	if err != nil {
 		return nil, err
 	}
-	return plan, nil
+	if path != "" {
+		return factory.LoadPlanContext(c.Context, path)
+	}
+	return lifecycle.CompileFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion())
+}
+
+func selectPlanViewInput(c *cli.Context) (string, error) {
+	if c.Args().Present() {
+		return "", e.New(e.CodeUsage, "run %s accepts flags only", c.Command.Name)
+	}
+	if c.String("plan") != "" {
+		if c.IsSet("definition") || c.IsSet("environment") {
+			return "", e.New(e.CodeUsage, "select --plan or --definition and --environment")
+		}
+		return c.String("plan"), nil
+	}
+	if c.String("definition") == "" || c.String("environment") == "" {
+		return "", e.New(e.CodeUsage, "run requires --definition and --environment")
+	}
+	return "", nil
 }
 
 func writePlanView(ctx context.Context, raw []byte) error {

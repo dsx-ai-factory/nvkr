@@ -4,10 +4,108 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.23.0`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.24.1`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
-The explicit controller chart package/app-version remains an authored producer input; maintenance does
-not infer or rewrite it.
+The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
+selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
+uses the exact tag. Commit-only chart packaging requires an explicitly authored `commitVersion` packaging
+stream; it never infers a release version from a commit hash. In commit-only execution the app-version
+is the exact commit, while the explicitly authored package stream remains visible in the preview and
+requires its own reviewed change when that stream advances.
+
+## Bump a catalog family
+
+From the repository root, `bin/nvkr-exec catalog bump --all --check nvke` previews the `family`
+selection in `inputs/policies/nvke-catalog-maintenance.yaml`. Omit `--check` to apply it, or use
+`--maintenance-policy` to select another reviewed policy. Flags precede the positional family name.
+The old `--family-config` name remains accepted for two minor releases and emits a notice on stderr.
+The preview lists each catalog's old/new pins, recipe versions, maintained overlays and generated
+consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
+Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
+
+Maintenance bumps move declared export files with their source. A changed export file counts as a changed pin
+in `--check`.
+
+With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
+all sources in that catalog and does not enroll any other catalog. Family mode requires one family
+name and no catalog path; `--data` and `--dir` remain deprecated aliases for `--catalog`. Family mode uses the
+policy's explicit roots rather than discovering repositories by URL.
+The legacy `--runtime` flag on `catalog pin`, `bump`, and `pin-artifacts` is deprecated.
+Omit it to use the existing registry transport. It retains its accepted values during the
+two-minor-release window; non-default runtime values still fail before catalog reads.
+The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
+
+The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
+Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
+and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
+tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
+vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
+source declarations; equal commits alone do not make source roles interchangeable.
+
+The IMDS integration pins the node-images catalog's `nvke-os` and
+`nvke-spire-agent-source` to exact merged commit `643e5eb773a5d9834564089461403e1c16f37b64`.
+Their authored release constraints remain unchanged. Routine bumping refuses
+commit-mode pins; moving either source requires explicit `catalog pin --commit`
+or `catalog pin --tag` intent before resuming release-family maintenance.
+
+The node-image sysconfig package has a separate `nvke-node-sysconfig-source` pin at
+[`311ece44506be3e38da87596a956dd5f239986eb`](https://github.com/dsx-ai-factory/nvke/commit/311ece44506be3e38da87596a956dd5f239986eb),
+the NVKE revision selected by the December 10 nightly. Its source-owned packaging script builds
+`nvke-node-sysconfig_0.1.0_all.deb`; the producer checks the package count, name, architecture and version
+before emitting a deterministic archive containing only the Debian package. It stays outside the release
+family until the release source includes this package. Nightly source selection freezes this producer
+with the other NVKE source producers.
+
+Both architectures bind that archive as `nvke-node-sysconfig`. Older composers at the retained
+[`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L265),
+[`v0.24.1` pin](https://github.com/dsx-ai-factory/nvke/blob/9261977adfa370f69f818b064e8071af3af3016e/os-image/packer/scripts/compose-image-inputs.py#L265)
+and [IMDS source pin](https://github.com/dsx-ai-factory/nvke/blob/643e5eb773a5d9834564089461403e1c16f37b64/os-image/packer/scripts/compose-image-inputs.py#L265)
+iterate only their fixed `ARCHIVE_BINDINGS`, which omits sysconfig. They do not enumerate the materials
+directory, so the extra binding does not enter their image-input archive or change their provisioning
+behavior. The separate package source pin avoids trying to build a recipe absent from those older trees.
+
+In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
+independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
+[the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
+This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
+at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
+and that only the chart and its packaging runtime consume it. The exact revision lives in
+`pins.lock.yaml`. When changing this pin, build the chart on a native Linux host with
+the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
+Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
+
+Once the maintained release includes the target, move both consumers to the release source and retire the
+independent pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
+in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
+appVersion `v1.2.3`.
+
+Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
+
+Family preparation validates the current overlay and generated closure, resolves every selected lock,
+then renders overlays and consumer bundles in a bounded private input copy. Resolution or validation
+failure writes no working files. Applying acquires the owners' writer guards, rechecks original bytes,
+stages replacements and recovery copies, then commits payloads before manifests. Under the shared Plan-store
+guard, it retires only baseline objects the generator removed in staging and publishes the derived index last.
+Directory changes require ordinary authored regeneration and are refused before commitment. It revalidates the
+captured baseline and checks the expected complete input/output state before success. Replacement retains
+the actual displaced file and publishes without replacing a racing save; paths can briefly be absent,
+so do not use the checkout concurrently for compilation or execution. Ordinary commit errors
+restore this operation's bytes. Detected conflicts preserve the displaced bytes, and an incomplete rollback reports retained
+backups for repair. This is not cross-file crash atomicity: after interruption, repair the disposable
+checkout through the pin, overlay and bundle owners and require their checks before using it.
+The result describes maintenance only, never execution or release acceptance.
+Inspect and merge any displaced external edits from the reported recovery files before removing them.
+After repairing a failed rollback, remove the reported `.nvkr-family-before-*` and `.nvkr-family-after-*` recovery files before
+running owner checks; qualification directories reject files outside their declared inventory.
+
+The maintained Ubuntu24 overlay's six NVKE producer copies also follow explicit source roles in
+`node-images`. Their complete packaging, patch, vendoring and toolchain declarations remain
+authored in the overlay maintenance policy; source pin values come from the named catalog producers.
+The agent package's version uses the selected tag. All maintained overlay predecessor bindings
+regenerate through the overlay owner. Previously approved TCG/local-KVM
+source pins and the independent OVN replacement cohorts retain their selections.
+Packer runtime producers are selected by each disk Definition and built during the Run.
+There is no separate native-image publication, exception record or packer-native repin workflow.
 
 ## Policy and source roles
 
@@ -17,8 +115,8 @@ an additional public lifecycle object. The file contains exactly one YAML or JSO
 unknown fields, duplicate keys, YAML anchors and aliases fail before refresh or workflow generation. Path
 escapes, symlinks in selected input paths, unknown sources and missing release constraints fail closed.
 
-Other committed generated bundles can depend on the same pins: a development Run, a qualification pair (whose
-manifest binds the production Plan digest) and named Runs compiled from other Definitions, such as the nightly
+Other committed generated bundles can depend on the same pins: a development Run, a qualification pair
+checked against the selected producer Plan, and named Runs compiled from other Definitions, such as the nightly
 bundles. The optional `developmentEnvironment`, `qualificationPolicy`, `developmentQualificationPolicy` and `additionalRuns` (a list of
 `definition` and `environment` selections with an optional per-run `qualificationPolicy`) fields name them. They are generation inputs for the existing owners, not
 authority and not a way to relocate a bundle: the development Environment must select the development layout,
@@ -31,7 +129,7 @@ checks every named member before it resolves a pin, regenerates each through its
 or the qualification generator for each producer plus its pair), and repeats every check. A named Run whose
 Environment sets `githubRuntimePlan` (the nightly bundles) compiles current pins when it is dispatched, so its
 committed Plan may lag the lock: refresh checks and regenerates it through the runtime-Plan owner, which
-authenticates every committed byte and then admits only Plan and action-data changes, never a workflow or action
+authenticates every committed byte and then admits only Plan and derived-manifest changes, never a workflow or action
 change. An owner's coded failure
 is preserved: drift stays `NVKR-E-PIPELINE-DRIFT` and a stage conflict stays `NVKR-E-WRITE-CONFLICT`. A
 committed `.github/nvkr-*/manifest.json` bundle the policy does not name, including a qualification manifest
@@ -66,16 +164,21 @@ paths, and source catalogs with exact component IDs. `frozen` holds any complete
 retain their current producer contract. The owner copies complete producers and derives predecessor
 digests through the normal catalog validator; it performs no field merge. Destination names/types must
 already match, and repeated or missing producers, incorrect dependency order and unsafe paths fail closed.
+`sourceBound` supplies complete producer declarations without repository or pin fields, each bound to
+one explicit catalog producer's source identity. The catalog owner supplies only that identity and renders
+opted-in source-derived values; the complete declaration owns every fetch, patch and packaging choice.
+`toolchainSubstitutions` retains the ordinary exact-pin substitution contract. These explicit declarations
+permit predecessor regeneration without guessing source relationships from equal URLs or commits.
 
 The maintained [OVN inputs](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/ovn-producer-overlays.json) select NVIDIA and upstream TCG
 producer copies, plus the native NVIDIA overlay copied from the release node-image catalog. The NVKE
 refresh policy checks these overlays before pin work and regenerates them before Run generation. This does
 not enroll OVN sources in scheduled bumping or change their release constraints.
 For NVIDIA TCG pin updates, follow the commands beside its
-[source catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/ovn-nvidia/README.md).
+[source catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/ovn/nvidia/notes/ovn-nvidia-README.md).
 For the native NVIDIA overlay, update the release node-image catalog instead: review the constraints for
 both `ovn-kubernetes` and `nvke-cni-ovn-source`, then use `catalog pin` with
-`--dir inputs/catalogs/node-images/release` to pin each source to the same reviewed revision. Review the
+`--catalog inputs/catalogs/node-images` to pin each source to the same reviewed revision. Review the
 release producers' version and commit constants in that same change; they do not inherit the TCG catalog's
 source-metadata bindings. Keep lock updates machine-managed. Then regenerate the copies:
 
@@ -87,7 +190,7 @@ make producer-overlays-generate
 make producer-overlays-check
 ```
 
-The CLI equivalent is `catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json`,
+The CLI equivalent is `catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json`,
 with `--check` for a read-only byte comparison. Unchanged inputs preserve file bytes and modification times.
 Check mode creates neither output nor a writer guard. Applying stages the set and checks destination bytes
 under a persistent writer guard, then replaces each changed file and syncs its directory. Regenerate all
@@ -104,10 +207,8 @@ The migration retains existing output membership. Its remaining copies have expl
 | `node-images/variants/nvidia-tcg.json` | Generated from `ovn-nvidia`; its distinct node-image producer remains explicitly frozen in the maintenance input. |
 | `node-images/variants/upstream-tcg.json` | Generated from `ovn-upstream`, after NVIDIA TCG. A NVIDIA bump updates its predecessor binding while preserving its upstream pin. |
 | `node-images/variants/nvidia-local-kvm.json`, `upstream-local-kvm.json` | Their existing complete node-image replacements stay frozen; only dependent predecessor bindings are regenerated. |
-| `node-images/variants/native-nvidia.json` | Generated from the three OVN producers in `node-images/release`; the release catalog owns their maintained `nvke-*` package contract and source pins. |
-| `node-images/variants/upstream-kvm.json` | Retains its explicit upstream 1.4.0 snapshot; not enrolled. |
-| `node-images/variants/nvidia-kvm.json` | Retains the known mismatch: commit `26cc199de8e814a7fe6d899a770fc04df0bbc2f9`, stream 1.5.18, versus the candidate NVIDIA 2.4.2 stream. It is not silently upgraded. |
-| `node-images/diagnostic` | Retains its separate source-owned package producers and upstream pin. |
+| `node-images/variants/native-nvidia.json` | Generated from the three OVN producers in `node-images`; the release catalog owns their maintained `nvke-*` package contract and source pins. |
+| Diagnostic node-image producers in `node-images` | Retain distinct packaging contracts while following the shared family source pins. |
 | Controller profile package streams and deployment requests | Remain downstream-owned selections. Integration checks require the selected profile stream to match its producer; coordinate a stream change explicitly. |
 
 These paths are under `inputs/catalogs/`. No build, deployment compatibility or qualification is established
@@ -119,9 +220,13 @@ Build the CLI and supply existing Git access to the canonical sources, then run:
 
 ```sh
 go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o bin/nvkr ./cmd/nvkr
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --check --json
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --check --format json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --format json
 ```
+
+`refresh --config` remains an alias for `--maintenance-policy`, and
+`regenerate-overlays --config` remains an alias for `--overlay-inputs`, for two minor releases.
+Both old names emit a notice on stderr.
 
 The owner first checks configured producer overlays, compiles and validates the full current Plan, then checks the existing generated bundle.
 This detects unrelated generation drift before any pin update. The CLI version must match the
@@ -146,6 +251,12 @@ a candidate from a failed refresh. Concurrent lock updates retain the existing c
 workflow concurrency serializes scheduled runs, not human editors.
 
 ## Generate the maintenance workflow
+
+`catalog update-ci` supports only the GitHub workflow provider (`--engine github`, the default).
+Selecting another recognized engine, including `tekton` or `gitlab`, fails with
+`NVKR-E-ENGINE-CAPABILITY` before policy discovery or workflow output; it never substitutes a GitHub
+workflow for the requested provider. Native producer generation through `run generate` does not add a
+catalog-maintenance adapter for that provider.
 
 Run the generator from the repository root. It takes no policy path: the workflow it renders discovers the one
 `inputs/policies/*-catalog-maintenance.yaml` itself when it runs.
@@ -251,10 +362,10 @@ The `pull-request` job alone writes, with a GitHub App installation token minted
 limited to contents, pull requests and workflows, and revoked when the job ends. For a changed Definition it
 applies the patch to `catalog-maintenance/<definition>` and opens or updates the PR; for an unchanged one it
 closes a stale PR and deletes its branch. The `refresh` job writes the PR body with `jq` from the `catalog
-refresh --json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
+refresh --format json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
 branch updates and PR events start the PR's own workflow runs without a maintainer approving them. Because the
-token can write workflows, a candidate whose closure regenerates a generated workflow file (`nvkr-run.yml` and,
-when named, `nvkr-dev.yml`, `nvkr-qualify.yml`, `nvkr-smoke.yml` or an additional Run's workflow) is published
+token can write workflows, a candidate whose closure regenerates a generated workflow file (`nvkr-run-nvke.yml` and,
+when named, `nvkr-dev.yml`, `nvkr-qualify-nvke.yml`, `nvkr-smoke-nvke.yml` or an additional Run's workflow) is published
 like any other generated file; patch admission still refuses every other workflow path. An ordinary source or
 artifact pin change leaves every generated workflow byte-identical (it updates the lock, Plans and manifests);
 the pin-only fixtures assert this for the production, development and qualification workflows. A topology,
@@ -277,8 +388,10 @@ A `local-run` candidate runs `run local` with the candidate Definition and Envir
 every required output.
 
 For `local-run`, the shared factory owner first checks the complete Plan's static local capabilities,
-without probing the rendering host. A hosted-only Environment is rejected before workflow output or pin
-mutation. Workflow generation also admits the complete product Run through its actual GitHub renderer.
+including internal runtimes' OCI format, supported consumers and declared Docker requirements, without
+probing the rendering host. Runtime architecture matching is deferred to execution. A hosted-only Environment
+is rejected before workflow output or pin mutation. Workflow generation also admits the complete product Run
+through its actual GitHub renderer.
 
 `local-run` uses the existing local executor on the generic hosted Linux runner, with no dry-run and no
 publication flag. All named outputs remain required. Unsupported VM capabilities, unavailable architecture
@@ -309,7 +422,7 @@ claims remain with the production Run and consumer policy. Even a green candidat
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
 It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact stable
-`v0.23.0` constraints keep refreshes at that release until an authored change widens them.
+`v0.24.1` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -317,7 +430,7 @@ interruption between the two converges on the next run. The one file matching
 prefix `<d>` only names the review branch `catalog-maintenance/<d>`. Adding or removing such a file is a reviewed
 change. Exactly one policy can be enrolled until each Definition owns a generated bundle root, because
 `catalog refresh` always checks the bundle at the repository root; rendering and the `discover` job both fail on
-a second policy. Today only `nvke` is enrolled, for the `nvke-m2` Definition. Its policy selects the NVKE
+a second policy. Today only `nvke` is enrolled, for the `nvke` Definition. Its policy selects the NVKE
 umbrella and `nvke-helm`, so the NVKE release and its derived chart pins move together within the registry
 constraints. It cannot widen them.
 
@@ -365,7 +478,7 @@ constraints. It cannot widen them.
     truncated, so enough fork PRs cannot hide the bot's own open or declined PR.
   - For an unchanged Definition the job closes the open PR for the branch with a comment, then deletes the
     branch. If the deletion fails, the next run finds no open PR and deletes it then.
-- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --json` output; the command itself
+- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --format json` output; the command itself
   writes no description. For every changed pin: old and new tag, commit, tree hash and derived-from provenance
   for source pins; old and new per-architecture digests, derived-from provenance and transport (chart repository
   and URL) for artifact pins; and, for both, the names of the fields that changed, so a provenance- or
@@ -377,7 +490,7 @@ constraints. It cannot widen them.
   `pull_request` runs, and the required checks are a merge precondition; they are repository settings and are
   not enforced by this workflow. The maintained
   Run stays manual and default-branch-only, so candidate execution and qualification are separate runs that
-  nothing here performs or claims. A `static` policy such as `nvke-m2` is validated by the PR checks only;
+  nothing here performs or claims. A `static` policy such as `nvke` is validated by the PR checks only;
   `local-run` cannot execute its Environment.
 - **Repository settings the workflow does not enforce.** These are hard prerequisites. The release owner or a
   repository administrator must validate them before anyone relies on scheduled writes; this repository does
@@ -422,12 +535,12 @@ catalog-refresh-check`: it renders `catalog update-ci` with the canonical genera
 difference from `.github/workflows/catalog-refresh.yaml`. The merge gate's regeneration job runs it, and a
 change to the installed file triggers that job. The policy file is a CODEOWNERS trust root, because it decides
 which pins move and which bundles are regenerated. A changed shared lock is tested against the production and
-development bundles with real local Git fixtures, and a pin-only change is asserted to leave `nvkr-run.yml`
+development bundles with real local Git fixtures, and a pin-only change is asserted to leave the fixture workflow
 byte-identical. A runtime-Plan member whose committed Plan lags the lock passes the closure check through its
 own owner, an edited workflow byte in it is still refused before pin work, and its regeneration moves the Plan
 but not the workflow. An additional Run's colliding pin-set root is refused before compilation fetches it. A
 changed-pin refresh is also driven through the real qualification owner, on a fixture that signs and publishes
-with synthetic trust pins: the regenerated manifest binds the new production Plan digest, every changed path is
+with synthetic trust pins: the loaded production Plan has the refreshed digest, every changed path is
 a transported regular `0644` file, the pair rechecks clean, a second refresh is a no-op, and the owner's drift
 and unpinned-input failures keep their codes before any pin work. That fixture does not contact GHCR or run
 cosign, so it is not live qualification or signing acceptance.
@@ -439,10 +552,11 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.23.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.24.1` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
-expected images in `pkg/nvkr/buildgraph/nvke_m2_images_test.go`. That test fails, naming this section, when the
+expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.
+That test names its source file and this section when the
 selection commit and the controller's NVKE commit diverge. Maintenance does not perform or check this
 coordination; it is a documented limit, not a capability.
 

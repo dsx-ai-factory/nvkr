@@ -83,7 +83,8 @@ func TestGitHubPartitionActionlint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := LoadPlanContext(t.Context(), "../../../"+FactoryPlanPath)
+	engageGitHubPartitions(t)
+	plan, err := LoadPlanContext(t.Context(), "../../../.github/nvkr-run-nvke/plan.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,9 +182,19 @@ func assertGitHubPartitionMembership(t *testing.T, plan *Plan, entry []byte, wor
 			t.Fatal(err)
 		}
 		name := githubYAMLValue(job, "name")
-		prefix := "p" + strings.TrimPrefix(id, "nvkr-partition-") + " "
-		if !strings.HasPrefix(name, prefix) || name != githubYAMLValue(worker.Content[0], "name") {
-			t.Fatalf("partition %s caller/worker display names differ or lack index: %q", id, name)
+		workerJobs := githubYAMLField(worker.Content[0], "jobs")
+		var members []string
+		for n := 0; n < len(workerJobs.Content); n += 2 {
+			if member := workerJobs.Content[n].Value; member != githubPartitionReporter {
+				members = append(members, member)
+			}
+		}
+		partition := githubExecutionPartition{Jobs: members}
+		if id != "w-"+slices.Min(members) || !strings.HasSuffix(githubYAMLValue(job, "uses"), "__"+id+".yml") {
+			t.Fatalf("partition %s caller and path do not use the lowest member key", id)
+		}
+		if name != githubPartitionName(partition, workerJobs) || name != githubYAMLValue(worker.Content[0], "name") {
+			t.Fatalf("partition %s caller/worker display names differ from member summary: %q", id, name)
 		}
 	}
 	inline := 0
@@ -215,7 +226,7 @@ func assertGitHubPartitionMembership(t *testing.T, plan *Plan, entry []byte, wor
 }
 
 func TestGitHubPartitionMaintainedCapacity(t *testing.T) {
-	plan, err := LoadPlanContext(t.Context(), "../../../"+FactoryPlanPath)
+	plan, err := LoadPlanContext(t.Context(), "../../../.github/nvkr-run-nvke/plan.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,18 +240,39 @@ func TestGitHubPartitionMaintainedCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertGitHubPartitionMembership(t, plan, entry, workers)
+	if err := validateGitHubWorkflowSize(entry); err != nil {
+		t.Fatal(err)
+	}
 	maxBytes := len(entry)
-	for _, child := range workers {
+	flatEvents, err := countGitHubWorkflowYAMLNodes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxEvents, err := countGitHubWorkflowYAMLNodes(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, child := range workers {
+		if err := validateGitHubWorkflowSize(child); err != nil {
+			t.Fatalf("worker %s: %v", name, err)
+		}
 		maxBytes = max(maxBytes, len(child))
+		events, err := countGitHubWorkflowYAMLNodes(child)
+		if err != nil {
+			t.Fatalf("worker %s: %v", name, err)
+		}
+		maxEvents = max(maxEvents, events)
 	}
-	t.Logf("single Run: entry %d bytes, %d workers, largest file %d bytes", len(entry), len(workers), maxBytes)
-	if maxBytes >= len(raw) {
-		t.Fatal("partitioning did not reduce maximum workflow size")
+	// Native grouping can make a worker larger in bytes than the flat file.
+	// Partitioning must still reduce the parser-event count that binds first.
+	if maxEvents >= flatEvents {
+		t.Fatalf("partitioning did not reduce maximum parsing events: flat %d, partitioned %d", flatEvents, maxEvents)
 	}
+	t.Logf("single Run: flat %d bytes/%d events, entry %d bytes, %d workers, maximum bytes %d, maximum events %d", len(raw), flatEvents, len(entry), len(workers), maxBytes, maxEvents)
 }
 
 func TestGitHubPartitionDependenciesCrossSigningBoundary(t *testing.T) {
-	plan, err := LoadPlanContext(t.Context(), "../../../"+FactoryPlanPath)
+	plan, err := LoadPlanContext(t.Context(), "../../../.github/nvkr-run-nvke/plan.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +342,10 @@ func TestGitHubPartitionDependenciesCrossSigningBoundary(t *testing.T) {
 			}
 		}
 	}
-	if toSigner == 0 || fromSigner == 0 {
-		t.Fatal("fixture did not exercise both directions of the signing boundary")
+	// One release job holds a route's whole attest-publish-sign-verify chain,
+	// so producers feed signers but no worker waits on one in a maintained
+	// Plan. The worker-side wiring above is still checked wherever it occurs.
+	if toSigner == 0 {
+		t.Fatalf("fixture did not exercise the worker-to-signer boundary (signer-to-worker edges: %d)", fromSigner)
 	}
 }

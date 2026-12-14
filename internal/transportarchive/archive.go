@@ -19,11 +19,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
 )
@@ -68,6 +70,24 @@ func (info transportSymlinkInfo) Sys() any           { return nil }
 // source receipts, runner bytes, result receipts, and artifact digests independently.
 // The archive must be beneath root so publication can remain descriptor-relative.
 func Pack(ctx context.Context, archive, root string, paths []string) error {
+	return pack(ctx, archive, root, paths, false, false)
+}
+
+// PackSource omits admitted gitlinks from source checkout members.
+// Admission stays bound to the same held member used for enumeration.
+func PackSource(ctx context.Context, archive, root string, paths []string) error {
+	return pack(ctx, archive, root, paths, false, true)
+}
+
+// PackSourceSeed preserves only the Git object store and optional shallow
+// boundary alongside one source closure. It never transports checkout config,
+// hooks, refs or index state. Consumers must authenticate both closure and Git
+// objects independently; this transport grants no source authority.
+func PackSourceSeed(ctx context.Context, archive, root, source string) error {
+	return pack(ctx, archive, root, []string{source}, true, true)
+}
+
+func pack(ctx context.Context, archive, root string, paths []string, sourceSeed, sourceCarrier bool) error {
 	if err := requireTransportContext(ctx, "packing transport"); err != nil {
 		return err
 	}
@@ -84,7 +104,7 @@ func Pack(ctx context.Context, archive, root string, paths []string) error {
 		return e.Wrap(e.CodeReleaseIncomplete, err, "opening transport root %s", rootAbs)
 	}
 	defer rootDir.Close()
-	entries, err := enumerateTransportEntries(ctx, rootDir, cleanPaths, maxTransportEntries)
+	entries, err := enumerateTransportEntriesWithSeed(ctx, rootDir, cleanPaths, maxTransportEntries, sourceSeed, sourceCarrier)
 	if err != nil {
 		return transportError(ctx, e.CodeReleaseIncomplete, err, "enumerating transport members")
 	}
@@ -250,6 +270,10 @@ func Pack(ctx context.Context, archive, root string, paths []string) error {
 // queued descendants are processed so a deeply nested input cannot exhaust the
 // process descriptor table before reaching the entry bound.
 func enumerateTransportEntries(ctx context.Context, root *os.File, bases []string, limit int) ([]transportEntry, error) {
+	return enumerateTransportEntriesWithSeed(ctx, root, bases, limit, false, false)
+}
+
+func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases []string, limit int, sourceSeed, sourceCarrier bool) ([]transportEntry, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("transport enumeration requires a non-nil context")
 	}
@@ -263,6 +287,7 @@ func enumerateTransportEntries(ctx context.Context, root *os.File, bases []strin
 	entries := make([]transportEntry, 0)
 	pending := make([]int, 0)
 	seen := make(map[string]bool)
+	omitted := make(map[string]bool)
 	appendEntry := func(relative, base string, inspected securepath.Entry) error {
 		if len(entries) >= limit {
 			if inspected.File != nil {
@@ -279,12 +304,26 @@ func enumerateTransportEntries(ctx context.Context, root *os.File, bases []strin
 		seen[relative] = true
 
 		entry := transportEntry{relative: relative, base: base, kind: inspected.Kind, link: inspected.Target}
+		gitRoot := base + "/.git"
+		if sourceSeed && (relative == base || relative == gitRoot || relative == gitRoot+"/objects") && inspected.Kind != "directory" {
+			if inspected.File != nil {
+				_ = inspected.File.Close()
+			}
+			return fmt.Errorf("source seed root and Git object store must be directories")
+		}
+		if sourceSeed && strings.HasPrefix(relative, gitRoot+"/") &&
+			(inspected.Kind == "symlink" || relative == gitRoot+"/shallow" && inspected.Kind != "file") {
+			if inspected.File != nil {
+				_ = inspected.File.Close()
+			}
+			return fmt.Errorf("source seed Git metadata requires regular files and directories")
+		}
 		switch inspected.Kind {
 		case "directory", "file":
 			entry.info = inspected.Info
 		case "symlink":
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(relative)), inspected.Target, base) {
-				return fmt.Errorf("transport symlink %s escapes member root %s", relative, base)
+			if !securepath.ValidSourceSymlinkText(inspected.Target) {
+				return fmt.Errorf("transport symlink %s has invalid link text", relative)
 			}
 			entry.info = transportSymlinkInfo{
 				name: filepath.Base(filepath.FromSlash(relative)),
@@ -325,6 +364,25 @@ func enumerateTransportEntries(ctx context.Context, root *os.File, bases []strin
 				_ = inspected.File.Close()
 			}
 			return nil, err
+		}
+		// Authenticate omissions from a complete checkout, never from a
+		// transport receipt or descriptor alone. Metadata-free closures retain
+		// their exact members for validation at the consuming source boundary.
+		if sourceCarrier && inspected.Kind == "directory" {
+			path := filepath.Join(root.Name(), filepath.FromSlash(base))
+			var stat unix.Stat_t
+			descriptorErr := unix.Fstatat(int(inspected.File.Fd()), ".gitmodules", &stat, unix.AT_SYMLINK_NOFOLLOW)
+			gitErr := unix.Fstatat(int(inspected.File.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW)
+			if !os.IsNotExist(descriptorErr) && !os.IsNotExist(gitErr) {
+				paths, err := sourcegit.LocalSubmodulesHeld(ctx, os.Environ(), path, inspected.File)
+				if err != nil {
+					_ = inspected.File.Close()
+					return nil, err
+				}
+				for _, ignored := range paths {
+					omitted[base+"/"+ignored] = true
+				}
+			}
 		}
 		if err := appendEntry(base, base, inspected); err != nil {
 			return nil, err
@@ -370,14 +428,20 @@ func enumerateTransportEntries(ctx context.Context, root *os.File, bases []strin
 				// A checkout's administrative database is not a build input and can
 				// carry mutable remotes/hooks. Preserve the historical policy of
 				// excluding only the declared member root's immediate .git child.
-				if parent.relative == parent.base && name == ".git" {
+				if parent.relative == parent.base && name == ".git" && !sourceSeed {
+					continue
+				}
+				if sourceSeed && parent.relative == parent.base+"/.git" && name != "objects" && name != "shallow" {
+					continue
+				}
+				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
+				if omitted[relative] {
 					continue
 				}
 				if len(entries) >= limit {
 					_ = directory.Close()
 					return nil, fmt.Errorf("transport exceeds its %d-entry bound", limit)
 				}
-				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
 				inspected, err := securepath.InspectChild(directory, name, relative)
 				if err != nil {
 					_ = directory.Close()
@@ -417,6 +481,13 @@ func enumerateTransportEntries(ctx context.Context, root *os.File, bases []strin
 		}
 		if closeErr != nil {
 			return nil, closeErr
+		}
+	}
+	if sourceSeed {
+		for _, base := range bases {
+			if !seen[base+"/.git"] || !seen[base+"/.git/objects"] {
+				return nil, fmt.Errorf("source seed requires a Git object store")
+			}
 		}
 	}
 	return entries, nil
@@ -670,7 +741,7 @@ func DetectAndUnpackChartRoot(ctx context.Context, archive, root string) (string
 // trailing carrier bytes, and matched against a stable rehash of the held source
 // before publication; extraction never needs a second full archive on disk.
 // Traversal, hard links, devices, duplicate entries,
-// escaping symlinks, missing roots, and destination overwrite all fail closed.
+// symlinked parents, missing roots, and destination overwrite all fail closed.
 // The carrier must be plain tar; a gzip-compressed carrier fails closed here
 // (see DetectAndUnpackChartRoot for the one caller that needs compression).
 func Unpack(ctx context.Context, archive, root string, allowed []string) error {
@@ -878,12 +949,29 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 				return e.New(e.CodeVerifyFailed, "transport file %s is truncated", name)
 			}
 		case tar.TypeSymlink:
-			base := containingTransportRoot(name, cleanAllowed)
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, base) {
-				return e.New(e.CodeVerifyFailed, "transport symlink %s escapes member root %s", name, base)
+			if !securepath.ValidSourceSymlinkText(header.Linkname) {
+				return e.New(e.CodeVerifyFailed, "transport symlink %s has invalid link text", name)
+			}
+			// Chart extraction admits content to Helm's file readers, rather than
+			// carrying inert source bytes. Retain its confined-target contract.
+			if allowCompressed && !chartSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, containingTransportRoot(name, cleanAllowed)) {
+				return e.New(e.CodeVerifyFailed, "chart symlink %s escapes its chart root", name)
 			}
 			if err := stageRoot.Symlink(header.Linkname, filepath.FromSlash(name)); err != nil {
 				return e.Wrap(e.CodeVerifyFailed, err, "creating transport symlink %s", name)
+			}
+			// Darwin filters symlink permissions through the creating umask.
+			// Restore the recorded mode through its held parent without following
+			// the target. Linux symlink permissions are fixed.
+			if runtime.GOOS == "darwin" {
+				parent, err := stageRoot.Open(filepath.Dir(filepath.FromSlash(name)))
+				if err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "opening transport symlink parent %s", name)
+				}
+				modeErr := unix.Fchmodat(int(parent.Fd()), filepath.Base(name), uint32(header.Mode)&0o777, unix.AT_SYMLINK_NOFOLLOW)
+				if err := errors.Join(modeErr, parent.Close()); err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "setting transport symlink mode %s", name)
+				}
 			}
 		default:
 			return e.New(e.CodeVerifyFailed, "transport path %s has forbidden tar type %d", name, header.Typeflag)
@@ -1047,6 +1135,32 @@ func publishTransportRoots(ctx context.Context, stage, root string, paths []stri
 		}
 	}
 	return nil
+}
+
+// Digest streams bounded carrier bytes without making an immutable memory copy.
+// It checks the opened file's metadata and pathname identity across the read;
+// consumers must still independently authenticate the bytes they receive.
+func Digest(ctx context.Context, path string) (string, int64, error) {
+	if err := requireTransportContext(ctx, "hashing transport"); err != nil {
+		return "", 0, err
+	}
+	file, info, err := securepath.OpenRegular(path)
+	if err != nil {
+		return "", 0, e.Wrap(e.CodeVerifyFailed, err, "opening transport archive %s", path)
+	}
+	defer file.Close()
+	if info.Size() < 0 || info.Size() > maxTransportBytes {
+		return "", 0, e.New(e.CodeVerifyFailed, "transport archive %s exceeds its byte limit", path)
+	}
+	digest, _, err := stableTransportDigest(ctx, file, info)
+	if err != nil {
+		return "", 0, transportError(ctx, e.CodeVerifyFailed, err, "hashing transport archive %s", path)
+	}
+	after, err := os.Lstat(path)
+	if err != nil || !securepath.SameMetadata(info, after) {
+		return "", 0, e.New(e.CodeVerifyFailed, "transport archive %s changed during hashing", path)
+	}
+	return digest, info.Size(), nil
 }
 
 func stableTransportDigest(ctx context.Context, file *os.File, expected fs.FileInfo) (string, fs.FileInfo, error) {
@@ -1276,8 +1390,8 @@ func containingTransportRoot(name string, roots []string) string {
 	return ""
 }
 
-func safeSymlinkWithin(parent, target, base string) bool {
-	if target == "" || filepath.IsAbs(target) || strings.ContainsRune(target, '\x00') {
+func chartSymlinkWithin(parent, target, base string) bool {
+	if !securepath.ValidSourceSymlinkText(target) || filepath.IsAbs(target) {
 		return false
 	}
 	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(parent), target)))

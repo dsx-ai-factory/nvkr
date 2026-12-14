@@ -79,9 +79,7 @@ func loadHarnessGraphs(t *testing.T) []harnessGraph {
 	var names []string
 	// Committed Plans are the drift-checked compilations of the NVKE Definitions.
 	for _, path := range []string{
-		GitHubDevelopmentPlanPath, FactoryPlanPath,
-		".github/nvkr-run-nvke-core/plan.json", ".github/nvkr-run-nvke-services/plan.json",
-		".github/nvkr-run-nvke-telemetry/plan.json", ".github/nvkr-run-nvke-disks/plan.json",
+		GitHubDevelopmentPlanPath, maintainedNVKEPlanPath, ".github/nvkr-run-nvke-nightly/plan.json",
 	} {
 		plan, err := LoadPlanContext(t.Context(), path)
 		if err != nil {
@@ -175,7 +173,17 @@ func harnessGraphFor(t *testing.T, name string, plan *Plan) harnessGraph {
 	if len(ops) != len(deps) {
 		t.Fatalf("%s: harness classified operations outside the execution graph", name)
 	}
-	return harnessGraph{name: name, partitioned: plan.Environment.GitHubExecutionPartitions, model: model, layout: layout, deps: deps, ops: ops}
+	// The clear-improvement rule applies only to a Plan that engages the
+	// partition fallback: its flat workflow must fail provider size admission.
+	partitioned := false
+	if plan.Environment.GitHubExecutionPartitions {
+		flat, err := renderGitHubFlat(t.Context(), plan, false)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		partitioned = githubPartitionsEngaged(plan, flat.Files[flat.WorkflowPath])
+	}
+	return harnessGraph{name: name, partitioned: partitioned, model: model, layout: layout, deps: deps, ops: ops}
 }
 
 func harnessPool(runsOn string) string {

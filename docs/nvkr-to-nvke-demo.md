@@ -8,9 +8,9 @@ sessions, not the architecture or setup procedure for current `run` and `e2e`.
 NVKR builds/acquires and observes artifacts. NVKE owns installation, site
 configuration, provisioning and tenant lifecycle. The demo calls `nvkr`
 subprocesses, not an execution SDK, and delegates installation to the exact
-pinned NVKE `v0.23.0` installer at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`.
-See its [deployment instructions](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/deploy/README.md).
+pinned NVKE `v0.24.1` installer at
+`9261977adfa370f69f818b064e8071af3af3016e`.
+See its [deployment instructions](https://github.com/dsx-ai-factory/nvke/blob/9261977adfa370f69f818b064e8071af3af3016e/deploy/README.md).
 
 That older implementation prepared this installer in a private attempt-local
 directory and accepted a matching read-only `run.nvkeCheckout` override. Current
@@ -24,7 +24,7 @@ before changing the NVKE source selection.
 | --- | --- |
 | OS | Exact plain ARM64 QCOW2 exported by NVKR; NICoSim serves these held bytes |
 | Components | Dependency OCI images/charts and CAPNICo provider; provisioned provider is built but not used by this tenant path |
-| Site | Source-aligned CLI, controller image, image-bound controller chart and NVKE telemetry pipelines chart |
+| Site | Source-aligned CLI, controller image and image-bound controller chart, plus the acquired NGC NVKE telemetry pipelines chart; the current native deployment installs neither chart from these outputs (see below) |
 | Tools | Verified native Helm, kubectl, clusterctl, ORAS and Kind bundle |
 | Profiles | Native OCI content image; the chart's init container copies `/profiles` into its shared read-only controller volume |
 | Simulator | NICoSim server/CLI and seed/UI archive |
@@ -54,8 +54,7 @@ its distinct image, chart, disk and profiles outputs for both clusters. The
 temporary `kind-calico` diagnostic keeps Kind networking and uses tenant Calico;
 neither mode validates the NVIDIA fork, and neither is an automatic fallback.
 The final PASS and retained tenant result name the selection. See the
-[network alternatives](local-nvke-demo.md#explicit-upstream-ovn-alternative) and
-[current validation status](adr/reconciliation/README.md).
+[network alternatives](local-nvke-demo.md#explicit-upstream-ovn-alternative).
 
 ## Prepare charts without rebuilding them
 
@@ -70,13 +69,26 @@ The generated site spec supplies stack rendering inputs for the already owned Ki
 cluster. Its bootstrap fields are not reusable instructions for creating that
 cluster; the separately admitted Kind configuration owns its networking.
 
-It does not rebuild dependencies during deployment, edit the NVKE checkout or
+The staged adapter replaced each Helm item's chart path or repository in its
+private `release.yaml` with the exported archive, so a retained staged session
+installs the selected chart bytes for every item, NKTP included.
+
+The current native deployment works differently. It passes the extracted
+installer's `deploy/nico` directory to `nvke-deploy.sh` with no release or Run
+directory. Helm installs the controller chart bundled in the installer, and nothing
+binds it to the selected `controller-chart` output. NKTP, PostgreSQL, SPIRE, SPIRE
+CRDs and Temporal name public chart repositories in their `release.yaml`, so that
+deployment fetches them over the network at install time. The selected outputs
+record the pinned archives, but nothing compares the installed charts with their
+versions or digests.
+
+The adapter does not rebuild dependencies during deployment, edit the NVKE checkout or
 mint a Release. NVKE's existing deploy-item reader remains authoritative;
-that reader requires Python. Chart tests are adapter contracts, not proof of
-deployment:
+that reader requires Python. The Helm configuration test checks adapter contracts,
+not deployment:
 
 ```sh
-go test ./internal/nvkedemo -run 'TestChart' -count=1
+go -C demos/nvke test ./internal/nvkedemo -run '^TestPrepareSiteHelmPrivateIndependentConfiguration$' -count=1 -v
 ```
 
 ## Registry transport
@@ -276,5 +288,3 @@ cleanup or full recorded E2E acceptance.
 
 A separate successful deployment replay does not establish a fresh one-shot
 rebuild, complete source-built distribution, full OS smoke or qualification.
-Current implementation and runtime limits are recorded in
-[reconciliation](adr/reconciliation/README.md).

@@ -6,12 +6,14 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 )
@@ -29,13 +31,16 @@ const (
 )
 
 // PreparedImage is a process-local, point-in-time admission receipt. Its private
-// fields bind the exact subject, platform, local config ID and runtime identity.
+// fields bind the exact subject, platform, local image ID and runtime identity.
+// A Docker containerd ID is a manifest digest; a classic ID is a config digest.
 // It is not qualification evidence or a continuing grant to a daemon's store.
 type PreparedImage struct {
 	subject, platform, runtimeIdentity, digest, configID string
 }
 
 type imageOutput func(context.Context, ...string) ([]byte, error)
+
+var errPreparedImageUnavailable = errors.New("prepared image is unavailable")
 
 // PrepareContainerImage authenticates local bytes first. Only an explicitly
 // anonymous route can materialize a missing image. A present invalid image never
@@ -55,7 +60,7 @@ func PrepareContainerImage(ctx context.Context, runtimeBinary, image, platform s
 	if err := validateImageAccess(image, platform, access); err != nil {
 		return nil, err
 	}
-	if name := filepath.Base(runtimeBinary); name != "docker" && name != "podman" {
+	if err := containerruntime.Validate(runtimeBinary); err != nil {
 		return nil, e.New(e.CodeEngineCapability, "image admission requires Docker or Podman")
 	}
 	output := func(ctx context.Context, args ...string) ([]byte, error) {
@@ -146,7 +151,7 @@ func admitContainerImage(ctx context.Context, image, platform string, access Ima
 	raw, err := output(ctx, args...)
 	if err != nil {
 		if access != ImageAnonymous {
-			return nil, e.New(e.CodeEngineCapability, "prepared image is unavailable; repeat admitted preparation")
+			return nil, e.Wrap(e.CodeEngineCapability, errPreparedImageUnavailable, "repeat admitted preparation")
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "image admission canceled")

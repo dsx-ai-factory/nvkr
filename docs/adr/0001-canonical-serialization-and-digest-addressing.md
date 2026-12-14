@@ -1,11 +1,11 @@
 # ADR-01 — Canonical serialization & digest-addressing
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** See [Acceptance evidence](#acceptance-evidence) for the implemented codec and identity boundaries. Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-01 in the consolidated NVKR ADR set.
 - **Relates to:** every digest-addressed object — the Build Digest (ADR-02), the trust objects (ADR-05),
   provenance and SBOM (ADR-09, ADR-13), publication and status (ADR-06). ADR-03 defines the error contract for
@@ -50,10 +50,10 @@ substitutes for that object's domain-separated identity or its authenticated rec
 
 ### 2. Versioning, strict dispatch & additive migration
 
-- Every structured digest-addressed object carries **`schemaVersion`**. JCS orders object members
+- Every generated structured digest-addressed record carries **`schemaVersion`**. JCS orders object members
   lexicographically, so field position has no meaning and implementations MUST NOT require `schemaVersion` to
   appear first.
-- A reader performs **strict version dispatch before interpreting semantic fields**: it extracts
+- A reader of a generated record performs **strict version dispatch before interpreting semantic fields**: it extracts
   `schemaVersion`, selects the exact version-specific schema/decoder, rejects a missing or unsupported major
   version, and rejects unknown fields for that version. It MUST NOT decode an unknown version into the newest
   known structure or silently ignore fields.
@@ -67,6 +67,20 @@ substitutes for that object's domain-separated identity or its authenticated rec
 - Golden-bytes tests pin each object's **valid minimal** and fully populated forms, so any accidental reordering
   or format drift is caught. Intentionally invalid zero values get fail-closed tests, not impossible golden
   output.
+
+Authored files carry `apiVersion: nvkr.dev/<name>/vN` and `kind: <Name>`; generated records carry
+`schemaVersion: nvkr.dev/<name>/vN` and no `kind`. Authored readers dispatch on `apiVersion` and validate
+`kind` before interpreting fields. Each authored document has one current version. An optional section
+whose absence preserves the old bytes does not require a new major; incompatible fields or meanings do.
+The two-minor-release window in ADR-17 governs migration from existing headers and accepted older versions.
+Adding `kind` accepts its absence during the window. Moving `schemaVersion` to `apiVersion` takes a new major
+and retains the original decoder. Migration acceptance tests must reject mixed `apiVersion`/`schemaVersion`
+selectors (even when they agree), conflicting selectors and a wrong `kind`. Missing-kind compatibility
+applies only to the designated legacy forms. For each supported legacy Environment version, migration
+acceptance tests must replay captured inputs, including populated object-store (v2) and boot (v3)
+sections, and compare Environment and Plan identities with values recorded before the migration.
+These decoder changes are staged work, not implemented by this rule alone.
+Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 
 ### 3. Domain-separated digests
 
@@ -97,7 +111,7 @@ within the same family from being interpreted.
 - A separate **`--pretty` view** may render an object for humans. It is **display-only and never hashed**.
   Run Plan inspection validates the complete canonical source before producing text, pretty JSON, graph
   projections or semantic comparisons. These descriptive outputs cannot replace a canonical Plan or restore
-  execution/evidence authority. The exact `run plan --json` result has no appended whitespace.
+  execution/evidence authority. The exact `run plan --format json` result has no appended whitespace.
 - **Result streams** (canonical objects) go to **stdout** or `--out` files; **logs and diagnostics** go to
   **stderr**; `--output json` emits **exactly one** canonical document. `stdout` never carries a log line, so
   results are always machine-consumable.
@@ -115,7 +129,10 @@ families. The unused qualified clearance implementation is removed: reproduction
 compatibility-result, conformance-result, evidence-waiver, clearance, status-trusted-time, publication,
 publication-manifest and vulnerability-report allocations likewise remain reserved and reject minting. Retained publication-root and
 release-content identities continue to serve the maintained publication path. Deployment topology and
-classification have no current authored or executable schema.
+classification have no current authored or executable schema. Retired families are absent from the code
+registry and fail through the unregistered-domain check; the historical allocations above must not be reused.
+The code registry separately labels allocations with no current production caller as **reserved, registered**;
+these retain their existing tags and digest minting for compatibility, unlike retired, unregistered families.
 
 The authored schemas use `apiVersion`; generated structured records use `schemaVersion`. The migration's
 changed shapes are:
@@ -123,14 +140,15 @@ changed shapes are:
 | Object | Schema |
 |---|---|
 | Definition | `nvkr.dev/definition/v5` |
-| Composite Definition (proposed ADR-26) | `nvkr.dev/composite-definition/v1`, identity family `nvkr.composite-definition` |
+| Composite Definition (ADR-26) | `nvkr.dev/composite-definition/v1`, identity family `nvkr.composite-definition` |
 | Component catalog and snapshot | `nvkr.dev/catalog/v3`, `nvkr.dev/catalog-snapshot/v3` |
 | Component catalog overlay | `nvkr.dev/catalog-overlay/v3` |
 | Executable and logical build graph | `nvkr.dev/ir/v4` |
 | Run plan and artifact graph | `nvkr.dev/run-plan/v5`, `nvkr.dev/artifact-graph/v5` |
-| Composite Run plan (proposed ADR-26) | `nvkr.dev/run-plan/v6`, carrying the composition record; plain Plans stay v5 |
+| Composite Run plan (ADR-26) | `nvkr.dev/run-plan/v6`, carrying the composition record; plain Plans stay v5 |
 | Run and Release views | `nvkr.dev/run/v4`, `nvkr.dev/release/v4` |
-| Composite Run record and publication root (proposed ADR-26) | `nvkr.dev/run/v5`, `nvkr.dev/publication-root/v5`, each carrying the composition record; plain records stay v4 and OCI media types are unchanged |
+| Composite Run record and publication root (ADR-26) | `nvkr.dev/run/v5`, `nvkr.dev/publication-root/v5`, each carrying the composition record; plain records stay v4 and OCI media types are unchanged |
+| Selective boot Run record (ADR-20) | `nvkr.dev/run/v6`, for a Run compiled from a selective boot Plan; only a complete one carries its sorted, pinned `bootInventories`, and a composite one also carries the composition record. Other Runs keep v4/v5 bytes and refuse the field |
 
 Definition v5 retains removal of cluster views and adds an explicit required platform set for an aggregate OCI image. Catalog v3 removes delivery categories and node-role affinities. IR v4
 binds typed VM disk, producer, selected toolchain-host platform,
@@ -147,22 +165,32 @@ The logical image-index build projection uses `nvkr.dev/image-index-build/v1` in
 `nvkr.build` family: sorted `requiredPlatforms` plus sorted children containing only `platform`, `buildDigest`
 and `component`. It is distinct from native IR v4 and from OCI manifest observations. Native IR bytes and
 binary-bundle v1 remain unchanged. Plain publication-root metadata and media use v4 (ADR-20); composite roots
-use v5 metadata with unchanged media types (proposed ADR-26). Definition v4, Plan/artifact-graph v4 and
+use v5 metadata with unchanged media types (ADR-26). Definition v4, Plan/artifact-graph v4 and
 Run/Release v3 are rejected rather than reinterpreted with aggregate membership.
+
+ADR-28's executable aggregate projection is `nvkr.dev/executable-index-build/v1` in the same
+`nvkr.build` family. It binds sorted `requiredPlatforms` and one child per platform, in the same order, containing
+`platform`, `buildDigest`
+and a sorted, nonempty `components` set shared by every child. OCI digests, annotations and packaging are
+absent. This pure projection is implemented independently of Definition admission; it does not enable
+executable platform sets or alter the image-index projection.
 
 Production SLSA build-type URIs use `/v2` for the replacement of compiler-handoff parameters by the original
 `definitionDigest` and `environmentDigest`. SLSA provenance/v1 and in-toto Statement/v1 remain unchanged.
 Historical production predicates are rejected rather than relabeled or re-signed under the current contract.
 
-Environment uses `nvkr.dev/environment/v1` without object-store destinations and
-`nvkr.dev/environment/v2` when they are configured (ADR-20); omission preserves the v1 wire shape.
-The generated Run's unchanged exact-file commit manifest stays
-`nvkr.dev/generated-run/v1`. Unchanged wire shapes keep their existing major. Evidence,
+The target authored Environment version is `nvkr.dev/environment/v1`, with optional object-store and
+boot sections. Until decoder convergence, object stores require v2 and boot requires v3. Existing
+v2/v3 decoders remain supported through the ADR-17 window, and their bytes are never relabeled or
+rehashed as v1. Omitted sections preserve v1 bytes.
+The generated Run's path/mode ownership manifest is `nvkr.dev/generated-run/v2`, without stored
+per-file or Plan/workflow digests (ADR-21). Legacy v1 readers retain their original digest checks.
+Unchanged wire shapes keep their existing major. Evidence,
 publication, and release owners version every field or meaning changed from Recipe identity to Build identity;
 they must not accept a former `recipeDigest` under a new `buildDigest` spelling. Existing family tags remain
 frozen even where their names contain a version; the schema inside the canonical bytes distinguishes changed
-major versions within a family. Run presentation and Release reference views do not acquire redundant identities
-without a canonical subject.
+major versions within a family. New family tags carry no `/vN` suffix. Run presentation and Release
+reference views do not acquire redundant identities without a canonical subject.
 
 M3 qualification evidence (ADR-16) registers the following distinct schema and family. This is
 pipeline-attested build/evidence qualification; it does not reuse a reserved qualified-clearance family.
@@ -183,7 +211,8 @@ evidence bind those exact check bytes. Plain-Definition records omit the field a
 Object-owned output, subject and check collections have deterministic ordering. Overall output verdicts are
 pass/fail only. Applicable checks must pass before publication; non-applicable checks carry the explicit
 applicability result. External suites outside this MVP use `not-evaluated` with reason `outside MVP scope`;
-this is never interpreted as passed. Disk scope states producer-only evidence and no content inspection.
+this is never interpreted as passed. Qualification evidence preserves the selected disk evidence mode
+description (`guest-inventory-v1` or `build-provenance-v1`); neither claims independent final-filesystem inspection.
 Unknown fields, versions or verdicts, duplicate members, noncanonical bytes and inexact bindings fail closed.
 
 ADR-18's Tekton provider uses the same evidence and manifest families with explicit optional origin fields
@@ -208,8 +237,7 @@ per-member byte identities, expected and observed versions and fixed command pro
 qualification signing authority. The final owner authenticates the distinct worker certificate identity,
 issuer, exact qualifier Run-attempt URI and top-level workflow configuration URI/commit from the same
 verified certificate, then validates complete, disjoint member coverage. Generated transport names and
-unsigned report fields never restore a smoke receipt. These registrations state the wire contracts;
-reconciliation separately records runtime, worker authentication and hosted acceptance implementation.
+unsigned report fields never restore a smoke receipt. These registrations state the wire contracts.
 
 M4 release issuance (ADR-16 §5) registers the following distinct schema and family. It is
 pipeline-attested release membership; it does not reuse the reserved clearance, publication or
@@ -228,21 +256,33 @@ name, kind, digest-pinned reference and digest, Build Digest, native platform, s
 lane (`hermetic-build`, `wrapped-build` or `acquired`, read from its verified production provenance build type)
 and the SHA-256 of that verified production predicate's canonical JSON, excluding the optional trailing
 transport newline that signature verification also ignores. An aggregate image member names its index;
-the bound qualification evidence enumerates its native children. Disk members state producer-only scope.
+the bound qualification evidence enumerates its native children. Every disk manifest member retains the
+fixed `diskScope` value `producer-only; content inspection not performed`, including members whose bound
+qualification evidence describes guest inventory. This v1 manifest field does not encode the selected disk
+evidence mode; that description belongs to the bound qualification evidence. The field's persisted bytes and
+strict validation are unchanged. Changing its value or meaning requires a separate compatibility decision
+for existing signed manifests and strict consumers; incompatible fields or meanings require a new major
+schema version under section 2. Guest inventory does not establish independent final-disk inspection.
 Composite manifests carry the same optional `composition` record, validated against their Definition digest
 and complete member list. The exact qualification evidence and live artifact receipt must agree with it.
 Plain-Definition manifest bytes are unchanged; older strict readers reject the composite extension.
 Members are sorted by name and unique. Unknown fields, versions, lanes or kinds, noncanonical bytes, missing
 identities and inexact bindings fail closed. The canonical document is bounded by the qualification signing
-transport limit. Pretty-printed JSON hashes are insufficient for either document. Reconciliation records
-implementation and external acceptance independently of schema registration.
+transport limit. Pretty-printed JSON hashes are insufficient for either document.
 
-Object-store copying in ADR-20 reuses the original publication and artifact identities. Environment v2
-adds required object-store destinations without changing old inputs or logical Build identity. The generated
+Object-store copying in ADR-20 reuses the original publication and artifact identities. The existing
+Environment v2 decoder admits required object-store destinations; the authored-version rule above governs
+its planned convergence onto v1 without changing old inputs or logical Build identity. The generated
 transport inventory uses strict canonical JSON and raw SHA-256 for exact bytes; it is not a new semantic trust
 object. Original signatures retain their original subjects. There is no native-file or derived file-delivery
 digest family in this transport implementation, and no new Definition, Run or PublicationRoot schema is needed.
 Old schema readers reject the new Environment version rather than silently dropping a required destination.
+
+**Descriptive validation plan records (lane none).** These records are not qualification evidence, issue no
+receipt and are never signed or attached. A planner plan written beside a validation plan has the family kind
+`nvkr.planner-plan/v1`, which ADR-32 (proposed) defines. It is the planner's own file, and each target names its digest in `source.plannerPlanDigest` in
+`nvkr.dev/validation-plan/v1`. The schemas `nvkr.dev/validation-plan/v1` and `nvkr.dev/validation-planners/v1` are
+descriptive and carry no digest family of their own.
 
 ## Consequences
 

@@ -186,7 +186,19 @@ func TestCleanupAdmitsOnlyExpiredCompleteDevelopmentAttempts(t *testing.T) {
 		{"path traversal", func(f *cleanupFixture) { f.packages[0].Name = "project/development/runs/100/attempts/1/../releases" }, 0, e.CodeEngineCapability},
 		{"wrong owner", func(f *cleanupFixture) { f.packages[0].Owner.ID++ }, 0, e.CodeVerifyFailed},
 		{"wrong package type", func(f *cleanupFixture) { f.packages[0].Type = "npm" }, 0, e.CodeVerifyFailed},
-		{"private package visibility", func(f *cleanupFixture) { f.packages[0].Visibility = "private" }, 0, e.CodeVerifyFailed},
+		{"private staging package", func(f *cleanupFixture) { f.packages[0].Visibility = "private" }, 1, ""},
+		{"private package active retry", func(f *cleanupFixture) {
+			f.packages[0].Visibility = "private"
+			f.latestRun = func(r *cleanupRun) { r.Attempt = 2; r.Status = "in_progress"; r.Conclusion = "" }
+		}, 0, ""},
+		{"young private package", func(f *cleanupFixture) {
+			f.packages[0].Visibility = "private"
+			f.packages[0].UpdatedAt = f.now.Add(-time.Hour)
+		}, 0, ""},
+		{"private package wrong owner", func(f *cleanupFixture) {
+			f.packages[0].Visibility = "private"
+			f.packages[0].Owner.ID++
+		}, 0, e.CodeVerifyFailed},
 		{"missing package visibility", func(f *cleanupFixture) { f.packages[0].Visibility = "" }, 0, e.CodeVerifyFailed},
 		{"unknown package visibility", func(f *cleanupFixture) { f.packages[0].Visibility = "unknown" }, 0, e.CodeVerifyFailed},
 		{"public package", func(f *cleanupFixture) { f.packages[0].Visibility = "public" }, 0, e.CodeVerifyFailed},
@@ -229,6 +241,10 @@ func TestCleanupDryRunAndRecheck(t *testing.T) {
 		{"dry run", false, nil, ""},
 		{"missing recheck fields", true, func(f *cleanupFixture) { f.recheckJSON = json.RawMessage(`{}`) }, e.CodeVerifyFailed},
 		{"visibility changed to private", true, func(f *cleanupFixture) { f.recheckPackage = func(p *cleanupPackage) { p.Visibility = "private" } }, e.CodeVerifyFailed},
+		{"private visibility changed to internal", true, func(f *cleanupFixture) {
+			f.packages[0].Visibility = "private"
+			f.recheckPackage = func(p *cleanupPackage) { p.Visibility = "internal" }
+		}, e.CodeVerifyFailed},
 		{"visibility changed to public", true, func(f *cleanupFixture) { f.recheckPackage = func(p *cleanupPackage) { p.Visibility = "public" } }, e.CodeVerifyFailed},
 		{"visibility changed to missing", true, func(f *cleanupFixture) { f.recheckPackage = func(p *cleanupPackage) { p.Visibility = "" } }, e.CodeVerifyFailed},
 		{"visibility changed to unknown", true, func(f *cleanupFixture) { f.recheckPackage = func(p *cleanupPackage) { p.Visibility = "unknown" } }, e.CodeVerifyFailed},
@@ -449,4 +465,90 @@ func cleanupErrorCode(err error) e.Code {
 		return coded.Code
 	}
 	return ""
+}
+
+// A backlog must permit confirmed progress within a finite request budget.
+// Cancel at the budget instead of sleeping for the production ten-minute bound.
+func TestCleanupBacklogMakesBoundedProgress(t *testing.T) {
+	fixture := newCleanupFixture()
+	for i := 1; i < 80; i++ {
+		pkg := fixture.packages[0]
+		pkg.ID += uint64(i)
+		pkg.Name = fmt.Sprintf("project/development/runs/100/attempts/1/output-%03d", i)
+		fixture.packages = append(fixture.packages, pkg)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// One repository read + one inventory page + 25 * (3 selection reads +
+		// 4 recheck reads + 1 delete) = 202 requests; 220 leaves a small margin.
+		if fixture.requests >= 220 {
+			cancel()
+			return
+		}
+		fixture.serve(t, w, r)
+	}))
+	defer server.Close()
+	api := cleanupAPI{client: server.Client(), baseURL: server.URL, now: func() time.Time { return fixture.now }}
+	report, err := api.cleanup(ctx, "example/project", "fixture-secret", true)
+	if err != nil || len(report.Deleted) == 0 {
+		t.Fatalf("backlog made no bounded progress: report=%+v error=%v requests=%d", report, err, fixture.requests)
+	}
+	if len(report.Deleted) != len(report.Candidates) || len(report.Deleted) >= len(fixture.packages) {
+		t.Fatalf("expected a fully admitted bounded batch: %+v", report)
+	}
+}
+
+func TestCleanupBatchSelectionAndInventoryAdmission(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		malformed bool
+		young     int
+	}{
+		{"preview and subsequent batches", false, 0},
+		{"young packages precede eligible batch", false, 10},
+		{"invalid package beyond batch", true, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newCleanupFixture()
+			original := fixture.packages[0]
+			fixture.packages = nil
+			// Reverse provider order; selection must still use package names.
+			for i := 29 + test.young; i >= 0; i-- {
+				pkg := original
+				if i < test.young {
+					pkg.UpdatedAt = fixture.now.Add(-time.Hour)
+				}
+				pkg.ID += uint64(i)
+				pkg.Name = fmt.Sprintf("project/development/runs/100/attempts/1/output-%03d", i)
+				fixture.packages = append(fixture.packages, pkg)
+			}
+			if test.malformed {
+				fixture.packages[0].Visibility = "public"
+				_, err := fixture.execute(t, t.Context(), true)
+				if cleanupErrorCode(err) != e.CodeVerifyFailed || len(fixture.deletes) != 0 {
+					t.Fatalf("late invalid inventory allowed deletion: error=%v deletes=%v", err, fixture.deletes)
+				}
+				return
+			}
+			preview, err := fixture.execute(t, t.Context(), false)
+			if err != nil || len(preview.Candidates) != 25 || len(fixture.deletes) != 0 {
+				t.Fatalf("preview=%+v error=%v deletes=%v", preview, err, fixture.deletes)
+			}
+			if !strings.HasSuffix(preview.Candidates[0], fmt.Sprintf("output-%03d", test.young)) ||
+				!strings.HasSuffix(preview.Candidates[24], fmt.Sprintf("output-%03d", test.young+24)) {
+				t.Fatalf("preview did not skip young packages in name order: %+v", preview)
+			}
+			applied, err := fixture.execute(t, t.Context(), true)
+			if err != nil || strings.Join(preview.Candidates, "\n") != strings.Join(applied.Deleted, "\n") {
+				t.Fatalf("preview/apply differ: preview=%+v applied=%+v error=%v", preview, applied, err)
+			}
+			// The provider's next inventory omits confirmed deletions.
+			fixture.packages = append(fixture.packages[:5], fixture.packages[30:]...)
+			remaining, err := fixture.execute(t, t.Context(), true)
+			if err != nil || len(remaining.Deleted) != 5 || !strings.HasSuffix(remaining.Deleted[0], fmt.Sprintf("output-%03d", test.young+25)) {
+				t.Fatalf("remaining batch=%+v error=%v", remaining, err)
+			}
+		})
+	}
 }

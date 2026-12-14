@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -16,17 +17,8 @@ import (
 // Validate admits the complete Plan in dependency order. Local checks retain
 // their coded diagnostics; rederivation finally checks every executable byte.
 func (plan Plan) Validate() error {
-	if err := plan.validateFrozenSources(); err != nil {
-		return err
-	}
-	if err := plan.validateRuntimeSourceSelection(); err != nil {
-		return err
-	}
-	packages, err := plan.validatePlanInputs()
+	packages, err := plan.validateGraphInputs()
 	if err != nil {
-		return err
-	}
-	if err := plan.validatePlanBuilds(); err != nil {
 		return err
 	}
 	if err := plan.validateEvidenceAttestationGraph(); err != nil {
@@ -54,7 +46,38 @@ func (plan Plan) Validate() error {
 	if err := plan.validateLifecyclePlans(); err != nil {
 		return err
 	}
+	if err := plan.validateBootPublicationPlan(); err != nil {
+		return err
+	}
 	return plan.validateCompiledGraph(packages)
+}
+
+// Admit derivation inputs before the compiler sees an untrusted graph-free tree.
+// This is also the first phase of full Plan validation; it never reads Graph.
+func (plan Plan) validateGraphInputs() ([]packageSpec, error) {
+	if err := plan.validateExports(); err != nil {
+		return nil, err
+	}
+	if err := plan.validateFrozenSources(); err != nil {
+		return nil, err
+	}
+	if err := plan.validateRuntimeSourceSelection(); err != nil {
+		return nil, err
+	}
+	packages, err := plan.validatePlanInputs()
+	if err != nil {
+		return nil, err
+	}
+	if err := plan.validateCatalogCandidates(); err != nil {
+		return nil, err
+	}
+	if err := plan.validatePlanBuilds(); err != nil {
+		return nil, err
+	}
+	if err := plan.validateInternalToolPlans(); err != nil {
+		return nil, err
+	}
+	return packages, nil
 }
 
 func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
@@ -63,8 +86,9 @@ func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
 			return nil, err
 		}
 	}
-	if (plan.SchemaVersion != PlanSchemaVersion && plan.SchemaVersion != CompositePlanSchemaVersion) ||
-		(plan.SchemaVersion == CompositePlanSchemaVersion) != (plan.Composition != nil) || !canonicalName.MatchString(plan.Name) {
+	if (plan.SchemaVersion != PlanSchemaVersion && plan.SchemaVersion != CompositePlanSchemaVersion && plan.SchemaVersion != BootPlanSchemaVersion) ||
+		(plan.SchemaVersion != BootPlanSchemaVersion && (plan.SchemaVersion == CompositePlanSchemaVersion) != (plan.Composition != nil)) ||
+		(plan.SchemaVersion == BootPlanSchemaVersion) != (plan.BootPublication != nil) || !canonicalName.MatchString(plan.Name) {
 		return nil, e.New(e.CodeInvalidCatalog, "run plan schema/name is invalid")
 	}
 	if strings.TrimSpace(plan.GeneratorVersion) == "" {
@@ -117,7 +141,7 @@ func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
 	if environmentDigest != plan.EnvironmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "run plan environment does not match environmentDigest")
 	}
-	if err := plan.Qualification.ValidatePlanTier(plan.Environment.Signing); err != nil {
+	if err := plan.Qualification.ValidatePlanTier(plan.Environment); err != nil {
 		return nil, err
 	}
 	packages, targets, routes, err := derivePublication(plan.Definition, plan.Environment, plan.Builds)
@@ -132,8 +156,11 @@ func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
 		return nil, e.New(e.CodeUnverifiedRef, "run plan omits or adds authored output slots")
 	}
 
-	requiredBuilds := 0
+	requiredBuilds := len(plan.Definition.InternalTools)
 	for _, output := range plan.Definition.Outputs {
+		if output.Derived != nil {
+			continue
+		}
 		requiredBuilds += len(nativeOutputSelections(output))
 	}
 	if len(plan.Builds) != requiredBuilds {
@@ -186,9 +213,7 @@ func (plan Plan) validatePlanNodes(builds map[string]ir.Node) error {
 			return e.New(e.CodePipelineDrift, "operation %q has no selected producer instruction", node.ID)
 		}
 		if build.BuilderType == ir.BuilderBuildKit {
-			switch plan.Environment.RuntimeBinary() {
-			case "docker", "podman":
-			default:
+			if err := containerruntime.Validate(plan.Environment.RuntimeBinary()); err != nil {
 				return e.New(e.CodeEngineCapability,
 					"rootless BuildKit node %q requires Docker or Podman in its Environment", node.ID)
 			}

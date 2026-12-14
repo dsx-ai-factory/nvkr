@@ -1,11 +1,11 @@
 # ADR-04 — Signing & verification architecture
 
-- **Decision status:** Proposed (implementation-aligned draft; pending named-decider ratification)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Decision status:** Accepted (2026-11-14)
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
-- **Deciders:** [INPUT NEEDED — author + reviewers]
+- **Deciders:** njhensley
 - **Index:** ADR-04 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-03 (trust-failure codes), ADR-05 (trust objects), ADR-07 (builder-profile signing), ADR-06
   (publication signing), ADR-16 / air-gap (offline verify).
@@ -74,8 +74,7 @@ Local signing explicitly disables public transparency submission; verification i
 The receipt binds exact document and public-key bytes and cannot be used as a keyless `SignedDocument`,
 hosted workflow identity or qualification verdict. The local qualification owner must independently
 enforce signer roles, complete artifact/input membership and all gates before invoking it. This is an
-explicit local rehearsal adapter, never a fallback when hosted signing fails. Reconciliation records
-real-key interoperability and the remaining end-to-end work separately.
+explicit local rehearsal adapter, never a fallback when hosted signing fails.
 
 Local rehearsal key admission currently supports one P-256 PKIX `PUBLIC KEY` PEM block per role,
 matching the local cosign key-generation path. Parsing rejects other curves, malformed points,
@@ -123,7 +122,7 @@ Trust must originate from **outside** the verified object. Resolution precedence
 
 ### 5. Pipeline-attested OCI signing and consumer verification
 
-The v1 registry signer uses the catalog-pinned cosign 3.1.3 executable. Artifact signatures, SLSA production
+The v1 registry signer uses the catalog-pinned cosign 3.1.6 executable. Artifact signatures, SLSA production
 provenance and CycloneDX SBOMs all use standard Sigstore v0.3 DSSE bundles published as OCI referrers.
 `sign` and `attest` explicitly select bundle format; SBOM creation uses `attest-blob` with the same format.
 The signature predicate is `https://sigstore.dev/cosign/sign/v1`; SLSA and CycloneDX retain their distinct
@@ -150,7 +149,16 @@ transport leaves discovery anonymous. A registry 401 or 403 on the referrers ind
 failure, not a signature result. A denied candidate manifest or bundle is one unusable candidate: the
 search continues, a later valid candidate can still satisfy the type, and when none does the last
 candidate failure determines the code, so a sole denied candidate reports a fetch failure. Cosign itself verifies the fetched bundles offline with an empty private Docker configuration.
-The existing operation deadline covers transport and cryptographic verification.
+Tool, policy and deadline failures stop the search: `UNPINNED-INPUT`, `ENGINE-CAPABILITY`,
+`TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
+The existing operation deadline covers transport and cryptographic verification. Response bounds follow
+the original request across redirects, including manifest and fallback-index reads.
+Bundle verification without an authenticated trusted-root snapshot gives each cosign subprocess a
+fresh private home and TUF cache. Parallel verifiers cannot write the same metadata files, and cleanup
+follows child completion on success, failure or cancellation. The pinned executable's normal TUF
+bootstrap and transparency checks remain in force; an ambient cache or trust override is not imported.
+This route still needs online trust metadata and does not claim reproducible offline root selection.
+The separately metered boot-verification path retains its authenticated shared root snapshot.
 Private temporary bundle files are checked for mutation and removed on success or failure. Unfetched
 historical or unrelated candidates are not claimed to be valid: this discovery requires an authenticated
 bundle for each required type, not validation of every registry referrer. Complete release payload and
@@ -165,6 +173,16 @@ snapshots the role's mounted private key in private operation storage, strips pr
 disables transparency upload, and re-verifies the exact subject/predicate using the pinned executable and
 selected public key. Its records include the exact public-key byte digest and claim no Fulcio certificate
 or Rekor inclusion. That key policy cannot authorize the distinct qualified lane or replace member checks.
+The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
+interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its
+private-Sigstore mode verifies against an operator-selected trusted root bound by digest, with
+certificate-transparency and inclusion checks retained. The producer Environment's root digest describes the
+signer only: before the local-lane consumer is enabled, the consumer's own Verification Policy must pin the
+expected root digest as a trust-policy input, as above, and refuse a signature chaining to any other root,
+including another installation that issues the same fixed identity and issuer. None of these modes can satisfy a hosted keyless
+policy, and their consumer lane is `unqualified-local-execution`, never `pipeline-attested`.
+Status: Environment admission of these signers and the lane's scope restriction are implemented; the three signing
+modes and local-lane consumer verification are deferred and fail closed.
 Catalog tool sources and locks own the acquisition reference and exact executable digest; Environment selects
 the expected identity and issuer. Ambient PATH or a version string is not a pin. Production retains normal
 transparency checks in keyless mode. Local-key tests deliberately substitute fixture trust and do not establish hosted acceptance.
@@ -183,17 +201,21 @@ referrer manifest beside the associated deliverable; source evidence retains its
 Hosted pull-back verification independently checks every bundle. Keyless creation/verification remains
 Linux-only and raw preparation layouts cannot satisfy authenticated release consumption.
 
-In GitHub `per-output-v1`, the preparation producer inspects the complete payload. The separate SBOM job
-receives only its bounded metadata and canonical documents, with exact subject, membership, Plan and Run
+In GitHub `per-output-v1`, the preparation producer inspects the complete payload. The SBOM attestation step
+reads only its bounded metadata and canonical documents, with exact subject, membership, Plan and Run
 bindings; it does not independently inspect payload bytes. The publisher combines the resulting bundles
 with the original preparation only after verifying the bundles, unchanged subjects and metadata, and exact
 decoded document equality. It then checks the complete final payload before publication. Metadata alone
 grants no payload-integrity capability. The full-layout attestation path retains its existing complete-byte
-checks. This separation removes the unchanged payload's SBOM round trip while preserving OIDC isolation.
+checks. This removes the unchanged payload's SBOM round trip. Under ADR-18's job boundaries the attestation
+step and the publisher share one release job, so the job that can request the workflow identity also holds
+the output's payload carrier. The boundary between attestation and payload is the step's input scoping and
+the carrier transport's extraction guard, not a separate machine.
 
 SBOM bundle creation permits at most three fresh keyless invocations within one three-minute deadline,
 with cancellation-aware one- and two-second delays, only when Rekor v1 reports its explicit HTTP 409
-`createLogEntryConflict` failure. Each attempt retains the same frozen predicate and exact subject and uses
+`createLogEntryConflict` failure, including the conflict-specific `failed to fetch conflicting entry`
+diagnostic when its follow-up lookup fails. Each attempt retains the same frozen predicate and exact subject and uses
 a separate private bundle output. A conflict is never accepted as evidence: only a successful invocation
 followed by the unchanged predicate, identity, issuer and transparency checks can return a bundle. Other
 failures, output overflow and verification failures are not retried. This compensates for the conflict-recovery
@@ -227,7 +249,8 @@ substitute for one another. Consumer instructions publish both identities and us
 independently verifiable with `verify-blob-attestation` and an independently selected digest. An NVKR reader is
 a convenience, never a mandatory trust service. Event and credential admission are owned by ADR-18.
 
-A Verification Policy explicitly selects lane and acceptance scope:
+A Verification Policy explicitly selects lane and acceptance scope. The qualified lane is retired; its
+row below records deferred design, and the CLI rejects `--lane qualified` during flag parsing:
 
 | Lane / scope | Required acceptance |
 |---|---|
@@ -235,6 +258,7 @@ A Verification Policy explicitly selects lane and acceptance scope:
 | `pipeline-attested` / `artifact-publication` | Exact selected payload/evidence closure, accepted build signer identity and issuer, signature, and subject-bound production provenance |
 | `pipeline-attested` / `release` | Artifact-publication checks plus ADR-16 qualification identity, verdicts, membership, and ADR-06 revocation checks |
 | `qualified` / `release` | Qualified authority, evidence, freshness, status, and publication contracts in ADR-05/06/16/20 |
+| `unqualified-local-execution` / `artifact-publication` | Exact selected payload/evidence closure, the selected local signer policy, signature, and subject-bound production provenance naming the local builder; never release or qualified acceptance. Deferred: the policy is rejected with `CodeEngineCapability` until local signing and its consumer land |
 
 The `authenticity` scope fetches bounded manifests, configurations and evidence, including native child
 metadata for aggregate images, without retrieving artifact payload layers. Root authentication alone is
@@ -249,10 +273,12 @@ artifact availability, consumer-side disk inspection, qualification or revocatio
 the Linux and pinned-verifier admission requirements.
 
 For disk outputs, `VerificationPolicy.minimumDiskEvidence` is part of the policy digest. Its omitted default is
-`build-provenance-v1` for pipeline-attested scopes; explicit `strict` requires inspected evidence. Qualified
-policy defaults to `strict` and rejects the producer-only minimum. A strictly inspected disk also satisfies
-the weaker minimum. Authenticity applies the same minimum to signed disk evidence without reading or
-reinspecting the disk. Unknown values fail closed, and no producer-signed disk mode can weaken consumer policy.
+`build-provenance-v1` for pipeline-attested scopes; explicit `guest-inventory-v1` requires the producer's
+guest report and also satisfies the weaker minimum. Qualified disk verification is unavailable.
+Authenticity applies the same minimum to signed disk evidence without reading or reinspecting the disk.
+Retired `packages` and unknown values fail policy admission. `strict` is admitted only for the qualified
+lane, and no current disk evidence mode satisfies that minimum. No producer-signed disk mode can weaken
+consumer policy.
 
 Missing scope is an error. Unsupported scopes fail admission before dependent I/O, without falling back to a
 weaker scope. The returned opaque capability binds the exact reference and policy, including scope and the
@@ -323,11 +349,10 @@ Release scope or qualification. Existing evidence minimums remain enforced.
 ## Acceptance evidence
 
 Current contract evidence lives in `pkg/nvkr/internal/heldfile`, `pkg/nvkr/sign/signer_test.go`,
-`pkg/nvkr/sign/signer_linux_test.go`, `pkg/nvkr/sign/qualified_test.go`, `pkg/nvkr/trust/document_test.go`,
-`cmd/nvkr/qualified_lifecycle_test.go`, and `cmd/nvkr/verify_test.go`. It covers exact-byte signing, private
+`pkg/nvkr/sign/signer_linux_test.go`, `pkg/nvkr/sign/qualified_test.go`, and `pkg/nvkr/trust/document_test.go`. It covers exact-byte signing, private
 snapshots of diagnostic subject/output bytes, anonymous held production signing outputs, strict role/schema
 dispatch, offline inclusion-proof arguments, actual certificate identity/issuer extraction, mutation and
-insecure-option rejection, and a stock measure-only verifier that refuses to rebuild. It also covers rejection
+insecure-option rejection. It also covers rejection
 of ambient or unpinned verifier execution, wrong binary and trusted-root pins, sealed Linux descriptor
 execution, stdin subject signing and verification, inherited material and output descriptors, loader plus
 cosign/Sigstore/TUF verification-authority environment scrubbing, no publication before successful signing,
@@ -342,8 +367,7 @@ exact provenance despite stale candidates or misleading annotations, and exercis
 credential scope, search limits, cancellation and cleanup-error refusal. A negative overlay restoring eager
 fetching fails the historical-referrer request-count regression. `pkg/nvkr/sign/oci_interop_test.go` compares
 the reader's bytes with independent pinned cosign discovery and verifies those bytes using explicit local-key
-fixture trust. That fixture does not establish hosted keyless acceptance; the bounded real keyless replays
-and their limits are recorded in reconciliation.
+fixture trust. That fixture does not establish hosted keyless acceptance.
 
 The contract and local-key suites do not exercise a public keyless service, trusted-root rotation, or a separately
 linked verifier binary. The stock signing subprocess is an operational producer tool, not consumer trust

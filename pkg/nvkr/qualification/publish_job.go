@@ -48,12 +48,8 @@ func resultsCoordinates(plan *factory.Plan) (group, name string, err error) {
 // identity trusts only jobs defined there, in its own GitHub Environment. It runs
 // for every admitted producer conclusion, including the failures that skip the
 // qualify job, and its failure never fails the Run or changes the verdict.
-func qualificationPublishJob(out *bytes.Buffer, plan *factory.Plan, policy lifecycle.QualificationPolicy, actions pipeline.GitHubActionRefs, auth, safety string) error {
+func qualificationPublishJob(out *bytes.Buffer, plan *factory.Plan, policy lifecycle.QualificationPolicy, actions pipeline.GitHubActionRefs, auth, safety, group, name string) error {
 	results := plan.Environment.QualificationResults
-	group, name, err := resultsCoordinates(plan)
-	if err != nil {
-		return err
-	}
 	events, err := json.Marshal(qualificationoutcome.ProducerEvents())
 	if err != nil {
 		return e.Wrap(e.CodeInternal, err, "rendering the producer events")
@@ -67,10 +63,10 @@ func qualificationPublishJob(out *bytes.Buffer, plan *factory.Plan, policy lifec
 		" && github.event.workflow_run.path == " + qualificationExpression(policy.Source.Workflow) +
 		" && contains(fromJSON(" + qualificationExpression(string(events)) + "), github.event.workflow_run.event)" +
 		" && contains(fromJSON(" + qualificationExpression(string(conclusions)) + "), github.event.workflow_run.conclusion)"
-	fmt.Fprintf(out, "  publish:\n    name: Publish qualification outcomes\n    needs: [native-smoke, qualify]\n    if: ${{ %s }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    continue-on-error: true\n    environment: %s\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n", condition, results.GitHubEnvironment)
+	fmt.Fprintf(out, "  publish:\n    name: Publish qualification outcomes\n    needs: [native-smoke, qualify]\n    if: ${{ %s }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    continue-on-error: true\n    environment: %s\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n", condition, qualificationYAML(results.GitHubEnvironment))
 	trustedQualifierCommit(out, plan, actions)
 	out.WriteString("      - name: Build trusted publisher\n        timeout-minutes: 5\n        env:\n          GOTOOLCHAIN: local\n          CGO_ENABLED: '0'\n        run: go build -trimpath -o nvkr-results-publish ./cmd/nvkr-results-publish\n")
-	fmt.Fprintf(out, "      - name: Download the qualification outcomes\n        uses: %s # %s\n        timeout-minutes: 5\n        with:\n          pattern: %s${{ github.run_id }}-*\n          merge-multiple: true\n          path: %s\n", actions.Download, plan.Actions["download-artifact"].Version, qualificationoutcome.ArtifactPrefix, publishOutcomesDirectory)
+	fmt.Fprintf(out, "      - name: Download the qualification outcomes\n        uses: %s # %s\n        timeout-minutes: 5\n        with:\n          pattern: %s${{ github.run_id }}-*\n          merge-multiple: false\n          path: %s\n", actions.Download, plan.Actions["download-artifact"].Version, qualificationoutcome.ArtifactPrefix, publishOutcomesDirectory)
 	report := "          OUTCOMES: " + publishOutcomesDirectory + "\n          QUALIFY_RESULT: ${{ needs.qualify.result }}\n          QUALIFY_ATTEMPT: ${{ needs.qualify.outputs." + qualificationAttemptOutput + " }}\n          OUTCOME_WRITTEN: ${{ needs.qualify.outputs." + qualificationOutcomeWrittenOutput + " }}\n"
 	selection := "--outcomes \"$OUTCOMES\" --event \"$GITHUB_EVENT_PATH\" --source-workflow " + qualificationShell(policy.Source.Workflow) +
 		" --source-branch " + qualificationShell(policy.Source.DefaultBranch) + " --qualify-workflow " + qualificationShell(policy.QualificationWorkflow) +
@@ -79,6 +75,28 @@ func qualificationPublishJob(out *bytes.Buffer, plan *factory.Plan, policy lifec
 	// A re-run must publish this record, not build a different one, so the job
 	// stops here rather than publish an outcome it could not keep.
 	fmt.Fprintf(out, "      - name: Upload the built outcome\n        if: steps.select.outputs.built == 'true'\n        uses: %s # %s\n        timeout-minutes: 5\n        with:\n          name: %s${{ github.run_id }}-${{ github.run_attempt }}-built\n          path: %s/built-${{ github.run_attempt }}.json\n          if-no-files-found: error\n          retention-days: %d\n", actions.Upload, plan.Actions["upload-artifact"].Version, qualificationoutcome.ArtifactPrefix, publishOutcomesDirectory, plan.GitHubArtifactRetentionDays())
+	// Register each identifying resource component before the auth action can
+	// include one in an exchange error. Whole-value secret masking is insufficient.
+	fmt.Fprintf(out, "      - name: Admit and protect results credentials\n        timeout-minutes: 1\n        shell: bash\n        env:\n          RESULTS_BUCKET: ${{ secrets.%s }}\n          RESULTS_PROVIDER: ${{ secrets.%s }}\n          RESULTS_ACCOUNT: ${{ secrets.%s }}\n        run: |\n", bucket, provider, account)
+	out.WriteString(`          set -euo pipefail
+          for value in "$RESULTS_BUCKET" "$RESULTS_PROVIDER" "$RESULTS_ACCOUNT"; do
+            if [ -z "${value//[[:space:]]/}" ] || [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+              echo 'Results credentials must be present and single-line. Qualification verdict unaffected.' >&2
+              exit 1
+            fi
+          done
+          for value in "$RESULTS_BUCKET" "$RESULTS_PROVIDER" "$RESULTS_ACCOUNT"; do
+            components="${value//\// }"
+            components="${components//@/ }"
+            components="${components//./ }"
+            components="${components//:/ }"
+            read -r -a parts <<< "$components"
+            for part in "$value" "${parts[@]}"; do
+              part="${part//%/%25}"
+              printf '::add-mask::%s\n' "$part"
+            done
+          done
+`)
 	// The auth action's exported variables would print the cloud project in the
 	// public log; the publisher reads only the credentials file.
 	fmt.Fprintf(out, "      - name: Authenticate to the results store\n        id: auth\n        uses: %s # %s\n        timeout-minutes: 2\n        with:\n          workload_identity_provider: ${{ secrets.%s }}\n          service_account: ${{ secrets.%s }}\n          create_credentials_file: true\n          export_environment_variables: false\n", auth, plan.Actions["google-auth"].Version, provider, account)

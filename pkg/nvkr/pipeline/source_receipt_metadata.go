@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -24,8 +25,11 @@ func ValidateSourceReceiptMetadata(raw []byte) error {
 	}
 	commit, err := hex.DecodeString(receipt.Commit)
 	if err != nil || len(commit) != 20 || strings.ToLower(receipt.Commit) != receipt.Commit || receipt.Schema != sourceReceiptSchema ||
-		receipt.TreeHash == "" || len(receipt.TreeHash) > 128 || !canonical.IsDigest(receipt.VendorSpecDigest) || !canonical.IsDigest(receipt.ClosureDigest) {
+		!sourcegit.ValidSubmodulePaths(receipt.IgnoredSubmodules) || receipt.TreeHash == "" || len(receipt.TreeHash) > 128 || !canonical.IsDigest(receipt.VendorSpecDigest) || !canonical.IsDigest(receipt.ClosureDigest) {
 		return e.New(e.CodeVerifyFailed, "source receipt metadata has invalid identities")
+	}
+	if err := validateReceiptPreparation(receipt); err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "source receipt metadata has invalid preparation policy")
 	}
 	return nil
 }

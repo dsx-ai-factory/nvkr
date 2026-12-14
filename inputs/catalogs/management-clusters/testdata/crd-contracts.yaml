@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Reviewed against the exact chart versions in recipes/registry.yaml.
+capnico:
+  retention: keep-annotation
+  names:
+    - nicoclusters.infrastructure.cluster.x-k8s.io
+    - nicoclustertemplates.infrastructure.cluster.x-k8s.io
+    - nicoidentities.infrastructure.cluster.x-k8s.io
+    - nicomachines.infrastructure.cluster.x-k8s.io
+    - nicomachinetemplates.infrastructure.cluster.x-k8s.io
+cert-manager:
+  retention: keep-annotation
+  names:
+    - certificaterequests.cert-manager.io
+    - certificates.cert-manager.io
+    - challenges.acme.cert-manager.io
+    - clusterissuers.cert-manager.io
+    - issuers.cert-manager.io
+    - orders.acme.cert-manager.io
+controller:
+  retention: keep-annotation
+  names:
+    - clusterreleases.internal.nvke.nvidia.com
+    - machineimages.internal.nvke.nvidia.com
+    - nodepoolreleases.internal.nvke.nvidia.com
+nktp:
+  retention: crds-directory
+  names:
+    - instrumentations.opentelemetry.io
+    - opampbridges.opentelemetry.io
+    - opentelemetrycollectors.opentelemetry.io
+    - podmonitors.monitoring.coreos.com
+    - probes.monitoring.coreos.com
+    - scrapeconfigs.monitoring.coreos.com
+    - servicemonitors.monitoring.coreos.com
+    - targetallocators.opentelemetry.io
+postgres:
+  retention: none
+  names: []
+spire:
+  retention: none
+  names: []
+spire-crds:
+  retention: keep-annotation
+  names:
+    - clusterfederatedtrustdomains.spire.spiffe.io
+    - clusterspiffeids.spire.spiffe.io
+    - clusterstaticentries.spire.spiffe.io
+temporal:
+  retention: none
+  names: []

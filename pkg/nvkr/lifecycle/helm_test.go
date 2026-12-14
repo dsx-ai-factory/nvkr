@@ -14,7 +14,7 @@ import (
 
 func TestHelmImageDependency(t *testing.T) {
 	t.Chdir(filepath.Join("..", "..", ".."))
-	definitionPath := filepath.Join("docs", "examples", "nvke-tutorial", "definition.yaml")
+	definitionPath := filepath.Join("docs", "examples", "nvke-module-tags", "definition.yaml")
 	definition, err := LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestHelmImageDependency(t *testing.T) {
 			charts = node
 		}
 	}
-	if charts.HelmImage == nil || charts.HelmImage.Images["controller"].From != "package/cwe" || !slices.Contains(charts.Inputs, "package/cwe") || !slices.Contains(charts.Inputs, "artifact/nvke-helm/nvke-helm") {
+	if charts.HelmImage == nil || charts.HelmImage.Images["controller"].From != "package/nvke-controller" || !slices.Contains(charts.Inputs, "package/nvke-controller") || !slices.Contains(charts.Inputs, "artifact/nvke-helm/nvke-helm") {
 		t.Fatalf("image dependency: %#v", charts)
 	}
 	definition.Outputs[1].Helm.Images["controller"] = "missing"
@@ -52,7 +52,7 @@ func TestSourceHelmSelection(t *testing.T) {
 		{"ambiguous source archives", []string{"first", "second"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			definitionPath := filepath.Join("docs", "examples", "nvke-tutorial", "definition.yaml")
+			definitionPath := filepath.Join("docs", "examples", "nvke-module-tags", "definition.yaml")
 			definition, err := LoadDefinition(t.Context(), definitionPath)
 			if err != nil {
 				t.Fatal(err)

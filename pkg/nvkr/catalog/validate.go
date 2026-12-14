@@ -6,6 +6,7 @@ package catalog
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -22,6 +24,21 @@ import (
 // well as full Load. Those paths must never act on a repo or toolchain declaration
 // which only a later component resolution would reject.
 func validateRegistryDeclarations(reg *registryDoc) error {
+	for _, name := range sortedExportFileDeclarationNames(reg.ExportFiles) {
+		decl := reg.ExportFiles[name]
+		if !exportFileNamePattern.MatchString(name) {
+			return e.New(e.CodeInvalidCatalog, "export file name %q is empty or non-canonical", name)
+		}
+		if _, ok := reg.Sources[decl.Source]; !ok {
+			return e.New(e.CodeInvalidCatalog, "export file %q references undeclared source %q", name, decl.Source)
+		}
+		if err := validatePinSetFilePath(decl.Path); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "export file %q", name)
+		}
+	}
+	if err := validateSourcePreparationDeclarations(reg.Sources); err != nil {
+		return err
+	}
 	componentNames := make([]string, 0, len(reg.Components))
 	for name := range reg.Components {
 		componentNames = append(componentNames, name)
@@ -29,6 +46,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 	sort.Strings(componentNames)
 	for _, name := range componentNames {
 		c := reg.Components[name]
+		if err := validateBindingsDeclaration(c.BuilderType, c.Bindings); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+		}
 		if err := validateEmbeddedDeclaration(c.Embeds, c.FromSource); err != nil {
 			return e.Wrap(e.CodeInvalidCatalog, err, "component %q embeds", name)
 		}
@@ -56,6 +76,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 			return e.New(e.CodeInvalidCatalog, "catalog source name %q is empty or has surrounding whitespace", sourceName)
 		}
 		src := reg.Sources[sourceName]
+		if src.ToolchainFromRun && (src.ToolchainBaseImage != "" || src.ToolchainImage != "" || len(src.ToolchainImagesByArch) != 0) {
+			return e.New(e.CodeInvalidCatalog, "catalog source %q mixes an in-Run runtime and a prebuilt toolchain", sourceName)
+		}
 		for _, argument := range src.VendorCommand {
 			if err := checkArchTokens("catalog source", sourceName, "vendorCommand", argument); err != nil {
 				return err
@@ -122,6 +145,9 @@ func (cat *Catalog) Validate() error {
 	if cat == nil {
 		return e.New(e.CodeInvalidCatalog, "catalog is nil")
 	}
+	if err := cat.validatePlatformTools(); err != nil {
+		return err
+	}
 	for _, name := range sortedSourceNames(cat.Sources) {
 		if err := validatePinSetDeclaration(name, cat.Sources[name]); err != nil {
 			return err
@@ -185,14 +211,40 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if c.BuildKitProfile != "" {
+		if !c.FromSource || c.BuilderType != BuilderBuildKit || len(c.Platforms) != 1 || c.ToolchainTool != "" {
+			return e.New(e.CodeEngineCapability, "component %q has an unsupported nested BuildKit declaration", name)
+		}
+		if err := execution.ValidateNestedBuildRequest(c.BuildKitProfile, name, c.Platforms[0], c.OutputType); err != nil {
+			return err
+		}
+	}
+	if err := validateSourcePreparationComponent(c); err != nil {
+		return err
+	}
+	if err := c.validateBindingsContent(); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+	}
+	if c.BuilderType == BuilderReleaseInventory {
+		return validateReleaseInventory(name, c)
+	}
+	if c.Schema != "" {
+		return e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
+	if err := c.validateSourceRecipe(); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+	}
 	if _, err := c.SourceMetadataEnv(); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
 	}
 	if c.BuilderType == BuilderPinnedTool {
 		return validatePinnedTool(name, c)
 	}
-	if c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
+	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
 		return e.New(e.CodeInvalidCatalog, "component %q: tool fields require builderType pinned-tool", name)
+	}
+	if c.ToolchainTool != "" && (c.ToolchainFromRun || !pinnedToolSelector.MatchString(c.ToolchainTool) || !c.FromSource || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic) || c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || len(c.VendorCommand) != 0 || c.BuildNetwork != "" && c.BuildNetwork != "none") {
+		return e.New(e.CodeEngineCapability, "component %q Run-built toolchain requires an offline ordinary source build without vendoring or another toolchain", name)
 	}
 	if len(c.BuildCommandByPlatform) != 0 && (!c.FromSource || c.Packer != nil || c.Flake != nil) {
 		return e.New(e.CodeInvalidCatalog, "component %q: platform commands require a plain from-source command producer", name)
@@ -216,7 +268,7 @@ func validateComponent(name string, c Component) error {
 	if err := validateHelmProducer(c.Helm, c.FromSource, c.Prebuilt, c.OutputType); err != nil {
 		return err
 	}
-	if err := validateComponentTargets(name, c.Platforms, sourceExecutableTarget(c.FromSource, c.BuilderType, c.OutputType) || !c.FromSource && c.OutputType == "host-package" && c.Prebuilt != nil && c.Prebuilt.Executable != nil); err != nil {
+	if err := validateComponentTargets(name, c.Platforms, sourceExecutableTarget(c.FromSource, c.BuilderType, c.OutputType) || !c.FromSource && c.OutputType == "host-package" && c.Prebuilt != nil && (c.Prebuilt.Executable != nil || c.Prebuilt.Executables != nil)); err != nil {
 		return err
 	}
 	for _, argument := range c.VendorCommand {
@@ -239,7 +291,7 @@ func validateComponent(name string, c Component) error {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork %q is unsupported (none|default)", name, c.BuildNetwork)
 	}
-	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) {
+	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) && !(c.ToolchainTool != "" && c.BuildNetwork == "none") {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork requires a from-source vm-image component", name)
 	}
@@ -305,8 +357,16 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeEngineCapability, "component %q: native Go requires an unpatched host package, installed SDK identity, Go argv and declared host network", name)
 		}
 	case BuilderBuildKit:
-		if c.Flake != nil || c.OutputType != "oci-image" {
-			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output and no flake", name)
+		if err := execution.ValidateBuildKitCommand(name, c.BuildCommand, c.BuildKitProfile == execution.RootlessNestedBuildProfile); err != nil {
+			return err
+		}
+		for _, platform := range slices.Sorted(maps.Keys(c.BuildCommandByPlatform)) {
+			if err := execution.ValidateBuildKitCommand(name, c.BuildCommandByPlatform[platform], c.BuildKitProfile == execution.RootlessNestedBuildProfile); err != nil {
+				return err
+			}
+		}
+		if c.Flake != nil || c.OutputType != "oci-image" && c.BuildKitProfile == "" {
+			return e.New(e.CodeInvalidCatalog, "component %q: rootless BuildKit requires an OCI image output or an explicit imager profile, and no flake", name)
 		}
 	case "", BuilderOCIHermetic: // empty defaults to oci-hermetic (the loader also fills it)
 		if c.Flake != nil {
@@ -365,7 +425,11 @@ func validateComponent(name string, c Component) error {
 	// every listed arch must be digest-pinned (the fallback ToolchainImage may be
 	// empty). Otherwise the single ToolchainImage must be digest-pinned (fail closed on
 	// a tag — NVKR-FR-RC-024).
-	if len(c.ToolchainImages) > 0 {
+	if c.ToolchainFromRun {
+		if c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic && c.BuilderType != BuilderVMImage) {
+			return e.New(e.CodeInvalidCatalog, "component %q: in-Run runtime must have no prebuilt fallback and use an OCI or VM builder", name)
+		}
+	} else if len(c.ToolchainImages) > 0 {
 		archs := make([]string, 0, len(c.ToolchainImages))
 		for a := range c.ToolchainImages {
 			archs = append(archs, a)
@@ -388,7 +452,7 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeTagToolchain,
 				"component %q: fallback toolchain %q is not pinned by @sha256: digest", name, c.ToolchainImage)
 		}
-	} else {
+	} else if c.ToolchainTool == "" {
 		if err := checkOCIRefScheme(name, "toolchain", c.ToolchainImage); err != nil {
 			return err
 		}
@@ -400,7 +464,7 @@ func validateComponent(name string, c Component) error {
 	// VM-image toolchains execute on the runner host, while target selection names
 	// the guest/output architecture. Every eligible host platform needs an exact
 	// per-host toolchain pin. The scalar source toolchain is never used as a VM route.
-	if c.BuilderType == BuilderVMImage {
+	if c.BuilderType == BuilderVMImage && !c.ToolchainFromRun {
 		for _, platform := range c.BuildRequirements.AllowedHostPlatforms {
 			hostArch := target.ExecutableArch(string(platform))
 			if c.ToolchainImages[hostArch] == "" {
@@ -481,6 +545,30 @@ func validateComponent(name string, c Component) error {
 // digests are checked in sorted order so the first error is deterministic.
 func validatePrebuilt(name string, c Component) error {
 	p := c.Prebuilt
+	if p.Executables != nil {
+		if p.ReleaseExecutable || p.Executable != nil || p.URL != "" || p.Image != "" || p.OCIArchive != "" || p.Chart != nil || p.ImageParentDigest != "" || len(p.Digests) != 0 {
+			return e.New(e.CodeInvalidCatalog, "multi-platform release executable %q has competing acquisitions", name)
+		}
+		if err := validateToolPins(p.Executables); err != nil {
+			return err
+		}
+		if len(p.Executables) != len(c.Platforms) {
+			return e.New(e.CodeUnpinnedSource, "release executable %q requires every platform pin", name)
+		}
+		for i, pin := range p.Executables {
+			if pin.Platform != c.Platforms[i] {
+				return e.New(e.CodeInvalidCatalog, "release executable %q has an extra or missing platform", name)
+			}
+			selected, err := c.ForPlatform(pin.Platform)
+			if err != nil {
+				return err
+			}
+			if err := validatePrebuilt(name, selected); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if p.ReleaseExecutable {
 		return e.New(e.CodeInvalidCatalog, "unresolved release executable for %q", name)
 	}

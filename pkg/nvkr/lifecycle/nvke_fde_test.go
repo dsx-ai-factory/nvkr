@@ -28,7 +28,7 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "nvke-node-fde-amd64" || len(plan.Builds) != 1 {
+	if len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "nvke-node-fde-amd64" || len(plan.Builds) != 2 || len(plan.InternalTools) != 1 {
 		t.Fatal("FDE iteration must select exactly one named disk build")
 	}
 	if plan.Environment.Publication != nil || plan.Environment.Signing != nil || plan.Qualification != factory.TierStaticUnqualified {
@@ -37,12 +37,13 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 	if len(plan.Environment.GitHubDispatchBranches) != 1 || plan.Environment.GitHubDispatchBranches[0] != "codex/fde-image-pipeline" {
 		t.Fatal("FDE iteration lost its exact feature-branch dispatch policy")
 	}
-	sourcePin, err := plan.Builds[0].CatalogSnapshot.SourcePin("nvke-os")
+	build := nvkeUbuntu24Build(t, plan, "nvke-node-fde-amd64")
+	sourcePin, err := build.CatalogSnapshot.SourcePin("nvke-os")
 	if err != nil {
 		t.Fatal(err)
 	}
 	roots := 0
-	for _, node := range plan.Builds[0].Graph.Nodes {
+	for _, node := range build.Graph.Nodes {
 		if node.BuilderType != ir.BuilderVMImage {
 			continue
 		}
@@ -56,11 +57,12 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 		}
 	}
 	wantComponents := strings.Fields(`
+		dsx-imds-node-attestor-agent guest-syft
 		nvke-agent nvke-cni-calico nvke-cni-ovn nvke-doca-ovs nvke-image-inputs nvke-kubeadm-distro
-		nvke-node-fde-amd64 nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
+		nvke-node-fde-amd64 nvke-node-sysconfig nvke-patched-installer-iso-amd64 nvke-spire-agent ovn-kube-ubuntu ovn-kubernetes-chart
 		ubuntu-installer-iso-amd64`)
-	if roots != 1 || !slices.Equal(plan.Builds[0].Components, wantComponents) ||
-		len(plan.Builds[0].ResolvedComponents) != len(wantComponents) {
+	if roots != 1 || !slices.Equal(build.Components, wantComponents) ||
+		len(build.ResolvedComponents) != len(wantComponents) {
 		t.Fatal("FDE iteration lost its exact root and material closure")
 	}
 	root := t.TempDir()
@@ -74,7 +76,7 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 	}
 }
 
-func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
+func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 	repo, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -91,26 +93,19 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNames := strings.Fields(`
-		capi-controller-image capi-controller-image-arm64
-		capi-kubeadm-bootstrap-image capi-kubeadm-bootstrap-image-arm64
-		capi-kubeadm-control-plane-image capi-kubeadm-control-plane-image-arm64 capnico-controller
-		cert-manager-cainjector-image cert-manager-cainjector-image-arm64
-		cert-manager-controller-image cert-manager-controller-image-arm64
-		cert-manager-webhook-image cert-manager-webhook-image-arm64
-		cluster-api-provider-provisioned controller-chart
-		csi-node-driver-registrar-image csi-node-driver-registrar-image-arm64 cwe
-		nico-reference-profiles-fixture nktp nktp-collector-image nktp-collector-image-arm64
-		nktp-kube-state-metrics-image nktp-kube-state-metrics-image-arm64
-		nktp-kubectl-image nktp-kubectl-image-arm64 nktp-lgtm-image nktp-lgtm-image-arm64
-		nktp-metrics-server-image nktp-metrics-server-image-arm64 nktp-node-exporter-image nktp-node-exporter-image-arm64
-		nktp-operator-image nktp-operator-image-arm64 nktp-target-allocator-image nktp-target-allocator-image-arm64
+		capi-controller-image capi-controller-image-arm64 capi-kubeadm-bootstrap-image capi-kubeadm-bootstrap-image-arm64
+		capi-kubeadm-control-plane-image capi-kubeadm-control-plane-image-arm64 capnico-chart capnico-controller
+		cert-manager cert-manager-acmesolver-image cert-manager-cainjector-image cert-manager-controller-image
+		cert-manager-startupapicheck-image cert-manager-webhook-image cluster-api-provider-provisioned controller-chart
+		csi-node-driver-registrar-image nico-reference-profiles-fixture
+		nvke-controller
 		nvke-node-fde-amd64 nvke-node-fde-arm64 nvke-node-image-amd64 nvke-node-image-arm64
-		nvkectl nvkectl-linux-arm64 operator-tools postgresql postgresql-image postgresql-image-arm64
-		spiffe-csi-image spiffe-csi-image-arm64 spire spire-agent-image spire-agent-image-arm64
-		spire-bash-image spire-bash-image-arm64 spire-controller-manager-image spire-controller-manager-image-arm64
-		spire-crds spire-oidc-image spire-oidc-image-arm64 spire-server-image spire-server-image-arm64
-		spire-tpm-server-image spire-tpm-server-image-arm64 temporal temporal-admin-tools-image temporal-admin-tools-image-arm64
-		temporal-server-image temporal-server-image-arm64 temporal-ui-image temporal-ui-image-arm64`)
+		nvkectl nvkectl-linux-arm64 operator-tools postgresql
+		postgresql-image spiffe-csi-image spire spire-agent-image
+		spire-bash-image spire-controller-manager-image spire-crds spire-oidc-image
+		spire-server-image spire-test-busybox-image spire-test-step-image spire-test-toolkit-image
+		spire-tpm-server-image temporal temporal-admin-tools-image
+		temporal-server-image temporal-ui-image`)
 	names := make([]string, 0, len(definition.Outputs))
 	var diskOutputs []DefinitionOutput
 	for _, output := range definition.Outputs {
@@ -120,11 +115,25 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 		}
 	}
 	if !slices.Equal(names, wantNames) || len(diskOutputs) != 4 {
-		t.Fatalf("maintained M2 must retain all 69 outputs and four native disks: names=%v, disks=%d", names, len(diskOutputs))
+		t.Fatalf("maintained NVKE must retain the selected outputs and four native disks: names=%v, disks=%d", names, len(diskOutputs))
 	}
 	// This contract concerns the four native disk closures. Compiling unrelated
 	// controllers and charts adds no FDE signal and requires a synthetic Git source.
 	definition.Outputs = diskOutputs
+	selectedRuntimes := map[string]bool{}
+	for _, output := range diskOutputs {
+		for _, name := range output.RuntimeTools {
+			selectedRuntimes[name] = true
+		}
+	}
+	tools := definition.InternalTools
+	definition.InternalTools = nil
+	for _, tool := range tools {
+		if selectedRuntimes[tool.Name] {
+			definition.InternalTools = append(definition.InternalTools, tool)
+		}
+	}
+	definition.Catalogs = slices.DeleteFunc(definition.Catalogs, func(spec Catalog) bool { return spec.Base != "../../catalogs/node-images" })
 	// The disk catalog uses the .git source spelling; the controller-only entry
 	// would correctly be refused as unused in this reduced selection.
 	delete(environment.SourceAccess, "https://github.com/dsx-ai-factory/nvke")
@@ -132,21 +141,19 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.LifecycleOutputs) != 4 || len(plan.Builds) != 4 {
+	if len(plan.LifecycleOutputs) != 4 || len(plan.Builds) != 8 || len(plan.InternalTools) != 4 {
 		t.Fatalf("native disk selection changed: outputs=%d builds=%d", len(plan.LifecycleOutputs), len(plan.Builds))
 	}
 	if plan.Qualification != factory.TierPipelineAttested || !factory.PerOutputPublication(plan) ||
-		plan.Environment.Signing == nil || plan.Environment.DiskEvidence != "build-provenance-v1" {
-		t.Fatal("maintained M2 lost its publication and evidence policy")
+		plan.Environment.Signing == nil || plan.Environment.DiskEvidence != "guest-inventory-v1" {
+		t.Fatal("maintained NVKE lost its publication and evidence policy")
 	}
 	for _, tc := range []struct {
-		arch, installer, patched, plain, toolchain, firmwareCode, firmwareVars, memory string
+		arch, installer, patched, plain, firmwareCode, firmwareVars, memory string
 	}{
 		{"amd64", "ubuntu-installer-iso-amd64", "nvke-patched-installer-iso-amd64", "nvke-node-image-amd64",
-			"ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
 			"/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd", ""},
 		{"arm64", "ubuntu-installer-iso", "nvke-patched-installer-iso", "nvke-node-image",
-			"ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140",
 			"/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd", "/usr/share/AAVMF/AAVMF_VARS.fd", "4096"},
 	} {
 		t.Run(tc.arch, func(t *testing.T) {
@@ -156,8 +163,8 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 				t.Fatal("missing FDE build", name)
 			}
 			build := plan.Builds[index]
-			wantComponents := []string{"nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
-				name, tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
+			wantComponents := []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
+				name, "nvke-node-sysconfig", tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart",
 				tc.installer}
 			if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != len(wantComponents) {
 				t.Fatalf("unexpected native FDE closure: platform=%s components=%v", build.Platform, build.Components)
@@ -175,7 +182,7 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 				if node.Component != name || node.Disk == nil || node.Packer == nil || node.ExecutionBinding == nil || node.Requirements == nil {
 					t.Fatal("incomplete native FDE producer")
 				}
-				if node.SourceCommit != sourcePin.Commit || node.SourceTreeHash != sourcePin.TreeHash || node.Toolchain != tc.toolchain ||
+				if node.SourceCommit != sourcePin.Commit || node.SourceTreeHash != sourcePin.TreeHash || node.Toolchain != "" || node.ProducedToolchain == nil ||
 					node.ToolchainPlatform != build.Platform || node.Disk.Format != "qcow2" || node.Disk.Encryption != "luks2" ||
 					node.ArtifactPath != "fde/nvke-node.qcow2" || node.Packer.BuildName != "nvke-node-fde.qemu.nvke-fde" ||
 					node.Packer.AcquisitionArchive != "fde/apt-acquisitions.tar" {
@@ -194,8 +201,10 @@ func TestNVKEM2IncludesBothNativeFDEImages(t *testing.T) {
 					variables["guest_memory_mib"] != tc.memory {
 					t.Fatalf("unexpected FDE public variables: %v", variables)
 				}
-				if len(node.Materials) != 2 || node.Materials[0].Binding != "image-inputs" || node.Materials[0].Component != "nvke-image-inputs" ||
-					node.Materials[1].Binding != "installer-iso" || node.Materials[1].Component != tc.patched {
+				if len(node.Materials) != 3 || node.Materials[0].Binding != "guest-syft" || node.Materials[0].Component != "guest-syft" ||
+					node.Materials[1].Binding != "image-inputs" || node.Materials[1].Component != "nvke-image-inputs" ||
+					node.Materials[2].Binding != "installer-iso" || node.Materials[2].Component != tc.patched ||
+					node.Packer.GuestSBOMFile != "fde/guest.cdx.json" || node.Packer.GuestScannerBinding != "guest-syft" {
 					t.Fatalf("FDE material bindings = %+v", node.Materials)
 				}
 				if err := pipeline.ValidateVMImagePackerDiskExecution(node); err != nil {

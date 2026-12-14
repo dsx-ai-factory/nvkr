@@ -18,8 +18,8 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
-	definitionPath := "docs/examples/nvke-tutorial/definition.yaml"
-	environmentPath := "docs/examples/nvke-tutorial/environment-local.yaml"
+	definitionPath := "docs/examples/nvke-module-tags/definition.yaml"
+	environmentPath := "docs/examples/nvke-module-tags/environment-local.yaml"
 	definition, err := LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,11 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 	}{
 		{"valid", func(_ *Definition, _ *Environment) {}, ""},
 		{"unknown scanner", func(d *Definition, _ *Environment) { d.SBOMTool = "missing-scanner" }, e.CodeUnpinnedSource},
-		{"wrong platform", func(_ *Definition, v *Environment) { v.UtilityPlatform = "linux/arm64" }, e.CodeEngineCapability},
+		{"arm64 scanner", func(_ *Definition, v *Environment) { v.UtilityPlatform = "linux/arm64" }, ""},
+		{"signer missing platform", func(_ *Definition, v *Environment) {
+			v.UtilityPlatform = "linux/arm64"
+			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
+		}, e.CodeEngineCapability},
 		{"missing signer selection", func(d *Definition, v *Environment) {
 			d.CosignTool = ""
 			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
@@ -70,11 +74,15 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 
 			found := false
 			for _, node := range plan.Graph.Nodes {
-				if node.ID == "tool/cosign" {
+				if node.ID == "tool/"+d.CosignTool {
 					t.Fatal("dry-run acquired unused signer")
 				}
-				if node.ID == "tool/syft" {
+				if node.ID == "tool/"+d.SBOMTool {
 					found = true
+					pin, err := plan.CatalogSnapshot.SelectTool(d.SBOMTool, v.UtilityPlatform)
+					if err != nil || node.ExecutableDigest != pin.ExecutableDigest {
+						t.Fatalf("scanner does not bind %s pin: %+v, %v", v.UtilityPlatform, node, err)
+					}
 				}
 			}
 			if !found {

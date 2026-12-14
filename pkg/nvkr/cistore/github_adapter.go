@@ -234,7 +234,7 @@ func (b *backend) downloadGitHub(ctx context.Context, request Request, index, de
 			return e.New(e.CodeFetchFailed, "read private CI locator failed")
 		}
 		totalBytes += len(raw)
-		if totalBytes > maxGitHubIndexBytes || count >= MaxGitHubLocatorArtifacts {
+		if totalBytes > MaxGitHubIndexBytes || count >= MaxGitHubLocatorArtifacts {
 			return e.New(e.CodeVerifyFailed, "CI index exceeds its aggregate bound")
 		}
 		locator, err := DecodeLocator(raw)

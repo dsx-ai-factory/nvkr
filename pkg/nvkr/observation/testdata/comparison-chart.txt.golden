@@ -1,0 +1,14 @@
+Source: live-observed
+Capture coverage: complete
+Release: registry.example/releases@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+Overall: unverified
+Target: matched (expected cluster-uid, observed cluster-uid)
+Output app: unverified
+  Selected artifact: helm-chart helm-chart-archive sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  Installation attribution: owner-record-unavailable
+  Placement main: unverified; required 1, observed 1; coverage complete
+    ns-a/pod-1 main: unverified (unsupported-runtime-identity)
+      Runtime measurement: none unknown ; expected child ; native child measured: false
+      Limits: API-reported image identity only; no writable-layer or memory measurement; index identity does not independently measure its native child
+Unexpected containers: 0
+Ambiguous containers: 0

@@ -6,8 +6,8 @@ source-owned Packer project. Architecture-dependent build and vendor argv use th
 substitution. The AMD64 disk root and ARM64 execution overlay are explicit producer declarations, not one
 architecture-neutral root.
 
-The source lock and ARM64 producer overlay select NVKE `v0.23.0` at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The release tag alone does not establish
+The source lock selects NVKE `v0.24.1` at
+`9261977adfa370f69f818b064e8071af3af3016e`. The release tag alone does not establish
 build, runtime or coordinated release acceptance.
 
 Local development and CI are parallel supported paths sharing material producers, not substitutes for one another.
@@ -31,7 +31,7 @@ freezes fresh bytes through an attempt overlay.
 The AMD64 graph is authored, but neither Docker architecture has a stable maintained image ID in
 `toolchains/nvkr-packer/toolchain.lock.json`. The catalog's AMD64 ID is a substitution-only baseline, not a
 maintained pin or a claim that a subsequent build will reproduce it. The ARM64 baseline retains the historical
-M2 Docker candidate publication; it does not prove reproduction of the current Dockerfile or bootstrap compiler.
+NVKE Docker candidate publication; it does not prove reproduction of the current Dockerfile or bootstrap compiler.
 For a local Docker attempt, the wrapper builds the
 source-locked toolchain and freezes its observed exact ID into an attempt-local catalog overlay before compiling the
 executable Plan. The runtime re-checks that the loaded image equals that frozen ID, a bind rather than provenance
@@ -71,8 +71,9 @@ This remains `unqualified-local-execution`. The [ARC build evidence](https://git
 records successful committed-code ARM64 and AMD64 Docker/KVM builds, boot smoke and QCOW2 uploads, alongside the
 earlier ARM64 Podman/TCG bake.
 The standalone Docker/KVM validation workflow is an unqualified integration path. It does not publish or sign
-these disks. [M2](../nvke/README.md) separately selects ADR-18's admitted native ARC generated route and
-build-provenance publication scope. Neither route establishes FDE support or qualified reproduction.
+these disks. [NVKE](../nvke/README.md) separately selects ADR-18's admitted native ARC generated route and
+guest-inventory publication scope. The plain-image diagnostic does not establish FDE support; neither route
+establishes qualified reproduction.
 The local image-ID check binds loaded bytes to the attempt's Plan; it does not authenticate toolchain provenance.
 
 ## Validate on native CI runners
@@ -137,4 +138,4 @@ cannot be shared through an unauthenticated directory/cache copy.
 
 The workflow owns selection and transport. NVKR modules own catalog validation, execution admission,
 held disk observation and completeness. [ADR-18](../../../docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md)
-owns execution policy; [reconciliation](../../../docs/adr/reconciliation/README.md) owns current evidence status.
+owns execution policy.

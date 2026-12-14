@@ -36,7 +36,7 @@ import (
 
 func ovnForkPin(t *testing.T) catalog.Pin {
 	t.Helper()
-	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/ovn-nvidia")
+	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/ovn/nvidia")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,19 +55,19 @@ const ovnGoBuilder = "quay.io/projectquay/golang@sha256:d5acf07940fb5e6e2d07542a
 
 func TestNVKEOVNBuilderPinBindings(t *testing.T) {
 	for _, tc := range []struct {
-		path     string
-		upstream bool
+		path, component string
+		upstream        bool
 	}{
-		{"../../../inputs/catalogs/ovn-upstream", true},
-		{"../../../inputs/catalogs/node-images/release", false},
-		{"../../../inputs/catalogs/node-images/diagnostic", true},
+		{"../../../inputs/catalogs/ovn/upstream", "ovn-kube-ubuntu", true},
+		{"../../../inputs/catalogs/node-images", "ovn-kube-ubuntu", false},
+		{"../../../inputs/catalogs/node-images", "ovn-kube-ubuntu-diagnostic", true},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			cat, err := catalog.LoadContext(t.Context(), catalog.Dir(tc.path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			command := strings.Join(cat.Components["ovn-kube-ubuntu"].BuildCommand, "\n")
+			command := strings.Join(cat.Components[tc.component].BuildCommand, "\n")
 			if got := strings.Contains(command, "build-arg:BUILDER_IMAGE="+ovnGoBuilder); got != tc.upstream {
 				t.Fatalf("upstream Go builder override present=%t, want %t", got, tc.upstream)
 			}
@@ -80,7 +80,7 @@ func TestNVKEOVNBuilderPinBindings(t *testing.T) {
 
 func loadOVNForkCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/ovn-nvidia"))
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/ovn/nvidia"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func loadOVNForkCatalog(t *testing.T) *catalog.Catalog {
 // The local disk selects the same pinned fork producers as the standalone image
 // and chart outputs, while retaining the source-owned image-inputs handoff.
 func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
-	base, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/node-images/release"))
+	base, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,17 +121,17 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildgraph.CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{
+	if _, err := buildgraph.CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{
 		"nvke-node-image": execution.HostPlatformLinuxARM64,
-	}); err != nil {
+	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
-	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/controller-profiles/nvidia-arm64"))
+	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := profiles.Components["nvke-local-profiles"]
-	raw, err := os.ReadFile("../../../inputs/catalogs/controller-profiles/nvidia-arm64/patches/local-profile.patch")
+	profile := profiles.Components["nvke-local-profiles-nvidia"]
+	raw, err := os.ReadFile("../../../inputs/catalogs/nvke/patches/local-profile.patch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestNVKEOVNForkGraphs(t *testing.T) {
 // TestNVKEOVNForkPinBindings retains the reviewed producer behavior while source
 // metadata is supplied through opt-in lock-derived bindings.
 func TestNVKEOVNForkPinBindings(t *testing.T) {
-	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/ovn-nvidia")
+	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/ovn/nvidia")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +381,7 @@ func TestNVKEOVNForkLive(t *testing.T) {
 	cat := loadOVNForkCatalog(t)
 	plan := compileOVNForkPlan(t, cat, runtime.GOARCH, containerRuntime)
 	helmpath := buildOVNTestHelm(t, containerRuntime)
+	isolatedValues := ovnPackagedIsolatedValues(t, "ovn/nvidia")
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Minute)
 	defer cancel()
@@ -471,6 +472,7 @@ for kind in charts images; do
 done
 test -f /tmp/root/etc/dgx/ovn-kubernetes/Chart.yaml
 test -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml
+test -f /tmp/root/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml
 bash -n /tmp/control-images/postinst
 cd /tmp/root/usr/lib/nke/cni-ovn/%[1]s
 sha256sum --strict --quiet -c ovn-images_%[1]s_linux_$GOARCH.tgz.sha256
@@ -478,7 +480,15 @@ gzip -t ovn-images_%[1]s_linux_$GOARCH.tgz
 test "$(gzip -dc ovn-images_%[1]s_linux_$GOARCH.tgz | sha256sum | cut -d' ' -f1)" = "$OVN_IMAGE_SHA256"
 /tools/helm template ovn /tmp/root/etc/dgx/ovn-kubernetes \
   -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml \
-  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16
+  --set k8sAPIServer=https://127.0.0.1:6443 --set podNetwork=10.244.0.0/16 \
+  --set-string global.corednsClusterIP=10.96.0.10
+echo NVKR_ISOLATED_RENDER
+/tools/helm template ovn /tmp/root/etc/dgx/ovn-kubernetes \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values.yaml \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values-nke.yaml \
+  -f /tmp/root/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml \
+  --set k8sAPIServer=https://127.0.0.1:6443 --set-string podNetwork=10.244.0.0/16/24 \
+  --set serviceNetwork=10.96.0.0/16 --set global.corednsClusterIP=10.96.0.10
 `, ovnForkStream(t), "1+git."+ovnForkPin(t).Commit[:12])
 		name := fmt.Sprintf("nvkr-ovn-check-%d-%s", os.Getpid(), filepath.Base(t.TempDir()))
 		t.Cleanup(func() {
@@ -505,10 +515,20 @@ test "$(gzip -dc ovn-images_%[1]s_linux_$GOARCH.tgz | sha256sum | cut -d' ' -f1)
 		if err != nil {
 			t.Fatalf("independent Debian inspection: %v: %s", err, output)
 		}
-		if err := checkOVNRenderedImages(output, ovnForkPin(t).Commit); err != nil {
+		regular, isolated, ok := strings.Cut(string(output), "NVKR_ISOLATED_RENDER\n")
+		if !ok {
+			t.Fatal("missing isolated Helm render")
+		}
+		if err := checkOVNRenderedImages([]byte(regular), ovnForkPin(t).Commit); err != nil {
 			t.Fatal(err)
 		}
-		t.Log("independent Debian inspection, exact image correspondence and Helm image selection passed")
+		if err := checkOVNRenderedImages([]byte(isolated), ovnForkPin(t).Commit); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkOVNIsolatedRender([]byte(isolated), isolatedValues, true); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("independent Debian inspection, exact image correspondence, Helm image selection and isolated scheduling passed")
 		return
 	}
 	t.Fatal("compiled producer graph did not retain its Debian tar output")
@@ -526,30 +546,16 @@ func buildOVNTestHelm(t *testing.T, containerRuntime string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := graph.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
-	report, err := (pipeline.Local{}).Run(graph, digest, pipeline.RunOptions{
+	artifacts := executeSourceFixture(t, graph, pipeline.RunOptions{
 		Ctx: ctx, Runtime: containerRuntime, SourceRoot: filepath.Join(t.TempDir(), "helm"),
 		Stdout: os.Stdout, Stderr: os.Stderr,
 	})
-	if report != nil {
-		t.Cleanup(func() {
-			if err := report.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report == nil || len(report.Artifacts) != 1 || report.Artifacts[0].Component != "helm-3-20-2" {
+	if len(artifacts) != 1 || artifacts[0].Component != "helm-3-20-2" {
 		t.Fatal("missing source-built Helm test tool")
 	}
-	return report.Artifacts[0].AbsPath
+	return artifacts[0].AbsPath
 }
 
 // YAML decoding is delegated to the existing library. This is a regression

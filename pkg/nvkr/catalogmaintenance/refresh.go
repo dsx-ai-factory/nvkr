@@ -77,7 +77,7 @@ func refresh(ctx context.Context, config Config, generatorVersion string, check 
 			return result, fmt.Errorf("pins committed but producer overlay regeneration failed; retain the disposable checkout for diagnosis: %w", err)
 		}
 	}
-	digest, err := regenerate(ctx, config, generatorVersion, lifecycle.GenerateFiles)
+	digest, err := regenerate(ctx, config, generatorVersion, generateClosure)
 	if err != nil {
 		return result, err
 	}
@@ -86,13 +86,13 @@ func refresh(ctx context.Context, config Config, generatorVersion string, check 
 }
 
 func regenerate(ctx context.Context, config Config, generatorVersion string,
-	generate func(context.Context, string, string, string, string, string, bool) (string, error),
+	generate func(context.Context, Config, string, bool) (string, error),
 ) (string, error) {
-	digest, err := generateClosure(ctx, config, generatorVersion, false, generate)
+	digest, err := generate(ctx, config, generatorVersion, false)
 	if err != nil {
 		return "", fmt.Errorf("pins committed but regeneration failed; retain the disposable checkout for diagnosis: %w", err)
 	}
-	if _, err := generateClosure(ctx, config, generatorVersion, true, generate); err != nil {
+	if _, err := generate(ctx, config, generatorVersion, true); err != nil {
 		return "", fmt.Errorf("pins committed but candidate regeneration did not reproduce; retain the disposable checkout for diagnosis: %w", err)
 	}
 	return digest, nil
@@ -151,7 +151,7 @@ func prepare(ctx context.Context, config Config, generatorVersion, sourceReposit
 	if err := admitSourceCheckoutCatalogs(ctx, config, sourceRepository, sources, catalogs); err != nil {
 		return nil, err
 	}
-	plan, err := lifecycle.CompileFiles(ctx, config.Definition, config.Environment, generatorVersion)
+	plan, err := lifecycle.CompileGenerationFiles(ctx, config.Definition, config.Environment, generatorVersion, factory.EngineGitHub, ".", true)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +167,8 @@ func prepare(ctx context.Context, config Config, generatorVersion, sourceReposit
 }
 
 // definitionCatalogs admits and returns the repository-relative base catalogs a
-// Definition selects, at the top level and per output; overlays are admitted as
-// paths only.
+// Definition selects, at the top level, per output and per internal tool;
+// overlays are admitted as paths only.
 func definitionCatalogs(ctx context.Context, definitionPath string) (map[string]bool, error) {
 	// A composite contributes its effective Definition, whose catalog locators
 	// are already rebased to the composite's directory.
@@ -178,10 +178,15 @@ func definitionCatalogs(ctx context.Context, definitionPath string) (map[string]
 	}
 	def := input.Definition
 	catalogs := map[string]bool{}
-	selections := []definition.Catalog{def.Catalog}
+	selections := append([]definition.Catalog{def.Catalog}, def.Catalogs...)
 	for _, output := range def.Outputs {
 		if output.Catalog != nil {
 			selections = append(selections, *output.Catalog)
+		}
+	}
+	for _, tool := range def.InternalTools {
+		if tool.Catalog != nil {
+			selections = append(selections, *tool.Catalog)
 		}
 	}
 	for _, selection := range selections {
@@ -249,7 +254,11 @@ func admitPlanTransport(sourceRepository string, plan *factory.Plan) error {
 // Reject authored path symlinks before resolution. Owning loaders still hold and
 // revalidate exact regular files; this is containment, not a concurrency receipt.
 func admitPath(relative string) error {
-	current := "."
+	return admitPathAtRoot(".", relative)
+}
+
+func admitPathAtRoot(root, relative string) error {
+	current := root
 	for _, part := range strings.Split(relative, "/") {
 		current = filepath.Join(current, part)
 		info, err := os.Lstat(current)

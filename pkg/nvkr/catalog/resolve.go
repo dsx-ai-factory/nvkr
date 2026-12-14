@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -19,16 +20,25 @@ import (
 )
 
 func resolveComponent(name string, raw rawComponent, sources map[string]Source, lock *PinLock) (Component, error) {
+	if raw.BuilderType == BuilderReleaseInventory {
+		return resolveReleaseInventory(name, raw)
+	}
+	if raw.Schema != "" {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if raw.ToolchainImage != "" && !raw.FromSource && raw.BuilderType != BuilderPinnedTool {
 		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: toolchain override requires a from-source build", name)
 	}
 	c := Component{
+		Bindings:               raw.Bindings,
 		Embeds:                 CloneEmbeddedComponents(raw.Embeds),
 		Helm:                   raw.Helm,
 		Platforms:              append([]string(nil), raw.Platforms...),
 		FromSource:             raw.FromSource,
 		BuilderType:            raw.BuilderType,
+		BuildKitProfile:        raw.BuildKitProfile,
 		BuildNetwork:           raw.BuildNetwork,
+		ToolchainTool:          raw.ToolchainTool,
 		Flake:                  raw.Flake,
 		CGO:                    raw.CGO,
 		OutputType:             raw.OutputType,
@@ -41,6 +51,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		WriteDir:               raw.WriteDir,
 		ExclusionReason:        raw.ExclusionReason,
 		SourceMetadata:         cloneStringMap(raw.SourceMetadata),
+		SourceRecipe:           cloneSourceRecipe(raw.SourceRecipe),
 
 		BuildRequirements: execution.Clone(raw.BuildRequirements),
 	}
@@ -87,9 +98,17 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		c.ToolchainImage = src.ToolchainImage
 	}
 	c.ToolchainImages = src.ToolchainImagesByArch
+	c.ToolchainFromRun = src.ToolchainFromRun
 	if raw.ToolchainImage != "" {
+		c.ToolchainFromRun = false
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
+	}
+	if raw.ToolchainTool != "" {
+		if raw.ToolchainImage != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q selects both an image and a Run-built toolchain", name)
+		}
+		c.ToolchainImage, c.ToolchainImages = "", nil
 	}
 	c.Tag = pin.Tag
 	c.Commit = pin.Commit
@@ -100,6 +119,14 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		return c, e.Wrap(e.CodeInvalidCatalog, err, "component %q versionStamp", name)
 	}
 	c.VersionStamp = stamps
+	if c.SourceRecipe != nil {
+		if len(raw.BuildCommand) != 0 || len(raw.BuildCommandByPlatform) != 0 || raw.ArtifactPath != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q sourceRecipe cannot also author buildCommand or artifactPath", name)
+		}
+		if err := c.resolveSourceRecipe(); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
@@ -164,12 +191,27 @@ func resolvePrebuilt(name string, raw rawComponent, src Source, pin Pin, lock *P
 		if err := checkToolPin(src.Tool, pin); err != nil {
 			return c, err
 		}
-		if pin.Tool == nil {
+		if pin.Tool == nil && pin.Tools == nil {
 			return c, e.New(e.CodeUnpinnedSource, "release executable %q has no source tool pin", name)
+		}
+		if len(raw.Platforms) == 0 {
+			return c, e.New(e.CodeInvalidCatalog, "release executable %q requires a platform", name)
 		}
 		evidence, err := renderEvidence(name, raw.Prebuilt.Evidence, pin)
 		if err != nil {
 			return c, err
+		}
+		if pin.Tools != nil {
+			c.Prebuilt = &Prebuilt{Evidence: evidence, Executables: []ToolPin{}}
+			for _, tool := range pin.Tools {
+				if slices.Contains(raw.Platforms, tool.Platform) {
+					c.Prebuilt.Executables = append(c.Prebuilt.Executables, tool.clone())
+				}
+			}
+			if len(raw.Platforms) == 1 {
+				return c.ForPlatform(raw.Platforms[0])
+			}
+			return c, nil
 		}
 		tool := pin.Tool.clone()
 		c.Prebuilt = &Prebuilt{URL: tool.URL, Executable: &tool,

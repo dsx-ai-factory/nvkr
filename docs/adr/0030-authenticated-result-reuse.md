@@ -1,13 +1,12 @@
 # ADR-30 — Authenticated result reuse
 
-- **Decision status:** Proposed (design only; pending named-decider ratification)
+- **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Designed, not implemented. No reuse key, discovery, acceptance, receipt or Run
-  binding exists; see `reconciliation/README.md`.
+  binding exists.
 - **Acceptance-test maturity:** None. The test matrix below is the acceptance target for the implementing unit;
   no contract test, hosted Run or qualification result exercises reuse.
-- **Deciders:** Pending; release-engineering, publication and qualification owners must be named before ratification.
-- **Index:** Proposed ADR-30 supplements ADR-01–22 and proposed ADR-23/24; it remains outside the consolidated
-  contract set until accepted.
+- **Deciders:** njhensley
+- **Index:** ADR-30 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec and digest families), ADR-02 (Build identity tiers), ADR-04 (signing and
   consumer verification), ADR-06 (status), ADR-09 (production provenance), ADR-11 §2 (independent output uses),
   ADR-13 (typed evidence), ADR-16 §4–§5 (incremental validation and evidence tiers), ADR-17 §5–§6 (receipt lifetime
@@ -79,7 +78,9 @@ structured identity hashed through the ADR-01 codec under a new family, proposed
 | Publication mode, repository, workflow identity and production/development class | Environment via Plan | Origin admissibility; development never satisfies production or the reverse |
 | Signer identity and issuer policy | Environment | The prior output must verify under the current signer policy |
 
-The key excludes the Run ID, attempt, timestamps, runner hostnames, transport locators and registry hosts. Any
+For release-derived outputs, the key additionally binds the derivation encoding, publication prefix and
+exact described sibling identities and reuse keys. A different destination cannot reuse derived bytes.
+For ordinary payloads the key excludes the Run ID, attempt, timestamps, runner hostnames, transport locators and registry hosts. Any
 unrecognized or missing field makes the output ineligible. Equality of two reuse keys is necessary for
 eligibility and never sufficient for acceptance (§3).
 
@@ -360,5 +361,5 @@ asserts the stable coded error.
 | 56 | Dependency-first reuse | Image reused at exactly the digest the prior chart embedded; chart candidate otherwise exact. Run once with the slot in full OCI digest format and once in `sha256-hex`; separately, with an aggregate image whose index digest the chart embeds; as a control, an aggregate binding whose embedded value is one child's manifest digest | Image and chart both reused; chart receipt issued; the normalized embedded digest equals the reused image's manifest digest, or its index digest for the aggregate; control: chart `incompatible` |
 | 57 | Two-slot partial mismatch | Chart with two image slots; one image reused at its embedded digest, the other reused at a different digest; separately, the other image executes; each case with the mismatch in either slot | Chart `incompatible`, no chart receipt, and executes against each current image digest; the matching image's own reuse is unaffected |
 
-Rows 2, 32, 33, 37–48 and 51 also need one hosted development Run before reconciliation may claim the path was
+Rows 2, 32, 33, 37–48 and 51 also need one hosted development Run before claiming the path was
 externally exercised. No qualified or production claim follows from these tests.

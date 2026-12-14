@@ -79,6 +79,7 @@ type Stack struct {
 type catalogSnapshot struct {
 	Actions       map[string]ActionPin `json:"actions,omitempty"`
 	Tools         map[string]ToolPin   `json:"tools,omitempty"`
+	ToolPlatforms map[string][]ToolPin `json:"toolPlatforms,omitempty"`
 	SchemaVersion string               `json:"schemaVersion"`
 	APIVersion    string               `json:"apiVersion"`
 	Kind          string               `json:"kind"`
@@ -96,7 +97,7 @@ func (cat *Catalog) SnapshotDigest() (string, error) {
 	}
 	return canonical.Digest(canonical.KindCatalogSnapshot, catalogSnapshot{
 		SchemaVersion: "nvkr.dev/catalog-snapshot/v3", APIVersion: cat.APIVersion,
-		Kind: cat.Kind, Metadata: cat.Metadata, Sources: cat.Sources, Tools: cat.Tools, Actions: cat.Actions,
+		Kind: cat.Kind, Metadata: cat.Metadata, Sources: cat.Sources, Tools: cat.Tools, ToolPlatforms: cat.ToolPlatforms, Actions: cat.Actions,
 		Components: cat.Components,
 	})
 }
@@ -308,6 +309,9 @@ func materializeReplacement(name string, original Component, replacement Compone
 		out = Component{Platforms: append([]string(nil), original.Platforms...), OutputType: outputType, Tag: replacement.Version,
 			SourceDate: replacement.SourceDateEpoch, Prebuilt: &prebuilt}
 	}
+	if out.Bindings != original.Bindings || out.BindingsContent != original.BindingsContent {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q replacement changes captured bindings; update the catalog input instead", name)
+	}
 	if !slices.Equal(out.Platforms, original.Platforms) {
 		return Component{}, fmt.Errorf("component %q replacement changes supported targets; use a new logical component for a different contract", name)
 	}
@@ -329,7 +333,9 @@ func cloneCatalog(in *Catalog) (*Catalog, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "cloning catalog stack base")
 	}
+	out.exportFiles = cloneExportFiles(in.exportFiles)
 	out.sourcePins = make(map[string]Pin, len(in.sourcePins))
+	out.sourceNames = cloneStringMap(in.sourceNames)
 	for name, pin := range in.sourcePins {
 		out.sourcePins[name] = clonePin(pin)
 	}

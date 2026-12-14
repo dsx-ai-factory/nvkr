@@ -7,6 +7,8 @@ or reading artifact payload layers. They can read a registry or an existing loca
 macOS as well as Linux. Metadata inspection does not verify payload bytes, signatures or consumer policy;
 use `release verify` for authenticated consumption.
 
+Use `nvkr release export --reference "$RELEASE_REF" --format aicr-inventory` for AICR chart/image identities (metadata only); image versions are `sha256-<digest>` labels, not published tags.
+
 ## Start with the publication root
 
 Use the release index reference emitted by publication, including its `@sha256:…` digest. Supply the full
@@ -109,13 +111,14 @@ metadata or missing evidence. Payload integrity remains outside browsing's scope
 Shared evidence keeps its complete list of output memberships in text and JSON even when only one output is
 shown. Evidence references identify the exact manifest under the derived owning output repository.
 
-## Filter by kind and platform
+## Filter by output format and platform
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --kind oci --platform linux/arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output-format oci --platform linux/arm64
 ```
 
-`--kind` takes one exact output kind (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
+`--kind` remains a deprecated alias of `--output-format`.
+`--output-format` takes one exact output format (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
 `executable`, `helm-oci` or `oci`). `--platform` takes one exact supported `OS/ARCH`. Filters intersect with
 each other and with `--output`; an exact name that does not satisfy the filters fails instead of being dropped.
 A native output matches its recorded platform. An aggregate OCI image matches when it contains a child for the
@@ -162,6 +165,34 @@ fails with a coded error before payload or destination work. APT archives reject
 directories must be readable and searchable by their owner. Every file, including repository indexes, is bound
 to the downloaded archive by its digest.
 
+Add `--format json` for a script-readable result; `--format text` is the default and keeps its current text.
+The command writes exactly one JSON value to stdout after success. An unknown format, `--format json` with
+`--ui=tui`, or a failed pull emits no result. If writing the result to stdout itself fails, for example a closed
+pipe, the command exits with `NVKR-E-UNAVAILABLE` after the output was already written to `--out` and stdout may
+hold partial bytes; scripts must check the exit status and discard stdout on any failure. An unknown format or
+`--format json` with `--ui=tui` is a usage error before any download. The result is not a verification receipt
+and is not written to disk. Its `schemaVersion` is `nvkr.dev/release-pull-result/v1`:
+
+| Field | Meaning |
+|---|---|
+| `reference` | The `--reference` value as supplied |
+| `destination` | The `--out` value as supplied, not an absolute path |
+| `output.name`, `output.kind` | The selected output and its format |
+| `output.digest`, `output.buildDigest` | The same digests `release browse` reports for the output |
+| `output.os`, `output.arch` | Native platform, as in `release browse`; omitted when none is declared |
+| `output.imageIndex.requiredPlatforms` | Every platform an aggregate image declares, as in `release browse`; present only for such images |
+| `payload` | `files` when `files` lists the returned files, or `directory` for an `oci` or `apt-repository` output |
+| `files[].path`, `files[].sha256`, `files[].size` | Each file actually returned, relative to `destination`, in the order the pull produced them; always a list, empty for a directory payload |
+| `inspectionDetails.checks` | The same six checks `release browse` reports: `metadataIntegrity` and `payloadIntegrity` are `checked`; `signatures`, `consumerPolicy`, `registryAvailability` and `installationCompatibility` are `not-checked` |
+
+Every `files[].sha256` is an OCI-style `sha256:<hex>` string, never bare hex; strip the prefix before comparing
+with `sha256sum` output. A directory output has an empty `files` list and no invented checksum. For a
+`disk-image`, `output.digest` names the observed deliverable (the wrapping manifest when wrapped) while
+`files[0].sha256` is the digest of the raw QCOW2 file written. `inspectionDetails.checks` uses the same
+`checked` and `not-checked` values as browsing; pull validates the complete metadata and evidence closure before it
+downloads the payload, then binds the payload bytes to it. It authenticates no signature, applies no consumer
+policy, and establishes neither registry availability nor installation compatibility.
+
 `release pull` accepts only a registry reference. Use `publish extract` for an executable bundle already in a
 local layout. Registry credentials, `--anonymous`, `--plain-http`, `--workspace`, follow the browsing transport rules above. Pull retains its ten-minute default
 `--timeout` and does not use the metadata cache. `--workspace` selects the parent for private temporary registry
@@ -175,6 +206,39 @@ does not repeat the download or undo the written files. Presentation admission p
 Successful pulling establishes byte integrity against the supplied release metadata. Its result grants no
 signature, consumer-policy, qualification, installation, or runtime acceptance. Apply `release verify` to the
 same exact root under an independently accepted policy before treating the downloaded output as trusted.
+
+## Verify a signed export file
+
+`release export verify` grants no Release authority. Local file and bundle inputs read no registry. First run
+`nvkr release verify` for the same reference under your own trust and policy options.
+Stock verification requires Linux and an exact cosign executable digest (`--cosign-digest`).
+For offline verification, add `--trusted-root trusted_root.json --trusted-root-digest "$TRUSTED_ROOT_DIGEST"`.
+Obtain the root and its exact SHA-256 pin independently of the export bundle. Both flags are required
+together; the root is snapshotted with an 8 MiB limit and a wrong pin fails before cosign runs.
+Without these flags, cosign may need network access to bootstrap public-good Sigstore trust roots.
+Then verify the local export file and its local Sigstore bundle:
+
+```sh
+bin/nvkr release export verify --reference "$RELEASE_REF" \
+  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --file export.yaml --bundle export.sigstore.json \
+  --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" --out verified-export.yaml
+```
+
+`--reference`, `--identity`, `--issuer` and `--file` are required
+after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
+to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
+success writes the verified file bytes
+to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
+`Attempt: <n>` on stderr, plus `Bundle: <ref>` whenever the bundle came from OCI, whether explicit or
+discovered. Failed verification writes no file bytes and preserves an existing output file.
+
+`--file` and `--bundle` also accept digest-pinned `oci://repository@sha256:...` references.
+`--bundle` is required for a local file. With an OCI file, omit it to discover subject-linked
+Sigstore bundles within ADR-04's bounds.
+Registry inputs use the ambient keychain, or `--anonymous` to opt out; `--plain-http` selects
+an explicit development registry. These inputs and discovery read the registry even with offline
+Sigstore trust configured.
 
 ## Export a complete release description
 
@@ -191,7 +255,7 @@ workspace as a release. An optional `--layout` supplies a cached copy of the exa
 the local-layout integrity and reference rules below still apply.
 
 Unfiltered `release browse --format json` and `release export` use the same versioned wire description. A
-browse selection remains a filtered view of that schema; export always emits the complete description.
+browse selection remains a filtered view of that schema; JSON export always emits the complete description.
 The [checked-in JSON example](https://github.com/dsx-ai-factory/nvkr/blob/main/pkg/nvkr/releaseview/testdata/release-description-v1.json) illustrates all
 supported artifact kinds and multiple source revisions with synthetic identities.
 
@@ -253,16 +317,41 @@ that registry digest from the vendoring check. The field is a registry input, no
 override. Export still checks metadata only; it does not hash downloaded payloads or authenticate the
 publisher. Authenticate the accepted release under your policy separately.
 
-Source-built evidence may carry `source.repo` and `source.commit` alongside its exact `binding`. Source
-metadata is not collapsed into one release-wide repository or revision, and uses of one repository at
-different commits remain distinct records. Missing or redacted properties remain absent or partial; a
-normalized component version does not reconstruct an original Git tag. Consumers join sources to outputs
-through evidence bindings and decide which revisions are compatible with their own use.
+Source-built evidence may carry `source.repo`, `source.tag`, `source.commit` and `source.treeHash` alongside its
+exact `binding`. The fields are additive, so `schemaVersion` stays v1. Readers that reject unknown JSON fields must
+accept `source.tag` and `source.treeHash` before reading descriptions from this version of NVKR. The tag is the exact Git tag the pin resolved, module prefix included. Source metadata is not
+collapsed into one release-wide repository or revision, and uses of one repository at different commits remain
+distinct records. Missing or redacted properties remain absent or partial, and evidence from a release built
+before the tag was recorded has no `source.tag`. A normalized component version does not reconstruct an original
+Git tag. Consumers join sources to outputs through evidence bindings and decide which revisions are compatible
+with their own use.
 
 NVKR does not rename components into installer roles or create consumer-specific installation formats.
 Consumers own role mapping, target selection, deployment topology, compatibility and complete offline
 dependency inventories. JSON export does not create a new lifecycle input or canonical identity, and a
 description cannot restore a held verification capability.
+
+## Export selected AICR inventory entries
+
+```sh
+bin/nvkr release export --reference "$RELEASE_REF" --format aicr-inventory \
+  --output controller-chart --output controller-image > artifact-inventory.yaml
+```
+
+Repeat `--output` (or pass comma-separated names) to select exact release output names that your AICR catalog binds. Without it,
+AICR export includes every chart and image. Selected entries retain the same bytes and sorted order
+as in the full inventory; repeated names emit one entry. Unknown names fail with a usage error,
+and explicitly selected outputs other than charts or images fail as incompatible. `--output` is
+available only with `--format aicr-inventory`. Selection follows complete release metadata inspection
+and also works with `--layout`; it does not narrow verification or grant consumer-policy trust.
+Consumers own catalog bindings and ignore dispositions; NVKR writes no ignore dispositions.
+
+A Definition may also require this projection as a signed `bundle-oci` member using
+`derived.encoding: aicr-inventory-v1` and a sorted, explicit `derived.outputs` list. The
+[maintained NVKE inputs](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#nvke-composite-release-inputs) show the selection
+and publication requirements. That member contains `artifacts/inventory.yaml`; exporting a description remains
+a separate read-only operation. Qualification checks that the signed inventory agrees with final sibling
+metadata. Changing publication namespace requires re-derivation, not a rewrite of the signed file.
 
 ## Export a filtered view or diagram
 
@@ -357,8 +446,7 @@ arrays, filtered shared membership, Unicode-safe JSON round trips and CLI option
 establish contracts, not GHCR, signing-service or production acceptance. Pulling contracts cover exact output
 selection, supported formats, complete aggregate-platform membership, exclusion of unrelated payloads,
 integrity failures, existing-destination refusal, and cleanup. They do not establish registry-service,
-installation, image-runtime, or production acceptance. Current support and external evidence remain recorded in
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+installation, image-runtime, or production acceptance.
 
 The [recorded loopback replay](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-03-release-navigation.md) exercised the earlier full-closure CLI
 against a Docker registry carrying actual AMD64/ARM64 NVKE CLI bundles and their dependency SBOMs. It is

@@ -77,6 +77,7 @@ func TestDescriptionVersionedContract(t *testing.T) {
 	for i, evidence := range got.Evidence {
 		original := publication.Evidence[i]
 		if evidence.Source.Repo != original.Source.Repo || evidence.Source.Commit != original.Source.Commit ||
+			evidence.Source.Tag != original.Source.Tag || evidence.Source.TreeHash != original.Source.TreeHash ||
 			evidence.Binding.Component != original.Binding.Component || evidence.Binding.Stage != original.Binding.Stage ||
 			evidence.Binding.SubjectDigest != original.Binding.SubjectDigest || evidence.Binding.Platform != original.Binding.Platform ||
 			!reflect.DeepEqual(evidence.Binding.Outputs, original.Binding.Outputs) {
@@ -377,7 +378,7 @@ func descriptionFixture() delivery.PublicationDescription {
 				Component: item.component, Stage: "build-output", SubjectKind: kind, SubjectDigest: digest(item.subject),
 				InspectionInputDigest: digest("c"),
 			},
-			Source: &delivery.PublicationSource{Repo: item.repo, Commit: strings.Repeat(item.commit, 40)},
+			Source: &delivery.PublicationSource{Repo: item.repo, Tag: "cli/v" + item.commit, Commit: strings.Repeat(item.commit, 40), TreeHash: strings.Repeat("9", 40)},
 		})
 	}
 	return result

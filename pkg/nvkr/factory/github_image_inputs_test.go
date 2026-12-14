@@ -137,7 +137,7 @@ func TestPrivateImageProjectionRejectsCallerCredentialSubstitution(t *testing.T)
 
 func testToolchainAccess() *authored.ToolchainAccess {
 	return &authored.ToolchainAccess{
-		PrivateRoots: []string{"ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains"},
+		PrivateRoots: []string{"ghcr.io/example/runtime-tools"},
 		PublicRoots:  []string{"docker.io/library/golang", "example.test/inspection", "example.test/vm-amd64", "example.test/vm-arm64"},
 		Reader:       &authored.ToolchainReader{CredentialRef: "github:NVKR_REGISTRY_READ", UsernameRef: "github:NVKR_REGISTRY_READ_USER"},
 	}

@@ -21,6 +21,23 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 	packages := make([]packageSpec, 0, len(definition.Outputs))
 	closureInputs := make([]string, 0, len(definition.Outputs))
 	for _, output := range definition.Outputs {
+		if output.Derived != nil {
+			byName := make(map[string]BuildPlan, len(builds))
+			for _, build := range builds {
+				byName[build.Name] = build
+			}
+			required, err := allOutputRequirements(output, definition, environment, byName)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			spec := packageSpec{Name: output.Name, Kind: PackageBundle, Derived: required.Derived}
+			for _, input := range required.Derived.Inputs {
+				spec.Inputs = append(spec.Inputs, "package/"+input.Name)
+			}
+			packages = append(packages, spec)
+			closureInputs = append(closureInputs, "package/"+output.Name)
+			continue
+		}
 		if output.Format == authored.OutputDebianPackage {
 			if environment.Publication != nil {
 				var root string
@@ -118,7 +135,7 @@ func derivePublication(definition authored.Definition, environment authored.Envi
 		return packages, nil, nil, nil
 	}
 	for _, output := range definition.Outputs {
-		if output.Name == "release" || output.Name == "releases" {
+		if output.Name == "release" || output.Name == "releases" || output.Name == "exports" {
 			return nil, nil, nil, e.New(e.CodeInvalidCatalog, "definition output %q collides with generated publication package", output.Name)
 		}
 	}
@@ -150,13 +167,20 @@ func packageProducerResults(inputs []string, nodes map[string]Node, artifacts ma
 		producer := nodes[input.Producer]
 		for _, memberID := range producer.Inputs {
 			member := artifacts[memberID]
+			internal := false
+			for _, tool := range producer.InternalTools {
+				internal = internal || member.BuildTarget == "internal/"+tool
+			}
+			if internal {
+				continue
+			}
 			if member.Kind == string(TierTerminalObservation) {
 				continue
 			}
 			// A bound chart must reopen its selected image when independently
 			// reproducing the chart. Transport that package and its producer
 			// records; it remains a dependency, not another published output.
-			if producer.HelmImage != nil && member.Kind == PackageImage {
+			if (producer.HelmImage != nil && member.Kind == PackageImage) || (producer.Derived != nil && (member.Kind == PackageImage || member.Kind == PackageHelm)) {
 				results = append(results, memberID)
 				pending = append(pending, memberID)
 			}
@@ -187,9 +211,28 @@ func publicationSBOMInputs(inputs []string, nodes map[string]Node, artifacts map
 		}
 		set := "sbom/" + artifact.BuildTarget
 		result = append(result, set)
-		for _, input := range nodes[artifacts[set].Producer].Inputs {
+		// Runtime producers are required build inputs as well as evidence-time
+		// inputs. Carry their original records through both packaging boundaries.
+		producer := nodes[artifact.Producer]
+		for _, input := range producer.Inputs {
+			for _, tool := range producer.InternalTools {
+				if artifacts[input].BuildTarget == "internal/"+tool {
+					result = append(result, input)
+				}
+			}
+		}
+		consumer := nodes[artifacts[set].Producer]
+		for _, input := range consumer.Inputs {
 			if artifacts[input].Kind == "producer-result" {
 				result = append(result, input)
+			}
+			// Carry the original helper evidence into the publication job so its
+			// exact use can be checked before any root is packaged or signed.
+			// These Build-owned inputs do not become delivery members.
+			for _, tool := range consumer.InternalTools {
+				if artifacts[input].BuildTarget == "internal/"+tool {
+					result = append(result, input)
+				}
 			}
 		}
 	}
@@ -306,6 +349,9 @@ func observationInputs(inputs []string, artifacts map[string]Artifact) []string 
 }
 
 func validatePackageInputs(spec packageSpec, inputs []string, artifacts map[string]Artifact) error {
+	if spec.Derived != nil {
+		return validateDerivedPackageInputs(spec, inputs, artifacts)
+	}
 	if spec.HelmImage != nil {
 		if spec.Kind != PackageHelm {
 			return e.New(e.CodeInvalidCatalog, "image bindings require Helm packaging")
@@ -442,9 +488,12 @@ func packageMediaType(kind string) string {
 	}
 }
 
-func artifactMediaType(kind string) string {
+func artifactMediaType(kind, outputFormat string) string {
 	switch kind {
 	case "host-package":
+		if outputFormat == authored.OutputExecutable {
+			return delivery.MediaOctetStream
+		}
 		return "application/vnd.debian.binary-package"
 	case "oci-image":
 		return "application/vnd.oci.image.manifest.v1+json"

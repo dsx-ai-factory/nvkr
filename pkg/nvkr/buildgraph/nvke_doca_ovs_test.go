@@ -24,9 +24,9 @@ import (
 
 const nodeImageCatalogs = "../../../inputs/catalogs/node-images"
 
-func loadNodeImageCatalog(t *testing.T, name string) *catalog.Catalog {
+func loadNodeImageCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
-	loaded, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(nodeImageCatalogs, name)))
+	loaded, err := catalog.LoadContext(t.Context(), catalog.Dir(nodeImageCatalogs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,29 +42,20 @@ func loadNodeImageOverlay(t *testing.T, name string) catalog.Overlay {
 	return overlay
 }
 
-// The release and diagnostic catalogs mirror one DOCA OVS recipe; the Ubuntu
+// Release and diagnostic compositions share one DOCA OVS recipe; the Ubuntu
 // 24 overlay differs from it only in the Ubuntu series it stages.
 func TestDOCAOVSRecipesMirrorExceptSeries(t *testing.T) {
-	release := loadNodeImageCatalog(t, "release")
-	diagnostic := loadNodeImageCatalog(t, "diagnostic")
-	if !reflect.DeepEqual(diagnostic.Components["nvke-doca-ovs"], release.Components["nvke-doca-ovs"]) {
-		t.Fatal("diagnostic DOCA OVS recipe diverged from the release recipe")
+	release := loadNodeImageCatalog(t)
+	for _, name := range []string{"nvke-image-inputs", "nvke-image-inputs-diagnostic"} {
+		if release.Components[name].Materials["doca-ovs"] != "nvke-doca-ovs" {
+			t.Fatalf("%s does not select the shared DOCA recipe", name)
+		}
 	}
-	if !reflect.DeepEqual(diagnostic.Sources["nvke-doca-ovs-source"], release.Sources["nvke-doca-ovs-source"]) {
-		t.Fatal("diagnostic DOCA OVS source diverged from the release source")
-	}
-	// Ubuntu 24 images stack their overlay on the native toolchains; compare
-	// the two effective recipes.
-	nativeOverlay := loadNodeImageOverlay(t, "native-toolchains.yaml")
-	native, err := catalog.ApplyStack(release, nativeOverlay)
+	ubuntu24, err := catalog.ApplyStack(release, loadNodeImageOverlay(t, "ubuntu24.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ubuntu24, err := catalog.ApplyStack(release, nativeOverlay, loadNodeImageOverlay(t, "ubuntu24.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := native.Catalog.Components["nvke-doca-ovs"]
+	want := release.Components["nvke-doca-ovs"]
 	want.VendorCommand = slices.Clone(want.VendorCommand)
 	vendor := want.VendorCommand[len(want.VendorCommand)-1]
 	if strings.Count(vendor, "UBUNTU_SERIES=26.04") != 1 {
@@ -81,47 +72,27 @@ func TestDOCAOVSRecipesMirrorExceptSeries(t *testing.T) {
 	}
 }
 
-// The native toolchain overlay moves DOCA OVS acquisition and packaging onto
-// the measured AMD64 toolchain and leaves ARM64 on its existing pin.
-func TestDOCAOVSUsesNativeAMD64Toolchain(t *testing.T) {
-	release := loadNodeImageCatalog(t, "release")
-	overlay := loadNodeImageOverlay(t, "native-toolchains.yaml")
-	var substitution *catalog.ToolchainSubstitution
-	for i := range overlay.ToolchainSubstitutions {
-		if overlay.ToolchainSubstitutions[i].Arch == "amd64" && slices.Contains(overlay.ToolchainSubstitutions[i].Components, "nvke-doca-ovs") {
-			substitution = &overlay.ToolchainSubstitutions[i]
-		}
-	}
-	if substitution == nil {
-		t.Fatal("native toolchains do not substitute the DOCA OVS AMD64 toolchain")
-	}
-	base := release.Components["nvke-doca-ovs"].ToolchainImages
-	if base["amd64"] != substitution.From {
-		t.Fatalf("release DOCA OVS AMD64 toolchain %q is not the substituted pin", base["amd64"])
-	}
-	stack, err := catalog.ApplyStack(release, overlay)
-	if err != nil {
-		t.Fatal(err)
-	}
-	images := stack.Catalog.Components["nvke-doca-ovs"].ToolchainImages
-	if images["amd64"] != substitution.To || images["arm64"] != base["arm64"] {
-		t.Fatalf("native DOCA OVS toolchains = %v", images)
+// Vendoring and packaging share the exact selected in-Run runtime producer.
+func TestDOCAOVSUsesNativeRuntime(t *testing.T) {
+	release := loadNodeImageCatalog(t)
+	if !release.Components["nvke-doca-ovs"].ToolchainFromRun {
+		t.Fatal("DOCA OVS must use the job runtime")
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			graph := compileDOCAOVS(t, stack.Catalog, arch)
+			graph := compileDOCAOVS(t, release, arch)
 			fetched, built := false, false
 			for _, node := range graph.Nodes {
 				if node.Kind == ir.KindFetch && strings.Contains(strings.Join(node.VendorCmd, "\n"), "doca-ovs debs") {
 					fetched = true
-					if node.VendorImage != images[arch] {
-						t.Fatalf("DOCA OVS acquisition runs in %q, want %q", node.VendorImage, images[arch])
+					if node.VendorImage != "" || node.ProducedToolchain == nil || node.ProducedToolchain.Component != "runtime" {
+						t.Fatal("DOCA OVS acquisition lost its runtime producer")
 					}
 				}
 				if node.Kind == ir.KindBuild && node.Component == "nvke-doca-ovs" {
 					built = true
-					if node.Toolchain != images[arch] {
-						t.Fatalf("DOCA OVS packaging runs in %q, want %q", node.Toolchain, images[arch])
+					if node.Toolchain != "" || node.ProducedToolchain == nil || node.ProducedToolchain.Component != "runtime" {
+						t.Fatal("DOCA OVS packaging lost its runtime producer")
 					}
 				}
 			}
@@ -138,11 +109,21 @@ func compileDOCAOVS(t *testing.T, selected *catalog.Catalog, arch string) *ir.Gr
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := buildgraph.Compile(resolved)
+	graph, err := buildgraph.CompileWithRuntimeTools(resolved, nil, fixtureRuntimeProducers(resolved))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return graph
+}
+
+func fixtureRuntimeProducers(resolved *buildgraph.Resolved) map[string]ir.ProducedToolchain {
+	tools := map[string]ir.ProducedToolchain{}
+	for _, component := range resolved.Components {
+		if component.ToolchainFromRun {
+			tools[component.Name] = ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime"}
+		}
+	}
+	return tools
 }
 
 // The DOCA OVS archive wrapper runs against fixture debs. A stub dpkg-deb
@@ -157,9 +138,9 @@ func TestDOCAOVSArchiveWrapperExecutesWithFixtures(t *testing.T) {
 	if err := os.Symlink(gnuTar, filepath.Join(stubs, "tar")); err != nil {
 		t.Fatal(err)
 	}
-	for _, directory := range []string{"release", "diagnostic"} {
+	for _, directory := range []string{"node-images"} {
 		for _, arch := range []string{"amd64", "arm64"} {
-			graph := compileDOCAOVS(t, loadNodeImageCatalog(t, directory), arch)
+			graph := compileDOCAOVS(t, loadNodeImageCatalog(t), arch)
 			var command []string
 			for _, node := range graph.Nodes {
 				if node.Kind == ir.KindBuild && node.Component == "nvke-doca-ovs" {

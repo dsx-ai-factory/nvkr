@@ -30,9 +30,12 @@ type partitionedRun struct {
 
 func partitionedRecoveryRun(t *testing.T) partitionedRun {
 	t.Helper()
+	engageGitHubPartitions(t)
 	plan := recompileGitHubStabilityPlan(t, referenceTestPlan(t), func(inputs *githubStabilityInputs) {
 		inputs.environment.GitHubExecutionPartitions = true
-		for index := len(inputs.definition.Outputs); index < 6; index++ {
+		// Each output is one producer job and one release job; enough of them
+		// cross the collector threshold of 64 required jobs.
+		for index := len(inputs.definition.Outputs); index < 36; index++ {
 			output := inputs.definition.Outputs[0]
 			output.Name = fmt.Sprintf("worker-z%02d", index)
 			inputs.definition.Outputs = append(inputs.definition.Outputs, output)
@@ -253,7 +256,14 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 			for _, id := range run.jobs {
 				complete = complete && got[id] == executionSucceeded
 			}
-			assertRestoreOutcome(t, "all-provider-jobs", map[bool]string{true: "restored:success", false: "job-failed"}[complete])
+			if complete {
+				assertRestoreOutcome(t, "all-provider-jobs", "restored:success")
+			} else {
+				raw, err := os.ReadFile(HostedRestoreOutcomePath(".nvkr/factory", "all-provider-jobs"))
+				if err != nil || !strings.HasPrefix(string(raw), "job-failed:") {
+					t.Fatalf("failed provider closure lost its upstream diagnostic: %q, %v", raw, err)
+				}
+			}
 			for _, artifact := range run.plan.Graph.Artifacts {
 				if finalizerArtifact(run.plan, artifact) {
 					succeeded := got[run.nodeJobs[artifact.Producer]] == executionSucceeded
