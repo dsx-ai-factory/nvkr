@@ -24,6 +24,9 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	}
 	component := base.Components["containerd"]
 	component.Platforms = []string{"linux/amd64", "linux/arm64"}
+	if mode == "mixed-platforms" {
+		component.Platforms = []string{"darwin/arm64", "linux/amd64", "linux/arm64"}
+	}
 	component.VersionStamp = map[string]string{"NKECTL_VERSION": "v1"}
 	if mode == "missing-version" {
 		component.VersionStamp = nil
@@ -85,6 +88,10 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	if outputs == 2 {
 		other := definition.Outputs[0]
 		other.Name = "other-cli"
+		if mode == "mixed-platforms" {
+			other.Platform = "darwin/arm64"
+			environment.RunsOn, environment.UtilityPlatform = "ubuntu-24.04-arm", "linux/arm64"
+		}
 		definition.Outputs = append([]authored.DefinitionOutput{other}, definition.Outputs...)
 	}
 	if mode == "relocated" {
@@ -159,6 +166,39 @@ func TestCLIArtifactTestSelection(t *testing.T) {
 		if err != nil || inputs.Output != output {
 			t.Fatalf("explicit selection %q: %+v, %v", output, inputs, err)
 		}
+	}
+}
+
+func TestCLIArtifactTestMixedPlatformSelection(t *testing.T) {
+	path := writeCLIPlan(t, cliTestPlan(t, "arm64", "mixed-platforms", 2))
+	for _, test := range []struct {
+		name   string
+		output string
+		code   e.Code
+		hints  []string
+	}{
+		{"ambiguous", "", e.CodeUsage, []string{"multiple CLI build targets", "matching Plan targets", "other-cli", "renamed-cli", "support is checked after selection"}},
+		{"supported Linux target", "renamed-cli", "", nil},
+		{"unsupported Darwin target", "other-cli", e.CodeEngineCapability, []string{"CLI artifact tests require Linux AMD64 or ARM64"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			inputs, err := LoadCLIArtifactTestInputs(t.Context(), path, test.output)
+			if test.code == "" {
+				if err != nil || inputs == nil || inputs.Output != test.output || inputs.Platform != "linux/arm64" {
+					t.Fatalf("Linux selection: %+v, %v", inputs, err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, test.code)
+			if inputs != nil {
+				t.Fatal("refused selection returned inputs")
+			}
+			for _, hint := range test.hints {
+				if !strings.Contains(err.Error(), hint) {
+					t.Fatalf("selection error omits %q: %v", hint, err)
+				}
+			}
+		})
 	}
 }
 
