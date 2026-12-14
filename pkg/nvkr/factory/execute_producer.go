@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,11 +57,27 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
 		defer cancel()
 	}
+	launch, err := producerLaunch(ctx, plan, node, instruction)
+	if err != nil {
+		return err
+	}
 	if instruction.BuilderType == ir.BuilderReleaseInventory {
 		return executeInventoryProducer(ctx, plan, node, instruction)
 	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
+	if selectedTool && instruction.Requirements != nil {
+		// In-Run tool launchers select the instruction from the graph. Give
+		// them the same launch view without changing the Plan or evidence.
+		graph := *build.Graph
+		graph.Nodes = slices.Clone(graph.Nodes)
+		for i := range graph.Nodes {
+			if graph.Nodes[i].ID == launch.ID {
+				graph.Nodes[i] = launch
+			}
+		}
+		build.Graph = &graph
+	}
 	if selectedTool && (owner == nil || tool.Format != "executable" && tool.Format != definition.OutputOCI) {
 		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
 	}
@@ -73,7 +90,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	if err != nil {
 		return err
 	}
-	nested, err := admitProducerNestedBuild(ctx, plan, build, instruction, runtime, access)
+	nested, err := admitProducerNestedBuild(ctx, plan, build, launch, runtime, access)
 	if err != nil {
 		return err
 	}
@@ -158,7 +175,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	} else if selectedTool {
 		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(build.Graph, build.BuildDigest, instruction.Component, opts)
 	} else {
-		result, err = run(instruction, opts)
+		result, err = run(launch, opts)
 	}
 	defer func() {
 		if image != nil {
@@ -235,6 +252,22 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		producedRuntime = nil
 	}
 	return nil
+}
+
+// The generic launcher rejects execution requirements. Consume only the
+// native disk deadline already enforced around this entire operation, and
+// only on a copy. A missing or more permissive context cannot launch work.
+func producerLaunch(ctx context.Context, plan *Plan, node Node, instruction ir.Node) (ir.Node, error) {
+	if instruction.Requirements == nil {
+		return instruction, nil
+	}
+	deadline, bounded := ctx.Deadline()
+	if !githubDiskTimedBuild(plan, node, instruction) || !bounded ||
+		time.Until(deadline) > time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second {
+		return ir.Node{}, e.New(e.CodeEngineCapability, "producer %q lacks an enforced native disk deadline", node.ID)
+	}
+	instruction.Requirements, instruction.ExecutionBinding = nil, nil
+	return instruction, nil
 }
 
 // Probe all nested producers in this native build before any of its source

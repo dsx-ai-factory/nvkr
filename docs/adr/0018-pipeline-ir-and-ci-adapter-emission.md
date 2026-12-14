@@ -1029,7 +1029,13 @@ Plan's runtime producer and native platform, then checks the recorded Docker loc
 which must equal the authenticated config or manifest digest. This readback
 cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
-root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
+root producer. On `native-kvm-v1`, a non-VM build in the disk job may declare
+`buildRequirements.timeoutSeconds` (1 to 3,600 seconds) and no other execution requirement.
+The timeout must fit the native runner's class. Without a declaration the build gets 3,600 seconds,
+as do acquisitions and internal tool SBOMs. The disk helper enforces each producer's budget under
+the shared deadline. The generator sums seconds before rounding the complete job up to minutes.
+Other routes reject the non-VM declaration.
+Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
 share the helper deadline; the hour is not a separate allowance for each operation. Beyond the helper deadline, the job
@@ -1057,8 +1063,7 @@ Without destination staging it is 1,404 minutes. The class ceiling remains 360 m
 producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
 selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
 minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
-transfers fit these bounds. There is no timeout-only non-VM requirement admission or receipt handoff
-between jobs; a different scheduling contract requires its own design and evidence.
+transfers fit these bounds. There is no receipt handoff between jobs.
 
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads
 only that bounded route, with one-day retention (14 days for the dispatch-frozen multi-source lane)
@@ -1301,8 +1306,9 @@ unrepresentable values fail validation.
 
 Compilation filters by every hard request, prefers classes exposing each `preferred` capability, and breaks equal
 scores by canonical class name. It records the selected class and resolved capability choice once in the full IR embedded in the
-Plan, resolves scheduling through that selected class, and does not infer an ordinary build host from target/toolchain
-architecture. Plan admission recomputes the deterministic selection from the exact Environment inventory and
+Plan and resolves scheduling through that selected class. Only the native ARC disk group constrains a
+timeout-only ordinary build to the group's native architecture. Plan admission recomputes the
+deterministic selection from the exact Environment inventory and
 rejects a substituted class, route, request, or binding. The class inventory affects Environment and Plan identities; the selected binding affects full-IR bytes and Plan identity. Neither
 enters logical build identity.
 

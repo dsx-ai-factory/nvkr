@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -127,8 +128,8 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 	disks := 0
 	for _, build := range plan.Builds {
 		for _, component := range build.ResolvedComponents {
-			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage {
-				return deny()
+			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage && !githubDiskTimeoutOnly(component.BuildRequirements) {
+				return e.New(e.CodeEngineCapability, "%s non-VM component %q permits only buildRequirements.timeoutSeconds from 1 to %d on a native ARC disk", adapter, component.Name, githubDefaultStageTimeoutMinutes*60)
 			}
 		}
 		for _, instruction := range build.Graph.Nodes {
@@ -136,10 +137,16 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			if instruction.BuilderType == ir.BuilderPinnedTool && (instruction.ToolchainProducer == nil || runtimeTargets[build.Name] != build.Platform) {
 				return e.New(e.CodeEngineCapability, "%s native ARC disk route does not admit pinned-tool producer %q", adapter, instruction.Component)
 			}
-			if instruction.Requirements == nil && instruction.BuilderType != ir.BuilderVMImage {
+			if instruction.BuilderType != ir.BuilderVMImage {
+				if instruction.Requirements != nil {
+					node := planNode(plan, build.Name+"/"+instruction.ID)
+					if runtimeTargets[build.Name] != "" || !githubDiskTimedBuild(plan, node, instruction) {
+						return e.New(e.CodeEngineCapability, "%s can enforce timeout-only buildRequirements for %q only in a matching native ARC disk job", adapter, instruction.ID)
+					}
+				}
 				continue
 			}
-			if instruction.Kind != ir.KindBuild || instruction.BuilderType != ir.BuilderVMImage ||
+			if instruction.Kind != ir.KindBuild ||
 				instruction.Packer == nil || len(instruction.Command) != 0 || instruction.Disk == nil ||
 				instruction.Disk.Format != "qcow2" ||
 				instruction.Packer.AcquisitionArchive == "" || instruction.Requirements == nil || instruction.ExecutionBinding == nil {
@@ -178,6 +185,30 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 		}
 	}
 	return nil
+}
+
+func githubDiskTimeoutOnly(r *execution.Requirements) bool {
+	return r != nil && r.Resources == nil && r.AllowedHostPlatforms == nil && r.Capabilities == nil &&
+		r.TimeoutSeconds > 0 && r.TimeoutSeconds <= githubDefaultStageTimeoutMinutes*60
+}
+
+// A package scan also uses the disk scheduler, but does not run the native
+// disk executor. Only the latter enforces a deadline around each launch.
+func githubDiskTimedBuild(plan *Plan, node Node, instruction ir.Node) bool {
+	if plan.Environment.GitHubARC != "native-kvm-v1" || node.Kind != NodeBuild || instruction.Kind != ir.KindBuild ||
+		instruction.BuilderType == ir.BuilderVMImage || !githubDiskTimeoutOnly(instruction.Requirements) || instruction.ExecutionBinding == nil {
+		return false
+	}
+	class := instruction.ExecutionBinding.Class
+	output := githubDiskOutput(plan, node)
+	for _, disk := range plan.Definition.Outputs {
+		if disk.Name == output && disk.Format == PackageDiskImage {
+			return disk.Platform == instruction.Platform && string(class.HostPlatform) == disk.Platform &&
+				class.RunsOn == githubARCRunner(disk.Platform) && class.RunsOn != "" &&
+				instruction.Requirements.TimeoutSeconds <= class.MaxTimeoutSeconds
+		}
+	}
+	return false
 }
 
 func githubDiskOutput(plan *Plan, node Node) string {
