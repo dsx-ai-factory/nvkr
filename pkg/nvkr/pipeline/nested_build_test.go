@@ -236,13 +236,22 @@ func TestNestedNamespaceProbeCancellation(t *testing.T) {
 			if scenario == "canceled during cleanup" {
 				marker = cleanupMarker
 			}
+			// The probe's own budget also covers runtime reauthentication, so
+			// it can expire before the fake namespace command starts.
+			var earlyDeadline <-chan struct{}
+			if scenario == "probe deadline" {
+				earlyDeadline = done
+			}
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
+		waitForProbe:
 			for {
 				if _, err := os.Stat(marker); err == nil {
 					break
 				}
 				select {
+				case <-earlyDeadline:
+					break waitForProbe
 				case <-ctx.Done():
 					t.Fatalf("probe did not reach %s before the test deadline", filepath.Base(marker))
 				case <-ticker.C:

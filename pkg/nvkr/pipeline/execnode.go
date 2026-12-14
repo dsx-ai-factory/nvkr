@@ -17,8 +17,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-// nestedBuildDeadline caps source materialization and build execution for the
-// nested profile. Cleanup retains its independent bounded context.
+// nestedBuildDeadline caps source materialization, private-volume preparation,
+// build execution and output collection after the nested admission probe.
+// Cleanup retains its independent bounded context.
 const nestedBuildDeadline = 90 * time.Minute
 
 // ExecNode executes one validated producer instruction. Launch selects the same
