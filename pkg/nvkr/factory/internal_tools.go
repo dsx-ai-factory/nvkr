@@ -175,6 +175,17 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // native hosted owner. Other consumers and cross-job capability restoration
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
+	return admitInternalToolOperations(plan, internalToolDiskOutput)
+}
+
+// A local Run is itself the one original owner of its in-Run tools; its whole
+// Plan passed admitLocalInternalTools. Its operations therefore bind each tool
+// to its exact consumers without requiring a hosted grouped executor.
+func admitLocalInternalToolExecution(plan *Plan) error {
+	return admitInternalToolOperations(plan, internalToolOutput)
+}
+
+func admitInternalToolOperations(plan *Plan, output func(*Plan, InternalToolPlan) (string, error)) error {
 	if _, err := runtimeGroupTargets(plan); err != nil {
 		return err
 	}
@@ -182,7 +193,7 @@ func admitInternalToolExecution(plan *Plan) error {
 		if !plan.usesProducedImage(tool.Name) {
 			continue
 		}
-		_, err := internalToolDiskOutput(plan, tool)
+		_, err := output(plan, tool)
 		if err != nil {
 			return err
 		}
