@@ -5,6 +5,7 @@ package cicontract
 
 import (
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +33,120 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 		t.Fatal(err)
 	}
 	return workflow
+}
+
+func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
+	files, err := os.ReadDir("../../.github/workflows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
+			continue
+		}
+		t.Run(file.Name(), func(t *testing.T) {
+			for id, job := range readPrivateStorageWorkflow(t, file.Name()).Jobs {
+				for i, step := range job.Steps {
+					if !publicUploadAllowed(step) {
+						t.Errorf("%s step %d (%s): use private storage for upload path %q", id, i+1, step.Name, step.With["path"])
+					}
+				}
+			}
+		})
+	}
+}
+
+func publicUploadAllowed(step storageWorkflowStep) bool {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(step.Uses)), "actions/upload-artifact@") {
+		return true
+	}
+	paths, _ := step.With["path"].(string)
+	included := false
+	for line := range strings.SplitSeq(paths, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// Repeated ! toggles inclusion in the Actions globber.
+		pattern := strings.TrimLeft(line, "!")
+		if (len(line)-len(pattern))%2 != 0 {
+			continue
+		}
+		included = true
+		if !publicArtifactPath(strings.TrimSpace(pattern)) {
+			return false
+		}
+	}
+	return included
+}
+
+// Only admit metadata files and reviewed directory uploads. A directory or
+// recursive glob can include an entire OCI layout without naming any image.
+func publicArtifactPath(line string) bool {
+	name := strings.ReplaceAll(line, `\`, "/")
+	switch strings.TrimSuffix(name, "/") {
+	case "fern", "docs", "preview-metadata", "logs", "reports",
+		"${{ runner.temp }}/candidate", "${{ runner.temp }}/tekton-evidence", "${{ runner.temp }}/zizmor-report":
+		return true
+	}
+	name = strings.TrimPrefix(name, "${{ runner.temp }}/")
+	name = strings.TrimPrefix(name, "${{ github.workspace }}/")
+	name = strings.ReplaceAll(name, "${{ github.run_attempt }}", "1")
+	dir, base := path.Split(name)
+	// Wildcard directories can select out/, packages/ or OCI blobs even
+	// when the final component looks like metadata.
+	if strings.Contains(name, "${{") || strings.ContainsAny(dir, "*?[") {
+		return false
+	}
+	for part := range strings.SplitSeq(strings.ToLower(dir), "/") {
+		switch part {
+		case "out", "packages", "oci-layout", "blobs":
+			return false
+		}
+	}
+	switch path.Ext(base) {
+	case ".log", ".txt", ".json", ".jsonl", ".xml", ".sarif", ".sha256", ".digest", ".sig", ".pem":
+		return true
+	}
+	return false
+}
+
+func TestPublicUploadAllowed(t *testing.T) {
+	for _, test := range []struct {
+		name, paths string
+		want        bool
+	}{
+		{"output", "out/", false},
+		{"nested output", "${{ github.workspace }}/out/image/report.json", false},
+		{"packages", "build/packages/digest.txt", false},
+		{"layout marker", "image/oci-layout", false},
+		{"layout contents", "image/index.json\nimage/blobs/sha256/*", false},
+		{"layout directory", "image/", false},
+		{"tar", "dist/image.tar", false},
+		{"compressed tar", "image.tar.gz", false},
+		{"tgz", "chart.tgz", false},
+		{"oci", "image.oci", false},
+		{"qcow2", "disk.qcow2", false},
+		{"img", "disk.img", false},
+		{"raw", "disk.raw", false},
+		{"zip", "disk.img.zip", false},
+		{"recursive archive", "**/*.tar.gz", false},
+		{"recursive directory", "build/**", false},
+		{"recursive metadata in outputs", "**/*.json", false},
+		{"mixed paths", "worker.json\n  out/cli\n!out/unrelated\n", false},
+		{"re-included output", "worker.json\n!!out/data.json", false},
+		{"dynamic path", "${{ steps.build.outputs.path }}", false},
+		{"logs and reports", "${{ runner.temp }}/build.log\nreports/*.xml\nreport.json\n!out/**\n", true},
+		{"digest and run record", "image.tar.sha256\n.nvkr/run.json", true},
+		{"reports directory", "reports/", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			step := storageWorkflowStep{Uses: "actions/upload-artifact@v4", With: map[string]any{"path": test.paths}}
+			if got := publicUploadAllowed(step); got != test.want {
+				t.Fatalf("publicUploadAllowed(%q) = %t, want %t", test.paths, got, test.want)
+			}
+		})
+	}
 }
 
 func TestAuthoredBinaryHandoffsUsePrivateStorage(t *testing.T) {
