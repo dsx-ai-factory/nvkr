@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"sigs.k8s.io/yaml"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 )
@@ -174,6 +177,88 @@ func (f *mergeMainFixture) assertMerged() {
 	}
 	if calls := string(readFile(f.t, f.log)); calls != "-j1 producer-overlays-generate\n-j1 catalog-index-generate\n-j1 workflows-generate\n-j1 workflows-check\n" {
 		f.t.Fatal("wrong generation/check order:", calls)
+	}
+}
+
+func TestMergeMainCheckPipelinePaths(t *testing.T) {
+	steps := readMergeGateJobs(t)["check-paths"].Steps
+	i := slices.IndexFunc(steps, func(step mergeGateStep) bool { return step.ID == "changes" })
+	if i < 0 {
+		t.Fatal("missing merge gate changes step")
+	}
+	raw, ok := steps[i].With["filters"].(string)
+	if !ok {
+		t.Fatal("missing merge gate path filters")
+	}
+	var filters map[string][]string
+	if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
+		t.Fatal(err)
+	}
+	script := string(readFile(t, "../../scripts/merge-main.sh"))
+	_, rest, found := strings.Cut(script, "local -a pipeline=(")
+	body, _, closed := strings.Cut(rest, ")")
+	if !found || !closed || len(filters["pipeline"]) == 0 {
+		t.Fatal("missing pre-push array or pipeline filter")
+	}
+	var want []string
+	for _, pattern := range filters["pipeline"] {
+		want = append(want, "'"+pattern+"'")
+	}
+	if got := strings.Fields(body); !slices.Equal(got, want) {
+		t.Fatalf("pre-push paths %v differ from merge gate pipeline %v", got, want)
+	}
+}
+
+func TestMergeMainCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, failure string
+	}{
+		{"contains main", "", ""},
+		{"docs only", "docs/guide.md", ""},
+		{"catalog", "inputs/catalogs/test/registry.yaml", "run make merge-main"},
+		{"generated output", ".github/nvkr-run-test/actions/build/action.yml", "run make merge-main"},
+		{"fetch failure", "", "upstream fetch failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			// Start with main in the branch history but keep the feature tree distinct.
+			f.must(f.root, "git", "fetch", "origin", "main")
+			f.must(f.root, "git", "merge", "--no-edit", "-s", "ours", f.base)
+			f.must(f.root, "git", "update-ref", "refs/worktree/nvkr-merge-main-base", f.base)
+			var missing string
+			if tc.path != "" {
+				f.write(f.upstream, tc.path, "new\n")
+				f.commit(f.upstream, "change "+tc.path)
+				missing = f.must(f.upstream, "git", "log", "-1", "--format=%h %s")
+				f.write(f.upstream, "docs/notes.md", "notes\n")
+				f.commit(f.upstream, "unrelated notes")
+			}
+			if tc.name == "fetch failure" {
+				if err := os.Rename(f.upstream, f.upstream+"-offline"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refs := f.must(f.root, "git", "for-each-ref")
+			out, err := f.run("--check")
+			if (err != nil) != (tc.failure != "") || !strings.Contains(out, tc.failure) ||
+				(err != nil && !strings.Contains(out, "NVKR-E-USAGE")) {
+				t.Fatalf("check: %v\n%s", err, out)
+			}
+			if strings.Contains(out, "unrelated notes") || (tc.path != "" && tc.failure != "" && !strings.Contains(out, missing)) {
+				t.Fatalf("wrong missing commits:\n%s", out)
+			}
+			if f.must(f.root, "git", "for-each-ref") != refs || f.must(f.root, "git", "symbolic-ref", "HEAD") != "refs/heads/feature" ||
+				f.must(f.root, "git", "rev-parse", "FETCH_HEAD") != f.base || f.must(f.root, "git", "status", "--porcelain") != "" {
+				t.Fatal("check changed refs, index or working tree")
+			}
+			if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+				t.Fatal("check started a merge")
+			}
+			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+				t.Fatal("check ran generators")
+			}
+		})
 	}
 }
 
