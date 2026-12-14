@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -84,6 +85,22 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 		return err
 	}
 	osName, arch, _ := strings.Cut(platform, "/")
+	for _, declared := range plan.Definition.Outputs {
+		if declared.Name != output.Name || declared.Imager == nil {
+			continue
+		}
+		if declared.Format != definition.OutputExecutable || declared.Platform != platform || len(declared.Components) != 1 ||
+			len(inputs) != 1 || inputs[0].Kind != "host-package" || inputs[0].BuildTarget != declared.Name || inputs[0].Component != declared.Components[0] {
+			return e.New(e.CodePipelineDrift, "imager package %q differs from its one declared executable producer", output.Name)
+		}
+		_, err := delivery.BuildImagerBundle(ctx, output.Path, delivery.BinaryBundleRequest{
+			OCIRepresentation: publicationOCIRepresentation(plan), OS: osName, Arch: arch, Purpose: output.Name,
+			Boot: &delivery.BinaryBootBinding{Member: declared.Imager.Member, Profile: declared.Imager.Profile},
+			Files: []delivery.BinaryFileInput{{Name: declared.Imager.Member, Path: inputs[0].Path,
+				InstallPath: "/efi/" + declared.Imager.Member, Mode: 0o644}},
+		})
+		return err
+	}
 	files := make([]delivery.BinaryFileInput, 0, len(inputs))
 	for _, input := range inputs {
 		mode := uint32(0o755)

@@ -128,6 +128,16 @@ func (selection BootSelection) ValidateOutputs(outputs []DefinitionOutput) error
 		if err := check(imager.Output, imager.Platform, "executable"); err != nil {
 			return err
 		}
+		output := byName[imager.Output]
+		if output.Imager != nil {
+			if err := output.validateImager(); err != nil {
+				return err
+			}
+			if imager.Member != output.Imager.Member || imager.Profile != output.Imager.Profile {
+				return e.New(e.CodeInvalidCatalog, "boot selection differs from output %q original imager member/profile", imager.Output)
+			}
+			continue
+		}
 		// The executable packager names each regular bundle member after its
 		// selected component, independently of the producer's workspace filename.
 		if !slices.Contains(byName[imager.Output].Components, imager.Member) {
