@@ -102,7 +102,13 @@ and retain the check that the artifact tag matches the source pin.
 
 Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
 the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
-together. Regenerate the artifact lock using the selected source pin:
+together. Check `version` in `controller/deploy/charts/postgresql/Chart.yaml` at the selected
+`nvke-provisioned-provider` commit. A digest change alone does not change the chart version.
+If `version` advances, update the recipe's `sourceRecipe.commitVersion` and the matching
+`TestNVKEReleasePinsStayAligned` expectation together. In that same change, refresh the
+`TestSeedPostgreSQLPackaging` fixtures so the wrong-stream case still tests a mismatch.
+
+Regenerate the artifact lock using the selected source pin:
 
 ```sh
 bin/nvkr-exec catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image
