@@ -101,6 +101,7 @@ func TestUnprefixedActionVersions(t *testing.T) {
 		{"job reference", "jobs:\n  build:\n    uses: org/repo/.github/workflows/build.yml@" + strings.Repeat("a", 40) + " # 1.0.0", []int{3}},
 		{"prefixed", step + "uses: " + pin + " # v4.2.2", nil},
 		{"quoted prefixed", step + "uses: '" + pin + "' # v4.2.2", nil},
+		{"tag reference", step + "uses: actions/checkout@v4 # 4.2.2", nil},
 		{"standalone note", step + "uses: " + pin + "\n        # 123 is a note", nil},
 		{"script", step + "run: |\n          uses: " + pin + " # 4.2.2", nil},
 		{"input named uses", step + "with:\n          uses: " + pin + " # 4.2.2", nil},
