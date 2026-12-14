@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:6d5201c42178cda90dd311bb60aeba214d9c4f28d4da9a12e719e25d8d3a86e6",
+  "buildDigest": "sha256:d553dafb8d47d2ce4f48e7d912e7cfde57e390591e40bba0cc77348ec2f4476e",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -10,6 +10,7 @@
     "nvke-image-inputs",
     "nvke-kubeadm-distro",
     "nvke-node-fde-amd64",
+    "nvke-node-sysconfig",
     "nvke-patched-installer-iso-amd64",
     "nvke-spire-agent",
     "ovn-kube-ubuntu",
@@ -456,6 +457,11 @@
             "producer": "build-nvke-kubeadm-distro"
           },
           {
+            "binding": "nvke-node-sysconfig",
+            "component": "nvke-node-sysconfig",
+            "producer": "build-nvke-node-sysconfig"
+          },
+          {
             "binding": "ovn",
             "component": "nvke-cni-ovn",
             "producer": "build-nvke-cni-ovn"
@@ -472,6 +478,7 @@
           "build-nvke-cni-ovn",
           "build-nvke-doca-ovs",
           "build-nvke-kubeadm-distro",
+          "build-nvke-node-sysconfig",
           "build-nvke-spire-agent",
           "fetch-source-b3b9264e73ecf6d28cef49815a2ae8817962fa19854a5dde2f79bf053cea3560"
         ],
@@ -701,7 +708,7 @@
             "ephemeralStorageMiB": 65536,
             "memoryMiB": 10240
           },
-          "timeoutSeconds": 21600
+          "timeoutSeconds": 21540
         },
         "sourceCommit": "643e5eb773a5d9834564089461403e1c16f37b64",
         "sourceDest": "source-b3b9264e73ecf6d28cef49815a2ae8817962fa19854a5dde2f79bf053cea3560",
@@ -710,6 +717,77 @@
         "vendorSpecDigest": "sha256:737909625c0bb36182f7fd1c329d0464349fc88db9a7f67d3e5f8d966ee684f2",
         "version": "643e5eb773a5d9834564089461403e1c16f37b64",
         "workdir": "/src"
+      },
+      {
+        "artifactPath": "nvkr-output/nvke-node-sysconfig.tar",
+        "builderType": "oci-hermetic",
+        "command": [
+          "bash",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvke-node-sysconfig/build@86465ff77f8c.sh"
+          }
+        ],
+        "component": "nvke-node-sysconfig",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796866983"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nvke-node-sysconfig",
+        "kind": "build",
+        "needs": [
+          "fetch-source-f7838339fed01a1032cba8fca3dc1cd4fe9c968432abd6de554b769f064fb60f"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "producedToolchain": {
+          "buildDigest": "sha256:53573cb6cc6cd962821e762efb848acb68fc89e920c64ec9197188c1dea2fbac",
+          "component": "nvkr-packer-runtime"
+        },
+        "sourceCommit": "311ece44506be3e38da87596a956dd5f239986eb",
+        "sourceDest": "source-f7838339fed01a1032cba8fca3dc1cd4fe9c968432abd6de554b769f064fb60f",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "7477a543a464a5c5e5e1970340a5e23056ffbbe8",
+        "toolchainPlatform": "linux/amd64",
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec",
+        "version": "311ece44506be3e38da87596a956dd5f239986eb",
+        "workdir": "/src",
+        "writeDir": "nvkr-output"
       },
       {
         "artifactPath": "nvkr-output/installer.iso",
@@ -1160,6 +1238,16 @@
         "vendorSpecDigest": "sha256:0ac4eae8a47a8b59925e3613a353704c6fb45d901d46e5113015ac1febc59cdb"
       },
       {
+        "commit": "311ece44506be3e38da87596a956dd5f239986eb",
+        "dest": "source-f7838339fed01a1032cba8fca3dc1cd4fe9c968432abd6de554b769f064fb60f",
+        "id": "fetch-source-f7838339fed01a1032cba8fca3dc1cd4fe9c968432abd6de554b769f064fb60f",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "treeHash": "7477a543a464a5c5e5e1970340a5e23056ffbbe8",
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec"
+      },
+      {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
         "dest": "source-fcaa0345c49682f35734037c715dd1a7a294b83f84acc1ef337bf8226a9bf7e5",
         "id": "fetch-source-fcaa0345c49682f35734037c715dd1a7a294b83f84acc1ef337bf8226a9bf7e5",
@@ -1216,6 +1304,7 @@
           "build-nvke-image-inputs",
           "build-nvke-kubeadm-distro",
           "build-nvke-node-fde-amd64",
+          "build-nvke-node-sysconfig",
           "build-nvke-patched-installer-iso-amd64",
           "build-nvke-spire-agent",
           "build-ovn-kube-ubuntu",
@@ -1445,6 +1534,7 @@
         "calico": "nvke-cni-calico",
         "doca-ovs": "nvke-doca-ovs",
         "kubeadm-distro": "nvke-kubeadm-distro",
+        "nvke-node-sysconfig": "nvke-node-sysconfig",
         "ovn": "nvke-cni-ovn",
         "spire-agent": "nvke-spire-agent"
       },
@@ -1518,7 +1608,7 @@
           "ephemeralStorageMiB": 65536,
           "memoryMiB": 10240
         },
-        "timeoutSeconds": 21600
+        "timeoutSeconds": 21540
       },
       "builderType": "vm-image",
       "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
@@ -1591,6 +1681,31 @@
           "file": ".github/nvkr-plan-store/scripts/nvke/vendor@235aea553af7.sh"
         }
       ]
+    },
+    {
+      "Name": "nvke-node-sysconfig",
+      "artifactPath": "nvkr-output/nvke-node-sysconfig.tar",
+      "buildCommand": [
+        "bash",
+        "-ec",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvke-node-sysconfig/build@86465ff77f8c.sh"
+        }
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "311ece44506be3e38da87596a956dd5f239986eb",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke.git",
+      "sourceDateEpoch": 1796866983,
+      "tag": "311ece44506be3e38da87596a956dd5f239986eb",
+      "toolchainFromRun": true,
+      "treeHash": "7477a543a464a5c5e5e1970340a5e23056ffbbe8",
+      "writeDir": "nvkr-output"
     },
     {
       "Name": "nvke-patched-installer-iso-amd64",
