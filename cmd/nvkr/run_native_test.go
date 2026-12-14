@@ -223,7 +223,7 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 			assertForeignReason := func() {
 				t.Helper()
 				for _, line := range strings.Split(out.String(), "\n") {
-					if strings.Contains(line, "[skipped]") && strings.Contains(line, ": foreign — requires "+foreign+"; host is linux/"+runtime.GOARCH) {
+					if strings.HasPrefix(line, "[skipped] ") && strings.HasSuffix(line, ": foreign — requires "+foreign+"; host is linux/"+runtime.GOARCH) {
 						return
 					}
 				}
