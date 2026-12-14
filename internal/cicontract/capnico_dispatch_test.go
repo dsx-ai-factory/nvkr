@@ -246,7 +246,7 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 			completionCase{name: "missing " + file, missing: file, status: "complete"},
 			completionCase{name: "directory " + file, directory: file, status: "complete"})
 	}
-	for _, file := range []string{output + "results/producer.json", output + "source-receipts/source.json", output + "sbom/image.json"} {
+	for _, file := range files {
 		cases = append(cases,
 			completionCase{name: "empty " + file, empty: file, status: "complete"})
 	}
@@ -269,9 +269,6 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 					continue
 				}
 				contents := "{\"status\":\"" + test.status + "\"}\n"
-				if file == test.empty {
-					contents = ""
-				}
 				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 					t.Fatal(err)
 				}
