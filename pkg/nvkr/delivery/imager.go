@@ -128,9 +128,11 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 			if raw.start < headerSize || raw.end > uint64(file.Size()) {
 				return e.New(e.CodeVerifyFailed, "imager section %q exceeds captured payload bytes", name)
 			}
-			if raw.start%fileAlignment != 0 || uint64(section.SizeOfRawData)%fileAlignment != 0 ||
-				(sectionAlignment < 4096 && raw.start != virtual.start) {
+			if raw.start%fileAlignment != 0 || uint64(section.SizeOfRawData)%fileAlignment != 0 {
 				return e.New(e.CodeVerifyFailed, "imager PE section %q violates file alignment", name)
+			}
+			if sectionAlignment < 4096 && raw.start != virtual.start {
+				return e.New(e.CodeVerifyFailed, "imager PE section %q has different file and memory layouts under sub-page alignment", name)
 			}
 			for _, previous := range rawSpans {
 				if raw.start < previous.end && previous.start < raw.end {
