@@ -48,7 +48,9 @@ helm template seed-postgres "$seed_chart" --namespace postgres \
     all(.[]; .kind != "Secret" and .kind != "StatefulSet" and .kind != "PersistentVolumeClaim") and
     $service.metadata.namespace == "postgres" and $service.metadata.name == "postgres-postgresql" and
     ($service.spec.ports | only | .port == 5432) and $deployment.metadata.namespace == "postgres" and
-    ([$pod.volumes[] | select(.name == "data")] | only | has("emptyDir")) and
+    ($service.spec.selector | type == "object" and length > 0 and
+      all(to_entries[]; $deployment.spec.template.metadata.labels[.key] == .value)) and
+    ([$pod.volumes[] | select(.name == "data")] | only | . == {name:"data", emptyDir:{sizeLimit:"1Gi"}}) and
     ($pod.containers | only |
       .image == $image and
       (env("POSTGRES_USER").valueFrom.secretKeyRef == {name:"seed-probe", key:"username"}) and
