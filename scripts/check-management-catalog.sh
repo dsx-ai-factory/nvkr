@@ -45,7 +45,8 @@ seed_digest=$(helm show values "$seed_chart" --jsonpath '{.image.digest}')
 seed_probe_digest="sha256:$(printf '%064d' 1)"
 helm template seed-postgres "$seed_chart" --namespace postgres \
   --set-string auth.existingSecret=seed-probe,image.repository=registry.invalid/seed,image.digest="$seed_probe_digest",image.tag= |
-  yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed.json"
+  yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed.json" ||
+  fail 'cannot render or decode the seed PostgreSQL chart'
 check_seed_render() {
   jq -e --arg image "registry.invalid/seed@$seed_probe_digest" '
     def only: if length == 1 then .[0] else error("expected exactly one match") end;
@@ -89,6 +90,8 @@ check_seed_render "$scratch/seed.json"
 mutate_seed_render '(service_port.protocol) = "TCP" | (pg_port.protocol) = "TCP" | (data_mount.readOnly) = false' \
   > "$scratch/seed-explicit.json"
 check_seed_render "$scratch/seed-explicit.json"
+mutate_seed_render 'del(service_port.protocol, pg_port.protocol, data_mount.readOnly)' > "$scratch/seed-defaults.json"
+check_seed_render "$scratch/seed-defaults.json"
 reject_seed_mutation 'renamed seed target and matching port' \
   '(service_port.targetPort) = "other" | (pg_port.name) = "other"'
 reject_seed_mutation 'missing seed target port' 'del(service_port.targetPort)'

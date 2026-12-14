@@ -77,18 +77,28 @@ and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main
 on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
 Moving `nvke-provisioned-provider` does not move `nvke-deployment-selection`. If the seed
-chart's default image digest changes, check whether the pinned deployment revision declares
-the new digest. If it does not, review and lock a separate source that declares it, bind only
-`seed-postgresql-image` to that source and update the seed source assertion in
-`TestMaintainedNVKEDeploymentImageMembership`. Keep the shared `nvke-deployment-selection`
-pin aligned with the controller.
+chart's default image digest changes, build `bin/nvkr-exec` with `make workflow-generator`
+and check whether the pinned deployment revision declares the new digest. If it does, keep
+the existing source and skip the source pin step below.
+
+Otherwise, select a reviewed NVKE commit that declares the digest. In
+`inputs/catalogs/runtime-dependencies/registry.yaml`, declare a separate NVKE source under
+`sources` (called `nvke-seed-selection` in this example) and set only
+`components.seed-postgresql-image.source` to that name. Keep `nvke-deployment-selection`
+aligned with the controller. Update the seed source assertion in
+`TestMaintainedNVKEDeploymentImageMembership`. Set `SEED_COMMIT` to the full commit SHA
+and lock the new source before resolving the image:
+
+```sh
+bin/nvkr-exec catalog pin --catalog inputs/catalogs/runtime-dependencies \
+  --commit "${SEED_COMMIT:?set the reviewed NVKE commit}" nvke-seed-selection
+```
 
 Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
 the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
-together. Regenerate the artifact lock from the checkout:
+together. Regenerate the artifact lock using the selected source pin:
 
 ```sh
-make workflow-generator
 bin/nvkr-exec catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image
 ```
 
