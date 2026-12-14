@@ -6,6 +6,15 @@ on:
   push:
     branches: ['**']
   workflow_dispatch:
+    inputs:
+      capnico_amd64:
+        description: Build only the pinned CAPNICo controller on native AMD64
+        type: boolean
+        default: false
+      expected_commit:
+        description: Full reviewed NVKR commit required for the CAPNICo build
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -16,6 +25,7 @@ concurrency:
 
 jobs:
   quick:
+    if: ${{ !inputs.capnico_amd64 }}
     name: Hello build, registry round-trip and unsigned qualification
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -44,6 +54,7 @@ jobs:
           retention-days: 7
 
   local-publication:
+    if: ${{ !inputs.capnico_amd64 }}
     name: Local publication profile, ephemeral-key signing, local S3 copy and local-lane verification
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -72,6 +83,7 @@ jobs:
           retention-days: 7
 
   local-boot:
+    if: ${{ !inputs.capnico_amd64 }}
     name: Local selective boot with the test-only mock disk
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -98,3 +110,88 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+  capnico-amd64:
+    if: github.event_name == 'workflow_dispatch' && inputs.capnico_amd64
+    name: CAPNICo controller native AMD64 source build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GOTOOLCHAIN: local
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      ATTEMPT: capnico-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the repository Go toolchain
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Require the reviewed commit and native AMD64 host and daemon
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$(uname -s)/$(uname -m)" = Linux/x86_64
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          platform=$(docker info --format '{{.OSType}}/{{.Architecture}}')
+          case "$platform" in
+            linux/x86_64|linux/amd64) ;;
+            *) echo "Native AMD64 Docker required; got $platform" >&2; exit 1 ;;
+          esac
+          PROOF="$RUNNER_TEMP/capnico-amd64"
+          mkdir -p "$PROOF"
+          printf '%s\n' "$EXPECTED_COMMIT" > "$PROOF/nvkr-commit.txt"
+          printf '%s\n' "$platform" > "$PROOF/docker-platform.txt"
+      - name: Build the CLI from the reviewed commit
+        run: |
+          go build -trimpath -ldflags "-X main.commit=$EXPECTED_COMMIT" \
+            -o "$RUNNER_TEMP/nvkr-capnico" ./cmd/nvkr
+      - name: Build the pinned controller through a local Run
+        timeout-minutes: 75
+        working-directory: ${{ runner.temp }}/capnico-amd64
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/nvkr-capnico" run local \
+            --capture-inputs-root "$GITHUB_WORKSPACE" \
+            --definition inputs/definitions/diagnostics/capnico-controller-amd64.yaml \
+            --environment inputs/environments/capnico-build-amd64.yaml \
+            --runner-source "$GITHUB_WORKSPACE" \
+            --attempts-root .nvkr/runs --attempt "$ATTEMPT" \
+            --jobs 1 --ui plain --format json \
+            > run-result.json 2> run.log
+      - name: Check completion and record archive integrity
+        working-directory: ${{ runner.temp }}/capnico-amd64
+        run: |
+          set -euo pipefail
+          run=".nvkr/runs/$ATTEMPT"
+          jq -e '.status == "complete"' "$run/lifecycle.json"
+          archive="$run/capnico-controller-amd64/out/capnico-controller/capnico-controller-amd64.oci.tar"
+          test -s "$archive"
+          sha256sum "$archive" > archive.sha256
+      - name: Retain the archive and Run evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capnico-amd64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/capnico-amd64/*.txt
+            ${{ runner.temp }}/capnico-amd64/*.json
+            ${{ runner.temp }}/capnico-amd64/*.log
+            ${{ runner.temp }}/capnico-amd64/*.sha256
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/lifecycle.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/compile-inputs.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/.runner/plan.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/out/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/results/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/source-receipts/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/terminal-observation.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/sbom/**
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/packages/**
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

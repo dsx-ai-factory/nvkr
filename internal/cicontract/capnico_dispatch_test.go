@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package cicontract
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCAPNICoDispatchAdmission(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	var guard string
+	for _, step := range readPrivateStorageWorkflow(t, "e2e-quick.yml").Jobs["capnico-amd64"].Steps {
+		if step.Name == "Require the reviewed commit and native AMD64 host and daemon" {
+			guard = step.Run
+		}
+	}
+	if guard == "" {
+		t.Fatal("native dispatch admission is missing")
+	}
+	for _, test := range []struct {
+		name, expected, actual, hostOS, hostArch, goArch, daemon string
+		wantOK                                                   bool
+	}{
+		{"native x86_64", commit, commit, "Linux", "x86_64", "amd64", "linux/x86_64", true},
+		{"native amd64 alias", commit, commit, "Linux", "x86_64", "amd64", "linux/amd64", true},
+		{"missing review", "", commit, "Linux", "x86_64", "amd64", "linux/amd64", false},
+		{"moved branch", commit, strings.Repeat("a", 40), "Linux", "x86_64", "amd64", "linux/amd64", false},
+		{"shell input", "$(touch injected)", commit, "Linux", "x86_64", "amd64", "linux/amd64", false},
+		{"macOS host", commit, commit, "Darwin", "x86_64", "amd64", "linux/amd64", false},
+		{"ARM64 host", commit, commit, "Linux", "aarch64", "arm64", "linux/amd64", false},
+		{"cross compiler", commit, commit, "Linux", "x86_64", "arm64", "linux/amd64", false},
+		{"ARM64 daemon", commit, commit, "Linux", "x86_64", "amd64", "linux/aarch64", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			bin := filepath.Join(root, "bin")
+			if err := os.Mkdir(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{
+				"git":    "printf '%s\\n' \"$TEST_COMMIT\"",
+				"uname":  "case \"$1\" in -s) echo \"$TEST_OS\";; -m) echo \"$TEST_ARCH\";; *) exit 1;; esac",
+				"go":     "case \"$2\" in GOOS) echo linux;; GOARCH) echo \"$TEST_GOARCH\";; *) exit 1;; esac",
+				"docker": "printf '%s\\n' \"$TEST_DAEMON\"",
+			} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", "-c", guard)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"EXPECTED_COMMIT="+test.expected, "TEST_COMMIT="+test.actual,
+				"TEST_OS="+test.hostOS, "TEST_ARCH="+test.hostArch, "TEST_GOARCH="+test.goArch,
+				"TEST_DAEMON="+test.daemon, "RUNNER_TEMP="+root)
+			output, err := cmd.CombinedOutput()
+			if (err == nil) != test.wantOK {
+				t.Fatalf("admission error=%v, want success=%v: %s", err, test.wantOK, output)
+			}
+			if _, err := os.Stat(filepath.Join(root, "injected")); !os.IsNotExist(err) {
+				t.Fatal("dispatch input executed as shell code")
+			}
+			recorded, err := os.ReadFile(filepath.Join(root, "capnico-amd64", "nvkr-commit.txt"))
+			if test.wantOK {
+				if err != nil || string(recorded) != commit+"\n" {
+					t.Fatalf("admitted commit was not recorded: %q, %v", recorded, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("refused dispatch created build evidence")
+			}
+		})
+	}
+}
