@@ -226,9 +226,10 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   format; NVKR does not infer it from media types.
 - **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
   to the output name. When all selected producers of every child, including non-executable file and tarball assets,
-  share the same pinned source repository, tag, commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
-  and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
-  is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
+  share the same pinned source repository, tag, commit and source-date epoch, the index and every child manifest
+  also carry `org.opencontainers.image.source`, `.version`, `.revision` and `.created` under that prefix.
+  Source is the pinned repository URL, version is the exact tag, revision is the full commit, and created is
+  the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent
   tag omits version. These values never come from the packaging clock, host, registry tag or first component.
   For a bundle with distinct source identities, omit the source, version, revision and created annotations;
   signed per-component records retain those identities. Description, URL, vendor and licenses are omitted
@@ -262,12 +263,16 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
 
 - **Signing.** On the signed lane, NVKR signs and attests the index and each child manifest (ADR-04, ADR-20).
   Each deliverable gets its own signature and subject-bound SLSA provenance, and the index-subject signature
-  covers the aggregate. Hosted verification requires all of them before recording success. The ordinary
-  unsigned GitLab profile does not sign the index or its children.
-- **SBOMs.** Each child carries the SBOM obligations its executables carry today (ADR-13): one CycloneDX
-  predicate in a Sigstore bundle, published as an empty-config referrer. Its OCI subject is the child manifest,
-  and its statement subject is the exact executable. Companions are not scanned. A member with
-  `evidence: none` stays so and never satisfies an evidence-required gate.
+  covers the aggregate. Signed hosted verification requires all of them before recording success. The ordinary
+  unsigned GitLab profile remains proposed for maintainer review under ADR-20. It signs neither the index nor
+  its children.
+- **SBOMs.** Each child carries the SBOM obligations its executables carry today (ADR-13). On the signed
+  publication route, each native CycloneDX predicate is carried in a Sigstore bundle, published as an
+  empty-config referrer. Its OCI subject is the child manifest, and its statement subject is the exact
+  executable. The proposed unsigned GitLab profile retains unsigned CycloneDX evidence bound to the exact
+  native file subjects, without Sigstore SBOM envelopes. It remains `static-unqualified`; byte integrity does
+  not establish signer authenticity. Companions are not scanned. A member with `evidence: none` stays so and
+  never satisfies an evidence-required gate.
 - **Companions stay in the payload.** A declared companion ships in the child's layer beside its executable,
   because the tool reads it there; `aicr bundle --attest` looks for `aicr-attestation.sigstore.json` beside the
   running executable. Carrying it only as a referrer would drop it for every consumer in §8 that copies files

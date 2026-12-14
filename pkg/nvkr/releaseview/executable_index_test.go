@@ -15,7 +15,7 @@ import (
 func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
 	binding := &delivery.ExecutableIndexBinding{Description: delivery.ExecutableIndexDescription{RequiredPlatforms: []string{"linux/amd64", "linux/arm64"}}}
 	for i, platform := range binding.Description.RequiredPlatforms {
-		binding.Description.Children = append(binding.Description.Children, delivery.ExecutableIndexChildRecord{Platform: platform, ManifestDigest: "sha256:" + strings.Repeat("a", 64), Executables: []string{"cli"}})
+		binding.Description.Children = append(binding.Description.Children, delivery.ExecutableIndexChildRecord{Platform: platform, ManifestDigest: "sha256:" + strings.Repeat(string(rune('e'+i)), 64), Executables: []string{"cli"}})
 		binding.Builds = append(binding.Builds, delivery.ExecutableIndexBuildBinding{Platform: platform, BuildDigest: "sha256:" + strings.Repeat(string(rune('b'+i)), 64), BuildSubjects: []delivery.BuildSubject{{Component: "cli", Digest: "sha256:" + strings.Repeat("d", 64)}}})
 	}
 	description := delivery.PublicationDescription{Outputs: []delivery.PublicationOutput{{Output: delivery.Output{Name: "cli", Kind: "executable", ExecutableIndex: binding}}}}
@@ -45,8 +45,9 @@ func TestExecutableIndexDescriptionKeepsNativeMembership(t *testing.T) {
 				}
 				for i, child := range got.Outputs[0].ExecutableIndex.Children {
 					build := binding.Builds[i]
-					if child.Platform != build.Platform || child.BuildDigest != build.BuildDigest {
-						t.Fatalf("JSON native Build Digest paired with wrong platform: %+v, want %+v", child, build)
+					wantManifest := binding.Description.Children[i].ManifestDigest
+					if child.Platform != build.Platform || child.BuildDigest != build.BuildDigest || child.ManifestDigest != wantManifest {
+						t.Fatalf("JSON native identities for %s: %+v; want manifest %s and Build Digest %s", build.Platform, child, wantManifest, build.BuildDigest)
 					}
 				}
 			}
