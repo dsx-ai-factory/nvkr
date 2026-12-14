@@ -155,19 +155,11 @@ func nativeReference(output lifecycle.ArtifactCheckOutput, platform string) (str
 	return ref.Context().Name() + "@" + digest, nil
 }
 func exactRuntimeReference(value string) (string, error) {
-	if !safetext.Valid(value, 1100, false) {
-		return "", failure("runtime image ID is not bounded safe text")
+	ref, reason := exactOCIReference(value, ValidateOCIAdmissionPolicy())
+	if reason != "" {
+		return "", failure(reason)
 	}
-	if strings.HasPrefix(value, "docker-pullable://") {
-		value = strings.TrimPrefix(value, "docker-pullable://")
-	} else if strings.Contains(value, "://") {
-		return "", failure("runtime image ID scheme cannot establish native manifest identity")
-	}
-	ref, err := name.NewDigest(value, name.StrictValidation)
-	if err != nil || ref.Name() != value || !canonical.IsDigest(ref.DigestStr()) {
-		return "", failure("runtime image ID requires an exact repository and native manifest digest")
-	}
-	return value, nil
+	return ref, nil
 }
 func evaluateDeployments(targets []DeploymentTarget, outputs map[string]lifecycle.ArtifactCheckOutput, nodes []deploymentNode, pods [][]deploymentPod) ([]deploymentObservation, []testresults.SubjectBinding, error) {
 	return evaluateDeploymentsWithAliases(targets, outputs, nodes, pods, nil)

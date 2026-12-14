@@ -261,8 +261,10 @@ func validateInspectedRun(run *Run) error {
 	}
 	// Reuse the owning exact-slot join without authenticating payloads. This catches
 	// duplicate, substituted and sibling observations that validateRun alone cannot.
+	// Boot inventory locators are complete-only; validateRun already checked them on the record.
 	pending := *run
 	pending.Status, pending.Observed, pending.Failure, pending.ContentSubject = RunPending, nil, nil, ""
+	pending.BootInventories = nil
 	bound, err := bindObserved(&pending, run.Observed)
 	if err != nil || bound.Status != RunComplete {
 		return e.New(e.CodeVerifyFailed, "Run record observations do not match its required outputs")

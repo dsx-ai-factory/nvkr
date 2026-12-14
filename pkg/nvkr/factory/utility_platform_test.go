@@ -185,23 +185,58 @@ func TestNativeUtilitySelectionRefusesMissingPinsAndGraphSubstitution(t *testing
 	}
 }
 
-func TestNativeDiskScannerSelectionUsesExactPlatformPin(t *testing.T) {
+func TestInternalScannerPlatformAdmissionWithoutScanner(t *testing.T) {
 	_, plan := nativeUtilityFixture(t)
+	d, env := plan.Definition.Clone(), plan.Environment.Clone()
+	env.UtilityContainers = nil
+	d.SBOMTool = ""
+	first := authored.InternalTool{Name: "first", Platform: "linux/amd64", Format: authored.OutputExecutable,
+		Components: []string{"containerd"}, Result: "containerd"}
+	second := first
+	second.Name, second.Platform = "helper", "linux/arm64"
+	d.InternalTools = []authored.InternalTool{first, second}
+	if err := admitInputs(d, env); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInternalScannerPlatformAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name, platform, digest string
-		code                   e.Code
+		name, scanner, platform  string
+		native, reject, twoTools bool
 	}{
-		{"amd64 exact", "linux/amd64", "sha256:" + strings.Repeat("a", 64), ""},
-		{"arm64 exact", "linux/arm64", "sha256:" + strings.Repeat("b", 64), ""},
-		{"arm64 substituted", "linux/arm64", "sha256:" + strings.Repeat("a", 64), e.CodeVerifyFailed},
-		{"missing platform", "darwin/arm64", "sha256:" + strings.Repeat("a", 64), e.CodeEngineCapability},
+		{"legacy inherited cross-platform", "", "linux/arm64", false, true, false},
+		{"legacy explicit shared cross-platform", "syft", "linux/arm64", false, true, false},
+		{"legacy same platform", "", "linux/amd64", false, false, false},
+		{"legacy distinct scanner", "helper-scanner", "linux/arm64", false, false, false},
+		{"native inherited cross-platform", "", "linux/arm64", true, false, false},
+		{"legacy internal scanner collision", "helper-scanner", "linux/arm64", false, true, true},
+		{"native internal scanner sharing", "helper-scanner", "linux/arm64", true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateDiskScannerSelection(plan, tc.platform, tc.digest)
-			if tc.code != "" {
-				assertFactoryErrorCode(t, err, tc.code)
-			} else if err != nil {
-				t.Fatal(err)
+			_, plan := nativeUtilityFixture(t)
+			d, env := plan.Definition.Clone(), plan.Environment.Clone()
+			if !tc.native {
+				env.UtilityContainers = nil
+			}
+			tool := authored.InternalTool{Name: "helper", Platform: tc.platform, Format: authored.OutputExecutable,
+				Components: []string{"containerd"}, Result: "containerd", SBOMTool: tc.scanner}
+			d.InternalTools = []authored.InternalTool{tool}
+			if tc.twoTools {
+				tool.Name, tool.Platform = "first", "linux/amd64"
+				d.InternalTools = append([]authored.InternalTool{tool}, d.InternalTools...)
+			}
+			if !tc.reject {
+				if err := admitInputs(d, env); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			d.Catalog.Base = "missing-catalog"
+			_, err := CompileDocuments(t.Context(), "definition.yaml", d, "environment.yaml", env, "test")
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "scanner") {
+				t.Fatalf("wrong admission branch: %v", err)
 			}
 		})
 	}
@@ -239,6 +274,24 @@ func TestNativeScannerSelectionSkipsDiskOutputs(t *testing.T) {
 				t.Fatalf("scanner acquisitions = %v, want %v", scanners, tc.want)
 			}
 		})
+	}
+}
+
+func TestSelectedToolsGitLabSoftwareUsesUtilityPlatform(t *testing.T) {
+	_, plan := nativeUtilityFixture(t)
+	plan.Environment.UtilityContainers = nil
+	plan.Environment.UtilityPlatform = "linux/arm64"
+	plan.Environment.Signing = nil
+	plan.Environment.GitLab = &authored.GitLab{}
+	plan.Definition.Outputs = plan.Definition.Outputs[:1]
+	plan.Definition.Outputs[0].Format = authored.OutputExecutable
+	plan.Definition.Outputs[0].Platform = "linux/amd64"
+	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot, plan.Builds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tools["syft"].Platform; got != "linux/arm64" {
+		t.Fatalf("scanner platform = %q, want linux/arm64", got)
 	}
 }
 

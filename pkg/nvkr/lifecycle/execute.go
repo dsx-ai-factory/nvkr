@@ -17,8 +17,18 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
+
+// defaultAttemptsRoot holds local attempts when LocalOptions.AttemptsRoot is empty.
+const defaultAttemptsRoot = ".nvkr/runs"
+
+// LocalAttemptDirectory is the workspace ExecuteLocal uses for attempt beneath root.
+func LocalAttemptDirectory(root, attempt string) string {
+	if root == "" {
+		root = defaultAttemptsRoot
+	}
+	return filepath.ToSlash(filepath.Join(root, attempt))
+}
 
 type LocalOptions struct {
 	AttemptsRoot string
@@ -35,12 +45,6 @@ type LocalOptions struct {
 	Activity *buildactivity.Sink
 	// Progress carries bounded descriptions, never execution or output authority.
 	Progress *progress.Monitor
-	// DiskInspection opts into diagnostic installed-package inspection. The
-	// caller owns this already-admitted runtime and keeps it open for execution.
-	// Omitting it preserves the existing build-only path, not an inspection claim.
-	// DryRun does not admit or execute this runtime: it returns only the pending,
-	// static-unqualified Run description, without observed outputs or inventories.
-	DiskInspection *sbom.DiskInspectionRuntime
 }
 
 // ExecuteLocal performs one new attempt and independently observes every output
@@ -80,8 +84,6 @@ type localExecutionDependencies struct {
 	openDiagnostics  func(context.Context, string) (*localPackerDiagnostics, error)
 	writeRecordState func(context.Context, string, *Run) (bool, error)
 	beginDiskCommit  func(string) (*diskAttemptTransaction, error)
-	admitInspection  func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error
-	inspectDisks     func(context.Context, *factory.Plan, localExecutionResult, *sbom.DiskInspectionRuntime) ([]factory.DiskInstalledInventoryDescription, error)
 }
 
 func executeLocalWithFactoryRunner(ctx context.Context, prepared *PreparedRun, options LocalOptions,
@@ -103,6 +105,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if prepared == nil || prepared.plan == nil || prepared.run == nil {
 		return nil, e.New(e.CodeUsage, "local execution requires a prepared run")
 	}
+	if prepared.defaultLocal && options.Publish {
+		return nil, e.New(e.CodeEngineCapability, "built-in local Environment is build-only; publication requires an explicit Environment")
+	}
 	if !options.Progress.Matches(prepared.run.Attempt, prepared.run.PlanDigest) {
 		options.Progress = nil
 	}
@@ -113,27 +118,39 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if deps.openDiagnostics == nil {
 		deps.openDiagnostics = newLocalPackerDiagnosticSink
 	}
-	if deps.inspectDisks == nil {
-		deps.inspectDisks = inspectLocalDisks
-	}
-	if deps.admitInspection == nil {
-		deps.admitInspection = admitDiskInspection
-	}
 	root := options.AttemptsRoot
 	if root == "" {
-		root = filepath.ToSlash(filepath.Join(".nvkr", "runs"))
+		root = defaultAttemptsRoot
 	}
-	workspace := filepath.ToSlash(filepath.Join(root, prepared.run.Attempt))
+	workspace := LocalAttemptDirectory(root, prepared.run.Attempt)
 	recordPath := filepath.Join(workspace, "lifecycle.json")
 	factoryOptions := factory.LocalRunOptions{Workspace: workspace, RunnerSource: options.RunnerSource,
 		CompileInputs: prepared.inputs,
 		Jobs:          options.Jobs, Runtime: options.Runtime, Go: options.Go, Publish: options.Publish,
 		DryRun: options.DryRun, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
+	environment := prepared.plan.Environment
+	objectCopy := environment.LocalPublication != nil && environment.Publication != nil &&
+		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun
+	var access localObjectAccess
+	if objectCopy {
+		factoryOptions.ObjectPublication = localObjectPublication(&access, options.Stdout)
+	}
 	// Workspace-independent admission always precedes immutable attempt
 	// reservation. RunLocal owns only the later held-workspace, capacity, and
 	// KVM admission for disk plans.
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
+	}
+	// Run-time S3 access is read only for an admitted Plan, host and signer,
+	// and its endpoint is probed before the attempt is reserved.
+	if objectCopy {
+		var err error
+		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
+			return nil, err
+		}
+		if err := probeLocalObjectEndpoints(ctx, prepared.plan, access.roots); err != nil {
+			return nil, err
+		}
 	}
 	mode := "local"
 	if options.DryRun {
@@ -146,11 +163,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		description := prepared.Description()
 		return &description, nil
-	}
-	if options.DiskInspection != nil {
-		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
-			return nil, err
-		}
 	}
 	if !options.DryRun {
 		if err := os.MkdirAll(root, 0o700); err != nil {
@@ -204,6 +216,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	defer func() { _ = result.Close() }()
 	runForObservation := prepared.Description()
 	runForObservation.Lane = result.QualificationLane()
+	if factory.PerOutputPublication(prepared.plan) && options.Publish {
+		return finalizeLocalReferenceRelease(ctx, recordPath, &runForObservation, prepared.plan, result, options.Progress, deps)
+	}
 	options.Progress.SetPhase("observation")
 	if prepared.inputs != "" {
 		if err := retainLocalDiskMaterials(ctx, workspace, prepared, result); err != nil {
@@ -211,18 +226,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 			return recordRunFailure(ctx, recordPath, &runForObservation, cause,
 				"recording failed Run after live material retention")
 		}
-	}
-	if options.DiskInspection != nil {
-		installed, err := deps.inspectDisks(ctx, prepared.plan, result, options.DiskInspection)
-		if err == nil && len(installed) == 0 {
-			err = e.New(e.CodeVerifyFailed, "requested disk inspection returned no installed inventories")
-		}
-		if err != nil {
-			cause := closeLocalExecutionResult(result, err)
-			return recordRunFailure(ctx, recordPath, &runForObservation, cause,
-				"recording failed Run after installed-package inspection")
-		}
-		runForObservation.diskInventories = installed
 	}
 	artifacts := make(map[string]factory.Artifact, len(prepared.plan.Graph.Artifacts))
 	for _, artifact := range prepared.plan.Graph.Artifacts {

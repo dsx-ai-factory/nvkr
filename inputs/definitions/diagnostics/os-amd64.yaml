@@ -2,26 +2,50 @@
 # SPDX-License-Identifier: Apache-2.0
 
 apiVersion: nvkr.dev/definition/v5
+catalog:
+  base: ../../catalogs/node-images
+internalTools:
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
 kind: Definition
 metadata:
-  name: nvke-os-amd64-kvm
   description: Build the AMD64 non-FDE NVKE node QCOW2 on a native KVM host.
-catalog:
-  base: ../../catalogs/node-images/diagnostic
+  name: nvke-os-amd64-kvm
 outputs:
-  - name: nvke-node-image-amd64
-    platform: linux/amd64
-    format: disk-image
-    components:
-      - nvke-agent
-      - nvke-cni-calico
-      - nvke-cni-ovn
-      - nvke-doca-ovs
-      - nvke-image-inputs
-      - nvke-kubeadm-distro
-      - nvke-node-image-amd64
-      - nvke-patched-installer-iso-amd64
-      - nvke-spire-agent
-      - ovn-kube-ubuntu
-      - ovn-kubernetes-chart
-      - ubuntu-installer-iso-amd64
+- components:
+  - dsx-imds-node-attestor-agent
+  - nvke-agent-diagnostic
+  - nvke-cni-calico-diagnostic
+  - nvke-cni-ovn-diagnostic
+  - nvke-doca-ovs
+  - nvke-image-inputs-diagnostic
+  - nvke-kubeadm-distro-diagnostic
+  - nvke-node-image-amd64-diagnostic
+  - nvke-node-sysconfig
+  - nvke-patched-installer-iso-amd64
+  - nvke-spire-agent
+  - ovn-kube-ubuntu-diagnostic
+  - ovn-kubernetes-chart-diagnostic
+  - ubuntu-installer-iso-amd64
+  format: disk-image
+  name: nvke-node-image-amd64
+  platform: linux/amd64
+  runtimeTools:
+    nvke-agent-diagnostic: nvke-node-image-amd64-runtime
+    nvke-cni-calico-diagnostic: nvke-node-image-amd64-runtime
+    nvke-cni-ovn-diagnostic: nvke-node-image-amd64-runtime
+    nvke-doca-ovs: nvke-node-image-amd64-runtime
+    nvke-image-inputs-diagnostic: nvke-node-image-amd64-runtime
+    nvke-node-sysconfig: nvke-node-image-amd64-runtime
+    nvke-kubeadm-distro-diagnostic: nvke-node-image-amd64-runtime
+    nvke-node-image-amd64-diagnostic: nvke-node-image-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
+    nvke-spire-agent: nvke-node-image-amd64-runtime
+    ovn-kubernetes-chart-diagnostic: nvke-node-image-amd64-runtime

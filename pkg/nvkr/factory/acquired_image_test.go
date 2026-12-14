@@ -22,6 +22,10 @@ import (
 )
 
 func acquiredImagePlanFixture(t *testing.T, platform string) (*Plan, map[string]Artifact, pipeline.ArtifactResult) {
+	return acquiredImagePlanFixtureNamed(t, platform, "worker")
+}
+
+func acquiredImagePlanFixtureNamed(t *testing.T, platform, name string) (*Plan, map[string]Artifact, pipeline.ArtifactResult) {
 	t.Helper()
 	root := t.TempDir()
 	binary := filepath.Join(root, "worker")
@@ -50,7 +54,7 @@ func acquiredImagePlanFixture(t *testing.T, platform string) (*Plan, map[string]
 	}
 	definition := authored.Definition{APIVersion: authored.DefinitionAPIVersion, Kind: authored.DefinitionKind,
 		Metadata: authored.Metadata{Name: "acquired-image"}, Catalog: authored.Catalog{Base: "catalog"},
-		Outputs: []authored.DefinitionOutput{{Name: "worker", Platform: platform, Format: authored.OutputOCI, Components: []string{"worker"}}}}
+		Outputs: []authored.DefinitionOutput{{Name: name, Platform: platform, Format: authored.OutputOCI, Components: []string{"worker"}}}}
 	environment := authored.Environment{APIVersion: authored.EnvironmentAPIVersion, Kind: authored.EnvironmentKind,
 		Metadata: authored.Metadata{Name: "test"}, UtilityContainer: fixtureUtilityContainer, UtilityPlatform: "linux/amd64"}
 	plan, err := Compile(t.Context(), definition, environment, stack, "test")
@@ -58,7 +62,7 @@ func acquiredImagePlanFixture(t *testing.T, platform string) (*Plan, map[string]
 		t.Fatal(err)
 	}
 	_, artifacts := planIndex(plan)
-	input := artifacts["artifact/worker/worker"]
+	input := artifacts["artifact/"+name+"/worker"]
 	if _, err := delivery.ImportAcquiredContainerImage(t.Context(), source, image.ManifestDigest, platform, input.Path); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +85,7 @@ func acquiredImagePlanFixture(t *testing.T, platform string) (*Plan, map[string]
 	ref := "example.test/worker:1.2.3@" + image.ManifestDigest
 	result := pipeline.ArtifactResult{Component: "worker", OutputType: "oci-image", SHA256: image.ManifestDigest, Size: size,
 		Qualification: pipeline.ArtifactProfileFreeAcquisition, EngineClass: ir.EnginePrebuiltAcquire, Ref: ref, Path: ref, Packaged: true}
-	writeAcquiredImageResult(t, artifacts["result/worker/worker"].Path, result)
+	writeAcquiredImageResult(t, artifacts["result/"+name+"/worker"].Path, result)
 	return plan, artifacts, result
 }
 

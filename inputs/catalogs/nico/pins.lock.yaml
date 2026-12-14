@@ -7,3 +7,28 @@ pins:
     sourceDateEpoch: 1793405579
     tag: v2.3.0
     treeHash: 328295ebab68c4895083b76233f9a8d2803b3045
+  nico-csi-external-attacher:
+    commit: cc32e8cebcb4433b84c26aacc59e200aecd9f5be
+    sourceDateEpoch: 1770915722
+    tag: cc32e8cebcb4433b84c26aacc59e200aecd9f5be
+    treeHash: 531f94647971d31232907f11a8f47649b9bd42f8
+  nico-doca-platform:
+    commit: 8551df0d3ac4ed51a67d4a5148a7646493a30e10
+    sourceDateEpoch: 1781325327
+    tag: 8551df0d3ac4ed51a67d4a5148a7646493a30e10
+    treeHash: 799e9b5eb381d645bbb1e6363923787ff167376b
+  nico-ipxe:
+    commit: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    sourceDateEpoch: 1782747792
+    tag: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    treeHash: 88aa7668cd368fa7a365acec44590543c49e86e6
+  nico-mkosi:
+    commit: 52448a27f6f869c108352ed82fcfb9be633703fb
+    sourceDateEpoch: 1737635742
+    tag: 52448a27f6f869c108352ed82fcfb9be633703fb
+    treeHash: 98cd860b3aadaaf31651e557788747c69e1b4ef1
+  nico-nv-rms:
+    commit: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+    sourceDateEpoch: 1787787762
+    tag: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+    treeHash: f12b8a6c803b07801afbac1d981753c2851a4d7f

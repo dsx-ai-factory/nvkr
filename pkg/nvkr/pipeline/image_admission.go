@@ -6,6 +6,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"path/filepath"
 	"strings"
@@ -30,13 +31,16 @@ const (
 )
 
 // PreparedImage is a process-local, point-in-time admission receipt. Its private
-// fields bind the exact subject, platform, local config ID and runtime identity.
+// fields bind the exact subject, platform, local image ID and runtime identity.
+// A Docker containerd ID is a manifest digest; a classic ID is a config digest.
 // It is not qualification evidence or a continuing grant to a daemon's store.
 type PreparedImage struct {
 	subject, platform, runtimeIdentity, digest, configID string
 }
 
 type imageOutput func(context.Context, ...string) ([]byte, error)
+
+var errPreparedImageUnavailable = errors.New("prepared image is unavailable")
 
 // PrepareContainerImage authenticates local bytes first. Only an explicitly
 // anonymous route can materialize a missing image. A present invalid image never
@@ -147,7 +151,7 @@ func admitContainerImage(ctx context.Context, image, platform string, access Ima
 	raw, err := output(ctx, args...)
 	if err != nil {
 		if access != ImageAnonymous {
-			return nil, e.New(e.CodeEngineCapability, "prepared image is unavailable; repeat admitted preparation")
+			return nil, e.Wrap(e.CodeEngineCapability, errPreparedImageUnavailable, "repeat admitted preparation")
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "image admission canceled")

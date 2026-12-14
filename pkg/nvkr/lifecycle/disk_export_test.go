@@ -811,11 +811,12 @@ func diskLifecycleFixtureWithProducer(t *testing.T, attempt string, packer bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runDescription, err := PrepareRun(definition, environment, plan, attempt)
+	var source *factory.ProgressSource
+	runDescription, err := prepareRun(definition, environment, plan, attempt, &source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared := &PreparedRun{plan: plan, run: runDescription}
+	prepared := &PreparedRun{plan: plan, run: runDescription, progress: source}
 	planDigest, err := plan.Digest()
 	if err != nil {
 		t.Fatal(err)

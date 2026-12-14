@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Prepare diagnostic chart archives, not publishable NVKR outputs. Production
+# recipes use the catalog's authenticated inventory and Run-built runtime.
+set -Eeuo pipefail
+fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
+trap 'fail "management catalog check failed at line $LINENO"' ERR
+[[ $# -ge 1 && $# -le 2 ]] || fail 'usage: prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT]'
+[[ $(uname -s) == Linux ]] || fail 'native management CI checks require Linux'
+case $(uname -m) in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'unsupported native architecture' ;; esac
+for tool in jq yq curl git sha256sum tar timeout patch; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+catalog_root=${2:-"$script_dir/../inputs/catalogs"}
+catalog_root=$(cd -- "$catalog_root" && pwd -P)
+[[ ! -e $1 || ( -d $1 && -z $(ls -A "$1") ) ]] || fail 'output directory must be empty'
+mkdir -p "$1"
+out=$(cd -- "$1" && pwd -P)
+mkdir -p "$out/bin" "$out/charts" "$out/sources" "$out/downloads"
+export KUBECONFIG=/dev/null GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1
+export HELM_REPOSITORY_CONFIG="$out/helm-repositories.yaml" HELM_REPOSITORY_CACHE="$out/helm-cache"
+fetch() { curl --fail --location --retry 2 --max-time 120 --output "$2" "$1"; }
+check_hash() {
+  [[ $1 =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'invalid declared SHA-256 digest'
+  printf '%s  %s\n' "${1#sha256:}" "$2" | sha256sum -c - >/dev/null || fail "digest mismatch: $2"
+}
+fetch_tool() {
+  local name=$1 catalog=$2 source=$3 pin url member
+  pin=$(SOURCE="$source" PLATFORM="linux/$arch" yq -o=json -I=0 '.pins[strenv(SOURCE)].tools | map(select(.platform == strenv(PLATFORM)))' "$catalog_root/$catalog/pins.lock.yaml" | jq -ce 'if length == 1 then .[0] else error("expected one native executable pin") end')
+  url=$(jq -r '.url' <<< "$pin")
+  member=$(jq -r '.executablePath' <<< "$pin")
+  [[ $url == https://* && $member != /* && $member != *..* && $member =~ ^[a-zA-Z0-9_./-]+$ ]] || fail 'unsafe tool archive selection'
+  [[ $(jq -r '.format' <<< "$pin") == tar-gzip ]] || fail 'unsupported tool archive format'
+  fetch "$url" "$out/downloads/$name.tgz"
+  check_hash "$(jq -r '.archiveDigest' <<< "$pin")" "$out/downloads/$name.tgz"
+  mkdir "$out/downloads/$name"
+  tar --no-same-owner -xzf "$out/downloads/$name.tgz" -C "$out/downloads/$name" "$member"
+  [[ -f $out/downloads/$name/$member && ! -L $out/downloads/$name/$member ]] || fail 'tool archive did not contain a regular executable'
+  check_hash "$(jq -r '.executableDigest' <<< "$pin")" "$out/downloads/$name/$member"
+  cp "$out/downloads/$name/$member" "$out/bin/$name"
+  chmod 700 "$out/bin/$name"
+  printf 'verified native tool: %s linux/%s %s\n' "$name" "$arch" "$(jq -r '.executableDigest' <<< "$pin")"
+}
+fetch_tool aicr management-clusters management-aicr
+fetch_tool helm tools helm
+export PATH="$out/bin:$PATH"
+for pair in 'postgres postgresql-chart' 'spire spire-chart' 'spire-crds spire-crds-chart' 'temporal temporal-chart' 'cert-manager cert-manager-chart'; do
+  read -r component producer <<< "$pair"
+  pin=$(PRODUCER="$producer" yq -o=json -I=0 '.artifacts[strenv(PRODUCER)]' "$catalog_root/nvke/pins.lock.yaml")
+  jq -e '.digests.amd64 == .digests.arm64 and (.digests.amd64 | type == "string")' <<< "$pin" >/dev/null || fail 'chart archive pins must match across native platforms'
+  tag=$(jq -r '.tag' <<< "$pin")
+  repository=$(jq -r '.chart.repository // ""' <<< "$pin")
+  if [[ $repository == oci://* ]]; then
+    chart_name=$(jq -r '.chart.name' <<< "$pin")
+    timeout --kill-after=10s 180s helm pull "$repository/$chart_name" --version "$tag" --destination "$out/downloads"
+    cp "$out/downloads/$chart_name-$tag.tgz" "$out/charts/$component.tgz"
+  else
+    url=$(jq -r '.url // ""' <<< "$pin")
+    if [[ -z $url ]]; then
+      url=$(PRODUCER="$producer" yq -r '.components[strenv(PRODUCER)].prebuilt.url' "$catalog_root/nvke/registry.yaml")
+      url=${url//'{{.Tag}}'/$tag}
+    fi
+    [[ $url == https://* && $url != *'{{'* ]] || fail 'unsupported chart acquisition URL'
+    fetch "$url" "$out/charts/$component.tgz"
+  fi
+  check_hash "$(jq -r '.digests.amd64' <<< "$pin")" "$out/charts/$component.tgz"
+done
+fetch_source() {
+  local catalog=$1 source=$2 source_registry=$3
+  shift 3
+  local repo commit tree prefix tag
+  repo=$(SOURCE="$source" yq -r '.sources[strenv(SOURCE)].repo' "$catalog_root/$source_registry")
+  commit=$(SOURCE="$source" yq -r '.pins[strenv(SOURCE)].commit' "$catalog_root/$catalog/pins.lock.yaml")
+  tree=$(SOURCE="$source" yq -r '.pins[strenv(SOURCE)].treeHash' "$catalog_root/$catalog/pins.lock.yaml")
+  tag=$(SOURCE="$source" yq -r '.pins[strenv(SOURCE)].tag' "$catalog_root/$catalog/pins.lock.yaml")
+  prefix=$(SOURCE="$source" yq -r '.sources[strenv(SOURCE)].tagPrefix // ""' "$catalog_root/$source_registry")
+  [[ $repo == https://github.com/* && $commit =~ ^[a-f0-9]{40}$ && $tree =~ ^[a-f0-9]{40}$ ]] || fail 'invalid chart source identity'
+  source_dir="$out/sources/$source"
+  git init -q "$source_dir"
+  git -C "$source_dir" remote add origin "$repo"
+  git -C "$source_dir" config remote.origin.promisor true
+  git -C "$source_dir" config remote.origin.partialclonefilter blob:none
+  timeout --kill-after=10s 180s git -C "$source_dir" fetch --filter=blob:none --depth 1 origin "$commit"
+  git -C "$source_dir" sparse-checkout set --cone "$@"
+  timeout --kill-after=10s 180s git -C "$source_dir" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+  [[ $(git -C "$source_dir" rev-parse 'HEAD^{tree}') == "$tree" ]] || fail 'source tree differs from lock'
+  source_version=${tag#"$prefix"}
+  source_version=${source_version#v}
+  [[ $source_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || fail 'diagnostic chart preparation requires a reviewed release tag'
+  source_tag=$tag
+  printf 'verified chart source: %s %s %s\n' "$source" "$commit" "$tree"
+}
+package_chart() {
+  local component=$1 path=$2
+  timeout --kill-after=10s 120s helm package "$path" --version "$source_version" --app-version "$source_tag" --destination "$out/downloads"
+  local chart_name
+  chart_name=$(yq -r '.name' "$path/Chart.yaml")
+  cp "$out/downloads/$chart_name-$source_version.tgz" "$out/charts/$component.tgz"
+}
+fetch_source capnico capnico shared/capnico.yaml chart
+[[ $(yq '.dependencies // [] | length' "$source_dir/chart/Chart.yaml") == 0 ]] || fail 'new CAPNICo chart dependencies require review'
+package_chart capnico "$source_dir/chart"
+fetch_source nvke nvke-helm nvke/registry.yaml controller/deploy/charts/controller
+while IFS=$'\t' read -r name digest; do
+  [[ $name != /* && $name != *..* ]] || fail 'unsafe catalog patch path'
+  check_hash "$digest" "$catalog_root/nvke/$name"
+  patch --batch --fuzz=0 -p1 -d "$source_dir" < "$catalog_root/nvke/$name"
+done < <(yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" | jq -r '.components."nvke-controller-chart".patches[] | [.name, .sha256] | @tsv')
+[[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
+package_chart controller "$source_dir/controller/deploy/charts/controller"
+fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
+(
+  cd "$source_dir"
+  sha256sum nktp/Chart.yaml nktp/Chart.lock > "$out/nktp-input-checksums.txt"
+  index=0
+  while IFS= read -r repository; do
+    [[ $repository == https://* ]] || fail 'unsupported remote chart repository'
+    timeout --kill-after=10s 120s helm repo add "management-$index" "$repository"
+    index=$((index + 1))
+  done < <(yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '[.dependencies[].repository | select(startswith("file://") | not)] | unique[]')
+  timeout --kill-after=10s 180s helm dependency build nktp --skip-refresh
+  sha256sum -c "$out/nktp-input-checksums.txt"
+  # Reuse the remote archive checks owned by the production vendor command.
+  yq -r '.sources."management-nktp".vendorCommand[2]' "$catalog_root/nvke/registry.yaml" | grep -Eo '[0-9a-f]{64}  nktp/charts/[A-Za-z0-9._-]+\.tgz' > "$out/nktp-dependency-checksums.txt"
+  yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '.dependencies[] | select(.repository | startswith("file://") | not) | "nktp/charts/" + .name + "-" + .version + ".tgz"' | LC_ALL=C sort > "$out/nktp-remote-archives.txt"
+  awk '{ print $2 }' "$out/nktp-dependency-checksums.txt" | LC_ALL=C sort > "$out/nktp-checked-archives.txt"
+  cmp "$out/nktp-remote-archives.txt" "$out/nktp-checked-archives.txt" || fail 'vendor checks do not cover exactly the locked remote charts'
+  yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '.dependencies[] | "nktp/charts/" + .name + "-" + .version + ".tgz"' | LC_ALL=C sort > "$out/nktp-locked-archives.txt"
+  printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > "$out/nktp-vendored-archives.txt"
+  cmp "$out/nktp-locked-archives.txt" "$out/nktp-vendored-archives.txt" || fail 'vendored archives differ from the lock'
+  sha256sum -c "$out/nktp-dependency-checksums.txt"
+)
+package_chart nktp "$source_dir/nktp"
+sha256sum "$out/charts/"*.tgz > "$out/chart-checksums.txt"
+printf 'prepared management check inputs: %s (linux/%s)\n' "$out" "$arch"

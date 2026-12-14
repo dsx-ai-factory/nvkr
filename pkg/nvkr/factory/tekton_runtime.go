@@ -187,13 +187,11 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 			break
 		}
 	}
-	var plan Plan
-	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding Tekton Plan")
-	}
-	if err := plan.Validate(); err != nil {
+	decoded, _, err := decodePackedPlan(ctx, raw)
+	if err != nil {
 		return nil, err
 	}
+	plan := *decoded
 	if plan.Environment.Tekton == nil || plan.Environment.Tekton.Platform != runtime.GOOS+"/"+runtime.GOARCH {
 		return nil, e.New(e.CodeEngineCapability, "Tekton task differs from its selected native platform")
 	}
@@ -414,9 +412,16 @@ func (runner *tektonRuntime) complete(ctx context.Context, outputs map[string]st
 		return err
 	}
 	manifest := tekton.CarrierManifest{SchemaVersion: tekton.CarrierSchema, PlanDigest: digest, Carriers: []tekton.Carrier{}}
+	_, artifacts := planIndex(runner.plan)
 	for index, id := range sortedKeys(outputs) {
 		archive := filepath.Join("/work", ".nvkr-transfer", tekton.CarrierFile(index))
-		if err := transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]}); err != nil {
+		var packErr error
+		if artifacts[id].Kind == "source-closure" {
+			packErr = packSourceOutput(ctx, runner.plan, artifacts[id], archive, "/work")
+		} else {
+			packErr = transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]})
+		}
+		if err := packErr; err != nil {
 			return err
 		}
 		file, info, err := securepath.OpenRegular(archive)

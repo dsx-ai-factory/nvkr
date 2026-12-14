@@ -19,21 +19,23 @@ type vmAdmission interface {
 	Close() error
 }
 
-// vmDriverResolver authenticates and holds the run's exact process/runtime,
-// daemon and toolchain-image closure before the workspace is mutated. The
-// returned executor is bound to the exact Plan, NodeSession and runtime.
+// vmDriverResolver admits the exact Plan, NodeSession and runtime. Static
+// toolchains are realized before workspace mutation; in-Run toolchains retain
+// pure preflight admission and are realized at their scheduled disk invocation.
 type vmDriverResolver interface {
 	Admit(context.Context, *Plan, *pipeline.NodeSession, vmDriverRunConfig) (vmDriverExecutor, error)
 }
 
 type vmDriverRunConfig struct {
-	NodeID      string // Optional exact node within a complete hosted Plan.
-	Runtime     string
-	Workspace   string
-	Stdout      io.Writer
-	Stderr      io.Writer
-	Diagnostics *pipeline.PackerDiagnosticSink
-	Activity    *buildactivity.Sink
+	Owner         *LocalRunResult
+	NodeID        string // Optional exact node within a complete hosted Plan.
+	DeferProduced bool   // Local preflight precedes production; realize at the scheduled disk node.
+	Runtime       string
+	Workspace     string
+	Stdout        io.Writer
+	Stderr        io.Writer
+	Diagnostics   *pipeline.PackerDiagnosticSink
+	Activity      *buildactivity.Sink
 }
 
 // vmDriverExecutor is deliberately private and run-owned. Its methods are

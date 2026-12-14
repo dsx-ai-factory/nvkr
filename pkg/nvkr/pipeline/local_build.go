@@ -162,7 +162,12 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 	if stagedMaterials != nil {
 		args = append(args, buildMaterialMountArgs(stagedMaterials.root)...)
 	}
-	args = append(args, "-w", n.Workdir, n.Toolchain)
+	image := n.Toolchain
+	if n.ToolchainProducer != nil {
+		image = opts.preparedImage.subject
+		args = append(args, "--entrypoint", "")
+	}
+	args = append(args, "-w", n.Workdir, image)
 	args = append(args, n.Command...)
 
 	fmt.Fprintf(opts.Stdout, "\n=== build %s (%s, --network=%s, isolated=%t) ===\n", n.Component, n.Toolchain, n.Network, isolated)
@@ -221,6 +226,13 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		if err := packageArtifact(n, binPath, opts, res); err != nil {
 			return nil, err
 		}
+	}
+	if n.ToolchainProducer != nil {
+		binding, err := opts.RuntimeTool.BindingContext(opts.ctx())
+		if err != nil {
+			return nil, err
+		}
+		res.Runtime = &binding
 	}
 	return res, nil
 }

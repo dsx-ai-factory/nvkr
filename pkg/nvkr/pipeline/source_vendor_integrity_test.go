@@ -8,6 +8,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -308,5 +309,195 @@ func assertVendorReceiptAbsent(t *testing.T, node ir.Node, opts RunOptions) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("failed vendor operation issued a receipt: %v", err)
+	}
+}
+
+func TestSourceVendorPreservesSubmoduleBoundaryCode(t *testing.T) {
+	for _, state := range []string{"populated gitlink", "modules directory"} {
+		t.Run(state, func(t *testing.T) {
+			_, checkoutPath, _ := submoduleClosureFixture(t)
+			if state == "populated gitlink" {
+				if err := os.MkdirAll(filepath.Join(checkoutPath, "third-party/a"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(checkoutPath, "third-party/a/input"), []byte("untrusted"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(filepath.Join(checkoutPath, ".git/modules"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			checkout, _, err := securepath.OpenDirectory(checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			workspace, _, err := securepath.OpenDirectory(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer workspace.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			platform := "linux/" + runtime.GOARCH
+			adapter := sourceVendorRuntimeFixture(t, platform)
+			vendor := &sourceVendor{runtime: adapter, image: "sha256:" + strings.Repeat("b", 64), platform: platform,
+				network: ir.NetworkNone, command: []string{"vendor"}}
+			err = vendor.run(ctx, workspace, checkout, io.Discard, io.Discard)
+			if code(err) != e.CodeEngineCapability {
+				t.Fatalf("held vendor masked boundary code: %v", err)
+			}
+			for _, command := range adapter.commands {
+				if command[0] == "volume" || command[0] == "create" || command[0] == "cp" || command[0] == "start" {
+					t.Fatalf("boundary refusal reached mutable runtime work: %v", adapter.commands)
+				}
+			}
+		})
+	}
+}
+
+// Observe existing context checkpoints for deterministic faults during I/O,
+// without adding production hooks or racing filesystem mutation with a walker.
+type sourceErrBoundaryContext struct {
+	context.Context
+	beforeErr func()
+}
+
+func (ctx sourceErrBoundaryContext) Err() error {
+	ctx.beforeErr()
+	return ctx.Context.Err()
+}
+
+func TestSourceVendorSubmoduleDescriptorReadCancellation(t *testing.T) {
+	for _, target := range []string{"source", "result"} {
+		t.Run(target, func(t *testing.T) {
+			_, checkoutPath, _ := submoduleClosureFixture(t)
+			before, err := sourceTreeDigestContext(t.Context(), checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkout, _, err := securepath.OpenDirectory(checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			returned := t.TempDir()
+			paths := []string{"third-party/a", "third-party/z"}
+			if err := copySourceTreeContext(t.Context(), checkoutPath, returned, 0, paths); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(returned, "new-vendor-output"), []byte("must not copy back"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			// Measure the actual validation prefix instead of relying on a
+			// fixed number of walker or bounded-reader context checkpoints.
+			checks := 0
+			counter := sourceErrBoundaryContext{Context: t.Context(), beforeErr: func() { checks++ }}
+			if _, err := sourceTreeManifestContext(counter, returned, paths); err != nil {
+				t.Fatal(err)
+			}
+			if target == "result" {
+				if _, err := readRegularBeneathContext(counter, checkoutPath, ".gitmodules", 64<<10); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cancelAt := checks + 1
+			checks = 0
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fault := sourceErrBoundaryContext{Context: ctx, beforeErr: func() {
+				checks++
+				if checks == cancelAt {
+					cancel()
+				}
+			}}
+			err = replaceVendoredSource(fault, checkout, returned, before, paths)
+			if code(err) != e.CodeTimeout || !strings.Contains(err.Error(), "vendor "+target+" submodule descriptor inspection canceled") {
+				t.Fatalf("descriptor cancellation misclassified: %v", err)
+			}
+			if after, err := sourceTreeDigestContext(t.Context(), checkoutPath); err != nil || after != before {
+				t.Fatalf("cancellation modified checkout: %s / %v", after, err)
+			}
+		})
+	}
+}
+
+func TestSourceVendorRefusesSubmoduleDescriptorModeBeforeCopyBack(t *testing.T) {
+	for _, mode := range []os.FileMode{0600, 0744, 0755} {
+		t.Run(fmt.Sprintf("mode=%o", mode), func(t *testing.T) {
+			_, checkoutPath, _ := submoduleClosureFixture(t)
+			before, err := sourceTreeDigestContext(t.Context(), checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkout, _, err := securepath.OpenDirectory(checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			returned := t.TempDir()
+			paths := []string{"third-party/a", "third-party/z"}
+			if err := copySourceTreeContext(t.Context(), checkoutPath, returned, 0, paths); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(filepath.Join(returned, ".gitmodules"), mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(returned, "new-vendor-output"), []byte("must not copy back"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			err = replaceVendoredSource(t.Context(), checkout, returned, before, paths)
+			if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "descriptor mode") {
+				t.Fatalf("mode-only descriptor edit admitted: %v", err)
+			}
+			if after, err := sourceTreeDigestContext(t.Context(), checkoutPath); err != nil || after != before {
+				t.Fatalf("refusal modified checkout: %s / %v", after, err)
+			}
+			if _, err := os.Lstat(filepath.Join(checkoutPath, "new-vendor-output")); !os.IsNotExist(err) {
+				t.Fatalf("refused result was copied: %v", err)
+			}
+		})
+	}
+}
+
+func TestSourceVendorRevalidationPreservesSubmoduleBoundaryCode(t *testing.T) {
+	for _, state := range []string{"populated gitlink", "modules directory"} {
+		t.Run(state, func(t *testing.T) {
+			_, checkoutPath, _ := submoduleClosureFixture(t)
+			before, err := sourceTreeDigestContext(t.Context(), checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkout, _, err := securepath.OpenDirectory(checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			returned := t.TempDir()
+			paths := []string{"third-party/a", "third-party/z"}
+			if err := copySourceTreeContext(t.Context(), checkoutPath, returned, 0, paths); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(returned, "new-vendor-output"), []byte("must not copy back"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if state == "populated gitlink" {
+				module := filepath.Join(checkoutPath, "third-party", "a")
+				if err := os.MkdirAll(module, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(module, "input"), []byte("untrusted"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(filepath.Join(checkoutPath, ".git", "modules"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			err = replaceVendoredSource(t.Context(), checkout, returned, before, paths)
+			if code(err) != e.CodeEngineCapability {
+				t.Fatalf("source revalidation masked submodule boundary code: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(checkoutPath, "new-vendor-output")); !os.IsNotExist(err) {
+				t.Fatalf("refused result was copied: %v", err)
+			}
+		})
 	}
 }

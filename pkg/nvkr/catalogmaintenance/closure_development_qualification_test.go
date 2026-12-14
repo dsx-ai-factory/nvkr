@@ -4,7 +4,6 @@
 package catalogmaintenance
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -32,13 +31,13 @@ func TestRefreshMaintainsDevelopmentQualificationAlongsideProduction(t *testing.
 	if _, err := qualification.GenerateFiles(t.Context(), cfg.Definition, cfg.DevelopmentEnvironment, cfg.DevelopmentQualificationPolicy, "test (deadbeef)", "github", ".", false); err != nil {
 		t.Fatal(err)
 	}
-	before := readFixture(t, qualification.DevelopmentQualificationManifestPath)
+	before := loadedPlanDigest(t, ".github/nvkr-dev/plan.json")
 	promote("1.1.0")
 	result, err := Refresh(t.Context(), cfg, "test (deadbeef)", false, "")
 	if err != nil || !result.Changed {
 		t.Fatalf("refresh: %+v %v", result, err)
 	}
-	if bytes.Equal(before, readFixture(t, qualification.DevelopmentQualificationManifestPath)) {
+	if before == loadedPlanDigest(t, ".github/nvkr-dev/plan.json") {
 		t.Fatal("development qualification retained stale Plan")
 	}
 	if err := checkQualification(t, cfg); err != nil {

@@ -36,7 +36,7 @@ func recordedRunSnapshot(inspection lifecycle.RunInspection) progress.Snapshot {
 }
 
 func cmdRunInspect() *cli.Command {
-	return &cli.Command{Name: "inspect", Usage: "browse one recorded Run without execution or payload verification", Flags: []cli.Flag{
+	return deprecatedNames(jsonOutputFormat(&cli.Command{Name: "inspect", Usage: "browse one recorded Run without execution or payload verification", Flags: []cli.Flag{
 		&cli.StringFlag{Name: "record", Required: true, Usage: "exact lifecycle.json in the existing attempt directory"},
 		&cli.StringFlag{Name: "ui", Value: "plain", Usage: "plain, auto, or tui recorded Run exploration"},
 		&cli.BoolFlag{Name: "json", Usage: "emit safe descriptive recorded Run metadata"},
@@ -81,5 +81,5 @@ func cmdRunInspect() *cli.Command {
 			fmt.Fprintf(&text, "output: %q (%s): %s\n", output.Name, output.Kind, output.State)
 		}
 		return checkedRunWrite(commandOutput(c), []byte(text.String()))
-	}}
+	}}), map[string]string{"--json": "--format json"})
 }

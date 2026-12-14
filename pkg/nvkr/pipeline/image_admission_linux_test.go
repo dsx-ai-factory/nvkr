@@ -54,7 +54,13 @@ func init() {
 		_ = json.NewEncoder(os.Stdout).Encode(info.ID)
 	case "image":
 		if _, err := os.Stat(filepath.Join(root, "wait")); err == nil {
-			_ = os.WriteFile(filepath.Join(root, "started"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+			// Publish readiness only after the complete PID is written.
+			if err := os.WriteFile(filepath.Join(root, "starting"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+				os.Exit(98)
+			}
+			if err := os.Rename(filepath.Join(root, "starting"), filepath.Join(root, "started")); err != nil {
+				os.Exit(99)
+			}
 			time.Sleep(time.Hour)
 		}
 		raw, err := os.ReadFile(filepath.Join(root, "image"))

@@ -12,6 +12,7 @@ import (
 	"reflect"
 
 	"github.com/dsx-ai-factory/nvkr/internal/bundlearchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
@@ -45,6 +46,17 @@ func BuildBundleArtifact(ctx context.Context, out, name, archivePath, expectedDi
 
 // BuildBundleArtifactWithRepresentation selects the wrapper before artifact I/O.
 func BuildBundleArtifactWithRepresentation(ctx context.Context, out, name, archivePath, expectedDigest string, representation OCIRepresentation) (Result, error) {
+	return buildBundleArtifact(ctx, out, name, archivePath, expectedDigest, representation, false)
+}
+
+// BuildInventoryArtifactWithRepresentation binds the preserved inventory file's
+// digest into its manifest so JSON-only metadata can verify the producer subject.
+// The binding is derived from the held archive, never supplied by the caller.
+func BuildInventoryArtifactWithRepresentation(ctx context.Context, out, name, archivePath, expectedDigest string, representation OCIRepresentation) (Result, error) {
+	return buildBundleArtifact(ctx, out, name, archivePath, expectedDigest, representation, true)
+}
+
+func buildBundleArtifact(ctx context.Context, out, name, archivePath, expectedDigest string, representation OCIRepresentation, inventory bool) (Result, error) {
 	if err := deliveryContext(ctx); err != nil {
 		return Result{}, err
 	}
@@ -54,13 +66,25 @@ func BuildBundleArtifactWithRepresentation(ctx context.Context, out, name, archi
 	if !outputNamePattern.MatchString(name) || !isDigest(expectedDigest) {
 		return Result{}, e.New(e.CodeVerifyFailed, "bundle requires a canonical name and exact archive digest")
 	}
-	held, err := heldfile.OpenContext(ctx, archivePath, heldfile.Options{Label: "bundle archive", MaxBytes: bundlearchive.MaxArchiveBytes, ExpectedDigest: expectedDigest})
+	maxBytes := int64(bundlearchive.MaxArchiveBytes)
+	if inventory {
+		maxBytes = maxDerivedInventoryArchiveBytes
+	}
+	held, err := heldfile.OpenContext(ctx, archivePath, heldfile.Options{Label: "bundle archive", MaxBytes: maxBytes, ExpectedDigest: expectedDigest})
 	if err != nil {
 		return Result{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing bundle archive"))
 	}
 	defer func() { _ = held.Close() }()
 	if _, err := bundlearchive.Inspect(ctx, io.NewSectionReader(held, 0, held.Size())); err != nil {
 		return Result{}, err
+	}
+	var annotations map[string]string
+	if inventory {
+		digest, err := inventoryArchiveFileDigest(ctx, held)
+		if err != nil {
+			return Result{}, err
+		}
+		annotations = map[string]string{inventoryFileDigestAnnotation: digest}
 	}
 	stage, commit, cleanup, err := stageLayout(out)
 	if err != nil {
@@ -69,7 +93,7 @@ func BuildBundleArtifactWithRepresentation(ctx context.Context, out, name, archi
 	defer cleanup()
 	writer := layoutWriter{root: stage, plain: true, compatible: representation == OCINVKRCompatibleV1}
 	descriptor, _, err := writer.addHeldObject(ctx, ObjectInput{Name: name, Kind: outputFormatBundle,
-		ArtifactType: MediaBundle, LayerMediaType: MediaBundleLayer, SemanticDigest: held.Digest(), BlobDigest: held.Digest()}, held)
+		ArtifactType: MediaBundle, LayerMediaType: MediaBundleLayer, SemanticDigest: held.Digest(), BlobDigest: held.Digest(), annotations: annotations}, held)
 	if err != nil {
 		return Result{}, err
 	}
@@ -135,8 +159,33 @@ func inspectBundlePayload(ctx context.Context, root string, manifest ociManifest
 		return err
 	}
 	defer func() { _ = held.Close() }()
-	_, err = bundlearchive.Inspect(ctx, io.NewSectionReader(held, 0, held.Size()))
+	return inspectBundleHeldPayload(ctx, manifest, held)
+}
+
+func inspectBundleHeldPayload(ctx context.Context, manifest ociManifest, held *heldfile.File) error {
+	if subject, present := manifest.Annotations[inventoryFileDigestAnnotation]; present {
+		digest, err := inventoryArchiveFileDigest(ctx, held)
+		if err != nil {
+			return err
+		}
+		if digest != subject {
+			return e.New(e.CodeVerifyFailed, "inventory manifest subject differs from the preserved file")
+		}
+	}
+	_, err := bundlearchive.Inspect(ctx, io.NewSectionReader(held, 0, held.Size()))
 	return err
+}
+
+func inventoryArchiveFileDigest(ctx context.Context, held *heldfile.File) (string, error) {
+	raw, err := held.ReadAllContext(ctx, maxDerivedInventoryArchiveBytes)
+	if err != nil {
+		return "", classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading inventory archive"))
+	}
+	document, err := derivedoutput.ReadInventoryArchive(ctx, raw)
+	if err != nil {
+		return "", err
+	}
+	return digestBytes(document), nil
 }
 
 func pullBundleOutput(ctx context.Context, reference, out, metadataRoot, workspace string, object PublishedObject, options RegistryOptions) (PulledFile, error) {
@@ -163,7 +212,7 @@ func pullBundleOutput(ctx context.Context, reference, out, metadataRoot, workspa
 	if held.Size() != layer.Size {
 		return PulledFile{}, e.New(e.CodeVerifyFailed, "downloaded bundle differs from its exact size")
 	}
-	if _, err := bundlearchive.Inspect(ctx, io.NewSectionReader(held, 0, held.Size())); err != nil {
+	if err := inspectBundleHeldPayload(ctx, manifest, held); err != nil {
 		return PulledFile{}, err
 	}
 	err = publishPullDirectory(ctx, out, func(stage *os.File) error {

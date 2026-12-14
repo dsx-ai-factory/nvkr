@@ -7,7 +7,6 @@
 package conformance
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,9 +18,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
-	"sigs.k8s.io/yaml"
 )
 
 const maxToolBytes = 256 << 20
@@ -61,10 +60,11 @@ type Options struct {
 }
 
 type admitted struct {
-	options                         Options
-	hydrophone, kubectl, kubeconfig *heldfile.File
-	kubeBytes                       []byte
-	native                          nativeExecution
+	options             Options
+	hydrophone, kubectl *heldfile.File
+	kubeconfig          *kubeprofile.Admission
+	kubeBytes           []byte
+	native              nativeExecution
 }
 
 func failure(reason string) error { return e.New(e.CodeVerifyFailed, "conformance: %s", reason) }
@@ -114,94 +114,59 @@ func admit(ctx context.Context, o Options) (*admitted, error) {
 			a.close()
 		}
 	}()
-	a.kubeconfig, err = openPrivateKubeconfig(ctx, o.Kubeconfig)
+	a.kubeconfig, err = kubeprofile.Admit(ctx, o.Kubeconfig.Path, o.Kubeconfig.Digest, o.Context)
 	if err != nil {
-		return nil, captureFailure(ctx, err, e.CodeUnpinnedInput, "holding private kubeconfig")
+		return nil, kubeconfigAdmissionFailure(ctx, err)
 	}
-	a.kubeBytes, err = a.kubeconfig.ReadAllContext(ctx, 1<<20)
-	if err != nil {
-		return nil, captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
-	}
-	if err = checkKubeconfig(a.kubeBytes, o.Context); err != nil {
-		return nil, err
-	}
+	a.kubeBytes = a.kubeconfig.Bytes()
 	if ctx.Err() != nil {
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "conformance canceled after capture")
 	}
 	complete = true
 	return a, nil
 }
+
 func (a *admitted) close() {
-	for _, f := range []*heldfile.File{a.hydrophone, a.kubectl, a.kubeconfig} {
+	for _, f := range []*heldfile.File{a.hydrophone, a.kubectl} {
 		if f != nil {
 			_ = f.Close()
 		}
 	}
+	_ = a.kubeconfig.Close()
 }
 
 func (a *admitted) closeNative() error { return a.native.close() }
 
-// Kubeconfig syntax is owned by the established sigs.k8s.io/yaml decoder.
-// This deliberately narrow admission profile admits only self-contained static
-// credentials; client-go in the pinned executable owns connection semantics.
-func checkKubeconfig(raw []byte, want string) error {
-	document, err := yaml.YAMLToJSONStrict(raw)
-	if err != nil {
-		return failure("invalid private kubeconfig YAML")
+// Keep conformance's existing codes and messages at each admission boundary.
+func kubeconfigAdmissionFailure(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
 	}
-	if err = canonical.ValidateJSONDocument(document); err != nil {
-		return failure("ambiguous private kubeconfig")
+	var admission *kubeprofile.AdmissionError
+	if errors.As(err, &admission) {
+		switch admission.Stage {
+		case kubeprofile.StageOpen:
+			return captureFailure(ctx, kubeconfigFailure(admission.Err), e.CodeUnpinnedInput, "holding private kubeconfig")
+		case kubeprofile.StageRead:
+			return captureFailure(ctx, admission.Err, e.CodeVerifyFailed, "reading held kubeconfig")
+		case kubeprofile.StageProfile:
+			return kubeconfigFailure(admission.Err)
+		}
 	}
-	var config struct {
-		APIVersion  string          `json:"apiVersion"`
-		Kind        string          `json:"kind"`
-		Current     string          `json:"current-context"`
-		Preferences json.RawMessage `json:"preferences"`
-		Clusters    []struct {
-			Name    string `json:"name"`
-			Cluster struct {
-				Server  string `json:"server"`
-				CA      string `json:"certificate-authority-data"`
-				TLSName string `json:"tls-server-name"`
-			} `json:"cluster"`
-		} `json:"clusters"`
-		Users []struct {
-			Name string `json:"name"`
-			User struct {
-				Token       string `json:"token"`
-				Certificate string `json:"client-certificate-data"`
-				Key         string `json:"client-key-data"`
-			} `json:"user"`
-		} `json:"users"`
-		Contexts []struct {
-			Name    string `json:"name"`
-			Context struct {
-				Cluster   string `json:"cluster"`
-				User      string `json:"user"`
-				Namespace string `json:"namespace"`
-			} `json:"context"`
-		} `json:"contexts"`
-	}
-	d := json.NewDecoder(bytes.NewReader(document))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&config); err != nil {
-		return failure("kubeconfig requires embedded credentials without external files or plugins")
-	}
-	if config.APIVersion != "v1" || config.Kind != "Config" || config.Current != want || len(config.Clusters) != 1 || len(config.Users) != 1 || len(config.Contexts) != 1 {
-		return failure("single exact kubeconfig context required")
-	}
-	c, u, x := config.Clusters[0], config.Users[0], config.Contexts[0]
-	if x.Name != want || x.Context.Cluster != c.Name || x.Context.User != u.Name || !strings.HasPrefix(c.Cluster.Server, "https://") || c.Cluster.CA == "" || ((u.User.Token == "") == (u.User.Certificate == "" || u.User.Key == "")) {
-		return failure("kubeconfig requires exact TLS target and one embedded authentication method")
-	}
-	if u.User.Token != "" && (u.User.Certificate != "" || u.User.Key != "") {
-		return failure("kubeconfig has multiple authentication methods")
-	}
-	if len(config.Preferences) > 0 && string(config.Preferences) != "{}" && string(config.Preferences) != "null" {
-		return failure("kubeconfig preferences unsupported")
-	}
-	return nil
+	return captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
 }
+
+func kubeconfigFailure(err error) error {
+	var refusal *kubeprofile.Refusal
+	if errors.As(err, &refusal) {
+		if refusal == kubeprofile.ErrUnsupportedPlatform {
+			return e.New(e.CodeEngineCapability, "%s", refusal.Reason)
+		}
+		return failure(refusal.Reason)
+	}
+	return err
+}
+
 func decodeAPI(raw []byte, out any) error {
 	if len(raw) == 0 || len(raw) > maxAPIBytes {
 		return failure("cluster API response byte budget")

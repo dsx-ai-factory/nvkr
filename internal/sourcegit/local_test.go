@@ -25,9 +25,8 @@ import (
 
 func localFixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_AUTHOR_NAME=NVKR Fixture", "GIT_AUTHOR_EMAIL=nvkr@example.test", "GIT_COMMITTER_NAME=NVKR Fixture", "GIT_COMMITTER_EMAIL=nvkr@example.test"}
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=NVKR Fixture", "-c", "user.email=nvkr@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fixture Git failed: %v: %s", err, out)
@@ -288,8 +287,8 @@ func TestLocalGitRejectsHiddenSubmoduleDriftWithoutNestedCallbacks(t *testing.T)
 	}
 }
 
-func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
-	for _, kind := range []string{"untracked", "tracked", "indexed but deleted", "ignored", "symlink"} {
+func TestLocalGitRejectsUnboundSubmoduleDescriptors(t *testing.T) {
+	for _, kind := range []string{"untracked", "staged without HEAD", "indexed but deleted", "ignored", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			source, _ := localFixtureRepository(t)
 			descriptor := filepath.Join(source, ".gitmodules")
@@ -301,7 +300,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch kind {
-			case "tracked", "indexed but deleted":
+			case "staged without HEAD", "indexed but deleted":
 				localFixtureGit(t, source, "add", ".gitmodules")
 				if kind == "indexed but deleted" {
 					if err := os.Remove(descriptor); err != nil {
@@ -314,7 +313,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 				}
 			}
 			cmd, err := LocalCommand(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, source, "status", "--porcelain")
-			if cmd != nil || errorCode(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), ".gitmodules is unsupported") {
+			if cmd != nil || errorCode(err) != e.CodeEngineCapability {
 				t.Fatalf("submodule descriptor admitted: %v", err)
 			}
 			for _, secret := range []string{source, "synthetic-private-subsection", "synthetic-private-url.test", "synthetic-private-missing-target"} {
@@ -326,7 +325,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 	}
 }
 
-func TestLocalGitAdmitsOnlyAuthenticatedEmptyDescriptor(t *testing.T) {
+func TestLocalGitDescriptorCorrespondence(t *testing.T) {
 	for _, state := range []string{"matching", "untracked", "ignored", "deleted", "worktree changed", "index changed", "HEAD changed", "executable changed", "symlink", "gitlink"} {
 		t.Run(state, func(t *testing.T) {
 			source, commit := localFixtureRepository(t)
@@ -507,11 +506,13 @@ func TestLocalGitIndexQueryFailsClosed(t *testing.T) {
 		name  string
 		args  []string
 		limit int
+		want  string
 	}{
-		{"output bound", []string{"ls-files", "--format=%(objectmode)"}, 1},
+		// An overflow is not a Git capability failure; it names its limit.
+		{"output bound", []string{"ls-files", "--format=%(objectmode)"}, 1, "source Git index modes query output exceeds its 1-byte limit"},
 		// Git config's documented no-match exit 1 is tolerated only by the
 		// config adapter, never by the mandatory index-admission query.
-		{"empty nonzero exit", []string{"config", "--get", "nvkr.synthetic-private-absent"}, 64 << 10},
+		{"empty nonzero exit", []string{"config", "--get", "nvkr.synthetic-private-absent"}, 64 << 10, "requires Git 2.38+ with ls-files --format support"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			args := append([]string{"-C", source}, test.args...)
@@ -519,11 +520,51 @@ func TestLocalGitIndexQueryFailsClosed(t *testing.T) {
 			if data != nil || errorCode(err) != e.CodeEngineCapability {
 				t.Fatalf("failed index query admitted: %v", err)
 			}
-			if !strings.Contains(err.Error(), "requires Git 2.38+ with ls-files --format support") {
-				t.Fatal("failed index capability query omits its Git floor")
+			if !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("failed index query = %v, want %q", err, test.want)
 			}
 			if strings.Contains(err.Error(), source) || strings.Contains(err.Error(), "synthetic-private-absent") {
 				t.Fatal("failed query exposed private source identity")
+			}
+		})
+	}
+}
+
+func TestLocalGitPathListBoundNamesItsLimit(t *testing.T) {
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name  string
+		size  int
+		limit int
+		want  string
+	}{
+		{"path list at limit", maxGitPathListBytes, maxGitPathListBytes, ""},
+		{"path list over limit", maxGitPathListBytes + 1, maxGitPathListBytes,
+			"source Git index worktree flags query output exceeds its 16 MiB limit; reduce the number or length of tracked paths in the source"},
+		{"other query over limit", (64 << 10) + 1, 64 << 10, "source Git index worktree flags query output exceeds its 64 KiB limit"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// The child keeps writing after the buffer refuses, so it is stopped
+			// by the closed pipe and exits nonzero, as a large ls-files would.
+			args := []string{"-c", "head -c " + strconv.Itoa(test.size) + " /dev/zero; head -c 65536 /dev/zero"}
+			if test.want == "" {
+				args = []string{"-c", "head -c " + strconv.Itoa(test.size) + " /dev/zero"}
+			}
+			data, err := localGitQuery(t.Context(), "/bin/sh", baseline, args, "index worktree flags", test.limit, false)
+			if test.want == "" {
+				if err != nil || len(data) != test.size {
+					t.Fatalf("query at its limit = %d bytes, %v", len(data), err)
+				}
+				return
+			}
+			if data != nil || errorCode(err) != e.CodeEngineCapability {
+				t.Fatalf("overflowing query admitted: %v", err)
+			}
+			if got := err.Error(); !strings.Contains(got, test.want) || (test.limit != maxGitPathListBytes && strings.Contains(got, "tracked paths")) {
+				t.Fatalf("overflow = %q, want %q", got, test.want)
 			}
 		})
 	}

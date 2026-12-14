@@ -1,9 +1,9 @@
 # ADR-09 — Build provenance & SLSA
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-09 in the consolidated NVKR ADR set.
@@ -84,10 +84,10 @@ reproducible identity and cannot replace §1's reproduction predicate.
 | Field | Production contract |
 |---|---|
 | `buildType` | NVKR `/v2` URI identifying `hermetic-build`, `wrapped-build`, or `acquired`; any wrapped/network-enabled build makes the complete plan `wrapped-build`, regardless of build order |
-| `builder.id` | Committed workflow path and ref; a local Run uses a distinct local builder URI |
+| `builder.id` | Committed workflow path and ref; a local Run uses a distinct local builder URI; under the local publication profile that builder is selected by the profile, never by the process environment (deferred; the process environment still selects it) |
 | Invocation metadata | Exact Run identity with start and finish times |
 | `externalParameters` | Exactly `definitionDigest`, `environmentDigest`, `catalogDigest`, `planDigest`, and the descriptive `runPlanReference` |
-| `internalParameters` | Exactly generator version and signing mode; an authenticated helper-execution identity remains a distinct qualified-lane requirement |
+| `internalParameters` | Exactly generator version and signing mode, plus the local signer selection under the local publication profile (deferred); an authenticated helper-execution identity remains a distinct qualified-lane requirement |
 | `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components |
 
 The plan-level `buildType` is deliberately the weakest applicable production lane: one wrapped producer form or

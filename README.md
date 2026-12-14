@@ -1,7 +1,7 @@
 # NVIDIA Kubernetes Recipes (NVKR)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](.go-version)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](.go-version)
 
 **Build NVKE and AICR artifacts from pinned inputs and trace releases back to their sources.**
 NVKR gives release engineers a CLI, reusable component catalogs and declarative
@@ -15,10 +15,13 @@ own policy.
 [NVKE](https://github.com/dsx-ai-factory/nvke) installs and operates clusters.
 NVKR owns the build and release workflow that supplies their artifacts.
 
-> **Preview:** NVKR is available as a preview. Commands, input schemas and behavior can change between releases, and we do not recommend NVKR for production use. See [Preview status and known limitations](docs/overview/preview-status.md).
+> **Preview:** NVKR is available as a preview. Commands, input schemas and behavior can change between releases, and we do not recommend NVKR for production use. See [Preview limits](docs/overview/preview-status.md).
 
 [Try it](#build-your-first-artifact) · [Documentation](docs/README.md) ·
 [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md)
+
+Follow the [six worked journeys](docs/journeys.md) from a small build through an intentional change,
+Run inspection, publication and consumption.
 
 ## Build your first artifact
 
@@ -92,9 +95,7 @@ walks through the commands and Docker-based verification from macOS.
 **No NVKR Release is qualified at preview.** Supported verification does not
 establish exact-byte reproduction, freedom from vulnerabilities or deployment
 readiness. The maintained node-image SBOMs record producer and material subjects;
-they do not inspect installed disk contents. See the
-[implementation and evidence record](docs/adr/reconciliation/README.md) for recorded
-Runs and the limits of what each establishes.
+they do not inspect installed disk contents.
 
 ## Choose your next step
 
@@ -103,7 +104,7 @@ Runs and the limits of what each establishes.
 | Select components, pins and overlays | [Catalogs and components](docs/catalogs-and-components.md) |
 | Inspect Plans, graphs and changes | [Plan and graph inspection](docs/plan-and-graph-inspection.md) |
 | Generate a hosted build and publication workflow | [Pipeline generation](docs/generate-pipeline.md) |
-| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/aicr/README.md) |
+| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/accelerated-clusters/README.md) |
 | Build NVKE node images | [Node images](docs/node-images.md) |
 | Browse, pull or verify a published Release | [Release quickstart](docs/release-quickstart.md) |
 | Diagnose Helm or registry publication errors | [Registry diagnostics and compatibility](docs/publication-architecture.md#troubleshoot-helm-and-registry-rejections) |

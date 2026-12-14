@@ -6,7 +6,9 @@ package lifecycle
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -15,16 +17,19 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"math/big"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
@@ -377,6 +382,28 @@ func TestObjectPublicationAdmitsExpectationsBeforeReads(t *testing.T) {
 			assertCode(t, err, test.code)
 			if result != nil || receipt != nil || store.reads != 0 {
 				t.Fatal("unsupported verification admitted remote work or receipt")
+			}
+		})
+	}
+	// A local-lane key policy passes the lane guard and stops at the missing
+	// expectation; another local scope is still refused by the guard.
+	for scope, code := range map[string]e.Code{ScopeArtifactPublication: e.CodeGateUnmet, ScopeSelectedBootArtifacts: e.CodeEngineCapability} {
+		t.Run("local lane "+scope, func(t *testing.T) {
+			store := &objectIntegrationStore{data: make(map[string][]byte)}
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy := VerificationPolicy{Lane: LaneLocalExecution, Scope: scope, PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
+				KeyIdentity: definition.LocalKeyIdentity, IdentityRegexp: "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$", Issuer: definition.LocalKeyIssuer}
+			result, receipt, err := consumer.VerifyObjectPublication(t.Context(), store, delivery.StoredObject{}, ObjectPublicationVerification{Reference: fixture.reference, Invocation: invocation, Policy: policy, Limits: delivery.MirrorLimits{MaxObjectBytes: 64 << 20, MaxTotalBytes: 256 << 20, MaxObjects: 4096}})
+			assertCode(t, err, code)
+			if result != nil || receipt != nil || store.reads != 0 {
+				t.Fatal("local-lane verification without an expectation admitted remote work or receipt")
 			}
 		})
 	}

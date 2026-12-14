@@ -156,10 +156,14 @@ type EvidenceBinding struct {
 }
 
 // Source contains available source-built subject properties from exact evidence.
-// Empty fields preserve unavailable or redacted data; no tag is reconstructed.
+// Tag is the exact git tag the pin resolved, module prefix included. Empty fields
+// preserve unavailable or redacted data, and evidence written before the tag was
+// recorded has no Tag.
 type Source struct {
-	Repo   string `json:"repo,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Repo     string `json:"repo,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	TreeHash string `json:"treeHash,omitempty"`
 }
 
 // Describe returns the same detached, sorted description as JSON rendering,
@@ -255,7 +259,7 @@ func describe(selected view) Description {
 		}
 		slices.Sort(projected.Binding.Outputs)
 		if evidence.Source != nil {
-			projected.Source = &Source{Repo: evidence.Source.Repo, Commit: evidence.Source.Commit}
+			projected.Source = &Source{Repo: evidence.Source.Repo, Tag: evidence.Source.Tag, Commit: evidence.Source.Commit, TreeHash: evidence.Source.TreeHash}
 		}
 		result.Evidence = append(result.Evidence, projected)
 	}

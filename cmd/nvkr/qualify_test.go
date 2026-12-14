@@ -40,7 +40,7 @@ func TestQualificationCLISelectsOnlyIndependentPolicy(t *testing.T) {
 				}
 				return result, nil
 			})}}
-			err := app.Run([]string{"nvkr", "qualify", "--policy", "qualification.yaml"})
+			err := app.Run([]string{"nvkr", "qualify", "--qualification-policy", "qualification.yaml"})
 			if fail {
 				var coded *e.Error
 				if !errors.As(err, &coded) || coded.Code != e.CodeGateUnmet {
@@ -63,7 +63,7 @@ func TestQualificationCLISelectsOnlyIndependentPolicy(t *testing.T) {
 	}
 	for _, flag := range cmdRunQualify().Flags {
 		for _, name := range flag.Names() {
-			if name != "policy" && name != "workspace" && name != "issue-manifest" && name != "out" {
+			if name != "qualification-policy" && name != "policy" && name != "workspace" && name != "issue-manifest" && name != "out" && name != "ui" && name != "no-color" {
 				t.Fatalf("qualify exposes candidate or trust override %s", name)
 			}
 		}
@@ -77,12 +77,12 @@ func TestQualificationCLIRefusesMissingPolicyAndManualSource(t *testing.T) {
 		coded bool
 	}{
 		{"missing policy", nil, true},
-		{"empty policy", []string{"--policy", " "}, true},
-		{"empty workspace", []string{"--policy", "policy.yaml", "--workspace", ""}, true},
-		{"positional candidate", []string{"--policy", "policy.yaml", "candidate.json"}, true},
-		{"manual Run", []string{"--policy", "policy.yaml", "--run", "https://github.com/example/repo/actions/runs/12/attempts/1"}, false},
-		{"manual workflow", []string{"--policy", "policy.yaml", "--qualification-workflow", ".github/workflows/other.yml"}, false},
-		{"skip smoke", []string{"--policy", "policy.yaml", "--skip-smoke"}, false},
+		{"empty policy", []string{"--qualification-policy", " "}, true},
+		{"empty workspace", []string{"--qualification-policy", "policy.yaml", "--workspace", ""}, true},
+		{"positional candidate", []string{"--qualification-policy", "policy.yaml", "candidate.json"}, true},
+		{"manual Run", []string{"--qualification-policy", "policy.yaml", "--run", "https://github.com/example/repo/actions/runs/12/attempts/1"}, false},
+		{"manual workflow", []string{"--qualification-policy", "policy.yaml", "--qualification-workflow", ".github/workflows/other.yml"}, false},
+		{"skip smoke", []string{"--qualification-policy", "policy.yaml", "--skip-smoke"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer

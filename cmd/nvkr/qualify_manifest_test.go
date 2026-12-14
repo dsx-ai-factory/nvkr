@@ -48,7 +48,7 @@ func TestQualificationCLIManifestOutcome(t *testing.T) {
 					return &releasemanifest.RunResult{Qualification: &qualification.Publication{Successful: tc.qualificationPassed}, Successful: expected == nil}, expected
 				},
 			)}}
-			err := app.Run([]string{"nvkr", "qualify", "--policy", "trusted.yaml", "--workspace", "private-workspace", "--issue-manifest"})
+			err := app.Run([]string{"nvkr", "qualify", "--qualification-policy", "trusted.yaml", "--workspace", "private-workspace", "--issue-manifest"})
 			if err != expected || calls != 1 {
 				t.Fatalf("lost terminal outcome: calls=%d err=%v", calls, err)
 			}
@@ -70,7 +70,7 @@ func TestQualificationCLIManifestWriterFailurePreservesGateError(t *testing.T) {
 			return &releasemanifest.RunResult{Qualification: &qualification.Publication{Successful: true}}, gate
 		},
 	)}}
-	err := app.Run([]string{"nvkr", "qualify", "--policy", "trusted.yaml", "--issue-manifest"})
+	err := app.Run([]string{"nvkr", "qualify", "--qualification-policy", "trusted.yaml", "--issue-manifest"})
 	if !errors.Is(err, gate) || !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("output failure hid original gate error: %v", err)
 	}

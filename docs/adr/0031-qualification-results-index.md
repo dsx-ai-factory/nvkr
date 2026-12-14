@@ -3,7 +3,7 @@
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** The qualification outcome (ADR-17 §4), the selection of what a Run publishes and
   the publisher below are implemented and contract-tested. The generated publish job and its Environment
-  declaration are not implemented, so nothing publishes yet; see `reconciliation/README.md`.
+  declaration are not implemented, so nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only, against in-memory and local-directory stores, a scripted
   object-store client, and the SDK against a local fake of the object store and its token exchange. No hosted
   Run has published an outcome, and no TestGrid view has read one.
@@ -85,6 +85,10 @@ credential; they write through a create-only store interface. The object-store S
 `nvkr-results-publish`, a separate helper that the publish job builds from the same commit. It is not part of
 the release CLI and is not shipped. A dependency boundary test keeps the SDK, its client libraries and gRPC out
 of `cmd/nvkr` and both packages.
+
+ADR-29 permits client-go `rest` in the release CLI for bounded observation reads. The cloud SDK
+remains excluded. `golang.org/x/oauth2` is allowed only through client-go and its own internal imports;
+other release dependencies must not import it directly.
 
 ### 6. Errors identify nothing internal
 

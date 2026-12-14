@@ -137,19 +137,21 @@ func TestReleaseBrowseFiltersLocalLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, format := range []string{"text", "json", "mermaid"} {
-		t.Run(format, func(t *testing.T) {
-			var out bytes.Buffer
-			app := &cli.App{Writer: &out, Commands: []*cli.Command{cmdRelease()}}
-			err := app.RunContext(t.Context(), []string{"nvkr", "release", "browse", "--reference", reference, "--layout", fixture.layout,
-				"--format", format, "--kind", "disk-image", "--platform", "linux/arm64", "--ui=plain"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, err := releaseview.Render(description, releaseview.Options{Format: format, Kind: "disk-image", Platform: "linux/arm64"})
-			if err != nil || !bytes.Equal(out.Bytes(), want) || strings.Contains(out.String(), "tools") || !strings.Contains(out.String(), "node-image") {
-				t.Fatalf("local layout filter differs from the shared view: %v\n%s", err, out.String())
-			}
-		})
+		for _, flag := range []string{"--output-format", "--kind"} {
+			t.Run(format+"/"+flag, func(t *testing.T) {
+				var out bytes.Buffer
+				app := &cli.App{Writer: &out, Commands: []*cli.Command{cmdRelease()}}
+				err := app.RunContext(t.Context(), []string{"nvkr", "release", "browse", "--reference", reference, "--layout", fixture.layout,
+					"--format", format, flag, "disk-image", "--platform", "linux/arm64", "--ui=plain"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := releaseview.Render(description, releaseview.Options{Format: format, Kind: "disk-image", Platform: "linux/arm64"})
+				if err != nil || !bytes.Equal(out.Bytes(), want) || strings.Contains(out.String(), "tools") || !strings.Contains(out.String(), "node-image") {
+					t.Fatalf("local layout filter differs from the shared view: %v\n%s", err, out.String())
+				}
+			})
+		}
 	}
 	display, err := releasePublicationDisplay(description, releaseview.Options{Kind: "executable", Platform: "linux/arm64"})
 	if err != nil {

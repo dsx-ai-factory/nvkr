@@ -79,10 +79,8 @@ acceptance to transfer every remaining item to a named surviving issue. Duplicat
 invalid and superseded dispositions also need an item-by-item mapping to the
 surviving issue or decision.
 
-For old references to the monolithic ADR ledger, find the current owner through
-the [reconciliation index](adr/reconciliation/README.md) and cite the per-ADR or
-topic file. Check stale prerequisite statements against current PR merge state
-and owning code. Propose corrections in the owning ledger file while preserving
+Check stale prerequisite statements against current PR merge state
+and owning code. Propose corrections while preserving
 dated evidence and decision status; a merged prerequisite alone does not
 prove downstream acceptance.
 

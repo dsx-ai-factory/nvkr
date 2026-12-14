@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -32,11 +33,41 @@ func executeGitHubSourceFetch(ctx context.Context, plan *Plan, nodeID string, st
 	if err := admitGitHubPlan(ctx, plan); err != nil {
 		return err
 	}
-	return executeSourceFetch(ctx, plan, nodeID, os.Environ(), stdout, stderr, (pipeline.Local{}).ExecNode)
+	seed, err := githubSourceSeed(plan, nodeID)
+	if err != nil {
+		return err
+	}
+	return executeSourceFetchWithSeed(ctx, plan, nodeID, os.Environ(), stdout, stderr, (pipeline.Local{}).ExecNode, seed)
 }
 
 func executeSourceFetch(ctx context.Context, plan *Plan, nodeID string, environment []string, stdout, stderr io.Writer,
-	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error)) (returnErr error) {
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error)) error {
+	return executeSourceFetchWithSeed(ctx, plan, nodeID, environment, stdout, stderr, run, nil)
+}
+
+func executeSourceFetchWithSeed(ctx context.Context, plan *Plan, nodeID string, environment []string, stdout, stderr io.Writer,
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), sourceSeed *pipeline.SourceSeed) error {
+	if err := executionContext(ctx); err != nil {
+		return err
+	}
+	if plan == nil || run == nil {
+		return e.New(e.CodeUsage, "source fetch requires a complete Plan and an executor")
+	}
+	if err := plan.Validate(); err != nil {
+		return err
+	}
+	bounded, cancel, err := githubUtilityContext(ctx, plan, nodeID)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	return executeSourceFetchInContext(bounded, plan, nodeID, environment, stdout, stderr, run, sourceSeed)
+}
+
+// executeSourceFetchInContext shares the exact held source/credential owner with
+// providers which have already bounded their own single-operation context.
+func executeSourceFetchInContext(ctx context.Context, plan *Plan, nodeID string, environment []string, stdout, stderr io.Writer,
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), sourceSeed *pipeline.SourceSeed) (returnErr error) {
 	if ctx == nil {
 		return e.New(e.CodeUsage, "source fetch requires a context")
 	}
@@ -71,12 +102,6 @@ func executeSourceFetch(ctx context.Context, plan *Plan, nodeID string, environm
 	if instruction.Kind != ir.KindFetch {
 		return e.New(e.CodePipelineDrift, "source fetch %q does not bind a fetch instruction", nodeID)
 	}
-	bounded, cancel, err := githubUtilityContext(ctx, plan, nodeID)
-	if err != nil {
-		return err
-	}
-	defer cancel()
-	ctx = bounded
 	childEnvironment, err := admitSourceFetchEnvironment(plan, node, environment)
 	if err != nil {
 		return err
@@ -100,6 +125,7 @@ func executeSourceFetch(ctx context.Context, plan *Plan, nodeID string, environm
 	return executeProducer(ctx, plan, node, plan.Environment.RuntimeBinary(), 1, stdout, stderr,
 		func(instruction ir.Node, options pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			options.SourceWorkspace = workspace
+			options.SourceSeed = sourceSeed
 			options.SourceGitEnvironment = childEnvironment
 			return run(instruction, options)
 		}, nil)
@@ -159,9 +185,7 @@ func admitSourceFetchEnvironment(plan *Plan, node Node, environment []string) ([
 		if !ok {
 			continue
 		}
-		credential := key == "NVKR_CREDENTIAL" || key == "NVKR_REGISTRY_USER" || key == "GITHUB_TOKEN" || key == "GH_TOKEN" ||
-			key == "ACTIONS_RUNTIME_TOKEN" || key == "DOCKER_CONFIG" || key == "REGISTRY_AUTH_FILE" ||
-			strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
+		credential := credentialenv.Common(key) || key == "ACTIONS_RUNTIME_TOKEN" || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
 		if credential {
 			return nil, e.New(e.CodeEngineCapability, "source fetch received an unrelated credential scope %q", key)
 		}

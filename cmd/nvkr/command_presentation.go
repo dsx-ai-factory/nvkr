@@ -47,7 +47,7 @@ func selectCommandPresentation(c *cli.Context) (runPresentation, error) {
 		return view, err
 	}
 	explicitFormat := c.IsSet("format") && (c.String("format") == "json" || c.String("format") == "mermaid")
-	if c.Command.Name == "resolve" && c.IsSet("output") && (c.String("output") == "canonical" || c.String("output") == "nodes") {
+	if c.Command.Name == "resolve" && c.IsSet("view") && (c.String("view") == "canonical" || c.String("view") == "nodes") {
 		explicitFormat = true
 	}
 	if explicitFormat {

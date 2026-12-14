@@ -17,7 +17,7 @@ import (
 )
 
 func TestLaptopCAPNICoSourceBuild(t *testing.T) {
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/capnico/local")))
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/capnico")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestLaptopCAPNICoSourceBuild(t *testing.T) {
 					continue
 				}
 				builds++
-				if node.SourceCommit != "30882520888ab7bb75d125cb7bb9aa89e48acd6a" || node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" {
+				if node.SourceCommit != "ce8599df59477caee27ffc0b050fc9bcc113bffa" || node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" {
 					t.Fatalf("source-owned wrapped producer changed: %+v", node)
 				}
 				command := strings.Join(node.Command, " ")
@@ -69,11 +69,11 @@ func TestLaptopCAPNICoSourceBuild(t *testing.T) {
 }
 
 func TestNativeHelmVendoringBindsTargetArchitecture(t *testing.T) {
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke/native-site"))
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, component := range []string{"nvke-controller-chart", "nktp-chart"} {
+	for _, component := range []string{"nvke-controller-chart-native-site"} {
 		t.Run(component, func(t *testing.T) {
 			identities := map[string]bool{}
 			for _, arch := range target.Arches() {

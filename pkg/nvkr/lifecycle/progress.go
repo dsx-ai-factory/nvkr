@@ -7,26 +7,19 @@ import (
 	"errors"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 // NewProgress describes a prepared Run without exposing its executable Plan.
 // The monitor remains descriptive and cannot alter frozen requirements.
 func NewProgress(prepared *PreparedRun) (*progress.Monitor, error) {
-	if prepared == nil || prepared.plan == nil || prepared.run == nil {
+	if prepared == nil || prepared.plan == nil || prepared.run == nil || prepared.progress == nil {
 		return nil, e.New(e.CodeUsage, "progress requires a prepared Run")
 	}
-	monitor, err := factory.NewProgress(prepared.plan, prepared.run.Attempt)
-	if err != nil {
-		return nil, err
-	}
-	description := monitor.Snapshot()
 	// A prepared local Run is pending and static-unqualified, even if its Plan
 	// also describes a hosted lane. Only the execution's returned Run supplies
 	// its resulting local observation lane.
-	description.Lane = prepared.run.Lane
-	return progress.New(description), nil
+	return prepared.progress.NewPreparedProgress(prepared.run.Attempt, prepared.run.Lane)
 }
 
 func finishProgress(monitor *progress.Monitor, run *Run, err error, dry bool) {

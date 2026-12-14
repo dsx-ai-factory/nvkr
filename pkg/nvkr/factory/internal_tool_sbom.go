@@ -15,20 +15,30 @@ import (
 // ComputeInternalToolSBOM computes descriptions in the selected offline utility
 // container. It cannot restore production, retain completion, or consume a tool.
 // The original grouped Run admits the launch and records validated completion
-// only after this child returns successfully.
-func ComputeInternalToolSBOM(ctx context.Context, plan *Plan, nodeID string, stdout io.Writer) error {
-	node, err := admitExecutionNode(ctx, plan, nodeID)
+// only after this child returns successfully. local is set when that Run is a
+// local Run.
+func ComputeInternalToolSBOM(ctx context.Context, plan *Plan, nodeID string, local bool, stdout io.Writer) error {
+	node, err := admitExecutionNode(ctx, plan, nodeID, local)
 	if err != nil {
 		return err
 	}
 	if err := validateInternalToolSBOMNode(plan, node); err != nil {
 		return err
 	}
-	if err := admitGitHubNodePlatform(plan, node, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
+	if err := admitInternalToolSBOMPlatform(node, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
 		return err
 	}
 	_, artifacts := planIndex(plan)
 	return executeSBOM(ctx, plan, node, artifacts, stdout)
+}
+
+// The owning Run admits its transport. This offline child checks the utility's
+// exact native platform, independent of any hosted runner labels in the Plan.
+func admitInternalToolSBOMPlatform(node Node, observed string) error {
+	if (node.Platform != "linux/amd64" && node.Platform != "linux/arm64") || observed != node.Platform {
+		return e.New(e.CodeEngineCapability, "internal tool SBOM %q requires native helper platform %s; observed %s", node.ID, node.Platform, observed)
+	}
+	return nil
 }
 
 func validateInternalToolSBOMNode(plan *Plan, node Node) error {

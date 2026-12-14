@@ -1,9 +1,9 @@
 # ADR-07 — Reproduction identity & builder profile
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-07 in the consolidated NVKR ADR set.
@@ -214,7 +214,7 @@ qualified reproduction gate. A nonmatching output is a new Artifact identity eve
 ## Acceptance evidence
 
 The removed profile and qualified-runner tests are available in Git history.
-[Reconciliation](reconciliation/adr-07-08.md) records the current boundary. Future acceptance would require:
+Future acceptance would require:
 
 1. a `profile repin` → plan preflight → runner/toolchain materialization → execution preflight test proving a
    valid repin succeeds rather than failing as an unobservable host field;

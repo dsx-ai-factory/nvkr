@@ -32,12 +32,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/google/go-containerregistry/pkg/authn"
 )
@@ -61,7 +63,7 @@ const (
 	PredicatePathPlaceholder = "${NVKR_PREDICATE_FILE}"
 
 	maxOCIPredicateBytes int64 = 4 << 20
-	maxCosignOutputBytes int64 = 8 << 20
+	maxCosignOutputBytes       = cosignrun.MaxOutputBytes
 	dockerConfigDirName        = "docker"
 	dockerConfigFileName       = "config.json"
 )
@@ -658,6 +660,14 @@ func (s *CosignOCISigner) verifyAndCapture(ctx context.Context, subject Subject,
 	if err := s.admit(); err != nil {
 		return VerificationRecord{}, err
 	}
+	if s.keyTrust != nil {
+		ctx = withKeyedVerification(ctx)
+	}
+	finish, err := beginBoundedVerification(ctx)
+	if err != nil {
+		return VerificationRecord{}, err
+	}
+	defer finish()
 	if err := subject.Validate(); err != nil {
 		return VerificationRecord{}, err
 	}
@@ -752,38 +762,31 @@ func (s *CosignOCISigner) verifyAndCapture(ctx context.Context, subject Subject,
 // capture runs one cosign subcommand and returns its stdout, mapping a non-zero
 // exit to the crypto-gate error code.
 func (s *CosignOCISigner) capture(ctx context.Context, args, environment []string) ([]byte, error) {
-	var stdout, stderr cosignOutputBuffer
-	if err := s.run(ctx, args, environment, &stdout, &stderr); err != nil {
-		if ctxErr := contextError(ctx); ctxErr != nil {
-			return nil, ctxErr
+	var stdout, stderr cosignrun.OutputBuffer
+	err := withBoundedBundleVerification(ctx, args, func(args []string) error {
+		if len(args) > 0 && args[0] == "verify-blob-attestation" && !slices.Contains(args, "--trusted-root") {
+			workspace, cleanup, err := newPrivateWorkspace("nvkr-cosign-tuf-*")
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			environment = cosignVerificationEnvironment(environment, workspace)
 		}
-		return nil, e.Wrap(e.CodeSignatureInvalid, err,
-			"cosign %s failed: %s", args[0], strings.TrimSpace(stderr.String()))
+		if err := s.run(ctx, args, environment, &stdout, &stderr); err != nil {
+			if failure := boundedVerificationFailure(ctx); failure != nil {
+				return failure
+			}
+			return e.Wrap(e.CodeSignatureInvalid, err, "cosign %s failed: %s", args[0], strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if stdout.exceeded || stderr.exceeded {
+	if stdout.Exceeded() || stderr.Exceeded() {
 		return nil, e.New(e.CodeSignatureInvalid, "cosign %s produced an oversized report", args[0])
 	}
 	return stdout.Bytes(), nil
-}
-
-// Bound memory while the subprocess is writing, including a registry-controlled
-// stream of bundles. A misbehaving injected runner cannot suppress the limit.
-type cosignOutputBuffer struct {
-	buffer   bytes.Buffer
-	exceeded bool
-}
-
-func (b *cosignOutputBuffer) Bytes() []byte  { return b.buffer.Bytes() }
-func (b *cosignOutputBuffer) String() string { return b.buffer.String() }
-
-func (b *cosignOutputBuffer) Write(p []byte) (int, error) {
-	remaining := int(maxCosignOutputBytes) - b.buffer.Len()
-	if len(p) > remaining {
-		b.exceeded = true
-		n, _ := b.buffer.Write(p[:remaining])
-		return n, io.ErrShortWrite
-	}
-	return b.buffer.Write(p)
 }
 
 // detectVersion is a best-effort introspection of the cosign build actually in
@@ -848,22 +851,7 @@ func (s *CosignOCISigner) run(ctx context.Context, args, environment []string, s
 // anonymous-descriptor execution primitive, so it fails closed before any
 // registry, credential, or predicate work is observable.
 func (s *CosignOCISigner) runStock(ctx context.Context, args, environment []string, stdout, stderr io.Writer) error {
-	if err := heldfile.RequireExecutableSupport(); err != nil {
-		return e.Wrap(e.CodeEngineCapability, err,
-			"qualified OCI cosign execution requires Linux anonymous descriptor execution")
-	}
-	if !canonical.IsDigest(s.binaryDigest) {
-		return e.New(e.CodeUnpinnedInput,
-			"qualified OCI cosign execution refuses an ambient unpinned executable; configure its exact sha256 digest")
-	}
-	executable, cleanup, err := snapshotPinnedCosignExecutableHeldContext(ctx, s.binary, s.binaryDigest)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	return heldfile.RunContext(ctx, executable, args, heldfile.RunOptions{
-		Stdout: stdout, Stderr: stderr, Env: environment,
-	})
+	return cosignrun.RunPinned(ctx, s.binary, s.binaryDigest, args, environment, stdout, stderr)
 }
 
 // writeDockerConfig materializes the registry credential as a private Docker
@@ -892,35 +880,32 @@ func (s *CosignOCISigner) writeDockerConfig(ctx context.Context, workspace strin
 // ociCosignEnvironment is the qualified cosign environment plus exclusive
 // control of Docker registry configuration. When a private workspace is supplied,
 // HOME is replaced because the upstream Docker keychain checks HOME before
-// DOCKER_CONFIG. Blob adapters without a registry workspace keep their ambient
-// home and cache locations. It keeps the ambient scrub of the
+// DOCKER_CONFIG. Blob verification additionally isolates its TUF cache at the
+// subprocess boundary. It keeps the ambient scrub of the
 // sign-blob/verify-blob adapters (loader injection, COSIGN_*, SIGSTORE_*, TUF_*,
 // SOURCE_DATE_EPOCH) and additionally removes ambient Docker/Podman registry
 // configuration controls.
 // ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN are deliberately preserved: they are how
 // keyless signing obtains its workload identity in GitHub Actions.
 func ociCosignEnvironment(base []string, dockerConfigDir string) []string {
-	scrubbed := qualifiedCosignEnvironment(base)
-	out := make([]string, 0, len(scrubbed))
-	for _, entry := range scrubbed {
-		name := entry
-		if i := strings.IndexByte(entry, '='); i >= 0 {
-			name = entry[:i]
-		}
+	return cosignrun.RegistryScrubbedEnvironment(base, dockerConfigDir)
+}
+
+// The pinned Sigstore client stores TUF metadata under HOME/.sigstore/root.
+// Each verifier needs its own cache: concurrent refreshes can replace a role's
+// file between go-tuf's atomic rename and read-back comparison. Preserve the
+// admitted argv and trust bootstrap; never copy an ambient cache or trust root.
+func cosignVerificationEnvironment(base []string, workspace string) []string {
+	out := make([]string, 0, len(base)+2)
+	for _, entry := range qualifiedCosignEnvironment(base) {
+		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {
-		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR":
-			if dockerConfigDir != "" {
-				continue
-			}
-		case "DOCKER_CONFIG", "DOCKER_AUTH_CONFIG", "REGISTRY_AUTH_FILE", "REGISTRY_AUTH_TOKEN":
+		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR":
 			continue
 		}
 		out = append(out, entry)
 	}
-	if dockerConfigDir != "" {
-		out = append(out, "HOME="+filepath.Dir(dockerConfigDir), "DOCKER_CONFIG="+dockerConfigDir)
-	}
-	return out
+	return append(out, "HOME="+workspace, "USERPROFILE="+workspace)
 }
 
 type inTotoStatement struct {

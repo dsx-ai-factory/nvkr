@@ -257,7 +257,7 @@ pins:
 		t.Fatalf("release executable pin missing: %+v", tool.Acquisition)
 	}
 
-	release, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke/release"))
+	release, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,5 +342,44 @@ func assertFieldsRendered(t *testing.T, description ComponentDescription) {
 		if line := field.Label + ": " + field.Value + "\n"; !strings.Contains(string(text), line) {
 			t.Fatalf("text lacks %q:\n%s", line, text)
 		}
+	}
+}
+
+func TestDescribeAcquiredModeMatchesDiscovery(t *testing.T) {
+	cat := describeCatalog(t)
+	description, err := cat.Describe("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ format, want string }{
+		{"text", "mode: acquired\n"},
+		{"json", `"mode":"acquired"`},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			raw, err := description.Render(tc.format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("mode missing from %s", raw)
+			}
+		})
+	}
+	rows, err := cat.Discover("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.Name != "runtime" {
+			continue
+		}
+		found = true
+		if row.ProducerMode != description.Mode {
+			t.Fatalf("discovery mode %q differs from description %q", row.ProducerMode, description.Mode)
+		}
+	}
+	if !found {
+		t.Fatal("discovery omitted the runtime component")
 	}
 }

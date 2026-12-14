@@ -29,7 +29,7 @@ barriers), and the summed time each job was eligible by data dependencies but no
 
 ### Duration source
 
-Per-job durations are estimates, not recorded per-job timings. Recorded anchors come from reconciliation:
+Per-job durations are estimates, not recorded per-job timings. Recorded anchors:
 the native FDE disk job took 43m07s in Run 38443178035, one signing-adapter replay took 33 seconds and
 remote verification had a median of 9.25 seconds per subject. Every other value is an estimate per Plan
 node kind (fetch 1, acquire 2, build 6, terminal observation 1, SBOM 1.5, package 1, publish 1.5,
@@ -120,8 +120,7 @@ limit.
 ## Limits
 
 These results come from a local, simulated contract. They are not hosted wall-time measurements and not
-qualification evidence. The recorded hosted development Run in reconciliation used the original depth
-layout; the adopted layout has not been externally exercised. Confirming the gain requires a dispatched
+qualification evidence. The adopted layout has not been externally exercised. Confirming the gain requires a dispatched
 development Run of the regenerated bundle and its recorded per-job timings, which then become recorded
 anchors for this harness. Reusable-workflow call start, runner pickup and ARC pool sizes remain assumptions.
 

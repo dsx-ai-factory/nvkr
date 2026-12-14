@@ -398,7 +398,7 @@ func TestLocalJSONRejectedInputReportsNoInventedAttempt(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if called || result.Status != "not-started" || result.RecordAvailable || result.Attempt != "" || result.ExitCode != 16 {
+	if result.SchemaVersion != "nvkr.dev/local-run-result/v1" || called || result.Status != "not-started" || result.RecordAvailable || result.Attempt != "" || result.ExitCode != 16 {
 		t.Fatalf("input failure invented execution: %+v", result)
 	}
 }

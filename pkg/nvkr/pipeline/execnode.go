@@ -26,6 +26,40 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	if err := n.Validate(); err != nil {
 		return nil, err
 	}
+	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
+		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
+	}
+	if n.ProducedToolchain != nil {
+		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
+			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
+		}
+		projected, binding, release, err := opts.RuntimeImage.acquireToolchain(opts.Ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if withDefaults(opts).Runtime != opts.RuntimeImage.state.runtime {
+			return nil, e.New(e.CodeVerifyFailed, "consumer changes its produced runtime daemon")
+		}
+		opts.RuntimeImage, opts.ImageAccess = nil, ImagePreparedOnly
+		if n.Kind == ir.KindFetch {
+			if opts.SourceWorkspace == nil || opts.SourceSeed != nil {
+				return nil, e.New(e.CodeEngineCapability, "produced vendor requires its held original source workspace")
+			}
+			return l.execNodeLaunch(projected, withDefaults(opts))
+		}
+		result, err := l.ExecNode(projected, opts)
+		if err == nil && result != nil {
+			result.Toolchain, result.RuntimeImage = n.Toolchain, &binding
+		}
+		return result, err
+	}
+	if opts.RuntimeImage != nil {
+		return nil, e.New(e.CodeEngineCapability, "runtime image capability supplied to an undeclared consumer")
+	}
+	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
+		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
+	}
 	if err := admitNativeGo(n, opts); err != nil {
 		return nil, err
 	}
@@ -34,6 +68,9 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if opts.SourceGitEnvironment != nil && opts.SourceWorkspace == nil {
 		return nil, e.New(e.CodeEngineCapability, "source Git environment requires its held source workspace")
+	}
+	if opts.SourceSeed != nil && opts.SourceWorkspace == nil {
+		return nil, e.New(e.CodeEngineCapability, "shared source requires its held source workspace")
 	}
 	if err := rejectUnsupportedExecutionRequirements([]ir.Node{n}, "exec-node"); err != nil {
 		return nil, err
@@ -78,6 +115,13 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // Isolation is enforced by the flag the verified helper passes, portable to any generic
 // runner — no engine-native container block, no bespoke network-none runner tag.
 func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
+	if n.ToolchainProducer != nil {
+		var err error
+		opts.preparedImage, err = prepareProducedRuntime(n, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {
@@ -215,6 +259,10 @@ func (l Local) execBuild(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // It mirrors Local.fetch but runs the vendor command in-process rather than launching
 // a toolchain container.
 func (l Local) execFetch(n ir.Node, opts RunOptions) error {
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	opts.fetchInstruction = &n
 	dir, err := pathWithin(opts.SourceRoot, n.Dest)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "resolving exec-node fetch destination %q", n.Dest)
@@ -223,7 +271,7 @@ func (l Local) execFetch(n ir.Node, opts RunOptions) error {
 		fmt.Fprintf(opts.Stdout, "[exec-node:fetch] %s @ %s -> %s (verify tree %s)\n", n.Repo, abbrev(n.Commit), dir, abbrev(n.TreeHash))
 		return nil
 	}
-	if head, err := gitOut(opts.ctx(), dir, "rev-parse", "HEAD"); err != nil || head != n.Commit {
+	if head, err := sourceFetchGitOut(opts, dir, "rev-parse", "HEAD"); err != nil || head != n.Commit {
 		if sourceGitBoundaryError(err) {
 			return err
 		}
@@ -235,7 +283,7 @@ func (l Local) execFetch(n ir.Node, opts RunOptions) error {
 			{"fetch", "-q", "--depth", "1", "origin", n.Commit},
 			{"checkout", "-q", "--detach", "FETCH_HEAD"},
 		} {
-			if _, err := gitOut(opts.ctx(), dir, s...); err != nil {
+			if _, err := sourceFetchGitOut(opts, dir, s...); err != nil {
 				if opts.ctx().Err() != nil || sourceGitBoundaryError(err) {
 					return err
 				}

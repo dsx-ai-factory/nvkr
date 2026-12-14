@@ -151,3 +151,38 @@ func TestSBOMAndIndexRejectSemanticAmbiguityBeforeDigest(t *testing.T) {
 		t.Fatalf("unbound index artifact must not acquire an identity, got %v", err)
 	}
 }
+
+func TestRunBuiltToolchainComposition(t *testing.T) {
+	for _, builder := range []string{"oci-hermetic", catalog.BuilderPinnedTool} {
+		t.Run(builder, func(t *testing.T) {
+			res, digest := resolveCP(t)
+			component := res.Components[0]
+			component.FromSource = builder != catalog.BuilderPinnedTool
+			component.BuilderType = builder
+			component.ToolchainTool = "management-runtime"
+			component.ToolchainImage, component.ToolchainImages = "", nil
+			component.Tool = "aicr"
+			component.ToolExecutable = &catalog.ToolPin{ExecutableDigest: "sha256:" + strings.Repeat("b", 64)}
+			res.Components = []catalog.NamedComponent{component}
+			boms, index, err := PerArtifact(res, digest, map[string]string{component.Name: "sha256:" + strings.Repeat("a", 64)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := index.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, prop := range boms[component.Name].Metadata.Component.Properties {
+				if prop.Name == "nvkr:toolchain" {
+					t.Fatal("Run-built toolchain described as prebuilt image")
+				}
+				if prop.Name == "nvkr:toolchainTool" && prop.Value == component.ToolchainTool {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("SBOM omitted internal runtime selection")
+			}
+		})
+	}
+}

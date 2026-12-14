@@ -1,0 +1,22 @@
+diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml
+--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml
++++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml
+@@ -1,16 +1,18 @@
++{{- if or (not (kindIs "map" .Values.tests)) (dig "enabled" true .Values.tests) }}
+ apiVersion: v1
+ kind: Pod
+ metadata:
+   name: "{{ include "controller.fullname" . }}-test-connection"
+   namespace: {{ include "controller.namespace" . }}
+   labels:
+     {{- include "controller.labels" . | nindent 4 }}
+   annotations:
+     "helm.sh/hook": test
+ spec:
+   containers:
+     - name: wget
+       image: busybox
+       command: ['wget']
+       args: ['{{ include "controller.fullname" . }}:{{ .Values.service.port }}']
+   restartPolicy: Never
++{{- end }}

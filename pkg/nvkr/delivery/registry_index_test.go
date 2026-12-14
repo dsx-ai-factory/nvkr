@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -27,7 +28,7 @@ import (
 )
 
 // This is a transport-only diagnostic fixture. Its descriptive build fields do
-// not stand for native CWE production, signed SBOMs or authenticated release use.
+// not stand for native nvke-controller production, signed SBOMs or authenticated release use.
 func registryImageIndexFixture(t *testing.T) (string, Result, ImageIndexDescription) {
 	t.Helper()
 	return registryImageIndexWithRepresentation(t, "")
@@ -35,7 +36,12 @@ func registryImageIndexFixture(t *testing.T) (string, Result, ImageIndexDescript
 
 func registryImageIndexWithRepresentation(t *testing.T, representation OCIRepresentation) (string, Result, ImageIndexDescription) {
 	t.Helper()
-	index := assembledImageIndex(t, imageIndexInputs(t))
+	return registryImageIndexWithInputs(t, representation, imageIndexInputs(t))
+}
+
+func registryImageIndexWithInputs(t *testing.T, representation OCIRepresentation, inputs []ImageIndexInput) (string, Result, ImageIndexDescription) {
+	t.Helper()
+	index := assembledImageIndex(t, inputs)
 	description, err := index.Description()
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +61,9 @@ func registryImageIndexWithRepresentation(t *testing.T, representation OCIRepres
 		t.Fatal(err)
 	}
 	objects := []ObjectInput{{
-		Name: "cwe", Kind: "container-image", ArtifactType: MediaOCIIndex, Path: path, Layout: true,
+		Name: "nvke-controller", Kind: "container-image", ArtifactType: MediaOCIIndex, Path: path, Layout: true,
 		SemanticDigest: description.Digest, BlobDigest: description.Digest,
-		Output: &OutputBinding{Repository: "cwe", Format: "oci", BuildDigest: build, Components: []string{"controller"}, ImageIndex: binding},
+		Output: &OutputBinding{Repository: "nvke-controller", Format: "oci", BuildDigest: build, Components: []string{"controller"}, ImageIndex: binding},
 	}}
 	for _, child := range binding.Children {
 		bom, err := sbom.NewSubject(child.BuildDigest, child.Component, child.ManifestDigest)
@@ -80,12 +86,12 @@ func registryImageIndexWithRepresentation(t *testing.T, representation OCIRepres
 			Name: "sbom-" + strings.TrimPrefix(semantic, "sha256:"), Kind: "sbom",
 			ArtifactType: "application/vnd.cyclonedx+json", LayerMediaType: "application/vnd.cyclonedx+json",
 			SemanticDigest: semantic, Bytes: raw,
-			Evidence: &EvidenceBinding{Outputs: []string{"cwe"}, Platform: child.Platform, Component: child.Component,
+			Evidence: &EvidenceBinding{Outputs: []string{"nvke-controller"}, Platform: child.Platform, Component: child.Component,
 				Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest,
 				InspectionInputDigest: child.BuildSubject},
 		})
 	}
-	content, err := ContentDigest([]Output{{Name: "cwe", Kind: "oci", Digest: description.Digest,
+	content, err := ContentDigest([]Output{{Name: "nvke-controller", Kind: "oci", Digest: description.Digest,
 		BuildDigest: build, Components: []string{"controller"}, ImageIndex: binding}})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +136,7 @@ func registryImageIndexRoundTrip(t *testing.T, representation OCIRepresentation)
 	if err != nil || ref != repository+"@"+result.RootDigest {
 		t.Fatalf("push=%s/%v", ref, err)
 	}
-	childRef, err := name.NewDigest(strings.TrimPrefix(server.URL, "http://")+"/product/cwe@"+expected.Digest, name.StrictValidation, name.Insecure)
+	childRef, err := name.NewDigest(strings.TrimPrefix(server.URL, "http://")+"/product/nvke-controller@"+expected.Digest, name.StrictValidation, name.Insecure)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +163,7 @@ func registryImageIndexRoundTrip(t *testing.T, representation OCIRepresentation)
 		t.Fatalf("pull=%+v/%v", inspection, err)
 	}
 	for _, object := range inspection.Root.Objects {
-		if object.Name != "cwe" {
+		if object.Name != "nvke-controller" {
 			continue
 		}
 		held, err := openPublishedImageIndex(t.Context(), out, object)
@@ -189,7 +195,7 @@ func registryImageIndexRoundTrip(t *testing.T, representation OCIRepresentation)
 	// The registry fixture lacks OCI's Referrers API. The pinned client keeps
 	// SBOM attachments in its subject-digest fallback index; this is distinct
 	// from giving the runnable image an operator-selected discovery alias.
-	fallback := "/v2/product/cwe/manifests/" + strings.Replace(expected.Digest, ":", "-", 1)
+	fallback := "/v2/product/nvke-controller/manifests/" + strings.Replace(expected.Digest, ":", "-", 1)
 	for _, path := range writes {
 		if !strings.Contains(path, "/manifests/sha256:") && path != fallback {
 			t.Fatalf("unexpected image/root discovery tag write %s", path)
@@ -235,10 +241,10 @@ func TestRegistryImageIndexRejectsUnreadableChildBeforeRoot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			target := "/v2/product/cwe/manifests/" + child.ManifestDigest
+			target := "/v2/product/nvke-controller/manifests/" + child.ManifestDigest
 			wantCode := e.CodeUnavailable
 			if mode != "missing-manifest" {
-				target = "/v2/product/cwe/blobs/" + manifest.Layers[0].Digest
+				target = "/v2/product/nvke-controller/blobs/" + manifest.Layers[0].Digest
 			}
 			if mode == "corrupt-layer" {
 				wantCode = e.CodeVerifyFailed
@@ -278,7 +284,7 @@ func TestRegistryImageIndexPullFailureDoesNotExposePartialLayout(t *testing.T) {
 	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	var broken atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if broken.Load() && r.Method == http.MethodGet && r.URL.Path == "/v2/product/cwe/manifests/"+description.Children[1].ManifestDigest {
+		if broken.Load() && r.Method == http.MethodGet && r.URL.Path == "/v2/product/nvke-controller/manifests/"+description.Children[1].ManifestDigest {
 			http.NotFound(w, r)
 			return
 		}
@@ -337,4 +343,119 @@ func TestRegistryImageIndexHeldCaptureUsesExistingImageOwner(t *testing.T) {
 	assertRegistryCode(t, err, e.CodeVerifyFailed)
 	_, err = fetchRegistryImageIndex(t.Context(), ref, want.Size+1, imageIndexPlatforms, options)
 	assertRegistryCode(t, err, e.CodeVerifyFailed)
+}
+
+func TestPushRegistryImageIndexReleasesLocalClosureBeforeReadback(t *testing.T) {
+	publication, _, expected := registryImageIndexFixture(t)
+	inspection, err := Inspect(t.Context(), publication)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imageObject PublishedObject
+	for _, object := range inspection.Root.Objects {
+		if object.Name == "nvke-controller" {
+			imageObject = object
+			break
+		}
+	}
+	if imageObject.Name == "" {
+		t.Fatal("fixture missing nvke-controller image index object")
+	}
+
+	indexPath := "/v2/product/nvke-controller/manifests/" + expected.Digest
+	options := registryOptions(t.Context(), RegistryOptions{PlainHTTP: true, Anonymous: true})
+
+	captureHold := func(t *testing.T) *atomic.Pointer[ImageIndex] {
+		t.Helper()
+		var localHeld atomic.Pointer[ImageIndex]
+		prev := openLocalRegistryImageIndex
+		openLocalRegistryImageIndex = func(ctx context.Context, root string, object PublishedObject) (*ImageIndex, error) {
+			held, err := prev(ctx, root, object)
+			if err == nil {
+				localHeld.Store(held)
+			}
+			return held, err
+		}
+		t.Cleanup(func() { openLocalRegistryImageIndex = prev })
+		return &localHeld
+	}
+
+	assertReleased := func(t *testing.T, tmpDir string, localHeld *ImageIndex) {
+		t.Helper()
+		entries, err := os.ReadDir(tmpDir)
+		if err != nil || len(entries) != 0 {
+			t.Errorf("temporary layout workspace not cleaned: entries=%v err=%v", entries, err)
+		}
+		if localHeld == nil {
+			t.Error("expected local held image index to be recorded")
+		} else if _, err := localHeld.Description(); err == nil {
+			t.Error("local held image index was not closed")
+		}
+	}
+
+	t.Run("releases local hold and layout before readback begins", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("TMPDIR", tmpDir)
+		localHeld := captureHold(t)
+
+		handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+		var indexPut, readbackSeen atomic.Bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut && r.URL.Path == indexPath {
+				indexPut.Store(true)
+			}
+			if r.Method == http.MethodGet && r.URL.Path == indexPath && indexPut.Load() && readbackSeen.CompareAndSwap(false, true) {
+				assertReleased(t, tmpDir, localHeld.Load())
+			}
+			handler.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+
+		ref, err := name.NewDigest(strings.TrimPrefix(server.URL, "http://")+"/product/nvke-controller@"+expected.Digest, name.StrictValidation, name.Insecure)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pushRegistryImageIndex(t.Context(), publication, imageObject, ref, options); err != nil {
+			t.Fatalf("pushRegistryImageIndex failed: %v", err)
+		}
+		if !readbackSeen.Load() {
+			t.Fatal("readback GET was not observed after index PUT")
+		}
+	})
+
+	t.Run("releases local hold and layout when write fails without running readback", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("TMPDIR", tmpDir)
+		localHeld := captureHold(t)
+
+		handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+		var indexPut atomic.Bool
+		var readbackGets atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut && r.URL.Path == indexPath {
+				indexPut.Store(true)
+				http.Error(w, "injected write error", http.StatusInternalServerError)
+				return
+			}
+			if r.Method == http.MethodGet && r.URL.Path == indexPath && indexPut.Load() {
+				readbackGets.Add(1)
+			}
+			handler.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+
+		ref, err := name.NewDigest(strings.TrimPrefix(server.URL, "http://")+"/product/nvke-controller@"+expected.Digest, name.StrictValidation, name.Insecure)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = pushRegistryImageIndex(t.Context(), publication, imageObject, ref, options)
+		assertRegistryCode(t, err, e.CodeUnavailable)
+		if !indexPut.Load() {
+			t.Fatal("index PUT was not attempted")
+		}
+		if readbackGets.Load() != 0 {
+			t.Fatalf("readback ran %d times after write failure", readbackGets.Load())
+		}
+		assertReleased(t, tmpDir, localHeld.Load())
+	})
 }

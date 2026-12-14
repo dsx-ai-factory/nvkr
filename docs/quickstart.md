@@ -1,6 +1,6 @@
 # Build your first NVKE artifacts
 
-> **Preview:** NVKR is available as a preview. Commands, input schemas and behavior can change between releases, and we do not recommend NVKR for production use. See [Preview status and known limitations](overview/preview-status.md).
+> **Preview:** NVKR is available as a preview. Commands, input schemas and behavior can change between releases, and we do not recommend NVKR for production use. See [Preview limits](overview/preview-status.md).
 
 Build NVKR from source, then use it to build the NVKE CLI, controller container image and Helm chart.
 All three artifacts and their dependency SBOMs stay on your machine.
@@ -47,7 +47,7 @@ observed outputs: 3
 
 The launcher lists the three payload files and prints the full path to their build directory.
 It then prints commands for `run inspect`, `run graph --output nvke-controller-chart`
-and `catalog show nvkectl`, with the paths and attempt filled in.
+and `catalog inspect nvkectl`, with the paths and attempt filled in.
 NVKR runs directly on your host; Docker runs the NVKE build tools. The native CLI is `bin/nvkr`.
 The checkout and results are inside the new `nvkr` folder. To build again from there, run
 `bash scripts/nvkr-quickstart.sh`; it selects a fresh build directory and retains earlier results.
@@ -93,6 +93,8 @@ This preserves the Makefile’s version and commit stamps. Use `bin/nvkr` from t
 The guided build’s local SDK downloader requires Docker; this CLI-only route assumes Go is already installed.
 
 ## Next steps
+
+Use the [six worked journeys](journeys.md) to change one component, inspect a Run, publish or consume a Release.
 
 - **Choose or preview outputs:** see the [tutorial inputs](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/examples/nvke-tutorial/README.md#preview-the-native-build). The preview needs no Docker.
 - **Build the larger NVKE selection, including OS images:** follow the [maintained NVKE Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md). OS-image builds require native Linux KVM runners.

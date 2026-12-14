@@ -128,7 +128,7 @@ func runQualifyOutWithClock(t *testing.T, ctx context.Context, issue qualificati
 			run.called = true
 			return issue(ctx, path, options)
 		}, clock)}}
-	run.err = app.RunContext(ctx, append([]string{"nvkr", "qualify", "--policy", "trusted.yaml"}, args...))
+	run.err = app.RunContext(ctx, append([]string{"nvkr", "qualify", "--qualification-policy", "trusted.yaml"}, args...))
 	run.stdout, run.stderr = stdout.Bytes(), stderr.String()
 	for i, arg := range args {
 		if arg != "--out" || i+1 == len(args) {

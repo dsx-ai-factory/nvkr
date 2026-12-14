@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 )
@@ -35,33 +36,41 @@ type PublicationDescription struct {
 
 type PublicationOutput struct {
 	Output
-	Publication      *PublicationOrigin `json:"publication,omitempty"`
-	ArtifactType     string             `json:"artifactType"`
-	DescriptorDigest string             `json:"descriptorDigest"`
-	BuildSubjects    []BuildSubject     `json:"buildSubjects"`
+	InventoryProducers []derivedoutput.ProducerEvidence `json:"inventoryProducers,omitempty"`
+	DerivedMaterials   []derivedoutput.Material         `json:"derivedMaterials,omitempty"`
+	Publication        *PublicationOrigin               `json:"publication,omitempty"`
+	ArtifactType       string                           `json:"artifactType"`
+	DescriptorDigest   string                           `json:"descriptorDigest"`
+	BuildSubjects      []BuildSubject                   `json:"buildSubjects"`
 	// ChartArchiveDigest is the Helm content-layer digest checked against the
 	// publication binding. It describes the compressed .tgz, not the manifest.
 	ChartArchiveDigest string `json:"chartArchiveDigest,omitempty"`
 }
 
 type PublicationEvidence struct {
-	Name           string             `json:"name"`
-	Kind           string             `json:"kind"`
-	Reference      string             `json:"reference"`
-	ArtifactType   string             `json:"artifactType"`
-	ManifestDigest string             `json:"manifestDigest"`
-	BlobDigest     string             `json:"blobDigest"`
-	SemanticDigest string             `json:"semanticDigest"`
-	Binding        EvidenceBinding    `json:"binding"`
-	Source         *PublicationSource `json:"source,omitempty"`
+	Name           string          `json:"name"`
+	Kind           string          `json:"kind"`
+	Reference      string          `json:"reference"`
+	ArtifactType   string          `json:"artifactType"`
+	ManifestDigest string          `json:"manifestDigest"`
+	BlobDigest     string          `json:"blobDigest"`
+	SemanticDigest string          `json:"semanticDigest"`
+	Binding        EvidenceBinding `json:"binding"`
+	// Source describes checked source-built evidence when present. In a
+	// SelectedMetadata description, omission can mean unchecked evidence;
+	// callers must not interpret it as verified absence of source.
+	Source *PublicationSource `json:"source,omitempty"`
 }
 
 // PublicationSource describes the source-built subject of exact release evidence.
-// Empty fields preserve missing or redacted properties; this is not a source or
-// signer authorization. The original tag cannot be reconstructed from an SBOM.
+// Tag is the exact git tag the pin resolved, module prefix included. Empty fields
+// preserve missing or redacted properties, and an SBOM written before it recorded
+// the tag leaves Tag empty. This is not a source or signer authorization.
 type PublicationSource struct {
-	Repo   string `json:"repo,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Repo     string `json:"repo,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	TreeHash string `json:"treeHash,omitempty"`
 }
 
 // Description joins outputs and evidence from this exact held publication.
@@ -141,7 +150,9 @@ func publicationDescription(reference string, inspection Inspection, outputs []O
 			chartArchiveDigest = object.BlobDigest
 		}
 		view.Outputs = append(view.Outputs, PublicationOutput{
-			Output: output, Publication: origin, ArtifactType: object.ArtifactType, DescriptorDigest: object.DescriptorDigest,
+			InventoryProducers: derivedoutput.CloneProducerEvidence(object.Output.InventoryProducers),
+			DerivedMaterials:   append([]derivedoutput.Material(nil), object.Output.DerivedMaterials...),
+			Output:             output, Publication: origin, ArtifactType: object.ArtifactType, DescriptorDigest: object.DescriptorDigest,
 			BuildSubjects:      append([]BuildSubject{}, object.Output.BuildSubjects...),
 			ChartArchiveDigest: chartArchiveDigest,
 		})

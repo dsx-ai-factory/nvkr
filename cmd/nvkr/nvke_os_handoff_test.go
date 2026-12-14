@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 // canonical repository override serves the one exact pinned source commit.
 func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 	workflow := osValidationWorkflow(t)
+	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
 	var packageStep, unpackStep osWorkflowStep
 	for _, step := range workflow["fetch-nvke-source"].Steps {
 		if step.Name == "Authenticate and package credential-free source" {
@@ -57,6 +59,11 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 	git(origin, "add", "version")
 	git(origin, "-c", "commit.gpgsign=false", "commit", "-qm", "release fixture")
 	primary, primaryTree := git(origin, "rev-parse", "HEAD"), git(origin, "rev-parse", "HEAD^{tree}")
+	sources, err := json.Marshal([]map[string]string{{"commit": primary, "treeHash": primaryTree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NVKE_SOURCES", string(sources))
 	git(origin, "branch", "primary")
 	for _, scenario := range []string{"exact source", "wrong tree"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -73,7 +80,7 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), "bash", "-euc", packageStep.Run)
 			cmd.Dir, cmd.WaitDelay = root, 5*time.Second
-			cmd.Env = append(os.Environ(), "NVKE_COMMIT="+primary, "NVKE_TREE="+wantTree,
+			cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_COMMIT="+primary, "NVKE_TREE="+wantTree,
 				"GITHUB_OUTPUT="+filepath.Join(root, "outputs"))
 			output, err := cmd.CombinedOutput()
 			if scenario != "exact source" {
@@ -113,7 +120,7 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 			}
 			cmd = exec.CommandContext(t.Context(), "bash", "-euc", unpackStep.Run)
 			cmd.Dir, cmd.WaitDelay = consumer, 5*time.Second
-			cmd.Env = append(os.Environ(), "NVKE_COMMIT="+primary, "NVKE_TREE="+primaryTree,
+			cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_COMMIT="+primary, "NVKE_TREE="+primaryTree,
 				"SOURCE_ARCHIVE_DIGEST="+digest)
 			if output, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("exact source unpack: %v: %s", err, output)

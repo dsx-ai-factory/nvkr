@@ -53,7 +53,7 @@ func fetchRegistryImageIndex(ctx context.Context, ref name.Digest, expectedSize 
 		return nil, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "holding registry image index"))
 	}
 	for _, child := range manifest.Manifests {
-		if child.MediaType != MediaOCIManifest || child.ArtifactType != "" || child.Platform == nil {
+		if !runnableImageMediaType(child.MediaType) || child.ArtifactType != "" || child.Platform == nil {
 			return nil, e.New(e.CodeVerifyFailed, "registry image index contains a non-image child")
 		}
 		if closure.blobs[child.Digest] != nil {
@@ -215,22 +215,14 @@ func materializeRegistryImageIndex(ctx context.Context, stage string, object Pub
 	return nil
 }
 
+var openLocalRegistryImageIndex = openPublishedImageIndex
+
 func pushRegistryImageIndex(ctx context.Context, root string, object PublishedObject, ref name.Digest, options []remote.Option) error {
 	if err := validateImageIndexObject(object); err != nil {
 		return err
 	}
-	held, err := openPublishedImageIndex(ctx, root, object)
-	if err != nil {
+	if err := writeLocalRegistryImageIndex(ctx, root, object, ref, options); err != nil {
 		return err
-	}
-	defer func() { _ = held.Close() }()
-	index, cleanup, err := registryIndexLayout(ctx, held)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	if err := remote.WriteIndex(ref, index, options...); err != nil {
-		return registryPublishError(ctx, err, "publishing image index %q", object.Name)
 	}
 	// HEAD or an index-only GET cannot establish that every required child and
 	// blob is actually readable in this repository. Capture and verify all of it.
@@ -244,4 +236,21 @@ func pushRegistryImageIndex(ctx context.Context, root string, object PublishedOb
 		return err
 	}
 	return validatePublishedImageIndex(object, description)
+}
+
+func writeLocalRegistryImageIndex(ctx context.Context, root string, object PublishedObject, ref name.Digest, options []remote.Option) error {
+	held, err := openLocalRegistryImageIndex(ctx, root, object)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	index, cleanup, err := registryIndexLayout(ctx, held)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if err := remote.WriteIndex(ref, index, options...); err != nil {
+		return registryPublishError(ctx, err, "publishing image index %q", object.Name)
+	}
+	return nil
 }

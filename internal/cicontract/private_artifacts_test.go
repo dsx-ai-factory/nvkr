@@ -6,6 +6,7 @@ package cicontract
 import (
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,9 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 	raw, err := os.ReadFile("../../.github/workflows/" + name)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(?m)^\s*(?:- )?uses:\s+\S+@[0-9a-f]{40}\s+#\s+[0-9]`).Match(raw) {
+		t.Fatalf("%s: action version comments must include the upstream v prefix for Renovate", name)
 	}
 	var workflow privateStorageWorkflow
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
@@ -100,15 +104,16 @@ func publicArtifactPath(name string) bool {
 	name = strings.TrimPrefix(name, "${{ github.workspace }}/")
 	name = strings.ReplaceAll(name, "${{ github.run_attempt }}", "1")
 	dir, base := path.Split(name)
-	// Wildcard directories can select out/, packages/ or OCI blobs even
-	// when the final component looks like metadata.
-	if strings.Contains(name, "${{") || strings.ContainsAny(dir, "*?[") {
+	// Only match simple, single-level globs. A run-specific prefix like
+	// e2e-quick-* cannot select a product directory, but * or out* can.
+	if strings.Contains(name, "${{") || strings.Contains(name, "**") || strings.ContainsAny(dir, "?[") {
 		return false
 	}
 	for part := range strings.SplitSeq(strings.ToLower(dir), "/") {
-		switch part {
-		case "out", "packages", "oci-layout", "blobs":
-			return false
+		for _, product := range []string{"out", "packages", "oci-layout", "blobs"} {
+			if match, err := path.Match(part, product); err != nil || match {
+				return false
+			}
 		}
 	}
 	switch path.Ext(base) {
@@ -143,6 +148,10 @@ func TestPublicUploadAllowed(t *testing.T) {
 		{"recursive archive", "**/*.tar.gz", false},
 		{"recursive directory", "build/**", false},
 		{"recursive metadata in outputs", "**/*.json", false},
+		{"wildcard directory", "*/report.json", false},
+		{"wildcard output", "o*t/report.json", false},
+		{"wildcard packages", "build/pack*/manifest.json", false},
+		{"wildcard blob", "image/b*bs/x.json", false},
 		{"mixed paths", "worker.json\n  out/cli\n!out/unrelated\n", false},
 		{"re-included output", "worker.json\n!!out/data.json", false},
 		{"spaced re-inclusion", "worker.json\n! !out/", false},
@@ -152,6 +161,7 @@ func TestPublicUploadAllowed(t *testing.T) {
 		{"dynamic directory", "${{ steps.build.outputs.dir }}/report.json", false},
 		{"unreviewed directory", "reports/", false},
 		{"comment", "# note\nreport.json", true},
+		{"run diagnostics", ".nvkr/e2e-quick-*/logs/*.log\n.nvkr/e2e-quick-*/qualification.txt", true},
 		{"logs and reports", "${{ runner.temp }}/build.log\nreports/*.xml\nreport.json\n!out/**\n", true},
 		{"digest and run record", "image.tar.sha256\n.nvkr/run.json", true},
 	} {
@@ -168,7 +178,6 @@ func TestAuthoredBinaryHandoffsUsePrivateStorage(t *testing.T) {
 	for _, test := range []struct {
 		workflow, job, step string
 	}{
-		{"nvkr-native-toolchains.yml", "measure", "Retain native measurements"},
 		{"nvke-os-validation.yaml", "validate-toolchain", "Upload toolchain evidence"},
 		{"nvke-os-validation.yaml", "fetch-nvke-source", "Upload one-day NVKE source handoff"},
 		{"nvke-os-validation.yaml", "validate-full", "Upload full validation evidence"},
@@ -186,7 +195,7 @@ func TestAuthoredBinaryHandoffsUsePrivateStorage(t *testing.T) {
 					continue
 				}
 				found = true
-				if step.Uses != "./.github/nvkr-run/actions/ci-upload" ||
+				if step.Uses != "./.github/nvkr-run-nvke/actions/ci-upload" ||
 					step.With["nvkr-ci-storage-write-token"] != "${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}" ||
 					step.With["include-hidden-files"] != true {
 					t.Fatal("binary handoff escaped the generated private transport")
@@ -222,7 +231,7 @@ func TestAuthoredPrivateConsumersUseReadCredential(t *testing.T) {
 				t.Fatal("private download disappeared")
 			}
 			step := job.Steps[index]
-			if step.Uses != "./.github/nvkr-run/actions/ci-download" ||
+			if step.Uses != "./.github/nvkr-run-nvke/actions/ci-download" ||
 				step.With["nvkr-ci-storage-read-token"] != "${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}" ||
 				step.With["name"] != test.artifact || step.With["path"] != test.path {
 				t.Fatal("private download changed its credential or locator handoff")
@@ -243,7 +252,7 @@ func TestNightlyDoesNotUploadProductsOrMetadata(t *testing.T) {
 			if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 				t.Fatalf("nightly job %s uploads files from the local build", name)
 			}
-			for _, action := range []string{"actions/cache@", "docker/build-push-action@", "./.github/nvkr-run/actions/ci-upload"} {
+			for _, action := range []string{"actions/cache@", "docker/build-push-action@", "./.github/nvkr-run-nvke/actions/ci-upload"} {
 				if strings.HasPrefix(step.Uses, action) {
 					t.Fatalf("nightly coordinator %s exports product artifacts through %s", name, step.Uses)
 				}
@@ -270,7 +279,7 @@ func TestOSCandidateCannotObtainPrivateWriterOrUploadFiles(t *testing.T) {
 			if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 				t.Fatal("candidate-controlled files may not enter public artifact storage")
 			}
-			if step.Uses == "./.github/nvkr-run/actions/ci-upload" {
+			if step.Uses == "./.github/nvkr-run-nvke/actions/ci-upload" {
 				if !strings.Contains(step.If, trusted) || strings.Contains(step.If, "||") || step.ContinueOnError != nil {
 					t.Fatal("postcandidate private storage requires exact workflow source admission")
 				}
@@ -282,7 +291,7 @@ func TestOSCandidateCannotObtainPrivateWriterOrUploadFiles(t *testing.T) {
 			}
 			for input, value := range step.With {
 				if text, ok := value.(string); ok && strings.Contains(text, "NVKR_CI_STORAGE_WRITE_TOKEN") &&
-					(step.Uses != "./.github/nvkr-run/actions/ci-upload" || input != "nvkr-ci-storage-write-token") {
+					(step.Uses != "./.github/nvkr-run-nvke/actions/ci-upload" || input != "nvkr-ci-storage-write-token") {
 					t.Fatal("private writer credential escaped its admitted transfer action")
 				}
 			}

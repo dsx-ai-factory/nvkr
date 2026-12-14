@@ -17,6 +17,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 func TestNativePackerDataUsesCapturedBytesAndStableLogicalNames(t *testing.T) {
@@ -246,13 +247,13 @@ func TestNativePackerNodeRetainsDeclaredAcquisitions(t *testing.T) {
 				return
 			}
 			defer artifact.Close()
-			if _, err := artifact.ObserveAcquisitionsContext(t.Context()); err != nil {
+			if _, err := material.ObserveAcquisitionArchive(t.Context(), artifact.acquisitions); err != nil {
 				t.Fatalf("same-invocation capture was not retained after cleanup: %v", err)
 			}
 			if err := artifact.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := artifact.ObserveAcquisitionsContext(t.Context()); code(err) != e.CodeGateUnmet {
+			if _, err := material.ObserveAcquisitionArchive(t.Context(), artifact.acquisitions); code(err) != e.CodeVerifyFailed {
 				t.Fatalf("closed capture remains usable: %v", err)
 			}
 		})

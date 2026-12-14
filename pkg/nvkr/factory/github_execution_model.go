@@ -20,7 +20,7 @@ func githubExecutionModel(ctx context.Context, plan *Plan, projection *githubNee
 	}
 	operations := map[string]executionOperation{}
 	for id, parents := range projection.Reduced {
-		if id == githubFinalizerJobID || projection.Collectors[id] != nil {
+		if id == githubFinalizerJobID || projection.Collectors[id] != nil || isGitHubExportJob(plan, id) {
 			continue
 		}
 		// Non-stage operations are the bounded runner bootstrap jobs.

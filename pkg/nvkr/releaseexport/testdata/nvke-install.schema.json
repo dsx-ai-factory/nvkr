@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "siteNodeProvider", "seed"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {"const": "nvke.nvidia.com/v1alpha1"},
+    "kind": {"const": "NVKEInstallManifest"},
+    "metadata": {"type": "object", "required": ["name"]},
+    "siteNodeProvider": {"enum": ["provisioned"]},
+    "seed": {
+      "type": "object",
+      "required": ["deploymentTool", "location", "digest"],
+      "properties": {
+        "deploymentTool": {"type": "string"},
+        "location": {"type": "string", "pattern": "^oci://"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "installTimeSettings": {"type": "array"}
+      }
+    }
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}

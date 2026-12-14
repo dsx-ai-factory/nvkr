@@ -67,10 +67,14 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	case "image":
 		component.OutputType = "oci-image"
 	}
-	base.Components["nvkectl"] = component
+	name := "nvkectl"
+	if selected, ok := strings.CutPrefix(mode, "component:"); ok {
+		name = selected
+	}
+	base.Components[name] = component
 	definition, environment := fixtureInputs("cli-test", "renamed-cli", DefaultRunsOn)
 	environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "mirror.example/tools", "source.example/cli")
-	definition.Outputs[0].Components = []string{"nvkectl"}
+	definition.Outputs[0].Components = []string{name}
 	definition.Outputs[0].Platform = "linux/" + arch
 	if mode == "image" {
 		definition.Outputs[0].Format = authored.OutputOCI
@@ -230,5 +234,73 @@ func TestCLIArtifactTestValidatesUnselectedOutput(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
 	if inputs != nil {
 		t.Fatal("invalid unselected output emitted inputs")
+	}
+}
+
+func TestCLIArtifactTestCatalogVariants(t *testing.T) {
+	for _, name := range []string{"nvkectl", "nvkectl-module-tags", "nvkectl-local-site", "nvkectl-native-site", "nvkectl-unknown"} {
+		t.Run(name, func(t *testing.T) {
+			plan := cliTestPlan(t, "amd64", "component:"+name, 1)
+			inputs, err := LoadCLIArtifactTestInputs(t.Context(), writeCLIPlan(t, plan), "renamed-cli")
+			if name == "nvkectl-unknown" {
+				assertFactoryErrorCode(t, err, e.CodeUsage)
+				if inputs != nil {
+					t.Fatal("unknown recipe emitted diagnostic inputs")
+				}
+				return
+			}
+			if err != nil || inputs.Output != "renamed-cli" || inputs.ExpectedVersion != "v1" || inputs.Commit != plan.Builds[0].CatalogSnapshot.Components[name].Commit {
+				t.Fatalf("variant diagnostic inputs: %+v, %v", inputs, err)
+			}
+		})
+	}
+}
+
+func TestSelectCLIArtifactTestInputsFromHeldPlan(t *testing.T) {
+	plan := cliTestPlan(t, "arm64", "scalar", 2)
+	want, err := LoadCLIArtifactTestInputs(t.Context(), writeCLIPlan(t, plan), "renamed-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
+	if err != nil || *got != *want {
+		t.Fatalf("held-Plan selection differs: %+v, %v", got, err)
+	}
+	// A caller binding a named output never falls back to the sole CLI output.
+	for _, tc := range []struct {
+		name   string
+		plan   *Plan
+		output string
+	}{
+		{"nil-plan", nil, "renamed-cli"},
+		{"implicit-output", plan, ""},
+		{"unknown-output", plan, "missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs, err := SelectCLIArtifactTestInputs(tc.plan, tc.output, ArtifactTestComponent)
+			assertFactoryErrorCode(t, err, e.CodeUsage)
+			if inputs != nil {
+				t.Fatal("refusal returned inputs")
+			}
+		})
+	}
+}
+
+// Selection admits CLI recipe variants, but a caller binding one component
+// never receives a variant's inputs.
+func TestSelectCLIArtifactTestInputsRequiresComponent(t *testing.T) {
+	plan := cliTestPlan(t, "amd64", "component:nvkectl-local-site", 1)
+	if _, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", "nvkectl-local-site"); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if inputs != nil {
+		t.Fatal("variant returned inputs")
+	}
+	inputs, err = SelectCLIArtifactTestInputs(plan, "renamed-cli", "")
+	assertFactoryErrorCode(t, err, e.CodeUsage)
+	if inputs != nil {
+		t.Fatal("implicit component returned inputs")
 	}
 }

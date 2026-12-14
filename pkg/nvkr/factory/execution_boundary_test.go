@@ -6,6 +6,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -276,6 +277,55 @@ func TestFactoryTreeObservationBindsBytesPathsAndModes(t *testing.T) {
 			}
 			if (got == base) != tc.same {
 				t.Fatalf("digest = %s, base = %s", got, base)
+			}
+		})
+	}
+}
+
+func TestFactoryFileObservationAdmission(t *testing.T) {
+	for _, name := range []string{"exact", "empty", "oversized", "symlink", "canceled", "nil context"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "artifact")
+			raw := []byte("exact observed bytes")
+			if name == "empty" {
+				raw = nil
+			}
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			var code e.Code
+			switch name {
+			case "oversized":
+				if err := os.Truncate(path, (64<<30)+1); err != nil {
+					t.Fatal(err)
+				}
+				code = e.CodeVerifyFailed
+			case "symlink":
+				if err := os.Symlink(path, path+".link"); err != nil {
+					t.Fatal(err)
+				}
+				path += ".link"
+				code = e.CodeVerifyFailed
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+				code = e.CodeTimeout
+			case "nil context":
+				ctx = nil
+				code = e.CodeUsage
+			}
+			digest, err := digestFactoryFile(ctx, path)
+			if code == "" {
+				if err != nil || digest != pipeline.FileDigest(raw) {
+					t.Fatalf("observation = %q, %v", digest, err)
+				}
+			} else {
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != code || digest != "" {
+					t.Fatalf("observation = %q, %v; want %s without a digest", digest, err, code)
+				}
 			}
 		})
 	}

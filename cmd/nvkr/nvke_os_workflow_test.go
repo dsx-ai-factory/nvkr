@@ -14,6 +14,241 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func TestOSWorkflowUpstreamPushGuard(t *testing.T) {
+	const want = "github.event_name != 'push' || github.repository == 'dsx-ai-factory/nvkr'"
+	if got := osValidationWorkflow(t)["select"].If; got != want {
+		t.Fatalf("selection guard = %q, want %q to skip fork pushes while allowing manual dispatch", got, want)
+	}
+}
+
+// Remove this two-pin exception test once an NVKE rc includes
+// https://github.com/dsx-ai-factory/nvke/pull/2419.
+func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
+	for _, tool := range []string{"git", "jq", "timeout", "sha256sum"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("source handoff requires %s", tool)
+		}
+	}
+	jobs := osValidationWorkflow(t)
+	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
+	var fetch, pack, unpack string
+	for _, step := range jobs["fetch-nvke-source"].Steps {
+		switch step.Name {
+		case "Check out exact pinned NVKE source":
+			fetch = step.Run
+		case "Authenticate and package credential-free source":
+			pack = step.Run
+		}
+	}
+	for _, step := range jobs["validate-full"].Steps {
+		if step.Name == "Authenticate and unpack pinned NVKE source" {
+			unpack = step.Run
+		}
+	}
+	if fetch == "" || pack == "" || unpack == "" {
+		t.Fatal("missing source handoff steps")
+	}
+	seed := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", seed}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+		raw, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, raw)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	git("init")
+	var pins []map[string]string
+	for _, content := range []string{"release", "imds"} {
+		if err := os.WriteFile(filepath.Join(seed, "source"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "source")
+		git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", content)
+		pins = append(pins, map[string]string{"commit": git("rev-parse", "HEAD"), "treeHash": git("rev-parse", "HEAD^{tree}")})
+	}
+	for _, scenario := range []string{"both exact pins", "wrong release tree"} {
+		t.Run(scenario, func(t *testing.T) {
+			selected := []map[string]string{{"commit": pins[0]["commit"], "treeHash": pins[0]["treeHash"]}, pins[1]}
+			if scenario == "wrong release tree" {
+				selected[0]["treeHash"] = strings.Repeat("a", 40)
+			}
+			raw, err := json.Marshal(selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			script := strings.ReplaceAll(fetch, "https://github.com/dsx-ai-factory/nvke", `"${TEST_NVKE_REPOSITORY}"`) + "\n" + pack
+			cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0",
+				"GITHUB_WORKSPACE="+workspace,
+				"TEST_NVKE_REPOSITORY="+seed, "NVKE_REF="+pins[1]["commit"], "NVKE_COMMIT="+pins[1]["commit"],
+				"NVKE_TREE="+pins[1]["treeHash"], "NVKE_SOURCES="+string(raw), "GITHUB_OUTPUT="+filepath.Join(root, "output"))
+			output, err := cmd.CombinedOutput()
+			if scenario == "wrong release tree" {
+				if err == nil {
+					t.Fatal("wrong release tree was handed off")
+				}
+				if _, err := os.Stat(filepath.Join(root, ".handoff/nvke-source.tar")); !os.IsNotExist(err) {
+					t.Fatal("invalid source produced an archive")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("two-commit handoff: %v: %s", err, output)
+			}
+			archive, err := os.ReadFile(filepath.Join(root, ".handoff/nvke-source.tar"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			outputs, err := os.ReadFile(filepath.Join(root, "output"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, ok := strings.CutPrefix(strings.TrimSpace(string(outputs)), "archive_digest=")
+			if !ok || len(digest) != 64 {
+				t.Fatal("source package omitted its archive digest")
+			}
+			for _, receive := range []string{"valid archive", "wrong archive digest", "wrong other pin tree"} {
+				t.Run(receive, func(t *testing.T) {
+					// Transfer only the archive and its declared digest to a clean receiver;
+					// the validator comes from the runner's trusted workflow checkout.
+					receiver := t.TempDir()
+					if err := os.Mkdir(filepath.Join(receiver, ".trusted-transfer"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(receiver, ".trusted-transfer/nvke-source.tar"), archive, 0600); err != nil {
+						t.Fatal(err)
+					}
+					receivedDigest, receivedPins := digest, string(raw)
+					if receive == "wrong archive digest" {
+						receivedDigest = "0" + digest[1:]
+						if receivedDigest == digest {
+							receivedDigest = "1" + digest[1:]
+						}
+					}
+					if receive == "wrong other pin tree" {
+						// Keep the selected IMDS HEAD/tree and archive digest correct;
+						// only the other (release) pin's tree is substituted.
+						receivedPins = strings.Replace(string(raw), pins[0]["treeHash"], pins[1]["treeHash"], 1)
+					}
+					cmd := exec.CommandContext(t.Context(), "bash", "-ec", unpack)
+					cmd.Dir = receiver
+					cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace,
+						"NVKE_COMMIT="+pins[1]["commit"], "NVKE_TREE="+pins[1]["treeHash"],
+						"NVKE_SOURCES="+receivedPins, "SOURCE_ARCHIVE_DIGEST="+receivedDigest)
+					output, err := cmd.CombinedOutput()
+					if receive != "valid archive" {
+						if err == nil {
+							t.Fatal("receiver accepted unauthenticated source")
+						}
+						if receive == "wrong archive digest" {
+							if !strings.Contains(string(output), "FAILED") {
+								t.Fatalf("receiver did not reject the checksum: %v: %s", err, output)
+							}
+							if _, err := os.Stat(filepath.Join(receiver, ".trusted")); !os.IsNotExist(err) {
+								t.Fatal("receiver extracted an archive with the wrong digest")
+							}
+							return
+						}
+						cmd = exec.CommandContext(t.Context(), "git", "-C", filepath.Join(receiver, ".trusted/nvke"), "rev-parse", "HEAD", "HEAD^{tree}")
+						cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+						output, err = cmd.CombinedOutput()
+						if err != nil || strings.TrimSpace(string(output)) != pins[1]["commit"]+"\n"+pins[1]["treeHash"] {
+							t.Fatalf("wrong-other-tree control did not retain the correct selected HEAD/tree: %v: %s", err, output)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatalf("two-commit unpack: %v: %s", err, output)
+					}
+					for _, pin := range pins {
+						consumer := t.TempDir()
+						for _, args := range [][]string{
+							{"init"},
+							{"-c", "protocol.file.allow=always", "fetch", "--depth=1", "file://" + filepath.Join(receiver, ".trusted/nvke"), pin["commit"]},
+							{"rev-parse", "FETCH_HEAD^{tree}"},
+						} {
+							cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", consumer}, args...)...)
+							cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+							output, err := cmd.CombinedOutput()
+							if err != nil {
+								t.Fatalf("consumer fetch: %v: %s", err, output)
+							}
+							if args[0] == "rev-parse" && strings.TrimSpace(string(output)) != pin["treeHash"] {
+								t.Fatalf("consumer received another tree: %s", output)
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// Keep these validation checks after the temporary two-pin exception is removed.
+// TestOSWorkflowTransfersExactSourceCommit covers the permanent single-pin handoff.
+func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("source handoff requires jq")
+	}
+	jobs := osValidationWorkflow(t)
+	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
+	valid := `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `"}]`
+	for _, boundary := range []struct{ job, step string }{
+		{"fetch-nvke-source", "Check out exact pinned NVKE source"},
+		{"fetch-nvke-source", "Authenticate and package credential-free source"},
+		{"validate-full", "Authenticate and unpack pinned NVKE source"},
+	} {
+		t.Run(boundary.step, func(t *testing.T) {
+			var script string
+			for _, step := range jobs[boundary.job].Steps {
+				if step.Name == boundary.step {
+					script = step.Run
+				}
+			}
+			if script == "" {
+				t.Fatal("missing source handoff step")
+			}
+			for _, row := range []struct {
+				name, sources string
+			}{
+				{"malformed JSON", "["},
+				{"empty array", "[]"},
+				{"empty input", ""},
+				{"two valid arrays", valid + "\n" + valid},
+				{"valid then empty array", valid + "\n[]"},
+				{"empty then valid array", "[]\n" + valid},
+				{"failed iteration", "null"},
+				{"object instead of array", `{ "commit": "` + strings.Repeat("a", 40) + `", "treeHash": "` + strings.Repeat("b", 40) + `" }`},
+				{"missing fields", `[{}]`},
+				{"non-string commit", `[{"commit":1,"treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"commit trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `\n","treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"tree trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `\n"}]`},
+				{"valid then malformed row", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `"},{"commit":"invalid","treeHash":null}]`},
+			} {
+				t.Run(row.name, func(t *testing.T) {
+					root := t.TempDir()
+					cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
+					cmd.Dir = root
+					cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_SOURCES="+row.sources)
+					output, err := cmd.CombinedOutput()
+					if exit, ok := err.(*exec.ExitError); !ok || (exit.ExitCode() != 4 && exit.ExitCode() != 5) {
+						t.Fatalf("source-list failure must stop the step with jq status: %v: %s", err, output)
+					}
+					entries, err := os.ReadDir(root)
+					if err != nil || len(entries) != 0 {
+						t.Fatalf("invalid list performed handoff work: %v, %v", entries, err)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestOSWorkflowToolchainLockGate(t *testing.T) {
 	var source osWorkflowStep
 	for _, step := range osValidationWorkflow(t)["select"].Steps {
@@ -28,7 +263,9 @@ func TestOSWorkflowToolchainLockGate(t *testing.T) {
 	if !invocationFound {
 		t.Fatal("workflow lock gate must invoke jq -n -e with the actual candidate and reviewed files")
 	}
-	gateTail, _, gateFound := strings.Cut(gateAndRemainder, "pin=\"$(bin/nvkr catalog source-pin")
+	// Stop before candidate catalog resolution: this fixture supplies lock files,
+	// not a candidate checkout. Catalog layouts have separate shell-execution tests.
+	gateTail, _, gateFound := strings.Cut(gateAndRemainder, "catalog_dir=\"$(bash scripts/nvke-os-catalog-dir.sh")
 	if !gateFound {
 		t.Fatal("workflow lock gate boundary is missing")
 	}
@@ -274,104 +511,6 @@ func TestOSWorkflowPreflightSelection(t *testing.T) {
 			}
 			if test.name == "candidate image retention" && !strings.Contains(string(output), "NVKR-E-ENGINE-CAPABILITY") {
 				t.Fatalf("candidate retention was not rejected by the capability gate: %s", output)
-			}
-		})
-	}
-}
-
-func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
-	var build, record osWorkflowStep
-	for _, step := range osValidationWorkflow(t)["validate-full"].Steps {
-		switch step.Name {
-		case "Build one QCOW2 through the NVKR lifecycle":
-			build = step
-		case "Record exact native toolchain image ID":
-			record = step
-		}
-	}
-	if build.ID != "lifecycle" || record.If != "always() && (steps.lifecycle.outcome == 'success' || steps.lifecycle.outcome == 'failure')" {
-		t.Fatal("toolchain recording must run only after an executed lifecycle step")
-	}
-	var toolchainID, recordCondition string
-	for _, step := range osValidationWorkflow(t)["validate-toolchain"].Steps {
-		switch step.Name {
-		case "Build and validate pinned native toolchain":
-			toolchainID = step.ID
-		case "Record exact native toolchain image ID":
-			recordCondition = step.If
-		}
-	}
-	if toolchainID != "toolchain" || recordCondition != "always() && steps.toolchain.outcome == 'success'" {
-		t.Fatal("toolchain-only recording must not mask a failed or skipped toolchain build")
-	}
-	for _, test := range []struct {
-		name, plan, outcome, image string
-		wantError                  bool
-		missingImage               bool
-		wantOutput                 string
-	}{
-		{name: "failure before Plan", outcome: "failure", image: "sha256:observed", wantOutput: "No executable Plan"},
-		{name: "failure after Plan", outcome: "failure", image: "sha256:observed", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`},
-		{name: "successful lifecycle retains image ID", outcome: "success", image: "sha256:observed", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`},
-		{name: "invalid Plan remains an error", outcome: "failure", plan: `{}`, wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
-		{name: "Plan without disk toolchain remains an error", outcome: "failure", plan: `{"builds":[{"executionGraph":{"nodes":[]}}]}`, wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
-		{name: "successful lifecycle requires Plan", outcome: "success", wantError: true, wantOutput: "Successful lifecycle did not retain its executable Plan"},
-		{name: "mismatched toolchain remains an error", outcome: "failure", image: "sha256:substituted", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`, wantError: true, wantOutput: "Observed toolchain image does not match"},
-		{name: "missing toolchain remains an error", outcome: "failure", missingImage: true, plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`, wantError: true, wantOutput: "Executable Plan toolchain image is not available locally"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			for path, body := range map[string]string{
-				"scripts/nvke-os-local.sh": "#!/bin/sh\necho primary-fetch-error >&2\nexit 20\n",
-				"bin/docker":               "#!/bin/sh\nif test \"$MISSING_IMAGE\" = true; then echo 'No such image' >&2; exit 1; fi\nprintf '%s\\n' \"$OBSERVED_IMAGE\"\n",
-			} {
-				path = filepath.Join(root, path)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.MkdirAll(filepath.Join(root, ".nvkr/evidence"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			run := strings.NewReplacer("${{ matrix.arch }}", "arm64", "${{ needs.select.outputs.commit }}", "fixture").Replace(build.Run)
-			cmd := exec.CommandContext(t.Context(), "bash", "-c", run)
-			cmd.Dir = root
-			output, err := cmd.CombinedOutput()
-			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 20 || !strings.Contains(string(output), "primary-fetch-error") {
-				t.Fatalf("primary lifecycle error was lost: %v: %s", err, output)
-			}
-			if test.plan != "" {
-				path := filepath.Join(root, ".nvkr/runs/gha-arm64-fixture/.runner/plan.json")
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(test.plan), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			cmd = exec.CommandContext(t.Context(), "bash", "-c", record.Run)
-			cmd.Dir = root
-			missingImage := "false"
-			if test.missingImage {
-				missingImage = "true"
-			}
-			cmd.Env = append(os.Environ(), "ARCH=arm64", "LIFECYCLE_OUTCOME="+test.outcome, "OBSERVED_IMAGE="+test.image,
-				"MISSING_IMAGE="+missingImage, "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
-			output, err = cmd.CombinedOutput()
-			if (err != nil) != test.wantError {
-				t.Fatalf("toolchain recording error=%v, want error=%t: %s", err, test.wantError, output)
-			}
-			if test.wantOutput != "" && !strings.Contains(string(output), test.wantOutput) {
-				t.Fatalf("missing expected diagnostic %q: %s", test.wantOutput, output)
-			}
-			if test.plan != "" && !test.wantError {
-				imageID, err := os.ReadFile(filepath.Join(root, ".nvkr/evidence/toolchain-arm64.image-id"))
-				if err != nil || string(imageID) != test.image+"\n" {
-					t.Fatalf("retained image ID=%q, error=%v, want %q", imageID, err, test.image)
-				}
 			}
 		})
 	}

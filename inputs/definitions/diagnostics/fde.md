@@ -1,17 +1,17 @@
 # FDE-only branch build
 
 This Definition selects one native AMD64 QCOW2 and its complete eleven-component material closure.
-The maintained [M2 pipeline](../nvke/README.md) includes both native FDE outputs with build-provenance
+The maintained [NVKE pipeline](../nvke/README.md) includes native FDE outputs with guest-inventory
 publication; this separate selection retains the smaller build-only diagnostic route.
-It reuses the M2 OS catalog and native toolchain pins, selecting the separate `nvke-node-fde-amd64`
-producer. Other M2 outputs and the plain disk are absent. Material producers still run because their
+It reuses the NVKE OS catalog and in-Run Packer runtime producer, selecting the separate `nvke-node-fde-amd64`
+producer. Other NVKE outputs and the plain disk are absent. Material producers still run because their
 bytes are required by the FDE image; this does not introduce cross-Run cache reuse.
 
 The Environment selects Docker/KVM on `arc-amd64-kvm` and admits manual dispatch on
 `codex/fde-image-pipeline` as well as the default branch. GitHub's `nvkr-arc` Environment must separately
 admit that exact branch. The source-fetch stages read public repositories anonymously; the producer job
-receives verified source bytes. Native toolchain preparation uses the workflow token with
-read-only package access and removes its temporary registry configuration before execution.
+receives verified source bytes. The job builds the selected Packer runtime from its pinned source,
+loads it into the job daemon and admits it by its computed digest; it needs no private runtime-package reader.
 
 Publication and signing are omitted. The generated pipeline retains raw QCOW2 bytes, their producer
 record and a `static-unqualified` Run through Actions artifacts. It emits no registry publication,
@@ -21,7 +21,7 @@ production acceptance or byte-reproducibility evidence.
 Build-only generation admits one disk output. Finalization uses a fresh job on the same selected ARC
 pool, with a matching helper, read-only repository access and a two-hour bound for transfer and observation.
 It restores the complete source/material/disk closure. The comparable AMD64 carriers from
-[M2 Run 37533806963](https://github.com/dsx-ai-factory/nvkr/actions/runs/37533806963) totaled
+[NVKE Run 37533806963](https://github.com/dsx-ai-factory/nvkr/actions/runs/37533806963) totaled
 15,362,463,697 bytes (14.31 GiB) compressed, already beyond the generic hosted runner's
 [documented 14 GB allocation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 That measurement motivates ARC finalization; it does not establish the FDE image's size or sufficient
@@ -57,7 +57,7 @@ GOTOOLCHAIN=local go run ./cmd/nvkr run generate \
 ```
 
 This writes a scratch workflow, Plan and manifest for the standalone selection. It does not authorize
-registry publication. The maintained repository bundle and tests select the combined M2 pipeline;
+registry publication. The maintained repository bundles select the NVKE composite;
 `make workflows-check` verifies that committed selection. Do not hand-edit rendered files or replace
 the maintained bundle with this alternate selection in a PR to main.
 
@@ -72,7 +72,6 @@ On October 13, 2026, [Run 38443178035](https://github.com/dsx-ai-factory/nvkr/ac
 completed this generated feature-branch workflow at commit `68c219845398b8ef5890e5c76a13d4901a22630d`.
 It retained an [image artifact containing the 6.28 GiB QCOW2](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035/artifacts/11840209683)
 and a [complete, static-unqualified Run record](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035/artifacts/11841676055).
-The [reconciliation record](../../../docs/adr/reconciliation/native-arc-disk-route.md#native-arc-disk-route) binds the exact raw
-QCOW2 digest and size, Plan and Build digests, producer result and terminal observation. The native build
+The native build
 step took 29m 48s; uploads and finalization added time. This validates the pinned FDE-target bake and
 artifact transport, with the security and inspection limits described above.

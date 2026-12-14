@@ -33,7 +33,7 @@ being prerequisites for understanding the deck.
 
 ## Prepare once
 
-Use the exact Go version in `.go-version`, Git, Python 3 and a running Docker daemon. Build the CLI
+Use the exact Go version in `.go-version`, Git, jq and a running Docker daemon. Build the CLI
 from the repository root, then rehearse the local demo to warm its helper and small Alpine image:
 
 ```sh
@@ -191,5 +191,4 @@ publication identities, verification policy, maintenance and the Go SDK.
 
 Use [CLI setup](../docs/quickstart.md#build-only-the-cli) and [Plan inspection](../docs/plan-and-graph-inspection.md) for first-time planning, the
 [full local NVKE demo](m1-local.md) for CLI/image/chart execution and pull-back, and the
-[documentation index](../docs/README.md) for task guides. The
-[reconciliation record](../docs/adr/reconciliation/README.md) owns current support and evidence limits.
+[documentation index](../docs/README.md) for task guides.

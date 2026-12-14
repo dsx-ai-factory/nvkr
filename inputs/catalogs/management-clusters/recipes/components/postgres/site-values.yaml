@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Values target PostgreSQL chart 18.5.15. Inventory bindings fill the image fields.
+auth:
+  username: postgres
+  database: postgres
+  existingSecret: nvke-postgresql
+primary:
+  persistence:
+    enabled: true
+    size: 40Gi
+    storageClass: ''
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      memory: 256Mi
+  initdb:
+    scripts:
+      init-cwe.sql: |
+        CREATE DATABASE "nke-controller";
+      init-temporal.sql: |
+        CREATE DATABASE temporal;
+        CREATE DATABASE temporal_visibility;
+image:
+  digest: ""
+  registry: ""
+  repository: registry.invalid/postgresql
+  tag: ""
+global:
+  security:
+    allowInsecureImages: true

@@ -89,6 +89,10 @@ func validateMaterialGraph(components map[string]Component) error {
 	}
 	sort.Strings(names)
 	for _, name := range names {
+		// Inventory materials name Run outputs, admitted by the output graph owner.
+		if components[name].BuilderType == BuilderReleaseInventory {
+			continue
+		}
 		for _, binding := range sortedStringKeys(components[name].Materials) {
 			targetName := components[name].Materials[binding]
 			target, ok := components[targetName]
@@ -96,7 +100,7 @@ func validateMaterialGraph(components map[string]Component) error {
 				return e.New(e.CodeInvalidCatalog,
 					"component %q material binding %q references unknown component %q", name, binding, targetName)
 			}
-			if !target.FromSource && target.Prebuilt == nil && target.BuilderType != BuilderPinnedTool {
+			if !target.FromSource && target.Prebuilt == nil && target.BuilderType != BuilderPinnedTool && target.BuilderType != BuilderReleaseInventory {
 				return e.New(e.CodeInvalidCatalog,
 					"component %q material binding %q references excluded component %q", name, binding, targetName)
 			}
@@ -121,6 +125,10 @@ func validateMaterialGraph(components map[string]Component) error {
 			return nil
 		}
 		state[name] = visiting
+		if components[name].BuilderType == BuilderReleaseInventory {
+			state[name] = visited
+			return nil
+		}
 		for _, binding := range sortedStringKeys(components[name].Materials) {
 			if err := visit(components[name].Materials[binding]); err != nil {
 				return err

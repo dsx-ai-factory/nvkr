@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sync"
 )
@@ -21,6 +22,12 @@ var pipelineCopyBufferPool = sync.Pool{New: func() any {
 }}
 
 func HashOpenRegularContext(ctx context.Context, f *os.File, before os.FileInfo) (string, int64, os.FileInfo, error) {
+	return HashOpenRegularLimitContext(ctx, f, before, 0)
+}
+
+// HashOpenRegularLimitContext checks the stat size before reading and bounds the
+// stream to detect growth during hashing. A zero limit retains unbounded hashing.
+func HashOpenRegularLimitContext(ctx context.Context, f *os.File, before os.FileInfo, maxBytes int64) (string, int64, os.FileInfo, error) {
 	if ctx == nil {
 		return "", 0, nil, fmt.Errorf("hashing a regular file requires a non-nil context")
 	}
@@ -30,11 +37,24 @@ func HashOpenRegularContext(ctx context.Context, f *os.File, before os.FileInfo)
 	if f == nil || before == nil || !before.Mode().IsRegular() {
 		return "", 0, nil, fmt.Errorf("cannot hash a non-regular file")
 	}
+	if maxBytes < 0 {
+		return "", 0, nil, fmt.Errorf("negative file hash limit")
+	}
+	if maxBytes > 0 && before.Size() > maxBytes {
+		return "", 0, nil, fmt.Errorf("file size %d bytes exceeds %d-byte limit", before.Size(), maxBytes)
+	}
+	var source io.Reader = f
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
+		source = io.LimitReader(f, maxBytes+1)
+	}
 	h := sha256.New()
-	size, copyErr := CopyContext(ctx, h, f)
+	size, copyErr := CopyContext(ctx, h, source)
 	after, statErr := f.Stat()
 	if copyErr != nil {
 		return "", 0, nil, copyErr
+	}
+	if maxBytes > 0 && size > maxBytes {
+		return "", 0, nil, fmt.Errorf("file size is at least %d bytes, exceeds %d-byte limit", size, maxBytes)
 	}
 	if statErr != nil {
 		return "", 0, nil, statErr

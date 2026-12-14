@@ -183,6 +183,36 @@ func TestFragmentMutationCannotAuthorizeLockWrite(t *testing.T) {
 	}
 }
 
+func TestFragmentsRejectSourcePreparation(t *testing.T) {
+	for _, mode := range []string{"submodules", "patches"} {
+		t.Run(mode, func(t *testing.T) {
+			dir, reg, raw, _ := fragmentFixture(t)
+			var fragment registryFragment
+			if err := yaml.UnmarshalStrict(raw, &fragment); err != nil {
+				t.Fatal(err)
+			}
+			for name, source := range fragment.Sources {
+				if mode == "submodules" {
+					source.Submodules = map[string]string{"deps/child": name}
+				} else {
+					source.Patches = []patchDeclaration{{Name: "source.patch", SHA256: strings.Repeat("a", 64)}}
+				}
+				fragment.Sources[name] = source
+			}
+			raw, err := yaml.Marshal(fragment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg.Imports[0].SHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+			writeFragmentFixture(t, filepath.Join(dir, "../shared.yaml"), raw)
+			writeFragmentRegistry(t, dir, reg)
+			if _, err := LoadContext(t.Context(), Dir(dir)); catalogErrorCode(err) != e.CodeInvalidCatalog {
+				t.Fatalf("imported source preparation: %v", err)
+			}
+		})
+	}
+}
+
 func TestFragmentProviderAdmissionAndBudget(t *testing.T) {
 	dir, reg, raw, _ := fragmentFixture(t)
 	registry, err := yaml.Marshal(reg)
@@ -269,5 +299,27 @@ func TestFragmentReadCancellationCode(t *testing.T) {
 	}
 	if _, err := bound.(*boundContextProvider).readFragment("../shared.yaml"); catalogErrorCode(err) != e.CodeTimeout {
 		t.Fatalf("fragment read cancellation: %v", err)
+	}
+}
+
+func TestFragmentBindingsCannotCaptureConsumerFile(t *testing.T) {
+	dir, reg, raw, _ := fragmentFixture(t)
+	var fragment registryFragment
+	if err := yaml.UnmarshalStrict(raw, &fragment); err != nil {
+		t.Fatal(err)
+	}
+	fragment.Components["inventory"] = rawComponent{BuilderType: BuilderReleaseInventory, Schema: "aicr-inventory-v1", Platforms: []string{"linux/amd64"}, OutputType: "file", ArtifactPath: "inventory.yaml", Materials: map[string]string{"chart": "chart-output"}, Bindings: "bindings.yaml"}
+	reg.Imports[0].Components["inventory"] = "inventory"
+	raw, err := yaml.Marshal(fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Imports[0].SHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+	writeFragmentFixture(t, filepath.Join(dir, "../shared.yaml"), raw)
+	writeFragmentFixture(t, filepath.Join(dir, "bindings.yaml"), []byte(bindingsHeader+"charts: {chart: {}}"))
+	writeFragmentRegistry(t, dir, reg)
+	_, err = LoadContext(t.Context(), Dir(dir))
+	if catalogErrorCode(err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), `fragment component "inventory" cannot contain catalog-relative patches, files or bindings`) {
+		t.Fatalf("fragment captured consumer binding file: %v", err)
 	}
 }

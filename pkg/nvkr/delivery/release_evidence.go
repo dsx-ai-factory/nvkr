@@ -28,8 +28,21 @@ func verifyReleaseEvidence(ctx context.Context, root string, publication Publica
 }
 
 // sources receives descriptions from the same exact subject documents checked
-// for release membership. Nothing escapes an inspection unless every slot passes.
+// for release membership. This full path checks every slot before returning.
 func verifyReleaseEvidenceSources(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource) error {
+	return verifyReleaseEvidenceScope(ctx, root, publication, sources, nil, false)
+}
+
+// A non-nil selection limits physical document checks, never logical membership
+// validation. Shared evidence retains every original named use; an unselected
+// payload or binary config is not required to authenticate a selected use.
+// Unselected evidence receives no source description: omission means unchecked,
+// not a verified statement that the evidence has no source-built subject.
+func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource, selection metadataSelection) error {
+	return verifyReleaseEvidenceScope(ctx, root, publication, sources, selection, true)
+}
+
+func verifyReleaseEvidenceScope(ctx context.Context, root string, publication PublicationRoot, sources map[string]PublicationSource, selection metadataSelection, metadataOnly bool) error {
 	if publication.Release == nil {
 		return nil
 	}
@@ -39,6 +52,7 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 	diskModes := map[string]string{}
 	bundleOutputs := map[string]bool{}
 	bundleRoots := map[string]string{}
+	inventoryRoots := map[string]string{}
 	for _, o := range publication.Objects {
 		output := o.Output
 		if output == nil {
@@ -48,14 +62,21 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 		if output.Bundle != nil {
 			bundleRoots[o.Name] = output.Bundle.Component
 		}
+		if standaloneInventory(output) {
+			inventoryRoots[o.Name] = output.Components[0]
+		}
 		if output.ImageIndex != nil {
 			if err := validateImageIndexObject(o); err != nil {
 				return err
 			}
 			for _, child := range output.ImageIndex.Children {
 				binding := EvidenceBinding{Platform: child.Platform, Outputs: []string{o.Name}, Component: child.Component,
-					Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest,
-					InspectionInputDigest: child.BuildSubject}
+					Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest}
+				// Acquired images are inspected by their native manifest identity;
+				// only a distinct producer export needs an input binding.
+				if child.BuildSubject != child.ManifestDigest {
+					binding.InspectionInputDigest = child.BuildSubject
+				}
 				slot := evidenceSlot(o.Name, binding)
 				expected[slot], builds[slot] = binding, child.BuildDigest
 			}
@@ -80,7 +101,7 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 			diskRoots[o.Name] = output.Disk.Component
 			diskModes[o.Name] = output.Disk.EvidenceMode
 		}
-		if output.Format == "executable" {
+		if output.Format == "executable" && selection.includes(o) {
 			manifest, err := flatManifest(ctx, root, o)
 			if err != nil {
 				return err
@@ -119,6 +140,18 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 					binding.InspectionInputDigest = subject
 				}
 			case outputFormatHelm, outputFormatBundle:
+				if standaloneInventory(output) {
+					if selection.includes(o) {
+						verify := verifyInventoryFileSubject
+						if metadataOnly {
+							verify = verifyInventoryMetadataSubject
+						}
+						if err := verify(ctx, root, o, subject); err != nil {
+							return err
+						}
+					}
+					break
+				}
 				if output.Bundle != nil {
 					if component == output.Bundle.Component {
 						binding.SubjectKind = "oci-layout"
@@ -175,6 +208,9 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 			}
 			previousOutput = outputName
 			seen[key] = true
+		}
+		if !selection.includes(object) {
+			continue
 		}
 		manifest, err := flatManifest(ctx, root, object)
 		if err != nil {
@@ -236,20 +272,18 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 				}
 				continue
 			}
-			keys := []string{"nvkr:dependencyScannerDigest"}
-			if diskRoot == binding.Component {
-				if len(bom.Components) == 0 || props["nvkr:dependencyInspection"] != "disk-reconciled/v1" {
-					return e.New(e.CodeProvenanceMissing, "disk root requires a full reconciled inventory")
+			if diskModes[outputName] == sbom.DiskGuestInventory {
+				if diskRoot == binding.Component {
+					validate := sbom.ValidateDiskGuestInventory
+					if err := validate(&bom); err != nil {
+						return err
+					}
+				} else if err := sbom.ValidateDiskBuildProvenance(&bom); err != nil {
+					return err
 				}
-				keys = append(keys, "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest")
-			} else if len(bom.Components) == 0 || props["nvkr:dependencyInspection"] != "disk-content/v1" {
-				return e.New(e.CodeProvenanceMissing, "disk material requires its exact inspected content inventory")
+				continue
 			}
-			for _, key := range keys {
-				if !isDigest(props[key]) {
-					return e.New(e.CodeProvenanceMissing, "disk inventory lacks an exact %s", key)
-				}
-			}
+			return e.New(e.CodeEngineCapability, "disk evidence mode is not supported")
 		}
 		digest, err := bom.Digest()
 		if err != nil || digest != object.SemanticDigest || object.Name != "sbom-"+strings.TrimPrefix(digest, "sha256:") || len(bom.Metadata.Component.Hashes) != 1 || "sha256:"+bom.Metadata.Component.Hashes[0].Content != binding.SubjectDigest || bom.Metadata.Component.Name != binding.Component {
@@ -261,14 +295,15 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 			}
 			diskRoot := diskRoots[outputName]
 			method := props["nvkr:dependencyInspection"]
-			if bundleOutputs[outputName] && (bundleRoots[outputName] == "" || binding.Stage == "packaging" || bundleRoots[outputName] == binding.Component) {
+			inventoryFile := inventoryRoots[outputName] == binding.Component && binding.Stage == "build-output"
+			if bundleOutputs[outputName] && !inventoryFile && (bundleRoots[outputName] == "" || binding.Stage == "packaging" || bundleRoots[outputName] == binding.Component) {
 				if len(bom.Components) == 0 || method != sbom.BundleFilesMethod {
 					return e.New(e.CodeProvenanceMissing, "bundle requires an exact file inventory at both evidence stages")
 				}
 			} else if method == sbom.BundleFilesMethod {
 				return e.New(e.CodeVerifyFailed, "bundle file inspection is not valid for a non-bundle output")
 			}
-			if diskRoot == "" && (method == "disk-content/v1" || method == "disk-reconciled/v1") {
+			if diskRoot == "" && (method == sbom.DiskGuestInventoryMethod) {
 				return e.New(e.CodeVerifyFailed, "disk inspection method is not valid for a non-disk output")
 			}
 		}
@@ -284,7 +319,10 @@ func verifyReleaseEvidenceSources(ctx context.Context, root string, publication 
 				componentProperties[property.Name] = property.Value
 			}
 			if componentProperties["nvkr:fromSource"] == "true" {
-				sources[object.Name] = PublicationSource{Repo: componentProperties["nvkr:repo"], Commit: componentProperties["nvkr:commit"]}
+				sources[object.Name] = PublicationSource{
+					Repo: componentProperties["nvkr:repo"], Tag: componentProperties["nvkr:tag"],
+					Commit: componentProperties["nvkr:commit"], TreeHash: componentProperties["nvkr:treeHash"],
+				}
 			}
 		}
 	}

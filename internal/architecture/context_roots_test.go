@@ -47,18 +47,16 @@ const (
 // contextRootExceptions is the exact inventory of allowed root contexts. Entries
 // must match the tree exactly: a new site, a changed count, or a stale entry fails.
 var contextRootExceptions = map[contextRoot]contextRootException{
-	{"cmd/nvke-demo/main.go", "main", "Background"}:                                                                   {1, processRoot},
-	{"cmd/nvkr-disk-inspect/main.go", "main", "Background"}:                                                           {1, processRoot},
 	{"cmd/nvkr-results-publish/main.go", "main", "Background"}:                                                        {1, processRoot},
-	{"cmd/nvkr-site-identity-helper/main.go", "main", "Background"}:                                                   {1, processRoot},
 	{"cmd/nvkr/main.go", "main", "Background"}:                                                                        {1, processRoot},
-	{"internal/nvkedemo/support.go", "(*OwnedProcess).finish", "Background"}:                                          {3, boundedCleanup},
+	{"internal/checkdocs/main.go", "main", "Background"}:                                                              {1, processRoot},
+	{"internal/citestshard/main.go", "main", "Background"}:                                                            {1, processRoot},
+	{"internal/gennotices/main.go", "main", "Background"}:                                                             {1, processRoot},
+	{"internal/quicke2e/main.go", "main", "Background"}:                                                               {1, processRoot},
+	{"internal/quicke2e/runner.go", "(*runner).cleanupContainer", "Background"}:                                       {1, boundedCleanup},
 	{"pkg/nvkr/conformance/run.go", "(*Producer).produce", "Background"}:                                              {3, boundedRecovery},
 	{"pkg/nvkr/factory/utility_runner.go", "executeUtilityNode", "Background"}:                                        {1, boundedCleanup},
 	{"pkg/nvkr/pipeline/container_lifecycle.go", "(*reaper).cleanup", "Background"}:                                   {1, boundedCleanup},
-	{"pkg/nvkr/pipeline/disk_inspection_runtime.go", "runDiskInspectionContainerWithCleanupTimeout", "Background"}:    {1, boundedCleanup},
-	{"pkg/nvkr/pipeline/disk_inspection_scratch.go", "(*diskInspectionScratch).Close", "Background"}:                  {1, boundedCleanup},
-	{"pkg/nvkr/pipeline/disk_inspection_scratch.go", "openDiskInspectionScratch", "Background"}:                       {1, boundedCleanup},
 	{"pkg/nvkr/pipeline/packer_container_runtime.go", "(*packerContainerResources).cleanupWithTimeout", "Background"}: {2, boundedCleanup},
 	{"pkg/nvkr/pipeline/tool_smoke_container.go", "runToolSmokeContainer", "Background"}:                              {1, boundedCleanup},
 }
@@ -77,6 +75,8 @@ var contextRootBuildConfigs = []struct {
 	{"freebsd", "amd64", false, nil},
 	{"windows", "amd64", false, nil},
 	{"linux", "amd64", false, []string{"ignore"}},
+	// The test-only mock disk producer of make e2e-local-boot.
+	{"linux", "amd64", false, []string{"nvkrbootmock"}},
 }
 
 func TestContextRootsMatchExactInventory(t *testing.T) {

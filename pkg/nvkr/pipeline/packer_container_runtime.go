@@ -315,6 +315,20 @@ func runPackerContainerWithTimeouts(ctx context.Context, request packerContainer
 			return artifact, err
 		}
 	}
+	if name := request.node.Packer.GuestSBOMFile; name != "" {
+		artifact.guestSBOM, err = collectPackerGuestSBOM(ctx, request.runtime, buildName, path.Join(packerContainerOutputPath, name), runRoot)
+		if err != nil {
+			return artifact, err
+		}
+		for _, input := range request.materials {
+			if input.Path == "materials/"+request.node.Packer.GuestScannerBinding {
+				artifact.guestScanner = input.Content.Digest()
+			}
+		}
+		if artifact.guestScanner == "" {
+			return artifact, e.New(e.CodeVerifyFailed, "guest inventory has no original scanner material")
+		}
+	}
 	return artifact, nil
 }
 

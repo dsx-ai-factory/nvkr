@@ -1,0 +1,183 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# SPIRE 0.30.1 reads image digests from tag fields. Inventory bindings fill them.
+global:
+  spire:
+    recommendations:
+      enabled: true
+      strictMode: false
+    trustDomain: example.org
+    jwtIssuer: https://nke.site-controller.internal
+    namespaces:
+      system:
+        create: true
+  installAndUpgradeHooks:
+    enabled: false
+  deleteHooks:
+    enabled: false
+spiffe-csi-driver:
+  image:
+    registry: ''
+    repository: registry.invalid/spiffe-csi-image
+    tag: ''
+  nodeDriverRegistrar:
+    image:
+      registry: ''
+      repository: registry.invalid/csi-node-driver-registrar-image
+      tag: ''
+spire-agent:
+  serviceAccount:
+    name: spire-agent
+  server:
+    namespaceOverride: spire-server
+  workloadAttestors:
+    k8s:
+      enabled: true
+      disableContainerSelectors: true
+  telemetry:
+    prometheus:
+      podMonitor:
+        enabled: true
+  image:
+    registry: ''
+    repository: registry.invalid/spire-agent-image
+    tag: ''
+  socketAlternate:
+    image:
+      registry: ''
+      repository: registry.invalid/spire-bash-image
+      tag: ''
+  fsGroupFix:
+    image:
+      registry: ''
+      repository: registry.invalid/spire-bash-image
+      tag: ''
+spire-server:
+  namespaceOverride: spire-server
+  bundlePublisher:
+    k8sConfigMap:
+      namespace: spire-system
+  adminIDs:
+  - spiffe://example.org/nvke-service/nke-controller/nke-controller
+  controllerManager:
+    validatingWebhookConfiguration:
+      failurePolicy: Ignore
+    className: spire-mgmt-spire
+    identities:
+      clusterSPIFFEIDs:
+        default:
+          namespaceSelector:
+            matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: NotIn
+              values:
+              - nke-controller
+        nvke-service:
+          type: raw
+          spiffeIDTemplate: spiffe://{{.TrustDomain}}/nvke-service/{{.PodMeta.Namespace}}/{{.PodSpec.ServiceAccountName}}
+          namespaceSelector:
+            matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values:
+              - nke-controller
+              - capi-system
+              - capi-kubeadm-control-plane-system
+              - capi-kubeadm-bootstrap-system
+              - capd-system
+    image:
+      registry: ''
+      repository: registry.invalid/spire-controller-manager-image
+      tag: ''
+  nodeAttestor:
+    k8sPSAT:
+      serviceAccountAllowList:
+      - spire-system:spire-agent
+    tpmDirect:
+      enabled: true
+      image:
+        registry: ''
+        repository: registry.invalid/spire-tpm-server-image
+        tag: ''
+  extraVolumes:
+  - name: tpm-pubhashes
+    configMap:
+      name: tpm-pubhashes
+      optional: true
+  extraVolumeMounts:
+  - name: tpm-pubhashes
+    mountPath: "/run/spire/data/tpm-direct/hashes"
+    readOnly: true
+  telemetry:
+    prometheus:
+      podMonitor:
+        enabled: true
+  image:
+    registry: ''
+    repository: registry.invalid/spire-server-image
+    tag: ''
+  tests:
+    bash:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-bash-image
+        tag: ''
+spiffe-oidc-discovery-provider:
+  enabled: true
+  namespaceOverride: spire-server
+  replicaCount: 2
+  tls:
+    spire:
+      enabled: false
+    certManager:
+      enabled: true
+      issuer:
+        create: false
+      certificate:
+        duration: 2160h
+        privateKey:
+          algorithm: ECDSA
+          size: 256
+        dnsNames:
+        - nke.site-controller.internal
+        - localhost
+        issuerRef:
+          group: cert-manager.io
+          kind: Issuer
+          name: nvke-oidc-upstream-ca
+  config:
+    additionalDomains:
+    - nke.site-controller.internal
+    - localhost
+    - 127.0.0.1
+  tests:
+    agent:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-agent-image
+        tag: ''
+    bash:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-bash-image
+        tag: ''
+    busybox:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-busybox-image
+        tag: ''
+    toolkit:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-toolkit-image
+        tag: ''
+    step:
+      image:
+        registry: ''
+        repository: registry.invalid/spire-step-cli-image
+        tag: ''
+  image:
+    registry: ''
+    repository: registry.invalid/spire-oidc-image
+    tag: ''

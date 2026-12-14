@@ -52,6 +52,9 @@ func executePackage(ctx context.Context, plan *Plan, node Node, artifacts map[st
 func packageInputs(plan *Plan, node Node, artifacts map[string]Artifact) ([]Artifact, error) {
 	var inputs []Artifact
 	for _, id := range node.Inputs {
+		if containsString(node.InventoryInputs, id) {
+			continue
+		}
 		planned := Artifact{}
 		for _, candidate := range plan.Graph.Artifacts {
 			if candidate.ID == id {
@@ -96,6 +99,7 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 	_, err = delivery.BuildBinaryBundle(ctx, output.Path, delivery.BinaryBundleRequest{
 		OCIRepresentation: publicationOCIRepresentation(plan),
 		OS:                osName, Arch: arch, Purpose: output.Name, Files: files,
+		Boot: localBootMockBinding(plan, output.Name),
 	})
 	return err
 }

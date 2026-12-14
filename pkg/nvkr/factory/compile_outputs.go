@@ -18,10 +18,27 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 	if err := definition.Validate(); err != nil {
 		return err
 	}
+	if _, err := effectiveExportPush(definition.Exports, environment); err != nil {
+		return err
+	}
 	if err := environment.Validate(); err != nil {
 		return err
 	}
+	if environment.Publication != nil && environment.Publication.BootSelection != nil {
+		if err := environment.Publication.BootSelection.ValidateOutputs(definition.Outputs); err != nil {
+			return err
+		}
+	}
+	if err := admitScannerPlatforms(definition, environment); err != nil {
+		return err
+	}
 	for _, output := range definition.Outputs {
+		if output.Derived != nil && environment.Publication == nil {
+			return e.New(e.CodeEngineCapability, "derived output %q requires publication before compilation", output.Name)
+		}
+		if output.Derived != nil && environment.GitHubDevelopment {
+			return e.New(e.CodeEngineCapability, "derived output %q requires a publication namespace fixed at compilation; development attempt relocation is unsupported", output.Name)
+		}
 		for _, target := range nativeOutputSelections(output) {
 			if _, _, err := environment.OutputUtility(target.Platform); err != nil {
 				return err
@@ -39,7 +56,7 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 			if !debianPublication {
 				return e.New(e.CodeEngineCapability, "Debian dependency inspection is not supported for local raw package outputs")
 			}
-			if _, exists := environment.DiskInspectionProfiles[environment.UtilityPlatform]; !exists {
+			if _, exists := environment.PackageInspectionProfiles[environment.UtilityPlatform]; !exists {
 				return e.New(e.CodeEngineCapability, "Debian payload inspection requires an explicit pinned reader/scanner tooling profile")
 			}
 		}
@@ -95,6 +112,32 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 	return nil
 }
 
+// Legacy acquisition names bind one platform each. Detect conflicts from the
+// authored selections before loading catalogs, while retaining distinct names.
+func admitScannerPlatforms(definition authored.Definition, environment authored.Environment) error {
+	if environment.UtilityContainers != nil {
+		return nil
+	}
+	platforms := map[string]string{}
+	if definition.SBOMTool != "" {
+		platforms[definition.SBOMTool] = environment.UtilityPlatform
+	}
+	for _, tool := range definition.InternalTools {
+		scanner := tool.SBOMTool
+		if scanner == "" {
+			scanner = definition.SBOMTool
+		}
+		if scanner == "" {
+			continue
+		}
+		if previous, exists := platforms[scanner]; exists && previous != tool.Platform {
+			return e.New(e.CodeEngineCapability, "scanner %q selects multiple platforms; per-platform utility containers are required", scanner)
+		}
+		platforms[scanner] = tool.Platform
+	}
+	return nil
+}
+
 // Run-wide tools use the Definition catalog; explicit internal scanners use
 // their producer catalog. Each acquisition binds one exact execution-platform pin.
 func selectedTools(definition authored.Definition, environment authored.Environment, source *catalog.Catalog, builds []BuildPlan,
@@ -117,11 +160,18 @@ func selectedTools(definition authored.Definition, environment authored.Environm
 	}
 	if definition.SBOMTool != "" {
 		platforms := map[string]bool{}
-		if environment.UtilityContainers == nil {
+		hasNonDiskOutput := false
+		for _, output := range definition.Outputs {
+			if output.Format != authored.OutputDiskImage {
+				hasNonDiskOutput = true
+				break
+			}
+		}
+		if environment.UtilityContainers == nil && (environment.GitLab == nil || hasNonDiskOutput) {
 			platforms[environment.UtilityPlatform] = true
 		}
 		for _, output := range definition.Outputs {
-			if environment.UtilityContainers != nil && output.Format == authored.OutputDiskImage {
+			if (environment.UtilityContainers != nil || environment.GitLab != nil) && output.Format == authored.OutputDiskImage {
 				continue
 			}
 			for _, target := range nativeOutputSelections(output) {

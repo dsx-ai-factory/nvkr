@@ -8,12 +8,16 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 // Bundle packaging preserves the exact observed compressed archive. Delivery
 // holds and rechecks those bytes before producing the OCI envelope.
 func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Artifact, inputs []Artifact, artifacts map[string]Artifact) error {
+	if node.Derived != nil {
+		return executeDerivedInventory(ctx, plan, node, output, artifacts)
+	}
 	if node.PackageKind != PackageBundle {
 		return e.New(e.CodeInvalidCatalog, "invalid bundle package kind")
 	}
@@ -84,6 +88,21 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 	if selected.Kind == "oci-layout" {
 		_, err := delivery.ImportObservedBundleLayout(ctx, output.Path, selected.Path, result.SHA256)
 		return err
+	}
+	instruction, err := producerInstructionFor(plan, selected)
+	if err != nil {
+		return err
+	}
+	if instruction.Inventory != nil {
+		raw, _, err := projectInventoryProducer(ctx, plan, instruction.Inventory, artifacts)
+		if err != nil {
+			return err
+		}
+		archive, err := derivedoutput.InventoryArchive(ctx, raw)
+		if err != nil {
+			return err
+		}
+		return writeDerivedInventoryArtifact(ctx, plan, output, archive)
 	}
 	_, err = delivery.BuildBundleArtifactWithRepresentation(ctx, output.Path, output.Name, selected.Path, result.SHA256, publicationOCIRepresentation(plan))
 	return err

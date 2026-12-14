@@ -145,15 +145,15 @@ fixture_git tag v1.1.0
 
 step '1 / 4' 'Pin the source'
 printf 'The catalog names the source and the build command. NVKR locks the exact commit.\n'
-command_line catalog pin --dir catalog --tag "v$VERSION" hello
-logged pin "$NVKR" catalog pin --dir catalog --tag "v$VERSION" hello
+command_line catalog pin --catalog catalog --tag "v$VERSION" hello
+logged pin "$NVKR" catalog pin --catalog catalog --tag "v$VERSION" hello
 printf '  v%s -> %s\n' "$VERSION" "$(fixture_git rev-parse --short=12 "v$VERSION")"
 printf '  Build command: substitute the pinned version into hello.sh, then make it executable.\n'
 
 step '2 / 4' 'Choose the output and see the plan'
 sed '/^#/d; /^$/d' definition.yaml
-command_line run plan --definition definition.yaml --environment environment.yaml --json
-if ! "$NVKR" run plan --definition definition.yaml --environment environment.yaml --json >plan.json 2>logs/plan.log; then
+command_line run plan --definition definition.yaml --environment environment.yaml --format json
+if ! "$NVKR" run plan --definition definition.yaml --environment environment.yaml --format json >plan.json 2>logs/plan.log; then
   cat logs/plan.log >&2; die 'Plan compilation failed'
 fi
 if ! "$NVKR" run graph --plan plan.json --format mermaid >plan.mermaid 2>logs/graph.log; then

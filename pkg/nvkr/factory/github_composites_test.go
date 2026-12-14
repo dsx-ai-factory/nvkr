@@ -653,26 +653,28 @@ func TestGitHubCompositesManifestOwnershipAndRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, raw := range bundle.Files {
+	for name := range bundle.Files {
 		if !strings.HasPrefix(name, githubActionsDirectory) {
 			continue
 		}
 		found := false
 		for _, member := range manifest.Members {
 			if member.Path == name {
-				found = member.Mode == 0o644 && member.SHA256 == pipeline.FileDigest(raw)
+				found = member.Mode == 0o644 && member.SHA256 == ""
 			}
 		}
 		if !found {
-			t.Fatalf("action %s is missing its exact manifest digest/mode", name)
+			t.Fatalf("action %s is missing path/mode ownership", name)
 		}
 	}
 	for _, test := range []struct {
 		name    string
 		changed bool
+		legacy  bool
 	}{
 		{name: "retire unchanged action"},
-		{name: "preserve edited action", changed: true},
+		{name: "retire edited path-owned action", changed: true},
+		{name: "preserve edited legacy action", changed: true, legacy: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -686,12 +688,17 @@ func TestGitHubCompositesManifestOwnershipAndRetirement(t *testing.T) {
 			if err := CheckGeneratedBundle(t.Context(), root, &prior); err != nil {
 				t.Fatal(err)
 			}
+			if test.legacy {
+				writeGeneratedFixture(t, filepath.Join(root, prior.ManifestPath), legacyManifestFixture(t, &prior))
+			}
 			path := filepath.Join(root, obsolete)
 			if test.changed {
 				if err := os.WriteFile(path, []byte("operator edit\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, &prior), e.CodePipelineDrift)
+			}
+			if test.changed && test.legacy {
 				assertFactoryErrorCode(t, WriteGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
 				retained, err := os.ReadFile(path)
 				if err != nil || string(retained) != "operator edit\n" {

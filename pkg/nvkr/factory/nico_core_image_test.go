@@ -15,8 +15,69 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+// Keep the cold-build job bound and release debug profile in both native graphs. Catalog patch
+// authentication alone cannot catch removal or a changed value with a new pin.
+func TestNICoCoreImageRequiresCargoJobsAndReleaseDebugPatches(t *testing.T) {
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nico")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			resolved, err := buildgraph.Resolve(cat, buildgraph.Selection{Platform: platform, Components: []string{"nico-core-image"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph, err := buildgraph.Compile(resolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, requirement := range []struct {
+				name, line, variable string
+			}{
+				{"patches/core-cargo-jobs.patch", "+ENV CARGO_BUILD_JOBS=1\n", "CARGO_BUILD_JOBS"},
+				{"patches/core-release-debug.patch", "-  export CARGO_PROFILE_RELEASE_DEBUG=true && \\\n", "CARGO_PROFILE_RELEASE_DEBUG"},
+			} {
+				t.Run(requirement.name, func(t *testing.T) {
+					var patches []ir.PatchRef
+					for _, node := range graph.Nodes {
+						if node.Kind == ir.KindBuild && node.Component == "nico-core-image" {
+							for _, patch := range node.Patches {
+								if patch.Name == requirement.name {
+									patches = append(patches, patch)
+								}
+							}
+						}
+					}
+					if len(patches) != 1 {
+						t.Fatalf("Core graph carries %d %s patches, want one", len(patches), requirement.name)
+					}
+					for _, suffix := range []string{"x86_64", "aarch64"} {
+						files := 0
+						for _, section := range strings.Split(patches[0].Content, "diff --git ") {
+							if !strings.Contains(section, "\n+++ b/dev/docker/Dockerfile.release-container-"+suffix+"\n") {
+								continue
+							}
+							files++
+							if strings.Count(section, requirement.line) != 1 ||
+								strings.Count(section, requirement.variable) != 1 {
+								t.Errorf("%s release builder must carry exactly the required change %q", suffix, requirement.line)
+							}
+						}
+						if files != 1 {
+							t.Errorf("%s covers %d %s release Dockerfiles, want one", requirement.name, files, suffix)
+						}
+					}
+				})
+			}
+		})
+	}
+}
 
 // Records every BuildKit invocation as NUL-terminated arguments with an empty
 // argument between invocations. Base stages write the metadata the test supplies.

@@ -400,7 +400,7 @@ func TestBuildKitTransportFailureCleanup(t *testing.T) {
 }
 
 func TestBuildKitDeclaredExport(t *testing.T) {
-	for _, kind := range []string{"exact", "foreign", "oversized", "canceled"} {
+	for _, kind := range []string{"exact", "replaced", "foreign", "oversized", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			_, n, opts := buildKitPrivateFixture(t)
 			root := t.TempDir()
@@ -415,6 +415,7 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 			if err := transportarchive.Pack(t.Context(), archive, root, []string{member}); err != nil {
 				t.Fatal(err)
 			}
+			transportRoot := t.TempDir()
 			runtime := &recordingPackerRuntime{run: func(_ io.Reader, out, _ io.Writer, args []string) error {
 				if strings.Join(args, " ") != "cp producer:/src/out/image.tar -" {
 					t.Fatalf("unexpected collection %v", args)
@@ -425,9 +426,16 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 				}
 				defer f.Close()
 				_, err = io.Copy(out, f)
+				if err == nil && kind == "replaced" {
+					export := filepath.Join(transportRoot, "export.tar")
+					if err := os.Rename(export, export+".original"); err != nil {
+						return err
+					}
+					return os.WriteFile(export, []byte("substituted export"), 0o600)
+				}
 				return err
 			}}
-			transport := &buildKitTransport{root: t.TempDir(), resources: &packerContainerResources{runtime: runtime}, limit: 1 << 20}
+			transport := &buildKitTransport{root: transportRoot, resources: &packerContainerResources{runtime: runtime}, limit: 1 << 20}
 			if kind == "oversized" {
 				transport.limit = 1
 			}
@@ -438,7 +446,7 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 				cancel()
 			}
 			err := transport.collect(ctx, opts, n, "producer")
-			if kind == "exact" {
+			if kind == "exact" || kind == "replaced" {
 				if err != nil {
 					t.Fatal(err)
 				}

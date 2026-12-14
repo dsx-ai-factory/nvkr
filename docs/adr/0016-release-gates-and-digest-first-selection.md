@@ -1,9 +1,9 @@
 # ADR-16 — Release gates & digest-first selection
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-16 in the consolidated NVKR ADR set.
@@ -77,8 +77,8 @@ artifact, evidence document, or policy is rejected.
 - For qualification and promotion, NVKR **emits the reproduction verdict** (ADR-04) and **consumes a
   handed-off independently signed external conformance result**. It never runs that suite to create its
   own conformance evidence. Explicit local diagnostics in §6 have no qualification or promotion authority.
-- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict,
-  resultsDigest, effectiveEpoch, expiresEpoch }` is **independently signed** by a **conformance-signer identity
+- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict, resultsDigest, effectiveEpoch, expiresEpoch }`
+  is **independently signed** by a **conformance-signer identity
   distinct from the build/publish identity**. `vectorDigests` is sorted and exhaustive for the promoted set.
 - A set is promotable **only if** every reproduction receipt says `reproduced`, every required evidence and
   compatibility receipt is accepted, **AND** the matching conformance receipt says `passed`.
@@ -168,13 +168,28 @@ not replace either native inventory. A missing child fails the whole named outpu
 output has equal bytes or an equal Build Digest. This is the pipeline artifact-publication membership
 contract, not qualified reproduction or external runtime acceptance.
 
+A release-derived inventory is an independently required bundle member with packaging file inventory,
+signature and production provenance in the `wrapped-build` lane. Provenance resolved dependencies name each
+selected sibling's observed package digest and repository; qualification joins them to the exact signed
+material binding and final sibling membership. It has no invented source producer or
+source-build evidence slot. The qualifier authenticates its ordinary membership and evidence, re-projects
+the selected siblings from final signed Release metadata, and compares the exact inventory document and
+canonical single-file tar envelope with the held verified payload. Gzip compression bytes may vary without
+changing this comparison; the signed OCI layer digest still authenticates the transported archive. Missing siblings, changed locations or different inventory bytes
+fail the complete Release. Its explicit non-tool smoke rule grants no installation claim.
+
+In `per-output-v1`, only the inventory and aggregate root predicates carry these derived materials;
+ordinary sibling predicates retain their producer classification. Legacy aggregate publication shares
+one aggregate predicate, including its derived materials and `wrapped-build` classification, across
+its members. It supports local dry-run diagnostics, not independent hosted qualification.
+
 Evidence strength is subject-scoped. A Release may expose independently reproduced or digest-verified component
 evidence beside a pipeline-attested aggregate artifact, but the stronger component evidence cannot upgrade that
 aggregate or the Release lane. A content-validated rebuild proves neither exact-byte reproduction nor upstream
 construction. Qualified promotion under §1–§4 remains all-or-nothing for its exact required release members;
 there is no mixed-evidence shortcut around a missing reproduction receipt.
 
-The current M3 MVP is a build/evidence qualification gate over the exact complete M2 publication. It authenticates every named
+The current M3 MVP is a build/evidence qualification gate over the exact complete NVKE publication. It authenticates every named
 output against its producing Run, original attempt identities, commit, Definition and relevant input identities. Strict input and
 evidence schemas, exact output membership, applicable pins/digests and source consistency, and cryptographically
 verified build signatures and provenance are mandatory. Missing, duplicate, extra, substituted or mismatched
@@ -185,8 +200,8 @@ Embedded-component declarations are currently optional. Omission is
 must agree with its referenced upstream manifest at the pinned commit, and missing or invalid referenced data
 fails. This raw-source metadata check establishes neither effective customized composition nor installed contents.
 Source, patch, configuration and material identity/provenance checks remain mandatory. Qualification requires
-no new upstream component manifest. The initial scope decision
-establishes producer-only disk evidence and defers disk inspection and material reconciliation.
+no new upstream component manifest. Disk evidence preserves ADR-13's selected guest-inventory or
+build-provenance scope; independent final-disk inspection and material reconciliation remain deferred.
 
 The manual artifact-check entrypoint takes an exact GitHub Run attempt URL and independently authored
 qualification policy. The policy approves the producer repository, workflow and default branch and pins the
@@ -220,7 +235,10 @@ admission returns a capability error before publication work; it cannot claim co
 
 The owning lifecycle module issues an opaque, subject-bound check receipt after authenticating its exact
 inputs and build evidence. Hosted checks independently verify every output's complete payload in sequence;
-non-executable payload scratch is released before the next output. The delivery owner retains the checked
+non-executable payload scratch is released before the next output. The bounded exception retains only an
+explicitly marked derived inventory layer (at most 9 MiB compressed), admitted from its checked descriptor
+before download, for exact inventory comparison under the shared close/join lifetime. This grants no general
+payload or layout export capability. The delivery owner retains the checked
 control documents, evidence and exact executable bundle bytes, and issues no complete-set capability until every
 output and the aggregate content identity pass. This bounds transient payload storage by the current output
 instead of the sum of all outputs; one output must still fit the available scratch capacity. Discarded bytes
@@ -382,7 +400,7 @@ issuer. A missing, failed, incomplete, wrong-signer or mismatched member refuses
 output's surviving attachment cannot stand in for a later failed or canceled one. Only then does it attest the
 canonical manifest (ADR-01) to the publication root under the qualification identity and verify the exact
 attached bytes again. The receipt is rechecked and cancellation is observed between every step. Issuance uses
-M2's existing bytes and never rebuilds, repacks or relabels a member.
+NVKE's existing bytes and never rebuilds, repacks or relabels a member.
 
 The production adapter derives that independent manifest policy from the one loaded qualification-policy
 snapshot: its repository, qualification workflow and default branch select the exact expected certificate
@@ -422,8 +440,7 @@ neither runtime conformance, deployment qualification nor exact-byte reproductio
 Merge of the reviewed bump/regeneration change to the default branch is the v1 release decision; it is not
 gated on reproduction. Unattended merge requires separate security authorization. ADR-06 owns immutable tags,
 rerun behavior and revocation; ADR-04 owns explicit consumer scopes. An artifact-publication verification result
-does not establish full-release acceptance. Reconciliation owns implementation and external-acceptance status;
-the approved scope and these contracts do not establish milestone completion or organizational ratification.
+does not establish full-release acceptance. The approved scope and these contracts do not establish milestone completion or organizational ratification.
 
 ### Development qualification
 
@@ -597,7 +614,11 @@ must verify exact complete-set membership and all required signatures, provenanc
 evidence against the selected keys; signatures alone do not authenticate the inputs or payloads.
 Negative demonstrations use separate attempt-owned scratch publications, preserve the successful
 candidate, assert specific coded refusals and prove no qualification evidence was issued after a
-failed check. Disk evidence remains producer-only, and external runtime suites remain outside M3 MVP.
+failed check. Local disk evidence binds the canonical `nvkr.dev/local-run-materials/v1` envelope in
+`disk-materials.json`; its `disks` array contains `nvkr.dev/local-disk-materials/v1` producer/material records.
+It does not independently inspect the final filesystem or supply the hosted publication modes
+`guest-inventory-v1` and `build-provenance-v1` defined in [ADR-13](0013-supply-chain-evidence.md).
+External runtime suites remain outside M3 MVP.
 
 `run qualify-local` delegates to `lifecycle.QualifyLocalRun` for a completed captured attempt. The owning
 operation admits the policy, native platform and distinct private keys, signs checked build evidence,
@@ -642,8 +663,7 @@ bytes. An interruption may leave an empty diagnostic file, which does not establ
 prevents reuse of the attempt's transcript. This workflow gate grants no durable receipt
 or deployment qualification; the downstream deployment consumer still checks its inputs independently.
 Interrupted runs, reused evidence destinations,
-cancellation and cleanup failures must fail closed. Reconciliation owns the implementation and live
-verification status; command availability does not establish a successful full NVKE rehearsal.
+cancellation and cleanup failures must fail closed. Command availability does not establish a successful full NVKE rehearsal.
 
 ### 6. Passive external qualification handoff — deferred producer protocol
 
@@ -661,12 +681,13 @@ outside the NVKR product lifecycle and v1 qualification acceptance. ADR-18 §3 r
 runner and trust constraints. It uses artifact-consumer APIs and issues no conformance receipt;
 it does not change this passive product boundary or establish organizational ratification.
 
-The separate user-invoked `validate` command runs explicit named diagnostic checks in lane **none
+The separate user-invoked `test` command runs explicit named diagnostic checks in lane **none
 (descriptive)**. `validation` owns profile admission and dispatch; `conformance` implements the
 `kube-conformance` / `hydrophone` adapter. `testresults` owns descriptions and serialization, not
 execution or interpretation. The [operator reference](../external-test-output-contract.md) owns
 configuration, prerequisites and field limits. This is an implemented diagnostic path under this
-contract, not organizational ratification or production cluster qualification.
+contract, not organizational ratification or production cluster qualification. The deprecated `validate`
+alias retains the same execution, output and exit behavior for ADR-17's two-minor-release window.
 
 The profile independently selects product and tools publication roots and qualification-policy documents.
 Lifecycle authenticates each root and its exact producing Run, retains live receipts, and exports selected
@@ -746,7 +767,7 @@ delivered-tool smoke workers. Passive external conformance admission remains def
 ## Acceptance evidence
 
 The retired ReleaseSet, promotion-policy and status tests are available in Git history.
-[Reconciliation](reconciliation/adr-16.md) records the current boundary. Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
+Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
 authenticates all typed receipts under distinct trust roles, promotes one complete compatible set, and verifies
 the resulting clearance. Negative variants must cover a caller-forged boolean, missing `evidence:none` waiver,
 receipt replay to a different artifact/vector/policy, unauthorized signer, expired conformance receipt,

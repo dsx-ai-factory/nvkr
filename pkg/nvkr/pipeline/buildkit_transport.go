@@ -323,27 +323,23 @@ func (t *buildKitTransport) collect(ctx context.Context, opts RunOptions, n ir.N
 			returnErr = runtimeCommandError(ctx, returnErr, "", e.CodeBuildFailed, "collecting BuildKit export")
 		}
 	}()
-	file, err := os.OpenFile(filepath.Join(t.root, "export.tar"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.OpenFile(filepath.Join(t.root, "export.tar"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return e.Wrap(e.CodeBuildFailed, err, "creating bounded BuildKit export transport")
 	}
+	defer func() { returnErr = errors.Join(returnErr, file.Close()) }()
 	var stderr bytes.Buffer
 	limit := &packerContainerLimitWriter{writer: file, remaining: t.limit}
 	runErr := t.resources.runtime.Run(ctx, nil, limit, &stderr, "cp", container+":"+path.Join(n.Workdir, n.ArtifactPath), "-")
-	if err := errors.Join(runErr, file.Sync(), file.Close()); err != nil {
+	if err := errors.Join(runErr, file.Sync()); err != nil {
 		return runtimeCommandError(ctx, err, stderr.String(), e.CodeBuildFailed, "collecting declared BuildKit export")
 	}
-	archive, err := heldfile.OpenContext(ctx, file.Name(), heldfile.Options{Label: "buildkit-export", MaxBytes: t.limit})
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = errors.Join(returnErr, archive.Close()) }()
+	// Retain the inode written by cp instead of reopening its path or copying
+	// the entire export into a Linux memfd. UnpackOpen hashes the consumed bytes
+	// and rechecks this same descriptor before publishing its private extraction.
 	base := path.Base(n.ArtifactPath)
 	extracted := filepath.Join(t.root, "collected")
-	if err = transportarchive.UnpackOpen(ctx, archive.OSFile(), extracted, []string{base}); err != nil {
-		return err
-	}
-	if err = archive.AssertUnchangedContext(ctx); err != nil {
+	if err = transportarchive.UnpackOpen(ctx, file, extracted, []string{base}); err != nil {
 		return err
 	}
 	if err := copyCollectedArtifactContext(ctx, extracted, base, artifactHostPath(opts, n)); err != nil {

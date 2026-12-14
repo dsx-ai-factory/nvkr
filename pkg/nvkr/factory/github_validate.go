@@ -152,6 +152,9 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 
 	if len(plan.Environment.GitHubRunners) > 0 {
 		for id, job := range document.Jobs {
+			if isGitHubExportJob(plan, id) {
+				continue
+			}
 			want, err := githubPlatformCheck(plan, job.RunsOn)
 			if err != nil {
 				return e.Wrap(e.CodeEngineCapability, err, "GitHub job %q has an unsupported native runner", id)
@@ -163,6 +166,23 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 			document.Jobs[id] = job
 		}
 	}
+	for _, export := range githubHostedReleaseExports(plan) {
+		// Step-scoped token binding cannot reduce GITHUB_TOKEN's job-wide
+		// permissions. Enforce this independently of the expected renderer.
+		if document.Jobs[githubExportJobID(export.Name)].Permissions["packages"] == "write" {
+			return e.New(e.CodeEngineCapability, "GitHub export signer must not receive package-write permission")
+		}
+		jobs, err := githubExportJobs(plan, export, actions)
+		if err != nil {
+			return err
+		}
+		for id, want := range jobs {
+			if !reflect.DeepEqual(document.Jobs[id], want) {
+				return e.New(e.CodeEngineCapability, "GitHub export job %q changes its admitted interface", id)
+			}
+			delete(document.Jobs, id)
+		}
+	}
 	artifacts := make(map[string]Artifact, len(plan.Graph.Artifacts))
 	for _, artifact := range plan.Graph.Artifacts {
 		artifacts[artifact.ID] = artifact
@@ -172,7 +192,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		return err
 	}
 	for _, stage := range stages {
-		if stage.DiskOutput == "" {
+		if stage.DiskOutput == "" || plan.debianPublicationTarget(stage.DiskOutput) {
 			continue
 		}
 		job := document.Jobs[stage.ID]
@@ -181,6 +201,30 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		}
 		job.Steps = job.Steps[1:]
 		document.Jobs[stage.ID] = job
+	}
+	if len(githubHostedReleaseExports(plan)) > 0 {
+		job := document.Jobs[githubFinalizerJobID]
+		found := -1
+		for i, step := range job.Steps {
+			if step.ID == "release-reference" {
+				if found != -1 || !reflect.DeepEqual(step, githubExportReferenceStep(plan)) {
+					return e.New(e.CodeEngineCapability, "finalizer changes export reference step")
+				}
+				found = i
+			}
+		}
+		offset := 2 // finalization, then the final Run record upload
+		if githubQualificationHandoffEnabled(plan) {
+			offset++
+			if found < 1 || !reflect.DeepEqual(job.Steps[found-1], githubQualificationHandoffStep(plan, actions)) {
+				return e.New(e.CodeEngineCapability, "export reference must follow the complete qualification handoff upload")
+			}
+		}
+		if found < offset || job.Steps[found-offset].ID != "finalize-catalog" || job.Steps[found-offset+1].ID != githubRunUploadID {
+			return e.New(e.CodeEngineCapability, "export reference must follow successful finalization and the Run record upload")
+		}
+		job.Steps = append(job.Steps[:found:found], job.Steps[found+1:]...)
+		document.Jobs[githubFinalizerJobID] = job
 	}
 	if err := validateGitHubCarrierUploads(plan, document, stages, artifacts, nodeJobs, actions); err != nil {
 		return err
@@ -309,6 +353,12 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				continue
 			}
 			sourceStage, sourceJob := byNodeForJob(stages, jobID)
+			if sourceJob && sourceStage.DiskOutput != "" && stagedDiskRoute(plan, outputPublicationRoute(sourceStage.DiskOutput)) && reflect.DeepEqual(step, stagedDiskPreflight()) {
+				continue // Presence booleans only; execution validation enforces ordering.
+			}
+			if sourceJob && githubDiskStageCredentialStep(plan, sourceStage, step) {
+				continue // The fixed step's complete shape and ordering are checked below.
+			}
 			// A release operation's registry credential is admitted only on its
 			// own execution step; stage execution checks its exact value below.
 			if sourceJob && githubReleaseCredentialStep(plan, sourceStage, step) {
@@ -357,10 +407,6 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				return e.New(e.CodeEngineCapability, "GitHub job %q permits checkout to persist ambient credentials", jobID)
 			}
 			if step.Uses == actions.Upload && step.With["if-no-files-found"] != "error" {
-				if stage, ok := byNodeForJob(stages, jobID); ok && stage.DiskOutput != "" && githubDiskInspectionRequired(plan) &&
-					reflect.DeepEqual(step, githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)) {
-					continue
-				}
 				return e.New(e.CodeEngineCapability, "GitHub job %q permits a missing declared output", jobID)
 			}
 		}
@@ -382,11 +428,17 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 					command = githubRuntimeGenerationCommand(plan) + " --check"
 				}
 				if len(plan.Environment.GitHubRuntimeSources) != 0 {
-					command = "./nvkr-exec factory github check-runtime-inputs --plan " + shellQuote(githubLayoutFor(plan).planPath)
+					command = "./nvkr-exec factory github stage-runtime-inputs --plan " + shellQuote(githubLayoutFor(plan).planPath)
 				}
 				if !strings.Contains(joinRuns(job.Steps), githubRuntimeInstallCommand(plan)) {
 					return e.New(e.CodeInvalidCatalog, "secondary GitHub bootstrap omits runtime input installation")
 				}
+			}
+			if runner == sortedKeys(bootstrap)[0] || len(plan.Environment.GitHubRuntimeSources) == 0 {
+				wantSteps++ // Otherwise the check step also stages the packed carrier.
+			}
+			if !strings.Contains(joinRuns(job.Steps), "./nvkr-exec factory github stage-runtime-inputs --plan "+shellQuote(githubLayoutFor(plan).planPath)) {
+				return e.New(e.CodeInvalidCatalog, "GitHub bootstrap omits packed runtime input staging")
 			}
 		}
 		wantCondition := "${{ " + githubDispatchCondition(plan) + " }}"
@@ -429,7 +481,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		jobID := stage.ID
 		job, ok := document.Jobs[jobID]
 		wantEnvironment := ""
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			wantEnvironment = githubARCEnvironmentFor(plan)
 		}
 		if githubProtectedPublication(plan, node) {
@@ -758,6 +810,26 @@ func (document githubWorkflowDocument) String() string {
 // order even when scheduling shares a runner. Another node's command cannot
 // satisfy this node's isolation or identity checks.
 func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubStep) error {
+	if stage.RuntimeGroup != "" {
+		minutes, err := githubStageTimeoutMinutes(stage)
+		if err != nil {
+			return err
+		}
+		executors := 0
+		for _, step := range steps {
+			if step.ID == "" {
+				continue
+			}
+			if step.ID != "run-runtime" || step.Name != stage.Name || step.Run != githubRunnerCommand(plan, "run-runtime", "stage", stage.ID) || step.If != "" || step.Uses != "" || step.ContinueOnError || len(step.Env) != 0 || step.TimeoutMinutes != minutes {
+				return e.New(e.CodeEngineCapability, "runtime stage requires its bounded unconditional live executor")
+			}
+			executors++
+		}
+		if executors != 1 {
+			return e.New(e.CodeEngineCapability, "runtime stage requires exactly one live executor")
+		}
+		return nil
+	}
 	if len(githubStagePrivateImages(plan, stage)) > 0 {
 		prepared := false
 		for _, step := range steps {
@@ -777,6 +849,9 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 	}
 	if stage.DiskOutput != "" {
 		executors, diagnostics := 0, 0
+		preflights := 0
+		staged := stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput))
+		packageScan := plan.debianPublicationTarget(stage.DiskOutput)
 		actions, err := resolveGitHubActions(plan.Actions)
 		if err != nil {
 			return err
@@ -790,20 +865,57 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 			return e.Wrap(e.CodeInternal, err, "decode fixed Packer diagnostic transport")
 		}
 		for i, step := range steps {
+			if step.ID == "check-stage-writer" {
+				if !staged || preflights != 0 || executors != 0 || !reflect.DeepEqual(step, stagedDiskPreflight()) {
+					return e.New(e.CodeEngineCapability, "disk staging preflight must check only credential presence before production")
+				}
+				preflights++
+			}
 			if step.ID == "run-disk" {
+				if staged && preflights != 1 {
+					return e.New(e.CodeEngineCapability, "disk staging writer availability must be checked before production")
+				}
 				if executors != 0 || step.Run != githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput) || step.If != "" || step.Uses != "" || step.ContinueOnError || len(step.Env) != 0 || step.TimeoutMinutes != githubDiskStepTimeoutMinutes(stage) {
 					return e.New(e.CodeEngineCapability, "disk stage requires its bounded unconditional live executor")
 				}
 				executors++
 			}
 			if step.Name == "Upload failed Packer diagnostics" {
-				if diagnostics != 0 || i == 0 || steps[i-1].ID != "run-disk" || !reflect.DeepEqual(step, diagnostic.Steps[0]) {
+				if packageScan || diagnostics != 0 || i == 0 || steps[i-1].ID != "run-disk" || !reflect.DeepEqual(step, diagnostic.Steps[0]) {
 					return e.New(e.CodeEngineCapability, "disk diagnostics require the exact failure-only sealed route transport")
 				}
 				diagnostics++
 			}
 		}
-		if executors != 1 || diagnostics != 1 {
+		stagePushes := 0
+		for i, step := range steps {
+			if !githubDiskStageCandidate(plan, stage, step) {
+				if step.Env["NVKR_CREDENTIAL"] != "" || step.Env["NVKR_REGISTRY_USER"] != "" {
+					return e.New(e.CodeEngineCapability, "disk writer credential escaped its fixed push step")
+				}
+				continue
+			}
+			if !githubDiskStageCredentialStep(plan, stage, step) || stagePushes != 0 || i == 0 ||
+				step.Name != "Stage disk at destination by digest" || step.If != "" || step.Uses != "" || step.ContinueOnError || step.TimeoutMinutes != 35 {
+				return e.New(e.CodeEngineCapability, "disk stage writer differs from its fixed operation")
+			}
+			foundExecutor := false
+			for _, previous := range steps[:i] {
+				foundExecutor = foundExecutor || previous.ID == "run-disk"
+			}
+			if !foundExecutor {
+				return e.New(e.CodeEngineCapability, "disk stage push precedes producer completion")
+			}
+			stagePushes++
+		}
+		if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) && stagePushes != 1 {
+			return e.New(e.CodeEngineCapability, "disk stage omits destination push")
+		}
+		wantDiagnostics := 1
+		if packageScan {
+			wantDiagnostics = 0
+		}
+		if executors != 1 || diagnostics != wantDiagnostics {
 			return e.New(e.CodeEngineCapability, "disk stage requires one live executor and one failure diagnostic transport")
 		}
 		return nil
@@ -875,6 +987,17 @@ func byNodeForJob(stages []githubStage, id string) (githubStage, bool) {
 		}
 	}
 	return githubStage{}, false
+}
+
+// Partial matches are candidates so malformed ID/command pairs still reach
+// the complete shape check instead of escaping validation.
+func githubDiskStageCandidate(plan *Plan, stage githubStage, step githubStep) bool {
+	return step.ID == "stage-disk" || step.Run == githubRunnerCommand(plan, "stage-disk", "output", stage.DiskOutput)
+}
+
+func githubDiskStageCredentialStep(plan *Plan, stage githubStage, step githubStep) bool {
+	return stage.DiskOutput != "" && stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) &&
+		step.ID == "stage-disk" && step.Run == githubRunnerCommand(plan, "stage-disk", "output", stage.DiskOutput) && maps.Equal(step.Env, stagedDiskEnvironment())
 }
 
 func hasExactGitHubRun(steps []githubStep, command string) bool {

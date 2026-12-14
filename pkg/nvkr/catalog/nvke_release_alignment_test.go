@@ -7,22 +7,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
+// The IMDS integration advances only the shared OS and SPIRE source roles.
+// Other releases and explicitly frozen overlay selections remain independent.
+const (
+	nvkeIMDSCommit = "643e5eb773a5d9834564089461403e1c16f37b64"
+	nvkeIMDSTree   = "d6a2a3af5ac4cced018a17663bfeb0b02601413e"
+	nvkeIMDSEpoch  = int64(1796146786)
+)
+
+// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+const nvkeProvisionedChartSource = "nvke-provisioned-provider"
+
+// The maintained NVKE release, and the earlier release that frozen local-KVM
+// and TCG overlay copies retain until their own reviewed change.
+const (
+	nvkeReleaseTag    = "v0.24.1"
+	nvkeReleaseCommit = "9261977adfa370f69f818b064e8071af3af3016e"
+	nvkeReleaseTree   = "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18"
+	nvkeReleaseEpoch  = int64(1796408111)
+
+	nvkeFrozenTag    = "v0.23.0"
+	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+	nvkeFrozenTree   = "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+	nvkeFrozenEpoch  = int64(1793236039)
+)
+
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
-	// These catalogs package the NKTP chart. Each selects the NKTP release that
-	// NVKE v0.23.0's deploy/nico/nktp/values.yaml targets.
-	buildsNKTP := map[string]bool{
-		"nvke/release-components": true, "nvke/local-site-arm64": true, "nvke/native-site": true, "nvke/nightly-site-arm64": true,
-	}
+	// Only management builds NKTP, from its independent 0.3.0 source. NVKE
+	// installs NKTP 0.2.0 from NGC, which its pin set acquires for the release
+	// and the demos.
+	buildsNKTP := map[string]int{"nvke": 1}
 	for _, directory := range []string{
-		"nvke/release", "nvke/release-components", "nvke/module-tags", "nvke/module-cli-arm64",
-		"nvke/local-site-arm64", "nvke/native-site", "nvke/nightly-site-arm64",
-		"node-images/release", "node-images/diagnostic",
-		"controller-profiles/nvidia-arm64", "controller-profiles/upstream-arm64", "controller-profiles/native-nvidia",
-		"nicosim", "tools/native", "runtime-dependencies",
+		"nvke", "node-images", "tools", "runtime-dependencies",
 	} {
 		t.Run(directory, func(t *testing.T) {
 			root := filepath.Join("../../../inputs/catalogs", directory)
@@ -38,18 +59,62 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if directory == "nvke" {
+				const chart = "cluster-api-provider-provisioned-chart"
+				const runtime = "provisioned-provider-chart-runtime"
+				source := registry.Sources[nvkeProvisionedChartSource]
+				pin := lock.Pins[nvkeProvisionedChartSource]
+				if strings.TrimSuffix(source.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" ||
+					source.Constraint != "" || source.TagPrefix != "" || !fullSHA.MatchString(pin.Commit) || pin.Tag != pin.Commit {
+					t.Fatalf("%s must use an NVKE commit pin: source=%+v pin=%+v", nvkeProvisionedChartSource, source, pin)
+				}
+				var consumers []string
+				for name, component := range registry.Components {
+					if component.Source == nvkeProvisionedChartSource {
+						consumers = append(consumers, name)
+					}
+				}
+				slices.Sort(consumers)
+				if !slices.Equal(consumers, []string{chart, runtime}) {
+					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				}
+				if got := registry.Components[chart].ToolchainTool; got != runtime {
+					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
-					if source.Constraint != "v0.23.0" || source.TagPrefix != "" || pin.Tag != "v0.23.0" || pin.Commit != "2cfd00081b468d85a4894ec17e9deac13c9d8169" || pin.TreeHash != "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53" || pin.SourceDateEpoch != 1793236039 {
-						t.Fatalf("%s must select the complete NVKE v0.23.0 identity: %+v", name, pin)
+					if directory == "nvke" && name == nvkeProvisionedChartSource {
+						break // The chart-only commit pin is checked above.
+					}
+					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
+					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
+					// Remove this exact source-name exception once an NVKE rc includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
+						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+					}
+					// The release composer ignores this extra binding. Its source
+					// predates the package, so sysconfig has an independent exact pin.
+					// Remove the exception once the release source includes the package;
+					// track its introduction at https://github.com/dsx-ai-factory/nvkr/pull/812.
+					if directory == "node-images" && name == "nvke-node-sysconfig-source" {
+						tag, commit = "311ece44506be3e38da87596a956dd5f239986eb", "311ece44506be3e38da87596a956dd5f239986eb"
+						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983
+					}
+					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
+						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
-					if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
-						t.Fatalf("%s must select the complete NKTP nktp/v0.1.0 identity: %+v", name, pin)
+					if name != "management-nktp" {
+						t.Fatalf("%s builds NKTP from source; only management may, and NVKE installs NKTP from NGC", name)
+					}
+					if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
+						t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
 					}
 				default:
 					continue
@@ -60,10 +125,7 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 				}
 			}
-			want := 0
-			if buildsNKTP[directory] {
-				want = 1
-			}
+			want := buildsNKTP[directory]
 			if nktpSources != want {
 				t.Fatalf("%s selects %d NKTP sources, want %d", directory, nktpSources, want)
 			}
@@ -82,8 +144,12 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tag, commit := "v0.23.0", "2cfd00081b468d85a4894ec17e9deac13c9d8169"
-			tree, epoch := "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53", int64(1793236039)
+			// Source-role copies follow the release; frozen copies keep their reviewed pins.
+			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
+			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
+			if filepath.Base(path) == "ubuntu24.json" {
+				tag, commit, tree, epoch = nvkeReleaseTag, nvkeReleaseCommit, nvkeReleaseTree, nvkeReleaseEpoch
+			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
 				if overlay.Name != "nvke-current-main-doca-ovs" || len(overlay.Components) != 1 || overlay.Components["nvke-image-inputs"].Component == nil {
 					t.Fatal("current-main DOCA overlay must replace only image composition")
@@ -98,18 +164,34 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 				if c == nil || strings.TrimSuffix(c.Repo, ".git") != "https://github.com/dsx-ai-factory/nvke" {
 					continue
 				}
-				if c.Tag != tag || c.Commit != commit || c.TreeHash != tree || c.SourceDate != epoch {
-					t.Fatalf("%s replaces the reviewed %s source identity", name, tag)
+				wantTag, wantCommit, wantTree, wantEpoch := tag, commit, tree, epoch
+				// Remove this nvke-os source binding exception once an NVKE rc includes
+				// https://github.com/dsx-ai-factory/nvke/pull/2419.
+				if filepath.Base(path) == "diagnostic-arm64-kvm.yaml" && name == "nvke-node-image-diagnostic" {
+					wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+				}
+				if filepath.Base(path) == "ubuntu24.json" {
+					// These source-bound copies follow nvke-os. DOCA keeps its
+					// own source pin, and frozen overlays keep their reviewed pins.
+					// Remove this exception once an NVKE rc includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					switch name {
+					case "nvke-agent", "nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64":
+						wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+					}
+				}
+				if c.Tag != wantTag || c.Commit != wantCommit || c.TreeHash != wantTree || c.SourceDate != wantEpoch {
+					t.Fatalf("%s replaces the reviewed %s source identity", name, wantTag)
 				}
 			}
 		})
 	}
 }
 
-// NVKE v0.23.0's image-input composer requires a doca-ovs archive whose debs
+// The maintained NVKE release's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
-	for _, directory := range []string{"node-images/release", "node-images/diagnostic"} {
+	for _, directory := range []string{"node-images"} {
 		t.Run(directory, func(t *testing.T) {
 			bound, err := BindContext(t.Context(), Dir(filepath.Join("../../../inputs/catalogs", directory)))
 			if err != nil {
@@ -142,14 +224,38 @@ func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 }
 
 func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
-	for _, directory := range []string{"ubuntu24"} {
-		for _, arch := range []string{"x86_64", "unsupported"} {
+	sha256sum, err := exec.LookPath("sha256sum")
+	if err != nil {
+		t.Skip("compiler acquisition requires sha256sum")
+	}
+	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := readRegistry(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay, err := LoadOverlayContext(t.Context(), "../../../inputs/catalogs/node-images/variants/ubuntu24.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendors := map[string][]string{
+		"native":   registry.Sources["nvke-os"].VendorCommand,
+		"ubuntu24": overlay.Components["nvke-agent"].Component.VendorCommand,
+	}
+	for _, name := range []string{"nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64"} {
+		vendors["ubuntu24/"+name] = overlay.Components[name].Component.VendorCommand
+	}
+	diagnostic, err := LoadOverlayContext(t.Context(), "../../../inputs/catalogs/node-images/variants/diagnostic-arm64-kvm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendors["diagnostic-arm64"] = diagnostic.Components["nvke-node-image-diagnostic"].Component.VendorCommand
+	for directory, vendor := range vendors {
+		for _, arch := range []string{"x86_64", "aarch64", "unsupported"} {
 			t.Run(directory+"/"+arch, func(t *testing.T) {
-				overlay, err := LoadOverlayContext(t.Context(), "../../../inputs/catalogs/node-images/variants/ubuntu24.json")
-				if err != nil {
-					t.Fatal(err)
-				}
-				command := overlay.Components["nvke-agent"].Component.VendorCommand
+				command := append([]string(nil), vendor...)
 				_, compiler, found := strings.Cut(command[2], "# Retain the source-required compiler;")
 				if !found {
 					t.Fatal("missing retained compiler")
@@ -162,9 +268,10 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 					t.Fatal(err)
 				}
 				for name, body := range map[string]string{
-					"uname": "#!/bin/sh\necho " + arch + "\n",
-					"curl":  "#!/bin/sh\nprintf corrupt > .nvkr-tools/go.tar.gz\n",
-					"tar":   "#!/bin/sh\ntouch extracted\nexit 99\n",
+					"uname":     "#!/bin/sh\necho " + arch + "\n",
+					"curl":      "#!/bin/sh\nprintf '%s\\n' \"$@\" > curl-args\nprintf corrupt > .nvkr-tools/go.tar.gz\n",
+					"tar":       "#!/bin/sh\ntouch extracted\nexit 99\n",
+					"sha256sum": "#!/bin/sh\ncat > checksum-input\nexec \"$REAL_SHA256SUM\" \"$@\" < checksum-input\n",
 				} {
 					if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0700); err != nil {
 						t.Fatal(err)
@@ -172,7 +279,7 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 				}
 				cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
 				cmd.Dir = root
-				cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_SHA256SUM="+sha256sum)
 				output, err := cmd.CombinedOutput()
 				if err == nil {
 					t.Fatalf("invalid compiler acquisition succeeded: %s", output)
@@ -183,8 +290,23 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 				if arch == "unsupported" && !strings.Contains(string(output), "Unsupported Go execution architecture") {
 					t.Fatalf("unexpected failure: %s", output)
 				}
-				if arch == "x86_64" && !strings.Contains(string(output), "did NOT match") {
+				if arch != "unsupported" && !strings.Contains(string(output), "did NOT match") {
 					t.Fatalf("checksum was not checked: %s", output)
+				}
+				if arch != "unsupported" {
+					wantChecksum := map[string]string{
+						"x86_64":  "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+						"aarch64": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+					}[arch]
+					checksum, err := os.ReadFile(filepath.Join(root, "checksum-input"))
+					if err != nil || string(checksum) != wantChecksum+"  .nvkr-tools/go.tar.gz\n" {
+						t.Fatalf("compiler checksum input = %q, %v", checksum, err)
+					}
+					goArch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[arch]
+					args, err := os.ReadFile(filepath.Join(root, "curl-args"))
+					if err != nil || !strings.Contains(string(args), "https://go.dev/dl/go1.27.5.linux-"+goArch+".tar.gz\n") {
+						t.Fatalf("compiler acquisition must match the pinned source's Go requirement and execution architecture: %s (%v)", args, err)
+					}
 				}
 			})
 		}

@@ -1,9 +1,9 @@
 # ADR-19 — Artifact membership and downstream deployment ownership
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-19 in the consolidated NVKR ADR set (artifact membership and downstream ownership).
@@ -22,12 +22,14 @@ an implemented provisioning consumer or runtime-compatibility proof.
 ### 1. Definition owns required outputs
 
 A Definition selects named outputs, their exact producers, concrete target platforms, artifact formats and
-byte-changing packaging relationships. There is no authored cluster view, tenant/operator type, node role,
+byte-changing packaging relationships, including an explicit inventory describing named sibling outputs. There is no authored cluster view, tenant/operator type, node role,
 role affinity, deployment category, cluster context, CNI declaration or cluster validation-requirement list.
 Different deliverable sets can use separate Definitions. No replacement grouping object is introduced.
 [ADR-26](0026-definition-composition.md) designs a composite Definition, implemented and contract-tested only,
-whose Release membership is the exact union of complete member Definitions' named outputs; it selects,
-overrides and deduplicates nothing.
+whose Release membership is the exact union of complete member Definitions' named outputs plus explicitly
+declared composite-owned outputs. Ordinary component-backed composite outputs are implemented under ADR-34;
+current authoring rejects retired release-derived inventory declarations while saved records retain their original identity. Neither form overrides or
+deduplicates member outputs.
 
 Each output remains an independent required use even if another output has the same Build Digest. Preparation
 freezes the exact required set; execution and hosted finalization join producer results, terminal observations,
@@ -49,6 +51,11 @@ before accepting outputs. Diagnostic output pulling separately checks the comple
 selected payload integrity without granting signature or policy acceptance (ADR-20). Names inside publication
 records cannot select arbitrary destination paths.
 
+A release-derived inventory is a required artifact member. It embeds references and digests of explicitly
+selected ordinary chart and image siblings after authenticating their packages, before publication. It never
+describes itself, another derived member, the release index or the publication root. The enclosing Release
+remains noncircular, and failure to derive, publish or verify the inventory fails completeness.
+
 No cluster composition or realization is emitted or published. Definition v5, Run/Release v4 and publication
 root v4 reject earlier topology-bearing fields rather than dropping them during decoding. Retired cluster
 identity families remain reserved and cannot mint new identities. Historical signed bytes retain their original
@@ -57,15 +64,14 @@ to a decoded legacy description.
 
 ### Internal tools are required Run artifacts
 
-**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. The
-supported graph, execution and receipt integration are recorded in reconciliation. Native hosted
-inspection currently requires one disk consumer and its tool production in the same original owner;
-other consumers, composite tool merging and cross-job capability transport remain deferred. It grants
+**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. Native runtime
+production and its selected disk or Debian consumers share the same original owner. Cross-job
+capability transport remains deferred. This grants
 no qualified execution, reproduction or new publication capability.
 
 A Run may require catalog-produced tools that are consumed during execution but are not delivered.
 These are ordinary pinned component producers with an internal role, not named product outputs or
-another public lifecycle object. The same contract covers an inspection executable, a released static
+another public lifecycle object. The same contract covers a scanner, a released static
 tool such as crane or nfpm, and a built VM runtime image. Each uses its existing producer and pin
 contracts; its internal role does not excuse dependency, license, SBOM or provenance requirements.
 
@@ -124,9 +130,20 @@ records are retained without translating component names into deployment roles o
 Multiple repositories and revisions remain distinct facts; a consumer decides which combination it accepts.
 No Plan, mapping file or producer workspace is required alongside the pinned publication reference.
 
-Consumers own artifact selection, deployment-role mapping, installer formats, source compatibility and
-offline dependency completeness. These concerns do not become new Definition fields or an NVKR-owned
-installation schema. The description reports metadata inspection separately from the publisher's declared
+Consumers own deployment-role mapping, installer formats, source compatibility and offline dependency
+completeness. NVKR admits an explicit named-output selection and the versioned AICR inventory encoding as
+a byte-changing packaging relationship. This inventory contains artifact facts, not topology, values or
+installation order. Management seed/site bundles are designed under
+[ADR-34](0034-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
+as AICR recipes and configs beside its NVKR producer catalog and is captured by content. AICR owns the schema,
+selection, binding composition, rendering and layout. NVKR's plan-time reader checks binding names and kinds
+only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned
+installation schema. Secret references may appear in values, but secret values never enter the bundle.
+Install-time overrides, credentials, chart archive verification and installation acceptance remain downstream.
+Seed PostgreSQL awaits NVKE's chart choice, including whether seed and site need different components.
+Other inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
+
+The description reports metadata inspection separately from the publisher's declared
 qualification and establishes no payload, signature, installation or release-policy acceptance. It owns no
 new build or release identity. See [release navigation](../release-navigation.md) for the data contract and
 the [NVKE handoff reference](../nvkr-to-nvke-demo.md) for that consumer's separate deployment boundary.
@@ -145,12 +162,12 @@ placement intent; downstream consumers that need such descriptions own them expl
 ## Acceptance evidence
 
 Contract checks must reject removed topology fields before output or subprocess work and preserve required-output
-and consumer-substitution negatives. Repository validation is tracked in reconciliation. Earlier cluster fixture tests are
+and consumer-substitution negatives. Earlier cluster fixture tests are
 not retained as an unused product interface. No external provisioning or runtime qualification is claimed.
 
 Internal-tool acceptance must cover failed and missing producers, wrong architecture, changed helper
 bytes, changed runtime images, mutable-path substitution, incorrect consumer binding, graph cycles,
 and incomplete cross-job evidence. Tests must show that internal-tool failures prevent Run completion
-and that successful internal tools never enlarge Release or publication membership. Executable injection
-must preserve non-root, network-disabled execution, read-only subjects, scratch bounds, cancellation and
-the consuming owner's exact receipts. Native execution evidence is separate from these contract tests.
+and that successful internal tools never enlarge Release or publication membership. Runtime consumption
+and package scanning must preserve the admitted sandbox, network policy, subject access, scratch bounds,
+cancellation and the consuming owner's exact receipts. Native execution evidence is separate from these contract tests.

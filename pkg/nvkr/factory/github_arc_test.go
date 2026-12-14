@@ -5,9 +5,12 @@ package factory
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -255,12 +258,6 @@ func TestARCAdmissionRejectsUnsupportedPolicy(t *testing.T) {
 		{"ambient setup", func(p *Plan) { p.Environment.Runtime.Setup = []string{"true"} }},
 		{"other runtime", func(p *Plan) { p.Environment.Runtime.Runtime = "podman" }},
 		{"unqualified", func(p *Plan) { p.Qualification = TierStaticUnqualified }},
-		{"missing profile", func(p *Plan) { p.Environment.DiskInspectionProfiles = nil }},
-		{"memory scratch", func(p *Plan) {
-			profile := p.Environment.DiskInspectionProfiles["linux/amd64"]
-			profile.ScratchStorage = "memory"
-			p.Environment.DiskInspectionProfiles["linux/amd64"] = profile
-		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plan := arcTestPlan(t, "linux/amd64")
@@ -395,7 +392,6 @@ func TestARCOneDefinitionBothNativeArchitectures(t *testing.T) {
 	armClass.Name, armClass.RunsOn = "arm64-kvm", githubARCRunner("linux/arm64")
 	armClass.HostPlatform = execution.HostPlatformLinuxARM64
 	environment.ExecutionClasses = append(environment.ExecutionClasses, armClass)
-	environment.DiskInspectionProfiles["linux/arm64"] = environment.DiskInspectionProfiles["linux/amd64"]
 	cat := base.CatalogSnapshot
 	for _, name := range []string{"agent", "runtime"} {
 		component := cat.Components[name]
@@ -489,5 +485,33 @@ func TestARCPreparesOutputPublicationWithoutHostedMaterialDownloads(t *testing.T
 				t.Fatal("ARC preparation changed credential boundary")
 			}
 		})
+	}
+}
+
+func TestARCRunnerCapabilityError(t *testing.T) {
+	for _, operation := range []string{"prepare-images VM admission", "run-disk VM admission"} {
+		t.Run(operation, func(t *testing.T) {
+			for _, pod := range []string{"arc-arm64-kvm-test-runner", "", "unsafe\npod"} {
+				t.Run(fmt.Sprintf("%q", pod), func(t *testing.T) {
+					t.Setenv("RUNNER_NAME", pod)
+					cause := &os.PathError{Op: "open", Path: "/dev/kvm", Err: syscall.EACCES}
+					err := githubRunnerCapabilityError(e.Wrap(e.CodeEngineCapability, cause, "VM admission"), operation)
+					wantPod := pod
+					if wantPod == "" {
+						wantPod = "unknown"
+					}
+					if factoryErrorCode(err) != e.CodeEngineCapability || !errors.Is(err, syscall.EACCES) ||
+						!strings.Contains(err.Error(), fmt.Sprintf("runner-capability fault on ARC pod %q during %s", wantPod, operation)) ||
+						!strings.Contains(err.Error(), "open /dev/kvm: permission denied") {
+						t.Fatalf("runner context or errno lost: %v", err)
+					}
+				})
+			}
+		})
+	}
+	for _, err := range []error{nil, e.New(e.CodeTimeout, "deadline"), e.New(e.CodePipelineDrift, "invalid plan"), errors.New("uncoded")} {
+		if got := githubRunnerCapabilityError(err, "admission"); got != err {
+			t.Fatalf("non-capability error changed: %v -> %v", err, got)
+		}
 	}
 }
