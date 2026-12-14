@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -82,6 +83,76 @@ func TestDevelopmentMetadataRecoveryUsesExactProviderAndPlanSelection(t *testing
 	}
 }
 
+func TestDevelopmentMetadataDownloadBound(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		length int64
+		want   string
+	}{
+		{"at limit", cistore.MaxGitHubLocatorZIPBytes, "download is truncated"},
+		{"one byte over", cistore.MaxGitHubLocatorZIPBytes + 1, "download exceeds its byte bound"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newHandoffDownloadFixture(t)
+			defer func() { _ = fixture.source.Close() }()
+			origin, err := fixture.source.Description()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A short body distinguishes an admitted length from an oversized
+			// response without allocating the advertised bytes.
+			fixture.contentLength = tc.length
+			artifact := fixture.list.Artifacts[0]
+			var used uint64
+			_, err = fixture.github(t).downloadDevelopmentLocator(t.Context(), fixture.source, origin, artifact.Name, artifact, &used)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestDevelopmentMetadataLargeRecord(t *testing.T) {
+	testutil.RequireExtended(t)
+	fixture := newHandoffDownloadFixture(t)
+	defer func() { _ = fixture.source.Close() }()
+	fixture.source.description.Branch = "feature"
+	fixture.source.description.Ref = "refs/heads/feature"
+	artifact := &fixture.list.Artifacts[0]
+	artifact.WorkflowRun.HeadBranch = "feature"
+	const root = "metadata/release"
+	const member = ".nvkr/carriers/metadata-release.tar"
+	locator := cistore.Locator{
+		SchemaVersion: "nvkr.dev/ci-metadata/v1",
+		Request:       cistore.Request{Repository: "example/nvkr", RunID: "1234", Attempt: "2", Name: artifact.Name},
+		Paths:         []string{member}, StripPrefix: ".nvkr/carriers",
+		Metadata: &cistore.MetadataContent{Root: root, Entries: []cistore.MetadataEntry{{Path: root, Directory: true, Mode: 0o755}}},
+	}
+	text := `"` + strings.Repeat("x", 7<<20) + `"`
+	for i := range 6 {
+		locator.Metadata.Entries = append(locator.Metadata.Entries, cistore.MetadataEntry{Path: root + "/" + strconv.Itoa(i), Mode: 0o644, Text: text})
+	}
+	raw, err := canonical.Marshal(locator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Store without compression to exceed the old 40 MiB download bound.
+	fixture.archive = handoffZIP(t, []zip.FileHeader{{Name: artifact.Name + ".ci-locator.json", Method: zip.Store}}, raw)
+	artifact.Digest = handoffArchiveDigest(fixture.archive)
+	artifact.Size = json.Number(strconv.Itoa(len(fixture.archive)))
+	destination := t.TempDir()
+	if err := fixture.github(t).DownloadDevelopmentMetadata(t.Context(), fixture.source, artifact.Name, member, root, destination); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range locator.Metadata.Entries[1:] {
+		got, err := os.ReadFile(filepath.Join(destination, entry.Path))
+		if err != nil || string(got) != text {
+			t.Fatalf("restored record differs at %s: %v", entry.Path, err)
+		}
+	}
+}
+
 func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -94,7 +165,9 @@ func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 		{"future candidate", []string{"2", "3"}, e.CodeVerifyFailed},
 		{"invalid older candidate", []string{"2", "0"}, e.CodeVerifyFailed},
 		{"repeated artifact ID", []string{"1", "2"}, e.CodeVerifyFailed},
-		{"compressed aggregate bound", []string{"1", "2", "3", "4"}, e.CodeVerifyFailed},
+		{"exact compressed aggregate", []string{"2", "1"}, e.CodeFetchFailed},
+		{"compressed aggregate bound", []string{"2", "1"}, e.CodeVerifyFailed},
+		{"oversized ZIP", []string{"2"}, e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newHandoffDownloadFixture(t)
@@ -125,10 +198,15 @@ func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 			if tc.name == "repeated artifact ID" {
 				fixture.list.Artifacts[1].ID = fixture.list.Artifacts[0].ID
 			}
-			if tc.name == "compressed aggregate bound" {
-				for i := range fixture.list.Artifacts {
-					fixture.list.Artifacts[i].Size = "41943040"
-				}
+			switch tc.name {
+			case "exact compressed aggregate":
+				fixture.list.Artifacts[0].Size = json.Number(strconv.Itoa(cistore.MaxGitHubLocatorZIPBytes))
+				fixture.list.Artifacts[1].Size = json.Number(strconv.Itoa(cistore.MaxGitHubIndexBytes - cistore.MaxGitHubLocatorZIPBytes))
+			case "compressed aggregate bound":
+				fixture.list.Artifacts[0].Size = json.Number(strconv.Itoa(cistore.MaxGitHubLocatorZIPBytes))
+				fixture.list.Artifacts[1].Size = json.Number(strconv.Itoa(cistore.MaxGitHubIndexBytes - cistore.MaxGitHubLocatorZIPBytes + 1))
+			case "oversized ZIP":
+				fixture.list.Artifacts[0].Size = json.Number(strconv.Itoa(cistore.MaxGitHubLocatorZIPBytes + 1))
 			}
 			g := NewGitHub("read-secret")
 			g.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -149,7 +227,11 @@ func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 							t.Fatal(err)
 						}
 					} else {
-						if tc.name == "repeated artifact ID" || tc.name == "compressed aggregate bound" {
+						if tc.name == "exact compressed aggregate" {
+							// Reaching download proves provider admission without a 256 MiB fixture.
+							return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+						}
+						if tc.name == "repeated artifact ID" || tc.name == "compressed aggregate bound" || tc.name == "oversized ZIP" {
 							t.Fatal("invalid candidate list reached archive download")
 						}
 						parts := strings.Split(r.URL.Path, "/")
@@ -172,6 +254,9 @@ func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 			err := g.DownloadDevelopmentMetadata(t.Context(), fixture.source, name, member, root, destination)
 			if tc.code != "" {
 				assertCode(t, err, tc.code)
+				if tc.name == "compressed aggregate bound" && !strings.Contains(err.Error(), "aggregate bound") {
+					t.Fatalf("maximum-size ZIP rejected before aggregate check: %v", err)
+				}
 				if _, err := os.Stat(filepath.Join(destination, root)); !os.IsNotExist(err) {
 					t.Fatal("invalid retry wrote metadata")
 				}
@@ -189,22 +274,39 @@ func TestDevelopmentMetadataRetrySelection(t *testing.T) {
 }
 
 func TestDevelopmentMetadataDecodedAggregateIncludesUnselectedCandidates(t *testing.T) {
-	for _, remaining := range []uint64{0, 1} {
-		t.Run(strconv.FormatUint(remaining, 10), func(t *testing.T) {
+	const name = "nvkr-qualification-1234-2"
+	const root = ".nvkr/factory/predicates/release.json"
+	raw, err := canonical.Marshal(cistore.Locator{
+		SchemaVersion: "nvkr.dev/ci-metadata/v1",
+		Request:       cistore.Request{Repository: "example/nvkr", RunID: "1234", Attempt: "1", Name: name},
+		Paths:         []string{".nvkr/carriers/predicate-release.tar"}, StripPrefix: ".nvkr/carriers",
+		Metadata: &cistore.MetadataContent{Root: root, Entries: []cistore.MetadataEntry{{Path: root, Mode: 0o600, Text: "{}"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, over := range []uint64{0, 1} {
+		t.Run(strconv.FormatUint(over, 10)+" bytes over", func(t *testing.T) {
 			fixture := newHandoffDownloadFixture(t)
 			defer func() { _ = fixture.source.Close() }()
 			origin, err := fixture.source.Description()
 			if err != nil {
 				t.Fatal(err)
 			}
-			const name = "nvkr-qualification-1234-2"
-			fixture.archive = handoffZIP(t, []zip.FileHeader{{Name: name + ".ci-locator.json", Method: zip.Deflate}}, []byte("{}"))
+			fixture.archive = handoffZIP(t, []zip.FileHeader{{Name: name + ".ci-locator.json", Method: zip.Deflate}}, raw)
 			artifact := fixture.list.Artifacts[0]
 			artifact.Digest = handoffArchiveDigest(fixture.archive)
 			artifact.Size = json.Number(strconv.Itoa(len(fixture.archive)))
 			fixture.list.Artifacts[0] = artifact
-			used := uint64(128<<20) - remaining
+			// Simulate the budget already charged for newer attempts.
+			used := cistore.MaxGitHubIndexBytes - uint64(len(raw)) + over
 			_, err = fixture.github(t).downloadDevelopmentLocator(t.Context(), fixture.source, origin, name, artifact, &used)
+			if over == 0 {
+				if err != nil || used != cistore.MaxGitHubIndexBytes {
+					t.Fatalf("exact aggregate: used %d bytes, err %v", used, err)
+				}
+				return
+			}
 			assertCode(t, err, e.CodeVerifyFailed)
 			if !strings.Contains(err.Error(), "decoded aggregate") {
 				t.Fatalf("wrong refusal: %v", err)

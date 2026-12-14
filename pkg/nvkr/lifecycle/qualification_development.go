@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -98,12 +99,12 @@ func developmentQualificationCandidate(ctx context.Context, plan *factory.Plan, 
 		if paths[id] == "" {
 			return nil, e.New(e.CodeProvenanceMissing, "development recovery omits %s", id)
 		}
-		held, err := heldfile.OpenContext(ctx, paths[id], heldfile.Options{Label: "original development control", MaxBytes: 8 << 20})
+		held, err := heldfile.OpenContext(ctx, paths[id], heldfile.Options{Label: "original development control", MaxBytes: cistore.MaxMetadataFileBytes})
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = held.Close() }()
-		return held.ReadAllContext(ctx, 8<<20)
+		return held.ReadAllContext(ctx, cistore.MaxMetadataFileBytes)
 	}
 	raw, err := read("publication/release")
 	if err != nil {
