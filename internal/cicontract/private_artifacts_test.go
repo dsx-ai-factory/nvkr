@@ -68,24 +68,31 @@ func publicUploadAllowed(step storageWorkflowStep) bool {
 			continue
 		}
 		// Repeated ! toggles inclusion in the Actions globber.
-		pattern := strings.TrimLeft(line, "!")
-		if (len(line)-len(pattern))%2 != 0 {
+		excluded := false
+		for strings.HasPrefix(line, "!") {
+			excluded = !excluded
+			line = strings.TrimSpace(line[1:])
+		}
+		if excluded {
 			continue
 		}
 		included = true
-		if !publicArtifactPath(strings.TrimSpace(pattern)) {
+		if !publicArtifactPath(line) {
 			return false
 		}
 	}
 	return included
 }
 
-// Only admit metadata files and reviewed directory uploads. A directory or
-// recursive glob can include an entire OCI layout without naming any image.
-func publicArtifactPath(line string) bool {
-	name := strings.ReplaceAll(line, `\`, "/")
+// Admit metadata paths and reviewed directories only. This checks workflow
+// paths, not the contents or types of files present on the runner.
+func publicArtifactPath(name string) bool {
+	// Backslashes can escape glob characters or parts of a directory name.
+	if strings.Contains(name, `\`) {
+		return false
+	}
 	switch strings.TrimSuffix(name, "/") {
-	case "fern", "docs", "preview-metadata", "logs", "reports",
+	case "fern", "docs", "preview-metadata",
 		"${{ runner.temp }}/candidate", "${{ runner.temp }}/tekton-evidence", "${{ runner.temp }}/zizmor-report":
 		return true
 	}
@@ -118,9 +125,12 @@ func TestPublicUploadAllowed(t *testing.T) {
 	}{
 		{"output", "out/", false},
 		{"nested output", "${{ github.workspace }}/out/image/report.json", false},
+		{"escaped output", `o\ut/index.json`, false},
 		{"packages", "build/packages/digest.txt", false},
 		{"layout marker", "image/oci-layout", false},
 		{"layout contents", "image/index.json\nimage/blobs/sha256/*", false},
+		{"blob with metadata suffix", "image/blobs/sha256/x.json", false},
+		{"layout with metadata suffix", "oci-layout/index.json", false},
 		{"layout directory", "image/", false},
 		{"tar", "dist/image.tar", false},
 		{"compressed tar", "image.tar.gz", false},
@@ -135,10 +145,15 @@ func TestPublicUploadAllowed(t *testing.T) {
 		{"recursive metadata in outputs", "**/*.json", false},
 		{"mixed paths", "worker.json\n  out/cli\n!out/unrelated\n", false},
 		{"re-included output", "worker.json\n!!out/data.json", false},
+		{"spaced re-inclusion", "worker.json\n! !out/", false},
+		{"empty", "", false},
+		{"only exclusions", "!out/**", false},
 		{"dynamic path", "${{ steps.build.outputs.path }}", false},
+		{"dynamic directory", "${{ steps.build.outputs.dir }}/report.json", false},
+		{"unreviewed directory", "reports/", false},
+		{"comment", "# note\nreport.json", true},
 		{"logs and reports", "${{ runner.temp }}/build.log\nreports/*.xml\nreport.json\n!out/**\n", true},
 		{"digest and run record", "image.tar.sha256\n.nvkr/run.json", true},
-		{"reports directory", "reports/", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := storageWorkflowStep{Uses: "actions/upload-artifact@v4", With: map[string]any{"path": test.paths}}
