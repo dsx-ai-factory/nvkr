@@ -138,7 +138,7 @@ func admitLocalPinnedToolsFor(plan *Plan, selection *localNativeSelection) error
 			continue
 		}
 		if err := pipeline.AdmitPinnedToolHost(instruction); err != nil {
-			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s%s", node.ID, instruction.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
+			return e.Wrap(e.CodeEngineCapability, err, "pinned-tool producer %q requires native host %s%s", node.ID, instruction.Platform, nativeSelectionHintFor(plan, runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil

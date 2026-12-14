@@ -319,6 +319,9 @@ func TestLocalVMRuntimeAdmissionBeforeWorkspace(t *testing.T) {
 			if result != nil || !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("VM runtime reached workspace admission: result=%v, error=%v", result, err)
 			}
+			if strings.Contains(err.Error(), "--native-only") {
+				t.Fatalf("VM refusal recommends an unsupported mode: %v", err)
+			}
 		})
 	}
 }

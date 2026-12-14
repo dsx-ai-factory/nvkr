@@ -16,7 +16,9 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func nativeLocalFixture(t *testing.T) *Plan {
@@ -300,6 +302,142 @@ func TestNativeSelectionHintMatchesHost(t *testing.T) {
 				t.Fatalf("hint present=%v; want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestNativeSelectionHintMatchesPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		plan *Plan
+		want bool
+	}{
+		{"eligible", nativeLocalFixture(t), true},
+		{"disk", &Plan{LifecycleOutputs: []LifecycleOutputPlan{{Kind: authored.OutputDiskImage}}}, false},
+		{"VM only", &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, host := range []string{"linux/amd64", "linux/arm64"} {
+				if got := strings.Contains(nativeSelectionHintFor(tc.plan, host), "--native-only"); got != tc.want {
+					t.Fatalf("%s hint present=%v; want %v", host, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeAdmissionSkipsForeignProducers(t *testing.T) {
+	host, foreign := "linux/arm64", "linux/amd64"
+	if runtime.GOARCH == "amd64" {
+		host, foreign = "linux/amd64", "linux/arm64"
+	}
+	for _, kind := range []string{"Debian", "pinned tool", "native Go"} {
+		t.Run(kind, func(t *testing.T) {
+			definition, environment, stack := rawDebianInputs(t)
+			if kind == "pinned tool" {
+				definition, environment, stack = pinnedToolFactoryInputs(t, nil)
+			}
+			definition.Outputs[0].Platform = foreign
+			for name, component := range stack.Catalog.Components {
+				component.Platforms = []string{foreign}
+				if component.ToolExecutable != nil {
+					component.ToolExecutable.Platform = foreign
+				}
+				if kind == "native Go" {
+					identity := "sha256:" + strings.Repeat("a", 64)
+					component.BuilderType, component.CGO = catalog.BuilderNativeGo, true
+					component.ToolchainImage = identity
+					component.ToolchainImages = map[string]string{strings.TrimPrefix(foreign, "linux/"): fixtureUtilityContainer}
+					component.BuildNetwork = ir.NetworkDefault
+					component.BuildCommand, component.ArtifactPath = []string{"go", "build", "-o", "out/agent", "."}, "out/agent"
+					definition.Outputs[0].Format = authored.OutputExecutable
+					environment.Runtime.BuildNetworkPolicy = authored.BuildNetworkProducerDeclared
+					missing := t.TempDir()
+					environment.Runtime.NativeToolchains = map[string]authored.NativeToolchain{identity: {
+						GoManifest: filepath.Join(missing, "manifest"), GoRoot: filepath.Join(missing, "sdk"), Compiler: filepath.Join(missing, "cc"),
+					}}
+				}
+				stack.Catalog.Components[name] = component
+			}
+			stack, err := catalog.ApplyStack(stack.Catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), definition, environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			operations, err := ClassifyNativeOperations(plan, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection := &localNativeSelection{operations: map[string]NativeOperation{}}
+			for _, operation := range operations {
+				selection.operations[operation.ID] = operation
+			}
+			admit := func(selection *localNativeSelection) error {
+				switch kind {
+				case "Debian":
+					return admitLocalDebianHost(plan, LocalRunOptions{nativeSelection: selection})
+				case "pinned tool":
+					return admitLocalPinnedToolsFor(plan, selection)
+				default:
+					tools, err := admitLocalNativeGoFor(t.Context(), plan, selection)
+					closeLocalNativeGo(tools)
+					return err
+				}
+			}
+			assertFactoryErrorCode(t, admit(nil), e.CodeEngineCapability)
+			if err := admit(selection); err != nil {
+				t.Fatalf("foreign %s producer reached capability admission: %v", kind, err)
+			}
+		})
+	}
+}
+
+func TestNativeAdmissionSkipsForeignUtilityHelpers(t *testing.T) {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("native-only admission requires linux/amd64 or linux/arm64")
+	}
+	base := nativeLocalFixture(t)
+	environment := base.Environment.Clone()
+	environment.UtilityContainers = nil
+	environment.UtilityPlatform = "linux/amd64"
+	if runtime.GOARCH == "amd64" {
+		environment.UtilityPlatform = "linux/arm64"
+	}
+	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), base.Definition, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := selectLocalNative(plan, "linux/"+runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(localRunnerPlatforms(plan.Graph.Nodes)) == 0 || len(localRunnerPlatforms(selection.nodes(plan.Graph.Nodes))) != 0 {
+		t.Fatal("fixture must have only foreign utility work")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	runtimePath := filepath.Join(root, "docker")
+	if err := os.WriteFile(runtimePath, []byte("#!/bin/sh\n[ \"$1\" = version ] || exit 1\necho synthetic-version\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	options := LocalRunOptions{NativeOnly: true, Runtime: runtimePath, Go: filepath.Join(root, "missing-go"), Workspace: ".nvkr/attempt"}
+	if err := AdmitLocal(t.Context(), plan, options); err != nil {
+		t.Fatalf("foreign utility helpers required a compiler: %v", err)
+	}
+	options.NativeOnly = false
+	err = AdmitLocal(t.Context(), plan, options)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "finding Go compiler") {
+		t.Fatalf("whole Plan did not require helper compilation: %v", err)
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatalf("admission created a workspace: %v", err)
 	}
 }
 

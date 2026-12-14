@@ -212,7 +212,7 @@ func admitLocalInternalToolsFor(plan *Plan, selection *localNativeSelection) err
 			continue
 		}
 		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH {
-			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHint(runtime.GOOS+"/"+runtime.GOARCH))
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHintFor(plan, runtime.GOOS+"/"+runtime.GOARCH))
 		}
 	}
 	return nil
