@@ -19,7 +19,7 @@ bin/nvkr run local \
 The existing `e2e-quick.yml` workflow also accepts `capnico_amd64=true` and
 `expected_commit=<full reviewed NVKR commit>`. This manual mode skips the quick
 machinery jobs, checks the selected commit and native host/daemon architecture,
-and runs the command above on `ubuntu-24.04` with a unique attempt name. It does
+and runs the command above on `ubuntu-24.04` with an attempt name unique within the job. It does
 not install emulation. The workflow retains these results for 14 days:
 
 - The controller OCI archive's exact-byte SHA-256.
