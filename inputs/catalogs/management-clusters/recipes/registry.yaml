@@ -47,7 +47,7 @@ components:
   helm:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: nktp
-    defaultVersion: 0.3.0
+    defaultVersion: 0.4.0
     defaultNamespace: nktp
 - name: postgres
   displayName: postgres

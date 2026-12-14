@@ -22,7 +22,7 @@ the matching platform. Inventory material names refer to sibling output names.
 
 Management NKTP uses the
 `management-nktp-chart` producer and the eight `management-nktp-*-image` producers
-in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
+in the NVKE catalog, pinned independently to 0.4.0. Bind their sibling outputs as
 `management-nktp` and `management-nktp-*-image`. Release and demo NKTP is the
 NGC 0.2.0 chart that NVKE `v0.24.1` installs.
 

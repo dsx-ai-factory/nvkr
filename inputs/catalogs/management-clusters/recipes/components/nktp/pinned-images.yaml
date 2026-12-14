@@ -9,34 +9,34 @@ metadata:
 artifacts:
   - name: management-nktp-collector-image
     type: image
-    reference: oci://docker.io/otel/opentelemetry-collector-k8s
-    version: 0.164.0
-    manifestDigest: sha256:8f7e5aaac0302f090164d5f9c14e4437d8037c5aaa2d025fc3ad74c1922602eb
+    reference: oci://ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
+    version: 0.166.0
+    manifestDigest: sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7
   - name: management-nktp-kube-state-metrics-image
     type: image
     reference: oci://registry.k8s.io/kube-state-metrics/kube-state-metrics
-    version: v2.20.0
-    manifestDigest: sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
+    version: v2.21.0
+    manifestDigest: sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
   - name: management-nktp-kubectl-image
     type: image
     reference: oci://registry.k8s.io/kubectl
-    version: v1.35.10
-    manifestDigest: sha256:4e1d541a3d62f74637974e4c71f3cea91b9a36ffd059ab45e355648898783837
+    version: v1.35.11
+    manifestDigest: sha256:b783ca8c6c5009a9967eb0d7f96940dfdeac82cf38eda112993e9bb367503764
   - name: management-nktp-lgtm-image
     type: image
     reference: oci://docker.io/grafana/otel-lgtm
-    version: 0.41.0
-    manifestDigest: sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6
+    version: 0.42.0
+    manifestDigest: sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
   - name: management-nktp-metrics-server-image
     type: image
     reference: oci://registry.k8s.io/metrics-server/metrics-server
-    version: v0.9.0
-    manifestDigest: sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0
+    version: v0.9.1
+    manifestDigest: sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b
   - name: management-nktp-node-exporter-image
     type: image
     reference: oci://quay.io/prometheus/node-exporter
-    version: v1.12.1
-    manifestDigest: sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    version: v1.13.1
+    manifestDigest: sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
   - name: management-nktp-operator-image
     type: image
     reference: oci://ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator

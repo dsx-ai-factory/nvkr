@@ -789,7 +789,7 @@
       "apiVersion": "opentelemetry.io/v1beta1",
       "clusterEnv": [],
       "exporters": {
-        "otlp_grpc": "nktp-gateway-logs-collector:4317"
+        "otlp_grpc": "dns:///nktp-gateway-logs-collector-headless:4317"
       },
       "kind": "OpenTelemetryCollector",
       "name": "nktp-cluster-events",
@@ -799,7 +799,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -810,10 +810,10 @@
       "apiVersion": "opentelemetry.io/v1beta1",
       "clusterEnv": [],
       "exporters": {
-        "otlp_grpc/logs": "nktp-gateway-logs-collector:4317",
-        "otlp_grpc/metrics": "nktp-gateway-metrics-collector:4317",
-        "otlp_grpc/traces": "nktp-gateway-traces-collector:4317",
-        "otlp_grpc/watchdog": "nktp-watchdog-collector:4317"
+        "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317",
+        "otlp_grpc/logs": "dns:///nktp-gateway-logs-collector-headless:4317",
+        "otlp_grpc/metrics": "dns:///nktp-gateway-metrics-collector-headless:4317",
+        "otlp_grpc/traces": "dns:///nktp-gateway-traces-collector-headless:4317"
       },
       "kind": "OpenTelemetryCollector",
       "name": "nktp-daemonset",
@@ -823,7 +823,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -849,7 +849,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -875,7 +875,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -901,7 +901,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -912,7 +912,7 @@
       "apiVersion": "opentelemetry.io/v1beta1",
       "clusterEnv": [],
       "exporters": {
-        "otlp_grpc": "nktp-gateway-metrics-collector:4317"
+        "otlp_grpc": "dns:///nktp-gateway-metrics-collector-headless:4317"
       },
       "kind": "OpenTelemetryCollector",
       "name": "nktp-large-target-metrics",
@@ -922,7 +922,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
@@ -933,7 +933,7 @@
       "apiVersion": "opentelemetry.io/v1beta1",
       "clusterEnv": [],
       "exporters": {
-        "otlp_grpc": "nktp-gateway-metrics-collector:4317"
+        "otlp_grpc": "dns:///nktp-gateway-metrics-collector-headless:4317"
       },
       "kind": "OpenTelemetryCollector",
       "name": "nktp-nodeless-metrics",
@@ -943,7 +943,7 @@
           "clusterEnv": [],
           "exporters": [
             {
-              "otlp_grpc": "nktp-watchdog-collector:4317"
+              "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
           "name": "otc-sidecar"
