@@ -271,9 +271,9 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   publication route, each native CycloneDX predicate is carried in a Sigstore bundle, published as an
   empty-config referrer. Its OCI subject is the child manifest, and its statement subject is the exact
   executable. The proposed unsigned GitLab profile retains unsigned CycloneDX evidence bound to the exact
-  native file subjects, without Sigstore SBOM envelopes. It remains `static-unqualified`; byte integrity does
-  not establish signer authenticity. Companions are not scanned. A member with `evidence: none` stays so and
-  never satisfies an evidence-required gate.
+  native file subjects and attached to the corresponding child manifest, without Sigstore SBOM envelopes.
+  It remains `static-unqualified`; byte integrity does not establish signer authenticity. Companions are not
+  scanned. A member with `evidence: none` stays so and never satisfies an evidence-required gate.
 - **Companions stay in the payload.** A declared companion ships in the child's layer beside its executable,
   because the tool reads it there; `aicr bundle --attest` looks for `aicr-attestation.sigstore.json` beside the
   running executable. Carrying it only as a referrer would drop it for every consumer in §8 that copies files
@@ -344,7 +344,7 @@ Admission runs before acquisition, packaging or output work.
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
 | `run local` | Implemented on the hosts that already admit each child's native executable output; `unqualified-local-execution`. Dry-run previews remain `static-unqualified`. `--native-only` does not shrink an executable index's platform set; under ADR-18 §8 a missing child prevents index assembly and observation, and successful selected execution records `partial` under ADR-17 §6. |
 | `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
-| Unsigned GitLab publication over an executable index | Proposed under ADR-20; executable-index admission and publication are unexercised |
+| Unsigned GitLab publication over an executable index | Proposed under ADR-20; admitted on the `static-unqualified` lane subject to GitLab profile guards; executable-index admission and publication are unexercised |
 | Tekton generation over an executable index, including a singleton | Deferred; `engine-capability` |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
