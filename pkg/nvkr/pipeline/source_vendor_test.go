@@ -238,7 +238,7 @@ func TestSourceVendorAdmissionRejectsUnboundedNetworkAndRuntime(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			ctx := t.Context()
+			ctx := context.WithoutCancel(t.Context()) // Keep the unbounded case independent of the test runner's deadline.
 			if test.bounded {
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, time.Minute)
@@ -247,6 +247,9 @@ func TestSourceVendorAdmissionRejectsUnboundedNetworkAndRuntime(t *testing.T) {
 			vendor, err := admitSourceVendor(ctx, ir.Node{Network: test.network}, test.executable)
 			if vendor != nil || code(err) != e.CodeEngineCapability {
 				t.Fatalf("invalid vendor admission returned %v / %v", vendor, err)
+			}
+			if !test.bounded && !strings.Contains(err.Error(), "requires a bounded fetch deadline") {
+				t.Fatalf("unbounded vendor admission failed for a different reason: %v", err)
 			}
 			entries, err := os.ReadDir(".")
 			if err != nil || len(entries) != 0 {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -23,6 +24,13 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	build, instruction, err := plan.producerInstruction(node)
 	if err != nil {
 		return err
+	}
+	if instruction.Kind == ir.KindFetch {
+		// Local Runs need the same complete fetch/vendoring budget as hosted
+		// operations, including admission before Git's per-attempt timeout.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
+		defer cancel()
 	}
 	if instruction.BuilderType == ir.BuilderReleaseInventory {
 		return executeInventoryProducer(ctx, plan, node, instruction)

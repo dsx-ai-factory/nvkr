@@ -10,12 +10,95 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
+
+func TestLocalVendoringFetchDeadline(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			plan := localNVKEOSPlan(t, "inputs/definitions/diagnostics/os-"+arch+".yaml", arch)
+			var selected Node
+			for _, node := range plan.Graph.Nodes {
+				if node.Kind != NodeFetch {
+					continue
+				}
+				_, instruction, err := plan.producerInstruction(node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(instruction.VendorCmd) != 0 && instruction.ProducedToolchain == nil {
+					selected = node
+					break
+				}
+			}
+			if selected.ID == "" {
+				t.Fatal("maintained OS Plan has no pinned-image vendoring fetch")
+			}
+			for _, tc := range []struct {
+				name   string
+				parent time.Duration
+				reject bool
+			}{
+				{name: "unbounded caller"},
+				{name: "earlier caller", parent: time.Minute},
+				{name: "later caller", parent: 2 * time.Hour},
+				{name: "vendor rejection", reject: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := context.WithoutCancel(t.Context()) // Test runner deadlines must not hide the regression.
+					if tc.parent != 0 {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithTimeout(ctx, tc.parent)
+						defer cancel()
+					}
+					started := time.Now()
+					budget := time.Duration(githubNodeTimeoutMinutes(selected)) * time.Minute
+					called := false
+					var observed context.Context
+					session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil,
+						func(instruction ir.Node, options pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+							called, observed = true, options.Ctx
+							if instruction.Kind != ir.KindFetch || len(instruction.VendorCmd) == 0 || !options.Launch {
+								t.Fatal("local execution lost launched vendoring fetch")
+							}
+							deadline, ok := observed.Deadline()
+							if !ok {
+								t.Fatal("local vendoring fetch has no deadline")
+							}
+							if parent, ok := ctx.Deadline(); ok && tc.parent < budget {
+								if !deadline.Equal(parent) {
+									t.Fatalf("caller deadline changed: got %v want %v", deadline, parent)
+								}
+							} else if deadline.Before(started.Add(budget)) || deadline.After(time.Now().Add(budget)) {
+								t.Fatalf("fetch deadline %v does not use hosted budget %v", deadline, budget)
+							}
+							if tc.reject {
+								return nil, e.New(e.CodeEngineCapability, "vendor admission rejected")
+							}
+							return nil, nil
+						})
+					err := session.execute(ctx, selected)
+					if tc.reject {
+						assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+					} else if err != nil {
+						t.Fatal(err)
+					}
+					if !called {
+						t.Fatal("local producer was not called")
+					}
+					if observed.Err() != context.Canceled {
+						t.Fatal("fetch context was not canceled after producer return")
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestProducerExecutionBindsInstructionWorkspaceAndResult(t *testing.T) {
 	for _, tc := range []struct {
