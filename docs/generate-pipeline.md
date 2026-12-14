@@ -660,12 +660,47 @@ KVM runner evidence is required before any claim that this route works on GitLab
 end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
 producer-result carrier. The evidence case uses a `required` KVM build, so it selects a KVM-enabled execution binding
 and exercises the route's device check; a `preferred` build can select a class without KVM, build under emulation and
-still finalize successfully. Record the original disk job, the successful finalizer, and the completed Run's named disk
-output and payload digest. The named output must be the output the original job was planned to build, and the payload
-digest must equal the digest in the original job's producer-result record, which covers the raw QCOW2 payload and not
-its carrier archive. The finalizer and its artifact upload also run on failure, so an uploaded Run record alone does not
-establish a successful handoff. A successful build alone does not exercise the finalizer's provider authentication and
-restoration.
+still finalize successfully. Record the pipeline and exact original disk-job and successful finalizer job IDs or links,
+and the completed Run's named disk output and payload digest. The named output must be the output the original job was
+planned to build, and the payload digest must equal the digest in the original job's producer-result record, which
+covers the raw QCOW2 payload and not its carrier archive. The finalizer and its artifact upload also run on failure, so
+an uploaded Run record alone does not establish a successful handoff. A successful build alone does not exercise the
+finalizer's provider authentication and restoration. Preserve evidence connecting the finalizer's actual carrier
+download to the recorded original disk-job ID, and describe how that evidence was captured.
+
+One way to connect the finalizer's carrier download to the original disk job needs no request trace. Within one day,
+before the generated job artifacts expire, collect the original disk job's outcome records, under
+`.nvkr/gitlab/outcomes/` in its job artifacts, and its producer-result carrier, under `.nvkr/gitlab/carriers/`. Each
+outcome record names its pipeline, its own job ID and each carrier's digest and size. Find the producer-result carrier's
+entry in the outcome record and check that the collected carrier `.tar` member's SHA-256 digest and byte size equal that
+entry before using it. The enclosing job-artifacts archive is not the file to hash. The producer-result record in that
+carrier then holds the payload digest to compare with the completed Run. After the finalizer finishes, match its job ID,
+project and pipeline to the completed Run, then capture the provider's job list for the pipeline, with each job's status
+and its creation, start and finish times. Request retried jobs, which the provider's job list omits by default, and
+follow all pages. An incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID
+against the captured job list. The finalizer downloads a carrier only from the provider's current job for that
+operation, refuses an outcome record that names a different job ID, and refuses carrier bytes that differ from the
+recorded digest or size. A successful finalizer therefore consumed the disk job that was current through its last check
+of the acquired jobs. That check runs before the finalizer writes the Run record and before the provider marks it
+finished. The job history identifies the attempt only when no attempt of that disk job was created between the
+finalizer's start time and its finish time, inclusive. The consumed attempt is then the newest attempt of that disk job
+created before the finalizer started, and it must have finished successfully before that start. The collected outcome
+record must name that attempt's job ID before its producer-result record is used. A missing or tied timestamp needed for
+these comparisons, or an attempt of that disk job created inside that window, requires separate sanitized download
+evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on a provider record
+of the download.
+
+Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
+remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep the
+request timestamp, the target job ID, the artifact path, the response status and a sanitized record of how the capture
+point ties the request to the finalizer job ID, such as a capture inside the finalizer's container, or evidence that a
+runner-level capture is exclusive to that job. The timestamp places the request inside the successful finalizer's
+execution window, which separates it from a later download of the same artifact. It does not separate it from another
+request for the same artifact made inside that window. Without that attribution to the finalizer job, the attempt stays
+unproven. Provider debug tracing prints job variables to the job log, so it cannot be used to capture this evidence. The
+generated workflow rules refuse a pipeline when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation
+and set to a value other than the literal `false`. They cannot see a variable set only in the runner's configuration, so
+do not enable debugging there.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only

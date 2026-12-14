@@ -55,6 +55,8 @@ func cmdFactory() *cli.Command {
 				&cli.StringFlag{Name: "plan-digest"},
 				&cli.StringFlag{Name: "workspace", Value: ".nvkr/factory"},
 				&cli.BoolFlag{Name: "internal-tool-sbom", Hidden: true},
+				// Set only by a local Run for the helpers it launches.
+				&cli.BoolFlag{Name: "local", Hidden: true},
 			},
 			Action: func(c *cli.Context) error {
 				if c.String("plan") == "" || c.String("node") == "" {
@@ -79,7 +81,10 @@ func cmdFactory() *cli.Command {
 					if c.String("plan-digest") == "" {
 						return e.New(e.CodeUsage, "internal tool SBOM requires --plan-digest")
 					}
-					return factory.ComputeInternalToolSBOM(c.Context, plan, c.String("node"), os.Stdout)
+					return factory.ComputeInternalToolSBOM(c.Context, plan, c.String("node"), c.Bool("local"), os.Stdout)
+				}
+				if c.Bool("local") {
+					return factory.ExecuteLocalNode(c.Context, plan, c.String("node"), os.Stdout, os.Stderr)
 				}
 				return factory.ExecuteNode(c.Context, plan, c.String("node"), os.Stdout, os.Stderr)
 			},

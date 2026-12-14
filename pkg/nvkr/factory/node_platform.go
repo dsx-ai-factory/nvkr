@@ -25,7 +25,7 @@ func CheckNodePlatform(ctx context.Context, plan *Plan, nodeID string) error {
 type containerPlatformCheck func(context.Context, string, string, string, ...pipeline.ImageAccess) error
 
 func checkNodePlatform(ctx context.Context, plan *Plan, nodeID, observed string, check containerPlatformCheck) error {
-	node, err := admitExecutionNode(ctx, plan, nodeID)
+	node, err := admitExecutionNode(ctx, plan, nodeID, false)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,10 @@ func checkNodeContainerPlatform(ctx context.Context, plan *Plan, node Node, chec
 	return check(ctx, plan.Environment.RuntimeBinary(), execution.Container, execution.Platform, access)
 }
 
-func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string) (Node, error) {
+// admitExecutionNode admits one operation of a complete Plan. local selects the
+// in-Run tool admission of an operation its local Run launched; every hosted
+// executor keeps the original grouped-executor admission.
+func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string, local bool) (Node, error) {
 	if ctx == nil {
 		return Node{}, e.New(e.CodeUsage, "factory node execution requires a context")
 	}
@@ -72,16 +75,11 @@ func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string) (Node, e
 	if IsBootPublicationNode(plan, nodeID) {
 		return Node{}, e.New(e.CodeEngineCapability, "selective boot phase %q runs only through its lifecycle publisher", nodeID)
 	}
-	admitTools := admitInternalToolExecution
-	if hasLocalVMBuild(plan) && plan.Qualification == TierStaticUnqualified &&
-		plan.Environment.Publication == nil && plan.Environment.Signing == nil &&
-		plan.Environment.GitHubARC == "" && len(plan.Environment.GitHubRunners) == 0 && plan.Environment.Tekton == nil {
-		// Only descriptions cross into the offline utility child. The existing
-		// mixed-Plan gate below excludes producers, disks and execution bindings;
-		// evidence completion still requires the original local Run owner.
-		admitTools = func(plan *Plan) error { return admitInternalToolGroups(plan, internalToolOutput) }
+	admitInternalTools := admitInternalToolExecution
+	if local {
+		admitInternalTools = admitLocalInternalToolExecution
 	}
-	if err := admitTools(plan); err != nil {
+	if err := admitInternalTools(plan); err != nil {
 		return Node{}, err
 	}
 	if err := admitRuntimeSourcesExecution(plan); err != nil {
