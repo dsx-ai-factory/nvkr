@@ -351,9 +351,10 @@ The JSON result distinguishes these failure stages:
   The attempt name does not establish that an attempt was reserved or recorded.
 
 Both cases omit `lane` and have `recordAvailable: false` and `cleanupIncomplete: false`.
-Failures use `failureCode` and `exitCode` for the coded error and command exit status;
-capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
-A returned Run supplies its status, lane, observed membership and record/cleanup availability.
+Every result includes `exitCode` for the command exit status; failures also set `failureCode` to the coded error.
+Capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
+A returned Run's result retains the prepared `attempt`, `planDigest` and `requiredOutputs`, alongside its
+status, lane, observed membership and record/cleanup availability.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
