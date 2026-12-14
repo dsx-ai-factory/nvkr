@@ -24,10 +24,16 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 `make management-catalog-check` verifies pinned tools and chart inputs on native
 Linux, then resolves, bundles, verifies and renders every management config.
-`prepare-management-check-inputs.sh` fills a fresh diagnostic directory from
-catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
+`prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT] [AICR_PIN]` fills a fresh diagnostic directory from
+catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT] [AICR_PIN]` runs the same
 fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
-describes standalone use and the limits of fixture evidence.
+describes standalone use and the limits of fixture evidence. Both helpers default to
+`inputs/catalogs` for the catalog root and `management-aicr` for the AICR pin.
+
+`check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the
+reviewed commit in `EXPECTED_SHA` and a fresh `EVIDENCE_ROOT`. It acquires AICR through
+`management-aicr-arm64`, checks its digest and version against that pin, and retains the
+fixture bundle and check results. It never publishes or signs a Release.
 
 `bash scripts/generate-management-image-values.sh --write` generates chart image
 values and their coverage inventory from catalog image-index pins. Use `--check`

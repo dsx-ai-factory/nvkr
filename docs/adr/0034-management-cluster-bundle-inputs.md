@@ -27,7 +27,16 @@ its bytes. It adds no recipe lifecycle object, installation schema, AICR SDK dep
 
 The designed owner is `inputs/catalogs/management-clusters/`. Its registry and lock own the inventory,
 recipe and bundle producers and the pinned AICR executable. `recipes/` holds one shared external AICR data
-tree; `configs/` holds one AICR config per bundle. Initial configs are `seed-provisioned` and `site-capnico`.
+tree; `configs/` holds one AICR config per bundle. The maintained config is `site-capnico`.
+`seed-provisioned` and its Release wiring remain deferred until issue #622 resolves the seed PostgreSQL
+choice and the seed catalog inputs are complete.
+Site-only acceptance pairs the Release Run's AMD64 executable use with a separate ARM64 check-only
+diagnostic Run. Each retains its own result and exact executable-pin evidence. The prepared ARM64
+diagnostic resolves, bundles and verifies against the catalog fixture inventory; it grants no Release
+authority and does not prove the production inventory or Run-built runtime path. Record both immutable
+Run references, artifact digests, executable digests and their scopes before claiming native-pin
+acceptance. Preserve the diagnostic artifact before its 90-day retention expires. No paired acceptance
+is recorded yet; ARM64 real-inventory rendering remains unrecorded.
 Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data. Product owners review values, bindings,
 install order and role/provider content. NVKR maintainers own capture, pins and execution contracts.
 

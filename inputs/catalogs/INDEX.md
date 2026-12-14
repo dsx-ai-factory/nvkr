@@ -32,6 +32,8 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"local-path-provisioner"</code> | <code>"local-path-provisioner-chart"</code> | <code>"source"</code> |
 | <code>"local-path-provisioner"</code> | <code>"local-path-provisioner-image"</code> | <code>"acquired"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr"</code> | <code>"acquired"</code> |
+| <code>"management-clusters"</code> | <code>"management-aicr-amd64"</code> | <code>"acquired"</code> |
+| <code>"management-clusters"</code> | <code>"management-aicr-arm64"</code> | <code>"acquired"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr-runtime"</code> | <code>"source"</code> |
 | <code>"management-clusters"</code> | <code>"management-inventory-amd64"</code> | <code>"release-inventory"</code> |
 | <code>"management-clusters"</code> | <code>"management-inventory-arm64"</code> | <code>"release-inventory"</code> |
