@@ -82,7 +82,7 @@ NVKE chose its [local chart](https://github.com/dsx-ai-factory/nvke/tree/b3a5d17
 for the seed in [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
 Only the Service address is shared: `postgres-postgresql.postgres.svc.cluster.local:5432`.
 
-| | Seed (`seed-postgres`) | Site (`postgres`) |
+| | Planned seed bindings (`seed-postgres`) | Site (`postgres`) |
 |---|---|---|
 | Chart inventory name | `seed-postgresql` (NVKE 0.1.2) | `postgresql` (Bitnami 18.5.15) |
 | Image inventory name | `seed-postgresql-image` (`library/postgres` 18.6) | `postgresql-image` (`bitnami/postgresql`) |
@@ -93,12 +93,14 @@ Only the Service address is shared: `postgres-postgresql.postgres.svc.cluster.lo
 The [packaging diagnostic](../../../testdata/seed-postgresql-chart/README.md)
 uses the same in-Run Helm runtime as the provisioned provider. The catalog check
 compares the chart's default digest with the acquired parent index before any
-image binding. The later upstream `19.0` tag is a mislabel; the digest selects 18.6.
+image binding. [NVKE later labeled this digest `19.0`](https://github.com/dsx-ai-factory/nvke/blob/f3c5fd6235bb10112db8aa5ad9148d580f742f3e/controller/deploy/charts/postgresql/values.yaml),
+but it still selects PostgreSQL 18.6 on both architectures.
 Seed operators can opt into a PVC at install time through `persistence.enabled`,
 `persistence.size` and `persistence.storageClass`. Without a PVC, deleting the Pod
-loses the databases. NVKR's scope ends at bundle generation. NVKE records
-`bootstrap-with-manifest` against the Release seed bundle on AMD64 and ARM64
-separately on [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
+loses the databases. NVKR's scope ends at bundle generation. Bootstrap acceptance
+is pending. It requires NVKE to run `bootstrap-with-manifest` against the Release
+seed bundle on AMD64 and ARM64 and link both results on
+[issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
 
 ## Deferred inputs
 

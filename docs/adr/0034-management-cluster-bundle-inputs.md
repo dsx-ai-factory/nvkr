@@ -315,9 +315,11 @@ reproduction claim. Reference-only Helm installation uses coordinates plus versi
 digest does not verify the downloaded archive at install time. Verified chart fetching and install validation
 belong to NVKE/AICR and the operator and remain outside NVKR's production claim.
 
-Seed PostgreSQL awaits NVKE input: which chart is suitable, and whether it differs from the site's chart.
-No development chart is selected by this decision. A different chart requires a distinct component and
+NVKE chose its local `postgresql` chart 0.1.2 for the seed in
+[issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622). The site keeps Bitnami 18.5.15.
+A different chart requires a distinct component and
 inventory entry because the shared tree has one component namespace and at most one chart per component.
+The catalog declares seed chart and image producers. The seed recipe, bindings and bundle are still pending.
 
 Management outputs belong to the production and floating-source nightly release composite once implemented.
 #624 must compare both Plan selections with the product-owned config set from #623: each config must map

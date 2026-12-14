@@ -140,7 +140,8 @@ selection, binding composition, rendering and layout. NVKR's plan-time reader ch
 only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned
 installation schema. Secret references may appear in values, but secret values never enter the bundle.
 Install-time overrides, credentials, chart archive verification and installation acceptance remain downstream.
-Seed PostgreSQL awaits NVKE's chart choice, including whether seed and site need different components.
+NVKE chose its local PostgreSQL chart 0.1.2 for the seed. It requires a separate component and
+inventory entry from the site's Bitnami chart (ADR-34 §8).
 Other inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 The description reports metadata inspection separately from the publisher's declared

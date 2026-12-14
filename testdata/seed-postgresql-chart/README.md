@@ -33,9 +33,9 @@ arch=amd64
 Inspect the retained archive with `helm show chart` and `helm show values`.
 The `image.digest` must equal `seed-postgresql-image`'s `imageParentDigest` in
 the runtime-dependencies lock. The upstream index selects PostgreSQL 18.6 on
-both architectures. A later `19.0` tag label does not describe that digest.
+both architectures. NVKE later labeled the same digest `19.0` in error.
 The management catalog check compares the packaged default before binding.
 
-This diagnostic does not publish a Release or test bootstrap. NVKE records
-`bootstrap-with-manifest` smoke results against the Release seed bundle on
-both architectures in [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
+This diagnostic does not publish a Release or test bootstrap. Bootstrap acceptance
+is pending NVKE's `bootstrap-with-manifest` smoke results for the Release seed
+bundle on both architectures in [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
