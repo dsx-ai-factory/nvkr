@@ -94,8 +94,8 @@ func localCosignPin(raw []byte) (catalog.ToolPin, error) {
 	if err != nil {
 		return catalog.ToolPin{}, err
 	}
-	if !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
-		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected linux/amd64 release asset")
+	if tool.Format != "raw" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
+		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected raw linux/amd64 release asset")
 	}
 	return tool, nil
 }

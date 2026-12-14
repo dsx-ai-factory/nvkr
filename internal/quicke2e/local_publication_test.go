@@ -44,6 +44,10 @@ func TestLocalCosignPin(t *testing.T) {
 	arm64.ExecutableDigest = arm64.ArchiveDigest
 	otherURL := amd64
 	otherURL.URL = "https://example.invalid/cosign-linux-amd64"
+	tar := amd64
+	tar.Format = "tar-gzip"
+	zip := amd64
+	zip.Format = "zip"
 	for _, tc := range []struct {
 		name string
 		pin  catalog.Pin
@@ -58,6 +62,10 @@ func TestLocalCosignPin(t *testing.T) {
 		{name: "duplicate platform", pin: catalog.Pin{Tools: []catalog.ToolPin{amd64, amd64}}, code: e.CodeInvalidCatalog},
 		{name: "unordered platforms", pin: catalog.Pin{Tools: []catalog.ToolPin{arm64, amd64}}, code: e.CodeInvalidCatalog},
 		{name: "other release URL", pin: catalog.Pin{Tool: &otherURL}, code: e.CodeInvalidCatalog},
+		{name: "legacy tar archive", pin: catalog.Pin{Tool: &tar}, code: e.CodeInvalidCatalog},
+		{name: "platform tar archive", pin: catalog.Pin{Tools: []catalog.ToolPin{tar}}, code: e.CodeInvalidCatalog},
+		{name: "legacy zip archive", pin: catalog.Pin{Tool: &zip}, code: e.CodeInvalidCatalog},
+		{name: "platform zip archive", pin: catalog.Pin{Tools: []catalog.ToolPin{zip}}, code: e.CodeInvalidCatalog},
 		{name: "empty platform pins", raw: "pins:\n  cosign-module-tags:\n    tools: []\n", code: e.CodeInvalidCatalog},
 		{name: "invalid YAML", raw: "pins: [", code: e.CodeInvalidCatalog},
 	} {
