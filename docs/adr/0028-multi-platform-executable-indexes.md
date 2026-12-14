@@ -260,9 +260,10 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
 
 ### 7. Signatures, SBOMs and companions
 
-- **Signing.** NVKR signs and attests the index and each child manifest (ADR-04, ADR-20). Each deliverable gets
-  its own signature and subject-bound SLSA provenance, and the index-subject signature covers the aggregate.
-  Hosted verification requires all of them before recording success.
+- **Signing.** On the signed lane, NVKR signs and attests the index and each child manifest (ADR-04, ADR-20).
+  Each deliverable gets its own signature and subject-bound SLSA provenance, and the index-subject signature
+  covers the aggregate. Hosted verification requires all of them before recording success. The ordinary
+  unsigned GitLab profile does not sign the index or its children.
 - **SBOMs.** Each child carries the SBOM obligations its executables carry today (ADR-13): one CycloneDX
   predicate in a Sigstore bundle, published as an empty-config referrer. Its OCI subject is the child manifest,
   and its statement subject is the exact executable. Companions are not scanned. A member with
