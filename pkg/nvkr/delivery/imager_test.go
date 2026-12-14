@@ -502,58 +502,31 @@ func TestImagerZbootHeaderBounds(t *testing.T) {
 			binary.LittleEndian.PutUint32(kernel[60:], tc.peOffset)
 			copy(kernel[tc.peOffset:], "PE\x00\x00")
 			binary.LittleEndian.PutUint16(kernel[tc.peOffset+4:], 0xaa64)
-			input := filepath.Join(t.TempDir(), "imager")
-			if err := os.WriteFile(input, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			out := filepath.Join(t.TempDir(), "bundle")
-			_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, "arm64"))
-			assertRegistryCode(t, err, e.CodeVerifyFailed)
-			if !strings.Contains(err.Error(), tc.message) {
-				t.Fatalf("wrong refusal: %v; want %q", err, tc.message)
-			}
-			if _, err := os.Lstat(out); !os.IsNotExist(err) {
-				t.Fatalf("refusal exposed output: %v", err)
-			}
+			checkImagerLayout(t, raw, "arm64", tc.message)
 		})
 	}
 }
 
 func TestImagerX86KernelLoadFlags(t *testing.T) {
 	for _, tc := range []struct {
-		name, message string
-		flags         uint16
-		virtualSize   uint32
+		name, message   string
+		flags, protocol uint16
+		virtualSize     uint32
 	}{
-		{"64 bit", "", 1, 0x238},
-		{"64 bit with other flags", "", 3, 0x238},
-		{"32 bit", "not a 64-bit x86 kernel", 0, 1024},
-		{"other flag alone", "not a 64-bit x86 kernel", 2, 1024},
-		{"flags cross virtual end", "too short for x86 load flags", 1, 0x237},
+		{"64 bit", "", 1, 0x020c, 0x238},
+		{"64 bit with other flags", "", 3, 0x020f, 0x238},
+		{"old protocol", "requires boot protocol 2.12", 1, 0x020b, 1024},
+		{"missing protocol", "requires boot protocol 2.12", 1, 0, 1024},
+		{"32 bit", "not a 64-bit x86 kernel", 0, 0x020f, 1024},
+		{"other flag alone", "not a 64-bit x86 kernel", 2, 0x020f, 1024},
+		{"flags cross virtual end", "too short for x86 load flags", 1, 0x020f, 0x237},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := testimager.UKI("amd64")
+			binary.LittleEndian.PutUint16(raw[1024+0x206:], tc.protocol)
 			binary.LittleEndian.PutUint16(raw[1024+0x236:], tc.flags)
 			binary.LittleEndian.PutUint32(raw[312:], tc.virtualSize)
-			input := filepath.Join(t.TempDir(), "imager")
-			if err := os.WriteFile(input, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			out := filepath.Join(t.TempDir(), "bundle")
-			_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, "amd64"))
-			if tc.message == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			assertRegistryCode(t, err, e.CodeVerifyFailed)
-			if !strings.Contains(err.Error(), tc.message) {
-				t.Fatalf("wrong refusal: %v; want %q", err, tc.message)
-			}
-			if _, err := os.Lstat(out); !os.IsNotExist(err) {
-				t.Fatalf("refusal exposed output: %v", err)
-			}
+			checkImagerLayout(t, raw, "amd64", tc.message)
 		})
 	}
 }

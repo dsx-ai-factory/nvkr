@@ -45,7 +45,8 @@ func UKI(arch string) []byte {
 		copy(raw[1024+0x38:], "ARM\x64")
 	} else {
 		copy(raw[1024+0x202:], "HdrS")
-		put16(1024+0x236, 1) // XLF_KERNEL_64
+		put16(1024+0x206, 0x020f) // boot protocol 2.15
+		put16(1024+0x236, 1)      // XLF_KERNEL_64
 	}
 	return raw
 }

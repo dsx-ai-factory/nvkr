@@ -208,11 +208,15 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 				if section.VirtualSize < 0x238 {
 					return e.New(e.CodeVerifyFailed, "imager kernel header is too short for x86 load flags")
 				}
-				flags, err := read(int64(raw.start)+0x236, 2)
+				header, err := read(int64(raw.start)+0x206, 0x32)
 				if err != nil {
 					return err
 				}
-				if binary.LittleEndian.Uint16(flags)&1 == 0 {
+				// xloadflags is defined only from Linux boot protocol 2.12.
+				if binary.LittleEndian.Uint16(header) < 0x020c {
+					return e.New(e.CodeVerifyFailed, "imager x86 kernel requires boot protocol 2.12 or newer")
+				}
+				if binary.LittleEndian.Uint16(header[0x30:])&1 == 0 {
 					return e.New(e.CodeVerifyFailed, "imager kernel is not a 64-bit x86 kernel")
 				}
 			}
