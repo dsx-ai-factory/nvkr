@@ -519,10 +519,10 @@ jobs:
           test -n "$source_rows"
           git init .trusted/nvke
           selected_ref="$NVKE_REF"
-          # The checked closure contains the release and the temporary IMDS pin.
-          # Keep each exact commit reachable through the credential-free clone.
-          # Remove this exception; tracked in
-          # https://github.com/dsx-ai-factory/nvkr/issues/839.
+          # Keep each distinct admitted source commit reachable through the
+          # credential-free clone: the release, the sysconfig pin and, when it
+          # differs, the IMDS exception pair. Remove the IMDS exception;
+          # tracked in https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r NVKE_REF tree; do
             [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
             timeout 300 git -C .trusted/nvke -c credential.helper= fetch \

@@ -92,11 +92,15 @@ For a full dispatch, supply an exact main-reachable NVKR commit or the copy-pr-b
 open, non-draft same-repository PR. Maintainers must vet the exact head first. The workflow does not
 authenticate an `/ok to test` comment or independently enforce human approval. `approved_nvke_commit`
 must match the selected NVKE catalog lock and source nodes in the trusted compiler's complete Plans.
-Every NVKE source selects one release identity, so there is one commit/tree pair. The workflow still carries
-plumbing for a second exact pair for `nvke-os` and `nvke-spire-agent-source` (the retired IMDS exception); today
-both pairs are the release's, and retiring that plumbing is tracked in
-https://github.com/dsx-ai-factory/nvkr/issues/839.
-This is a consistency check; the input is not itself source-owner approval.
+The checked-in NVKE source selections use one release identity, so their commit/tree pairs match, except
+`nvke-node-sysconfig-source`, which keeps its own pin until the release source includes its package. The
+selector reads the release pin from the trusted checkout, but it reads the pins for `nvke-os`,
+`nvke-spire-agent-source` and `nvke-node-sysconfig-source` from the candidate. The gate accepts those candidate
+pins even when they differ from the release pair; `nvke-os` and `nvke-spire-agent-source` (the retired IMDS
+exception) only have to agree with each other. A full dispatch can therefore hand off up to three distinct
+commit/tree pairs, and reviewing the release pin does not by itself cover the whole source closure. Retiring
+the IMDS exception is tracked in https://github.com/dsx-ai-factory/nvkr/issues/839.
+The `approved_nvke_commit` match is a consistency check; the input is not itself source-owner approval.
 
 The selector and source fetch use trusted main code. The fetch job reads the public repository
 anonymously; it verifies the exact source commit/tree pair (each distinct pair, while the exception

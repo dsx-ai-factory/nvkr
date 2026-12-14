@@ -273,9 +273,11 @@ native image digests. Do not maintain a second digest table in documentation. Po
 retain their source-owned index digests as well as the selected native child pins; acquisition checks
 actual parent-to-child membership before using the native image.
 
-Every NVKE source selects one release, NVKE release candidate `v0.25.0-rc.4` at
+Every NVKE release-family source selects one release, NVKE release candidate `v0.25.0-rc.4` at
 `1dc843d2da6e18a6357922cbc2d354f5852a2837`, which contains the merged optional-input implementation (NVKE PR 2419).
-That covers OS assembly, the base agent and SPIRE packaging, and Calico, kubeadm and DOCA OVS acquisition. The release
+That covers OS assembly, the base agent and SPIRE packaging, and Calico, kubeadm and DOCA OVS acquisition. The
+provisioned-provider chart, the node-image sysconfig package and the explicitly frozen overlays keep their own
+pins; the [catalog maintenance guide](../../../docs/catalog-maintenance.md) lists them. The release
 is a candidate tag until NVKE tags `v0.25.0`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
 `3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
 image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.
