@@ -23,6 +23,12 @@ bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
 printf 'management check diagnostics: %s\n' "$scratch"
 export KUBECONFIG=/dev/null
+expect_failure() {
+  local pattern=$1 label=$2
+  shift 2
+  if ( "$@" ) > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
+  grep -Eq "$pattern" "$scratch/negative.log" || { cat "$scratch/negative.log" >&2; fail "unexpected failure: $label"; }
+}
 # Check the packaged defaults before any inventory binding can replace them.
 seed_chart="$charts/seed-postgres.tgz"
 [[ -f $seed_chart ]] || fail 'missing chart archive for seed-postgres'
@@ -39,7 +45,9 @@ seed_digest=$(helm show values "$seed_chart" --jsonpath '{.image.digest}')
 seed_probe_digest="sha256:$(printf '%064d' 1)"
 helm template seed-postgres "$seed_chart" --namespace postgres \
   --set-string auth.existingSecret=seed-probe,image.repository=registry.invalid/seed,image.digest="$seed_probe_digest",image.tag= |
-  yq -o=json -I=0 '.' | jq -se --arg image "registry.invalid/seed@$seed_probe_digest" '
+  yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed.json"
+check_seed_render() {
+  jq -e --arg image "registry.invalid/seed@$seed_probe_digest" '
     def only: if length == 1 then .[0] else error("expected exactly one match") end;
     def env($name): [.env[] | select(.name == $name)] | only;
     def tcp: .protocol == null or .protocol == "TCP";
@@ -62,16 +70,36 @@ helm template seed-postgres "$seed_chart" --namespace postgres \
       (env("PGDATA").value == "/var/lib/postgresql/data") and
       ([.volumeMounts[] | select(.name == "data")] | only |
         .mountPath == "/var/lib/postgresql/data" and (.readOnly == null or .readOnly == false)))
-  ' >/dev/null || fail 'seed PostgreSQL render differs from the NVKE chart contract'
+  ' "$1" >/dev/null || fail 'seed PostgreSQL render differs from the NVKE chart contract'
+}
+mutate_seed_render() {
+  jq -e '
+    def service_port: .[] | select(.kind == "Service") | .spec.ports[];
+    def container: .[] | select(.kind == "Deployment") | .spec.template.spec.containers[];
+    def pg_port: container | .ports[] | select(.name == "postgresql");
+    def data_mount: container | .volumeMounts[] | select(.name == "data");
+  '"$1" "$scratch/seed.json"
+}
+reject_seed_mutation() {
+  mutate_seed_render "$2" > "$scratch/seed-negative.json"
+  expect_failure 'seed PostgreSQL render differs' "$1" check_seed_render "$scratch/seed-negative.json"
+}
+# Check the real render first, then change one contract at a time on fresh copies.
+check_seed_render "$scratch/seed.json"
+mutate_seed_render '(service_port.protocol) = "TCP" | (pg_port.protocol) = "TCP" | (data_mount.readOnly) = false' \
+  > "$scratch/seed-explicit.json"
+check_seed_render "$scratch/seed-explicit.json"
+reject_seed_mutation 'renamed seed target and matching port' \
+  '(service_port.targetPort) = "other" | (pg_port.name) = "other"'
+reject_seed_mutation 'missing seed target port' 'del(service_port.targetPort)'
+reject_seed_mutation 'UDP seed Service' '(service_port.protocol) = "UDP"'
+reject_seed_mutation 'unresolved seed port name' '(pg_port.name) = "other"'
+reject_seed_mutation 'wrong seed container port' '(pg_port.containerPort) = 5433'
+reject_seed_mutation 'UDP seed container' '(pg_port.protocol) = "UDP"'
+reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
 [[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'
-expect_failure() {
-  local pattern=$1 label=$2
-  shift 2
-  if ( "$@" ) > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
-  grep -Eq "$pattern" "$scratch/negative.log" || { cat "$scratch/negative.log" >&2; fail "unexpected failure: $label"; }
-}
 check_component_set() {
   cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
 }

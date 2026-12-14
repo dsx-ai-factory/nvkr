@@ -76,16 +76,33 @@ When changing this pin, run the [provider diagnostic](https://github.com/dsx-ai-
 and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
 on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
-If the seed chart's default image digest changes, check whether the revision pinned by
-`nvke-deployment-selection` declares the new digest. If it does not, bind the image to a
-reviewed source that does. Moving `nvke-provisioned-provider` does not move the deployment pin.
-Update the digest in the `seed-postgresql-chart` recipe and the `seed-postgresql-image` reference
-in `inputs/catalogs/runtime-dependencies/registry.yaml` together. Run
-`nvkr catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image`
-to regenerate the lock. Review the parent and both native digests and update the seed expectations
+Moving `nvke-provisioned-provider` does not move the deployment pin. If the seed chart's default
+image digest changes, check whether the revision pinned by `nvke-deployment-selection`
+declares the new digest. Keep that shared pin aligned with the
+controller. If the revision lacks the digest, review and lock a separate source that declares it,
+bind only `seed-postgresql-image` to that source and update the seed source assertion in
+`TestMaintainedNVKEDeploymentImageMembership`.
+
+Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
+the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
+together. Regenerate the artifact lock from the checkout:
+
+```sh
+make workflow-generator
+bin/nvkr-exec catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image
+```
+
+Review the parent and both native digests and update the seed expectations
 in `TestMaintainedNVKEDeploymentImageMembership` to match. Regenerate the overlays and maintained
 Run bundles with `make producer-overlays-generate` and `make workflows-generate`, in that order,
-then run `make workflows-check`.
+then run `make workflows-check` for drift. Check image membership and packaging separately,
+and render the chart with the management catalog check on both native Linux platforms:
+
+```sh
+go test ./pkg/nvkr/buildgraph -run '^TestMaintainedNVKEDeploymentImageMembership$' -count=1
+go test ./pkg/nvkr/catalog -run '^TestSeedPostgreSQLPackaging$' -count=1
+make management-catalog-check
+```
 
 Before retiring the independent pin, migrate all three consumers and update the alignment test.
 Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
