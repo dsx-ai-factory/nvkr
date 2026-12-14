@@ -241,6 +241,11 @@
       "kind": "oci",
       "repositorySuffix": "releases-postgresql-image"
     },
+    "output-provisioned-provider-chart": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-provisioned-provider-chart"
+    },
     "output-spiffe-csi-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",

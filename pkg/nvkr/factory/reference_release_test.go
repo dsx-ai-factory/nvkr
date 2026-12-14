@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -32,6 +33,7 @@ type referenceSigner struct {
 	observedIdentity string
 	distinctBundles  bool
 	bundleSequence   int
+	bundleSignature  string
 }
 
 func (s *referenceSigner) Verify(ctx context.Context, subject sign.Subject, policy sign.VerifyPolicy) (sign.VerificationRecord, error) {
@@ -57,7 +59,7 @@ func (s *referenceSigner) AttestSBOM(_ context.Context, subject string, document
 	if err != nil {
 		return nil, err
 	}
-	signature := "Zml4dHVyZQ=="
+	signature := cmp.Or(s.bundleSignature, "Zml4dHVyZQ==")
 	if s.distinctBundles {
 		s.mu.Lock()
 		s.bundleSequence++

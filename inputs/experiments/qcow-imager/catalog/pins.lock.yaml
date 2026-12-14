@@ -1,0 +1,34 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
+apiVersion: nvkr.dev/lock/v1
+kind: PinLock
+pins:
+  cargo-make:
+    commit: 8a354723f9009a4454e5da806e63903f8fd9805b
+    sourceDateEpoch: 1737213150
+    tag: 0.37.24
+    treeHash: 6ac7b527da0f69ff74a8816cabeb033809ec4dcc
+  qcow-imager:
+    commit: 26f237132f8eb3b06ff2000ba639ad317a19f6aa
+    sourceDateEpoch: 1797029588
+    tag: 26f237132f8eb3b06ff2000ba639ad317a19f6aa
+    treeHash: e87678004bca7f13a01ddeceb3a5a358ef563ab6
+  qcow-imager-doca-platform:
+    commit: 15f1775b1baa453fa8d7f53082ece17f8f2bf091
+    sourceDateEpoch: 1794634586
+    tag: 15f1775b1baa453fa8d7f53082ece17f8f2bf091
+    treeHash: faef6def2d58a3d50cc5aa61111950d9f047ef30
+  qcow-imager-ipxe:
+    commit: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    sourceDateEpoch: 1782747792
+    tag: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    treeHash: 88aa7668cd368fa7a365acec44590543c49e86e6
+  qcow-imager-mkosi:
+    commit: 84af20892b61c8e177e391f997ded8b4cb5514f2
+    sourceDateEpoch: 1765986302
+    tag: 84af20892b61c8e177e391f997ded8b4cb5514f2
+    treeHash: ac1057bcce3ee7a9b7d0841b7538160371cc4ee7
+  qcow-imager-nv-rms:
+    commit: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+    sourceDateEpoch: 1787787762
+    tag: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+    treeHash: f12b8a6c803b07801afbac1d981753c2851a4d7f
