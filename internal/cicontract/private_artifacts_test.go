@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	yamlv3 "go.yaml.in/yaml/v3"
 	"sigs.k8s.io/yaml"
 )
 
@@ -36,16 +37,83 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 	return workflow
 }
 
+var (
+	pinnedActionRef = regexp.MustCompile(`^\S+@[0-9a-fA-F]{40}$`)
+	numericComment  = regexp.MustCompile(`^#[ \t]+[0-9]`)
+)
+
 func TestWorkflowActionVersionComments(t *testing.T) {
-	missingPrefix := regexp.MustCompile(`(?m)^\s*(?:- )?uses:\s+\S+@[0-9a-f]{40}\s+#\s+[0-9]`)
 	for _, filename := range workflowPaths(t) {
 		raw, err := os.ReadFile(filename)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if missingPrefix.Match(raw) {
-			t.Errorf("%s: action version comments must include the upstream v prefix for Renovate", filename)
+		lines, err := unprefixedActionVersions(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", filename, err)
 		}
+		for _, line := range lines {
+			t.Errorf("%s:%d: action version comments must include the upstream v prefix for Renovate", filename, line)
+		}
+	}
+}
+
+// YAML nodes preserve the inline comment on the actual uses value, independent
+// of quoting, standalone comments and script contents.
+func unprefixedActionVersions(raw []byte) ([]int, error) {
+	var workflow struct {
+		Jobs map[string]struct {
+			Uses  yamlv3.Node `yaml:"uses"`
+			Steps []struct {
+				Uses yamlv3.Node `yaml:"uses"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yamlv3.Unmarshal(raw, &workflow); err != nil {
+		return nil, err
+	}
+	var lines []int
+	check := func(uses yamlv3.Node) {
+		if pinnedActionRef.MatchString(uses.Value) && numericComment.MatchString(uses.LineComment) {
+			lines = append(lines, uses.Line)
+		}
+	}
+	for _, job := range workflow.Jobs {
+		check(job.Uses)
+		for _, step := range job.Steps {
+			check(step.Uses)
+		}
+	}
+	slices.Sort(lines)
+	return lines, nil
+}
+
+func TestUnprefixedActionVersions(t *testing.T) {
+	const pin = "actions/checkout@0123456789abcdef0123456789abcdef01234567"
+	const step = "jobs:\n  build:\n    steps:\n      - "
+	for _, test := range []struct {
+		name, raw string
+		want      []int
+	}{
+		{"plain", step + "uses: " + pin + " # 4.2.2", []int{4}},
+		{"single quotes", step + "uses: '" + pin + "' # 4.2.2", []int{4}},
+		{"double quotes", step + `uses: "` + pin + `" # 4.2.2`, []int{4}},
+		{"job reference", "jobs:\n  build:\n    uses: org/repo/.github/workflows/build.yml@" + strings.Repeat("a", 40) + " # 1.0.0", []int{3}},
+		{"prefixed", step + "uses: " + pin + " # v4.2.2", nil},
+		{"quoted prefixed", step + "uses: '" + pin + "' # v4.2.2", nil},
+		{"standalone note", step + "uses: " + pin + "\n        # 123 is a note", nil},
+		{"script", step + "run: |\n          uses: " + pin + " # 4.2.2", nil},
+		{"input named uses", step + "with:\n          uses: " + pin + " # 4.2.2", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lines, err := unprefixedActionVersions([]byte(test.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(lines, test.want) {
+				t.Fatalf("unprefixed versions on lines %v, want %v", lines, test.want)
+			}
+		})
 	}
 }
 
