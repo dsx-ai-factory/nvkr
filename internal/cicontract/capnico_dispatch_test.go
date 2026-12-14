@@ -66,6 +66,10 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	}
 	const root = "${{ runner.temp }}/capnico-amd64/"
 	const attempt = ".nvkr/runs/capnico-amd64-${{ github.run_attempt }}/"
+	// The upload paths name the attempt directory, so it must match the Run attempt.
+	if job.Env["ATTEMPT"] != "capnico-amd64-${{ github.run_attempt }}" {
+		t.Fatalf("ATTEMPT = %q, want the attempt directory the upload names", job.Env["ATTEMPT"])
+	}
 	allowed := map[string]bool{}
 	for _, path := range []string{
 		"*.txt", "*.json", "*.log", "*.sha256",
@@ -234,12 +238,15 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 	}
 	type completionCase struct {
 		name, missing, empty, directory, status string
+		lifecycle                               string // overrides lifecycle.json when set
 		wantOK                                  bool
 	}
 	cases := []completionCase{
 		{name: "complete evidence", status: "complete", wantOK: true},
 		{name: "failed Run", status: "failed"},
 		{name: "running Run", status: "running"},
+		{name: "whitespace-only lifecycle.json", status: "complete", lifecycle: " \n\t\n"},
+		{name: "two lifecycle records", status: "complete", lifecycle: "{\"status\":\"complete\"}\n{\"status\":\"complete\"}\n"},
 	}
 	for _, file := range files {
 		cases = append(cases,
@@ -269,6 +276,9 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 					continue
 				}
 				contents := "{\"status\":\"" + test.status + "\"}\n"
+				if file == "lifecycle.json" && test.lifecycle != "" {
+					contents = test.lifecycle
+				}
 				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 					t.Fatal(err)
 				}

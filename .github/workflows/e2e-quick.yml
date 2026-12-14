@@ -178,7 +178,7 @@ jobs:
           run=".nvkr/runs/$ATTEMPT"
           test -f "$run/lifecycle.json"
           test -s "$run/lifecycle.json"
-          jq -e '.status == "complete"' "$run/lifecycle.json"
+          jq -se 'length == 1 and .[0].status == "complete"' "$run/lifecycle.json"
           archive="$run/capnico-controller-amd64/out/capnico-controller/capnico-controller-amd64.oci.tar"
           test -f "$archive"
           test -s "$archive"
