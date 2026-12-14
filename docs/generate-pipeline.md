@@ -490,9 +490,11 @@ admitted); any other present link fails closed. Destination packages with `publi
 under `publication.allowPublicPackages: true`) and every destination of a public publishing repository still
 verify exact `repository` linkage in package metadata; the opt-in does not change admission of `private` or
 `internal` packages.
-After confirmation succeeds, NVKR checks again before admission returns. Each seed check and final recheck
-refreshes the publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately
-before upload.
+After confirmation succeeds, NVKR checks again before admission returns. Each seed check (pre-seed,
+confirmation, and each seeded package's final recheck) refreshes the publishing repository's visibility and
+refuses a changed ID; for destinations that existed at entry under the platform-token profile, admission
+refreshes the publishing repository once before the final recheck loop and reuses that snapshot across those
+existing-destination rechecks. The carrier rechecks immediately before upload.
 Public or unknown visibility, invalid or non-private present link metadata, wrong package identity and
 inaccessible metadata stop the operation.
 Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.
