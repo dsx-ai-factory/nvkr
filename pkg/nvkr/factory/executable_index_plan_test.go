@@ -39,7 +39,7 @@ func executableIndexTestPlanFor(t *testing.T, name string) *Plan {
 	original.Definition.Outputs = outputs
 	original.Definition.InternalTools = nil
 	original.Environment.GitHubARC, original.Environment.DiskEvidence = "", ""
-	original.Environment.ExecutionClasses, original.Environment.DiskInspectionProfiles = nil, nil
+	original.Environment.ExecutionClasses = nil
 	original.Environment.SourceAccess = nil
 	return compileImageIndexFixture(t, original, original.Environment)
 }
