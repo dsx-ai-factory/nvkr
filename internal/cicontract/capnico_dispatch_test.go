@@ -155,6 +155,7 @@ func testCAPNICoDispatchAdmission(t *testing.T, shell string) {
 		{"abbreviated commit", "0123456", "0123456", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"uppercase commit", strings.ToUpper(commit), strings.ToUpper(commit), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"nonhex commit", strings.Repeat("g", 40), strings.Repeat("g", 40), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"non-ASCII commit", strings.Repeat("a", 39) + "é", strings.Repeat("a", 39) + "é", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"overlong commit", commit + "a", commit + "a", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
 		{"foreign Go OS", commit, commit, "Linux", "x86_64", "darwin", "amd64", "linux/amd64", false},
 		{"cross compiler", commit, commit, "Linux", "x86_64", "linux", "arm64", "linux/amd64", false},
@@ -183,7 +184,7 @@ func testCAPNICoDispatchAdmission(t *testing.T, shell string) {
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"EXPECTED_COMMIT="+test.expected, "TEST_COMMIT="+test.actual,
 				"TEST_OS="+test.hostOS, "TEST_ARCH="+test.hostArch, "TEST_GOARCH="+test.goArch, "TEST_GOOS="+test.goOS,
-				"TEST_DAEMON="+test.daemon, "RUNNER_TEMP="+root)
+				"TEST_DAEMON="+test.daemon, "RUNNER_TEMP="+root, "LC_ALL=en_US.UTF-8")
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != test.wantOK {
 				t.Fatalf("admission error=%v, want success=%v: %s", err, test.wantOK, output)
@@ -204,6 +205,13 @@ func testCAPNICoDispatchAdmission(t *testing.T, shell string) {
 }
 
 func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
+	for _, shell := range []string{"bash", "/bin/bash"} {
+		t.Run(shell, func(t *testing.T) { testCAPNICoCompletionRequiresEvidence(t, shell) })
+	}
+}
+
+func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
+	t.Helper()
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("jq is required to exercise the diagnostic completion step")
 	}
@@ -223,9 +231,12 @@ func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
 		output + "source-receipts/source.json", output + "sbom/image.json",
 		output + "out/capnico-controller/capnico-controller-amd64.oci.tar",
 	}
-	type completionCase struct{ name, missing, empty, directory, status string }
+	type completionCase struct {
+		name, missing, empty, directory, status string
+		wantOK                                  bool
+	}
 	cases := []completionCase{
-		{name: "complete evidence", status: "complete"},
+		{name: "complete evidence", status: "complete", wantOK: true},
 		{name: "failed Run", status: "failed"},
 		{name: "running Run", status: "running"},
 	}
@@ -272,16 +283,15 @@ func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", check)
+			cmd := exec.CommandContext(ctx, shell, "-c", check)
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "ATTEMPT=test", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			output, err := cmd.CombinedOutput()
-			wantOK := test.name == "complete evidence"
-			if (err == nil) != wantOK {
-				t.Fatalf("completion error=%v, want success=%v: %s", err, wantOK, output)
+			if (err == nil) != test.wantOK {
+				t.Fatalf("completion error=%v, want success=%v: %s", err, test.wantOK, output)
 			}
 			digest, err := os.ReadFile(filepath.Join(root, "archive.sha256"))
-			if wantOK {
+			if test.wantOK {
 				if err != nil || string(digest) != "synthetic archive digest\n" {
 					t.Fatalf("archive digest = %q, error=%v", digest, err)
 				}

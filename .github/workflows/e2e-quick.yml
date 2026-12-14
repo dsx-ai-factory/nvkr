@@ -135,6 +135,7 @@ jobs:
         id: admission
         run: |
           set -euo pipefail
+          export LC_ALL=C
           test "${#EXPECTED_COMMIT}" -eq 40
           case "$EXPECTED_COMMIT" in
             *[!0-9a-f]*) echo "Expected a full lowercase hexadecimal commit" >&2; exit 1 ;;
