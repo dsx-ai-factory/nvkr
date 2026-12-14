@@ -81,8 +81,12 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 						}
 					}
 					for _, key := range []string{"recordAvailable", "cleanupIncomplete"} {
-						if string(fields[key]) != "false" {
-							t.Fatalf("admission refusal %s = %s; want explicit false", key, fields[key])
+						value, present := fields[key]
+						if !present {
+							t.Fatalf("admission refusal omitted required field %s", key)
+						}
+						if string(value) != "false" {
+							t.Fatalf("admission refusal %s = %s; want explicit false", key, value)
 						}
 					}
 					if result.SchemaVersion != lifecycle.LocalRunResultSchemaVersion || result.Authority != "description-only" ||
@@ -140,6 +144,13 @@ func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
 				if result.Status != lifecycle.RunPartial || result.ExitCode != 0 || !result.RecordAvailable || len(result.RequiredOutputs) != 2 || len(result.ObservedOutputs) != 1 || result.NativeSelection == nil || len(result.NativeSelection.Skipped) != 1 {
 					t.Fatalf("partial result lost requirements or selection: %+v", result)
 				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+					t.Fatal(err)
+				}
+				if value, present := fields["exitCode"]; !present || string(value) != "0" {
+					t.Fatalf("partial result exitCode present=%v, value=%s; want explicit zero", present, value)
+				}
 			} else {
 				for _, want := range []string{"status: partial", "not produced:", "linux/amd64"} {
 					if !strings.Contains(out.String(), want) {
@@ -175,12 +186,14 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 			}
 			var out bytes.Buffer
 			var expectedRequired []runResultOutput
+			var expectedAttempt, expectedPlanDigest string
 			cause := e.New(tc.code, "synthetic native failure")
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				if options.NativeOnly != tc.nativeOnly {
 					t.Fatalf("NativeOnly = %v; want %v", options.NativeOnly, tc.nativeOnly)
 				}
 				run := prepared.Description()
+				expectedAttempt, expectedPlanDigest = run.Attempt, run.PlanDigest
 				for _, output := range run.Expected {
 					expectedRequired = append(expectedRequired, runResultOutput{Name: output.Name, Kind: output.Kind})
 				}
@@ -207,6 +220,7 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				wantStatus = "unavailable"
 			}
 			if result.Status != wantStatus || result.FailureCode != string(tc.code) || result.ExitCode != e.ExitCode(cause) ||
+				result.Attempt != expectedAttempt || result.PlanDigest != expectedPlanDigest ||
 				result.RecordAvailable == tc.unavailable || !reflect.DeepEqual(result.RequiredOutputs, expectedRequired) || len(result.ObservedOutputs) != 0 ||
 				!reflect.DeepEqual(result.NativeSelection, tc.selection) {
 				t.Fatalf("failed JSON result lost selection or failure state: %+v", result)
