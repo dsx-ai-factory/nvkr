@@ -71,6 +71,10 @@ func publicUploadAllowed(step storageWorkflowStep) bool {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		// Reject extended globs before interpreting !(...) as an exclusion.
+		if strings.ContainsAny(line, "()") {
+			return false
+		}
 		// Repeated ! toggles inclusion in the Actions globber.
 		excluded := false
 		for strings.HasPrefix(line, "!") {
@@ -103,12 +107,13 @@ func publicArtifactPath(name string) bool {
 	name = strings.TrimPrefix(name, "${{ runner.temp }}/")
 	name = strings.TrimPrefix(name, "${{ github.workspace }}/")
 	name = strings.ReplaceAll(name, "${{ github.run_attempt }}", "1")
-	dir, base := path.Split(name)
 	// Only match simple, single-level globs. A run-specific prefix like
 	// e2e-quick-* cannot select a product directory, but * or out* can.
-	if strings.Contains(name, "${{") || strings.Contains(name, "**") || strings.ContainsAny(dir, "?[") {
+	// Remaining braces indicate an unknown expression or brace expansion.
+	if strings.Contains(name, "**") || strings.ContainsAny(name, "?[]{}") {
 		return false
 	}
+	dir, base := path.Split(name)
 	for part := range strings.SplitSeq(strings.ToLower(dir), "/") {
 		for _, product := range []string{"out", "packages", "oci-layout", "blobs"} {
 			if match, err := path.Match(part, product); err != nil || match {
@@ -148,6 +153,13 @@ func TestPublicUploadAllowed(t *testing.T) {
 		{"recursive archive", "**/*.tar.gz", false},
 		{"recursive directory", "build/**", false},
 		{"recursive metadata in outputs", "**/*.json", false},
+		{"double star in filename", "logs/**.log", false},
+		{"double star with prefix", "build-**/report.json", false},
+		{"character class", "build-[ab]/report.json", false},
+		{"single character wildcard", "build-?/report.json", false},
+		{"brace expansion", "{logs,out}/report.json", false},
+		{"extended glob", "@(packages|logs)/report.json", false},
+		{"extended glob after metadata", "worker.json\n!(logs)/report.json", false},
 		{"wildcard directory", "*/report.json", false},
 		{"wildcard output", "o*t/report.json", false},
 		{"wildcard packages", "build/pack*/manifest.json", false},
