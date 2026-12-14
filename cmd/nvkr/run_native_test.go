@@ -71,6 +71,20 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 					if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 						t.Fatal(err)
 					}
+					var fields map[string]json.RawMessage
+					if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+						t.Fatal(err)
+					}
+					for _, key := range []string{"attempt", "planDigest", "lane", "nativeSelection"} {
+						if _, present := fields[key]; present {
+							t.Fatalf("admission refusal emitted %s", key)
+						}
+					}
+					for _, key := range []string{"recordAvailable", "cleanupIncomplete"} {
+						if string(fields[key]) != "false" {
+							t.Fatalf("admission refusal %s = %s; want explicit false", key, fields[key])
+						}
+					}
 					if result.SchemaVersion != lifecycle.LocalRunResultSchemaVersion || result.Authority != "description-only" ||
 						result.Status != "not-started" || result.FailureCode != string(e.CodeEngineCapability) ||
 						result.ExitCode != factory.GitHubStepExitCode(err) || result.RecordAvailable || result.Attempt != "" ||

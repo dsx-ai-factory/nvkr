@@ -354,7 +354,8 @@ Both cases omit `lane` and have `recordAvailable: false` and `cleanupIncomplete:
 Every result includes `exitCode` for the command exit status; failures also set `failureCode` to the coded error.
 Capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
 A returned Run's result retains the prepared `attempt`, `planDigest` and `requiredOutputs`, alongside its
-status, lane, observed membership and record/cleanup availability.
+status, lane, observed membership and record availability. The command sets `cleanupIncomplete: true`
+when work returns an error alongside a retained `complete` or `partial` Run; otherwise it is false.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
