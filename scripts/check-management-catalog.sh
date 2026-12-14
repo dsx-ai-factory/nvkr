@@ -42,21 +42,26 @@ helm template seed-postgres "$seed_chart" --namespace postgres \
   yq -o=json -I=0 '.' | jq -se --arg image "registry.invalid/seed@$seed_probe_digest" '
     def only: if length == 1 then .[0] else error("expected exactly one match") end;
     def env($name): [.env[] | select(.name == $name)] | only;
+    def tcp: .protocol == null or .protocol == "TCP";
     ([.[] | select(.kind == "Service")] | only) as $service |
+    ($service.spec.ports | only) as $port |
     ([.[] | select(.kind == "Deployment")] | only) as $deployment |
     $deployment.spec.template.spec as $pod |
     all(.[]; .kind != "Secret" and .kind != "StatefulSet" and .kind != "PersistentVolumeClaim") and
     $service.metadata.namespace == "postgres" and $service.metadata.name == "postgres-postgresql" and
-    ($service.spec.ports | only | .port == 5432) and $deployment.metadata.namespace == "postgres" and
+    ($port | .port == 5432 and .targetPort == "postgresql" and tcp) and
+    $deployment.metadata.namespace == "postgres" and
     ($service.spec.selector | type == "object" and length > 0 and
       all(to_entries[]; $deployment.spec.template.metadata.labels[.key] == .value)) and
     ([$pod.volumes[] | select(.name == "data")] | only | . == {name:"data", emptyDir:{sizeLimit:"1Gi"}}) and
     ($pod.containers | only |
       .image == $image and
+      ([.ports[] | select(.name == $port.targetPort)] | only | .containerPort == 5432 and tcp) and
       (env("POSTGRES_USER").valueFrom.secretKeyRef == {name:"seed-probe", key:"username"}) and
       (env("POSTGRES_PASSWORD").valueFrom.secretKeyRef == {name:"seed-probe", key:"password"}) and
       (env("PGDATA").value == "/var/lib/postgresql/data") and
-      ([.volumeMounts[] | select(.name == "data")] | only | .mountPath == "/var/lib/postgresql/data"))
+      ([.volumeMounts[] | select(.name == "data")] | only |
+        .mountPath == "/var/lib/postgresql/data" and (.readOnly == null or .readOnly == false)))
   ' >/dev/null || fail 'seed PostgreSQL render differs from the NVKE chart contract'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)

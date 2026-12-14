@@ -159,14 +159,14 @@ func TestSeedPostgreSQLPackaging(t *testing.T) {
 	}
 	parent := images.Artifacts["seed-postgresql-image"].ImageParentDigest
 	pin := lock.Pins[nvkeProvisionedChartSource]
-	// Supply Helm's normalized metadata and record its packaging arguments.
+	// Match the argument count as well as the text: no expected operand contains spaces.
 	// Native management checks inspect the actual archive from the pinned tree.
 	const helm = `#!/bin/sh
-case "$1 $2" in
-  "show chart") printf '%s\n' "$METADATA" ;;
-  "show values") printf '%s\n' "$DIGEST" ;;
-  "package controller/deploy/charts/postgresql") printf '%s\n' "$*" > packaged ;;
-  *) exit 2 ;;
+case "$#:$*" in
+  "3:show chart controller/deploy/charts/postgresql") printf '%s\n' "$METADATA" ;;
+  "5:show values controller/deploy/charts/postgresql --jsonpath {.image.digest}") printf '%s\n' "$DIGEST" ;;
+  "4:package controller/deploy/charts/postgresql --destination charts") printf '%s\n' "$*" > packaged ;;
+  *) printf 'unexpected helm arguments: %s\n' "$*" >&2; exit 2 ;;
 esac
 `
 	const metadata = "name: postgresql\nversion: 0.1.2"
