@@ -41,7 +41,7 @@ func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 // These isolated test catalogs exercise the unchanged tag-backed declarations
 // and native pins through their owning loader. They are not alternative product
 // inputs: TestMaintainedNVKEDeploymentImageMembership still requires the entire
-// actual catalog to retain all 53 outputs and compile all 30 runtime image subjects.
+// maintained Definition to retain all 44 outputs and compile all 30 runtime image subjects.
 func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	provider := catalog.Dir("../../../inputs/catalogs/runtime-dependencies").(catalog.ContextDataProvider)
 	registryBytes, err := provider.ReadFileContext(t.Context(), catalog.RegistryFile)
@@ -239,15 +239,24 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	}
 	var declarations struct {
 		Components map[string]struct {
-			Source   string
-			Prebuilt struct{ Image string }
+			Source    string
+			Platforms []string
+			Prebuilt  struct{ Image string }
 		}
 	}
 	if err := yaml.Unmarshal(raw, &declarations); err != nil {
 		t.Fatal(err)
 	}
-	if len(declarations.Components) != len(expected) {
-		t.Fatalf("got %d image declarations, want %d%s", len(declarations.Components), len(expected), coordinateImages)
+	// Seed PostgreSQL is catalog-only until the management bundle is selected.
+	const seed = "seed-postgresql-image"
+	const parent = "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941"
+	if got := declarations.Components[seed]; got.Source != "nvke-deployment-selection" ||
+		got.Prebuilt.Image != "registry-1.docker.io/library/postgres@"+parent ||
+		!slices.Equal(got.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+		t.Fatalf("unexpected seed image declaration: %+v", got)
+	}
+	if len(declarations.Components) != len(expected)+1 {
+		t.Fatalf("got %d image declarations, want %d plus seed PostgreSQL%s", len(declarations.Components), len(expected), coordinateImages)
 	}
 	raw, err = provider.ReadFileContext(t.Context(), catalog.LockFile)
 	if err != nil {
@@ -260,9 +269,17 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if lock.Pins["nvke-deployment-selection"].Commit != commit {
 		t.Fatalf("deployment selection source %s differs from the controller nvke pin %s%s", lock.Pins["nvke-deployment-selection"].Commit, commit, coordinateImages)
 	}
+	if pin := lock.Artifacts[seed]; pin.ImageParentDigest != parent ||
+		pin.Digests["amd64"] != "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324" ||
+		pin.Digests["arm64"] != "sha256:772ab753f714afefc07b096906b4961e2bb576938c7d007beaa9b62d80680c48" {
+		t.Fatalf("unexpected seed image pins: %+v", pin)
+	}
 	seen := map[string]map[string]bool{}
 	selections := 0
 	for _, output := range authored.Outputs {
+		if slices.Contains(output.Components, seed) {
+			t.Fatalf("seed PostgreSQL unexpectedly selected by %s", output.Name)
+		}
 		if len(output.Components) != 1 || expected[output.Components[0]] == "" {
 			continue
 		}

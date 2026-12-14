@@ -27,6 +27,14 @@ components:
       image: registry-1.docker.io/bitnami/postgresql@sha256:b74b23f091dcc87041bcae557d840c36458af46b955279cb13aedec4c32d7f71
       evidence:
         none: true
+  seed-postgresql-image:
+    source: nvke-deployment-selection
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      image: registry-1.docker.io/library/postgres@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941
+      evidence:
+        none: true
   spiffe-csi-image:
     source: nvke-deployment-selection
     outputType: oci-image

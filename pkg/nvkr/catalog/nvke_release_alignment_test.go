@@ -20,7 +20,7 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
-// NVKE #2639 added the provisioned-provider chart after v0.24.1.
+// The provisioned-provider chart and seed PostgreSQL 0.1.2 both postdate v0.24.1.
 const nvkeProvisionedChartSource = "nvke-provisioned-provider"
 
 // The maintained NVKE release, and the earlier release that frozen local-KVM
@@ -60,7 +60,8 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 				t.Fatal(err)
 			}
 			if directory == "nvke" {
-				const chart = "cluster-api-provider-provisioned-chart"
+				const provider = "cluster-api-provider-provisioned-chart"
+				const seed = "seed-postgresql-chart"
 				const runtime = "provisioned-provider-chart-runtime"
 				source := registry.Sources[nvkeProvisionedChartSource]
 				pin := lock.Pins[nvkeProvisionedChartSource]
@@ -75,11 +76,16 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 				}
 				slices.Sort(consumers)
-				if !slices.Equal(consumers, []string{chart, runtime}) {
-					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				if want := []string{provider, runtime, seed}; !slices.Equal(consumers, want) {
+					t.Fatalf("%s consumers: got %v, want %v", nvkeProvisionedChartSource, consumers, want)
 				}
-				if got := registry.Components[chart].ToolchainTool; got != runtime {
-					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				for _, chart := range []string{provider, seed} {
+					if got := registry.Components[chart].ToolchainTool; got != runtime {
+						t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+					}
+				}
+				if recipe := registry.Components[seed].SourceRecipe; recipe == nil || recipe.CommitVersion != "0.1.2" {
+					t.Fatalf("%s must package chart version 0.1.2", seed)
 				}
 			}
 			nktpSources := 0
@@ -128,6 +134,71 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 			want := buildsNKTP[directory]
 			if nktpSources != want {
 				t.Fatalf("%s selects %d NKTP sources, want %d", directory, nktpSources, want)
+			}
+		})
+	}
+}
+
+func TestSeedPostgreSQLPackaging(t *testing.T) {
+	const root = "../../../inputs/catalogs/nvke"
+	bound, err := BindContext(t.Context(), Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := readRegistry(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := LoadLockContext(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := LoadLockContext(t.Context(), "../../../inputs/catalogs/runtime-dependencies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := images.Artifacts["seed-postgresql-image"].ImageParentDigest
+	pin := lock.Pins[nvkeProvisionedChartSource]
+	// Supply Helm's normalized metadata and record its packaging arguments.
+	// Native management checks inspect the actual archive from the pinned tree.
+	const helm = `#!/bin/sh
+case "$1 $2" in
+  "show chart") printf '%s\n' "$METADATA" ;;
+  "show values") printf '%s\n' "$DIGEST" ;;
+  "package controller/deploy/charts/postgresql") printf '%s\n' "$*" > packaged ;;
+  *) exit 2 ;;
+esac
+`
+	for _, tc := range []struct{ name, version, extra, digest, refusal string }{
+		{"pinned", "0.1.2", "", parent, ""},
+		{"wrong stream", "0.1.3", "", parent, "expected dependency-free postgresql 0.1.3"},
+		{"dependency", "0.1.2", "\ndependencies:\n- name: other", parent, "expected dependency-free postgresql"},
+		{"changed image", "0.1.2", "", "sha256:" + strings.Repeat("f", 64), "image differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recipe := *registry.Components["seed-postgresql-chart"].SourceRecipe
+			recipe.CommitVersion = tc.version
+			c := Component{FromSource: true, Tag: pin.Tag, Commit: pin.Commit, SourceRecipe: &recipe}
+			argv, path, err := c.renderedSourceRecipe()
+			if err != nil || path != "charts/postgresql-"+tc.version+".tgz" {
+				t.Fatalf("rendered artifact %q, error %v", path, err)
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "helm"), []byte(helm), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
+				"METADATA=name: postgresql\nversion: 0.1.2"+tc.extra, "DIGEST="+tc.digest)
+			output, err := cmd.CombinedOutput()
+			args, readErr := os.ReadFile(filepath.Join(dir, "packaged"))
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(string(output), tc.refusal) || !os.IsNotExist(readErr) {
+					t.Fatalf("expected refusal before packaging: %s (%v, %v)", output, err, readErr)
+				}
+			} else if err != nil || readErr != nil || string(args) != "package controller/deploy/charts/postgresql --destination charts\n" {
+				t.Fatalf("expected unmodified chart: %q %s (%v, %v)", args, output, err, readErr)
 			}
 		})
 	}

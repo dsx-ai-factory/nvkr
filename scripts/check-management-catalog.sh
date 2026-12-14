@@ -23,6 +23,13 @@ bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
 printf 'management check diagnostics: %s\n' "$scratch"
 export KUBECONFIG=/dev/null
+# Check the packaged defaults before any inventory binding can replace them.
+seed_chart="$charts/seed-postgres.tgz"
+[[ -f $seed_chart ]] || fail 'missing chart archive for seed-postgres'
+seed_parent=$(yq -er '.artifacts.seed-postgresql-image.imageParentDigest' "$catalog_root/runtime-dependencies/pins.lock.yaml")
+seed_digest=$(helm show values "$seed_chart" --jsonpath '{.image.digest}')
+[[ $seed_parent =~ ^sha256:[a-f0-9]{64}$ && $seed_digest == "$seed_parent" ]] ||
+  fail 'seed PostgreSQL chart default differs from the locked seed-postgresql-image parent'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
 [[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'

@@ -85,9 +85,14 @@ fetch_source() {
   git -C "$source_dir" sparse-checkout set --cone "$@"
   timeout --kill-after=10s 180s git -C "$source_dir" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
   [[ $(git -C "$source_dir" rev-parse 'HEAD^{tree}') == "$tree" ]] || fail 'source tree differs from lock'
-  source_version=${tag#"$prefix"}
-  source_version=${source_version#v}
-  [[ $source_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || fail 'diagnostic chart preparation requires a reviewed release tag'
+  if [[ $source == nvke-provisioned-provider ]]; then
+    [[ $tag == "$commit" && -z $prefix ]] || fail 'expected the reviewed NVKE commit pin'
+    source_version=$(yq -er '.components.seed-postgresql-chart.sourceRecipe.commitVersion' "$catalog_root/$source_registry")
+  else
+    source_version=${tag#"$prefix"}
+    source_version=${source_version#v}
+  fi
+  [[ $source_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || fail 'diagnostic chart preparation requires an exact version'
   source_tag=$tag
   printf 'verified chart source: %s %s %s\n' "$source" "$commit" "$tree"
 }
@@ -109,6 +114,15 @@ while IFS=$'\t' read -r name digest; do
 done < <(yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" | jq -r '.components."nvke-controller-chart".patches[] | [.name, .sha256] | @tsv')
 [[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
 package_chart controller "$source_dir/controller/deploy/charts/controller"
+fetch_source nvke nvke-provisioned-provider nvke/registry.yaml controller/deploy/charts/postgresql
+seed_chart="$source_dir/controller/deploy/charts/postgresql"
+[[ $(yq -r '.name' "$seed_chart/Chart.yaml") == postgresql &&
+   $(yq -r '.version' "$seed_chart/Chart.yaml") == "$source_version" ]] || fail 'seed PostgreSQL chart differs from commitVersion'
+[[ $(yq '.dependencies // [] | length' "$seed_chart/Chart.yaml") == 0 &&
+   ! -e $seed_chart/Chart.lock && ! -e $seed_chart/charts ]] || fail 'new seed PostgreSQL chart dependencies require review'
+# Preserve the upstream version and appVersion, including on commit-only pins.
+timeout --kill-after=10s 120s helm package "$seed_chart" --destination "$out/downloads"
+cp "$out/downloads/postgresql-$source_version.tgz" "$out/charts/seed-postgres.tgz"
 fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
 (
   cd "$source_dir"

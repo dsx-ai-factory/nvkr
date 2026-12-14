@@ -64,18 +64,21 @@ iterate only their fixed `ARCHIVE_BINDINGS`, which omits sysconfig. They do not 
 directory, so the extra binding does not enter their image-input archive or change their provisioning
 behavior. The separate package source pin avoids trying to build a recipe absent from those older trees.
 
-In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
-independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
-[the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
+In `inputs/catalogs/nvke`, the provisioned-provider chart, seed PostgreSQL chart and their
+in-Run packaging runtime share the independent `nvke-provisioned-provider` source.
+The maintained v0.24.1 release predates both
+[the provider packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639) and
+[PostgreSQL chart 0.1.2](https://github.com/dsx-ai-factory/nvke/pull/2637).
 This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
-and that only the chart and its packaging runtime consume it. The exact revision lives in
-`pins.lock.yaml`. When changing this pin, build the chart on a native Linux host with
-the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
-Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
+and that only those three producers consume it. The exact revision lives in `pins.lock.yaml`.
+When changing this pin, run the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md)
+and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
+on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
-Once the maintained release includes the target, move both consumers to the release source and retire the
-independent pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
+Before retiring the independent pin, migrate all three consumers and update the alignment test.
+Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
+PostgreSQL chart version. Update the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
 in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
 appVersion `v1.2.3`.
 

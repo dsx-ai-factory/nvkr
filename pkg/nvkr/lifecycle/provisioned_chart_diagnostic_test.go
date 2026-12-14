@@ -10,7 +10,18 @@ import (
 
 func TestProvisionedChartDiagnosticCompiles(t *testing.T) {
 	t.Chdir("../../..")
-	const path = "testdata/provisioned-provider-chart/definition.yaml"
+	for _, tc := range []struct{ directory, output, component string }{
+		{"provisioned-provider-chart", "provisioned-provider-chart", "cluster-api-provider-provisioned-chart"},
+		{"seed-postgresql-chart", "seed-postgresql", "seed-postgresql-chart"},
+	} {
+		t.Run(tc.directory, func(t *testing.T) {
+			checkChartDiagnostic(t, "testdata/"+tc.directory+"/definition.yaml", tc.output, tc.component)
+		})
+	}
+}
+
+func checkChartDiagnostic(t *testing.T, path, output, component string) {
+	t.Helper()
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			def, err := LoadDefinition(t.Context(), path)
@@ -35,8 +46,8 @@ func TestProvisionedChartDiagnosticCompiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			outputs := plan.LifecycleOutputs
-			if len(outputs) != 1 || outputs[0].Name != "provisioned-provider-chart" ||
-				!slices.Equal(outputs[0].Components, []string{"cluster-api-provider-provisioned-chart"}) {
+			if len(outputs) != 1 || outputs[0].Name != output ||
+				!slices.Equal(outputs[0].Components, []string{component}) {
 				t.Fatalf("unexpected chart selection: %+v", outputs)
 			}
 		})
