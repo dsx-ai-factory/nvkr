@@ -30,27 +30,36 @@ type workflowSteps struct {
 	} `json:"jobs"`
 }
 
-// Decode only job steps so unrelated fields like permissions can use any
-// supported workflow syntax.
-func readWorkflowSteps(t *testing.T) []workflowSteps {
+func workflowPaths(t *testing.T) []string {
 	t.Helper()
 	const directory = "../../.github/workflows"
 	files, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var workflows []workflowSteps
+	var paths []string
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(directory, file.Name()))
+		paths = append(paths, filepath.Join(directory, file.Name()))
+	}
+	return paths
+}
+
+// Decode only job steps so unrelated fields like permissions can use any
+// supported workflow syntax.
+func readWorkflowSteps(t *testing.T) []workflowSteps {
+	t.Helper()
+	var workflows []workflowSteps
+	for _, filename := range workflowPaths(t) {
+		raw, err := os.ReadFile(filename)
 		if err != nil {
 			t.Fatal(err)
 		}
-		workflow := workflowSteps{Filename: file.Name()}
+		workflow := workflowSteps{Filename: filepath.Base(filename)}
 		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatalf("%s: %v", file.Name(), err)
+			t.Fatalf("%s: %v", filename, err)
 		}
 		workflows = append(workflows, workflow)
 	}

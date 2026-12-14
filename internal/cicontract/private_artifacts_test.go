@@ -29,14 +29,24 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if regexp.MustCompile(`(?m)^\s*(?:- )?uses:\s+\S+@[0-9a-f]{40}\s+#\s+[0-9]`).Match(raw) {
-		t.Fatalf("%s: action version comments must include the upstream v prefix for Renovate", name)
-	}
 	var workflow privateStorageWorkflow
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
 	return workflow
+}
+
+func TestWorkflowActionVersionComments(t *testing.T) {
+	missingPrefix := regexp.MustCompile(`(?m)^\s*(?:- )?uses:\s+\S+@[0-9a-f]{40}\s+#\s+[0-9]`)
+	for _, filename := range workflowPaths(t) {
+		raw, err := os.ReadFile(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if missingPrefix.Match(raw) {
+			t.Errorf("%s: action version comments must include the upstream v prefix for Renovate", filename)
+		}
+	}
 }
 
 func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
