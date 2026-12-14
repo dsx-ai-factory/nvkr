@@ -56,7 +56,7 @@ Regenerate with `make notices`.
 | `github.com/docker/cli` | v29.7.2+incompatible | Apache-2.0 |
 | `github.com/docker/docker-credential-helpers` | v0.9.3 | MIT |
 | `github.com/dsx-ai-factory/nvke/agent` | v0.4.0 | Apache-2.0 |
-| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261214155030-282e0dd360b3 | Apache-2.0 |
+| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261214182054-f3c5fd6235bb | Apache-2.0 |
 | `github.com/envoyproxy/go-control-plane/envoy` | v1.40.1-0.20261014170222-9c4befd3c419 | Apache-2.0 |
 | `github.com/envoyproxy/protoc-gen-validate` | v1.3.3 | Apache-2.0 |
 | `github.com/felixge/httpsnoop` | v1.1.0 | MIT |
@@ -6020,7 +6020,7 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 ## github.com/dsx-ai-factory/nvke/release
 
-Version: v0.0.0-20261214155030-282e0dd360b3
+Version: v0.0.0-20261214182054-f3c5fd6235bb
 
 ```
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
