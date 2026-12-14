@@ -225,7 +225,7 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   and layer descriptors use standard OCI image media types. The signed release metadata identifies the output's
   format; NVKR does not infer it from media types.
 - **Identity annotations.** The index and every child manifest carry `org.opencontainers.image.title` equal
-  to the output name. When all selected producers of a child, including non-executable file and tarball assets,
+  to the output name. When all selected producers of every child, including non-executable file and tarball assets,
   share the same pinned source repository, tag, commit and source-date epoch, they also carry `org.opencontainers.image.source`, `.version`, `.revision`
   and `.created` under that prefix. Source is the pinned repository URL, version is the exact tag, revision
   is the full commit, and created is the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent

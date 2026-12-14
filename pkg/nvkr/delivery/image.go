@@ -245,6 +245,10 @@ func inspectImageMetadataFrom(ctx context.Context, manifest ociManifest, open im
 }
 
 func verifyImageLayerFrom(ctx context.Context, layer Descriptor, diffID string, open imageBlobOpener) error {
+	return verifyImageLayerWithin(ctx, layer, diffID, open, maxDeliveryFileBytes)
+}
+
+func verifyImageLayerWithin(ctx context.Context, layer Descriptor, diffID string, open imageBlobOpener, expandedBound int64) error {
 	// Repeat the metadata check so this helper rejects invalid descriptors before
 	// opening payloads even when called without inspectImageMetadataFrom.
 	if err := validateImageLayerDescriptor(layer, diffID); err != nil {
@@ -265,7 +269,7 @@ func verifyImageLayerFrom(ctx context.Context, layer Descriptor, diffID string, 
 		reader = gz
 	}
 	hash := sha256.New()
-	reader = io.LimitReader(reader, maxDeliveryFileBytes+1)
+	reader = io.LimitReader(reader, expandedBound+1)
 	buffer := make([]byte, 128<<10)
 	var total int64
 	for {
@@ -274,7 +278,7 @@ func verifyImageLayerFrom(ctx context.Context, layer Descriptor, diffID string, 
 		}
 		n, readErr := reader.Read(buffer)
 		total += int64(n)
-		if total > maxDeliveryFileBytes {
+		if total > expandedBound {
 			return e.New(e.CodeVerifyFailed, "expanded container image layer exceeds byte bound")
 		}
 		_, _ = hash.Write(buffer[:n])
