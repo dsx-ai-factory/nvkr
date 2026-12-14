@@ -309,16 +309,17 @@ func TestNativeSelectionHintMatchesPlan(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		plan *Plan
-		want bool
+		want map[string]bool
 	}{
-		{"eligible", nativeLocalFixture(t), true},
-		{"disk", &Plan{LifecycleOutputs: []LifecycleOutputPlan{{Kind: authored.OutputDiskImage}}}, false},
-		{"VM only", &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}, false},
+		{"eligible", nativeLocalFixture(t), map[string]bool{"linux/amd64": true, "linux/arm64": true}},
+		{"amd64 producers only", githubTestPlan(t), map[string]bool{"linux/amd64": true}},
+		{"disk", &Plan{LifecycleOutputs: []LifecycleOutputPlan{{Kind: authored.OutputDiskImage}}}, nil},
+		{"VM only", &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, host := range []string{"linux/amd64", "linux/arm64"} {
-				if got := strings.Contains(nativeSelectionHintFor(tc.plan, host), "--native-only"); got != tc.want {
-					t.Fatalf("%s hint present=%v; want %v", host, got, tc.want)
+				if got := strings.Contains(nativeSelectionHintFor(tc.plan, host), "--native-only"); got != tc.want[host] {
+					t.Fatalf("%s hint present=%v; want %v", host, got, tc.want[host])
 				}
 			}
 		})
@@ -352,6 +353,7 @@ func TestNativeAdmissionSkipsForeignProducers(t *testing.T) {
 					definition.Outputs[0].Format = authored.OutputExecutable
 					environment.Runtime.BuildNetworkPolicy = authored.BuildNetworkProducerDeclared
 					missing := t.TempDir()
+					// Missing paths make unfiltered admission fail without probing an installed compiler.
 					environment.Runtime.NativeToolchains = map[string]authored.NativeToolchain{identity: {
 						GoManifest: filepath.Join(missing, "manifest"), GoRoot: filepath.Join(missing, "sdk"), Compiler: filepath.Join(missing, "cc"),
 					}}

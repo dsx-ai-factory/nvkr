@@ -130,7 +130,7 @@ func validateNativeHost(hostPlatform string) error {
 }
 
 func nativeSelectionHintFor(plan *Plan, hostPlatform string) string {
-	if admitNativePlanKinds(plan) != nil {
+	if _, err := selectLocalNative(plan, hostPlatform); err != nil {
 		return ""
 	}
 	return nativeSelectionHint(hostPlatform)
