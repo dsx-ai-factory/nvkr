@@ -175,6 +175,12 @@ jobs:
           jq -e '.status == "complete"' "$run/lifecycle.json"
           archive="$run/capnico-controller-amd64/out/capnico-controller/capnico-controller-amd64.oci.tar"
           test -s "$archive"
+          for record in compile-inputs.json .runner/plan.json capnico-controller-amd64/terminal-observation.json; do
+            test -s "$run/$record"
+          done
+          for group in results source-receipts sbom; do
+            compgen -G "$run/capnico-controller-amd64/$group/*.json" > /dev/null
+          done
           sha256sum "$archive" > archive.sha256
       - name: Retain the archive digest and Run evidence
         if: always() && steps.admission.outcome == 'success'

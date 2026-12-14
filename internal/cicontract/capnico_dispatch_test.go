@@ -21,6 +21,9 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	var workflow struct {
+		Concurrency struct {
+			Group string `json:"group"`
+		} `json:"concurrency"`
 		Permissions map[string]string `json:"permissions"`
 		Jobs        map[string]struct {
 			If          string                `json:"if"`
@@ -32,6 +35,14 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{"quick", "local-publication", "local-boot"} {
+		if workflow.Jobs[id].If != "${{ !inputs.capnico_amd64 }}" {
+			t.Fatalf("job %s must be skipped by the CAPNICo dispatch", id)
+		}
+	}
+	if workflow.Concurrency.Group != "e2e-quick-${{ github.ref }}-${{ inputs.capnico_amd64 && 'capnico' || 'quick' }}" {
+		t.Fatal("CAPNICo and quick runs on one ref must use distinct concurrency groups")
+	}
 	job := workflow.Jobs["capnico-amd64"]
 	if job.If != "github.event_name == 'workflow_dispatch' && inputs.capnico_amd64" {
 		t.Fatal("CAPNICo execution must require an explicit manual dispatch")
@@ -39,7 +50,13 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	if len(workflow.Permissions) != 1 || workflow.Permissions["contents"] != "read" || len(job.Permissions) != 0 {
 		t.Fatal("CAPNICo diagnostic must retain only repository read permission")
 	}
-	jobBytes, err := yaml.Marshal(job)
+	var complete struct {
+		Jobs map[string]any `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &complete); err != nil {
+		t.Fatal(err)
+	}
+	jobBytes, err := yaml.Marshal(complete.Jobs["capnico-amd64"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +76,25 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 	} {
 		allowed[root+path] = true
 	}
+	admissionIndex, admissions := -1, 0
+	for i, step := range job.Steps {
+		if step.ID == "admission" {
+			admissions++
+			admissionIndex = i
+			if step.Name != "Require the reviewed commit and native AMD64 host and daemon" {
+				t.Fatal("admission ID must identify the native dispatch guard")
+			}
+		}
+	}
+	if admissions != 1 {
+		t.Fatalf("got %d admission steps, want one", admissions)
+	}
 	uploads := 0
-	for _, step := range job.Steps {
+	for i, step := range job.Steps {
+		if (strings.HasPrefix(step.Name, "Build ") || strings.HasPrefix(step.Uses, "actions/upload-artifact@")) && i <= admissionIndex {
+			t.Fatalf("step %q must follow admission", step.Name)
+		}
+
 		action, _, _ := strings.Cut(step.Uses, "@")
 		switch action {
 		case "", "actions/checkout", "actions/setup-go", "actions/upload-artifact":
@@ -101,18 +135,21 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 		t.Fatal("native dispatch admission is missing")
 	}
 	for _, test := range []struct {
-		name, expected, actual, hostOS, hostArch, goArch, daemon string
-		wantOK                                                   bool
+		name, expected, actual, hostOS, hostArch, goOS, goArch, daemon string
+		wantOK                                                         bool
 	}{
-		{"native x86_64", commit, commit, "Linux", "x86_64", "amd64", "linux/x86_64", true},
-		{"native amd64 alias", commit, commit, "Linux", "x86_64", "amd64", "linux/amd64", true},
-		{"missing review", "", commit, "Linux", "x86_64", "amd64", "linux/amd64", false},
-		{"moved branch", commit, strings.Repeat("a", 40), "Linux", "x86_64", "amd64", "linux/amd64", false},
-		{"shell input", "$(touch injected)", commit, "Linux", "x86_64", "amd64", "linux/amd64", false},
-		{"macOS host", commit, commit, "Darwin", "x86_64", "amd64", "linux/amd64", false},
-		{"ARM64 host", commit, commit, "Linux", "aarch64", "arm64", "linux/amd64", false},
-		{"cross compiler", commit, commit, "Linux", "x86_64", "arm64", "linux/amd64", false},
-		{"ARM64 daemon", commit, commit, "Linux", "x86_64", "amd64", "linux/aarch64", false},
+		{"native x86_64", commit, commit, "Linux", "x86_64", "linux", "amd64", "linux/x86_64", true},
+		{"native amd64 alias", commit, commit, "Linux", "x86_64", "linux", "amd64", "linux/amd64", true},
+		{"missing review", "", "", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"moved branch", commit, strings.Repeat("a", 40), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"shell input", "$(touch injected)", "$(touch injected)", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"macOS host", commit, commit, "Darwin", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"ARM64 host", commit, commit, "Linux", "aarch64", "linux", "amd64", "linux/amd64", false},
+		{"abbreviated commit", "0123456", "0123456", "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"uppercase commit", strings.ToUpper(commit), strings.ToUpper(commit), "Linux", "x86_64", "linux", "amd64", "linux/amd64", false},
+		{"foreign Go OS", commit, commit, "Linux", "x86_64", "darwin", "amd64", "linux/amd64", false},
+		{"cross compiler", commit, commit, "Linux", "x86_64", "linux", "arm64", "linux/amd64", false},
+		{"ARM64 daemon", commit, commit, "Linux", "x86_64", "linux", "amd64", "linux/aarch64", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -123,7 +160,7 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 			for name, body := range map[string]string{
 				"git":    "printf '%s\\n' \"$TEST_COMMIT\"",
 				"uname":  "case \"$1\" in -s) echo \"$TEST_OS\";; -m) echo \"$TEST_ARCH\";; *) exit 1;; esac",
-				"go":     "case \"$2\" in GOOS) echo linux;; GOARCH) echo \"$TEST_GOARCH\";; *) exit 1;; esac",
+				"go":     "case \"$2\" in GOOS) echo \"$TEST_GOOS\";; GOARCH) echo \"$TEST_GOARCH\";; *) exit 1;; esac",
 				"docker": "printf '%s\\n' \"$TEST_DAEMON\"",
 			} {
 				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
@@ -136,7 +173,7 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"EXPECTED_COMMIT="+test.expected, "TEST_COMMIT="+test.actual,
-				"TEST_OS="+test.hostOS, "TEST_ARCH="+test.hostArch, "TEST_GOARCH="+test.goArch,
+				"TEST_OS="+test.hostOS, "TEST_ARCH="+test.hostArch, "TEST_GOARCH="+test.goArch, "TEST_GOOS="+test.goOS,
 				"TEST_DAEMON="+test.daemon, "RUNNER_TEMP="+root)
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != test.wantOK {
@@ -152,6 +189,69 @@ func TestCAPNICoDispatchAdmission(t *testing.T) {
 				}
 			} else if !os.IsNotExist(err) {
 				t.Fatal("refused dispatch created build evidence")
+			}
+		})
+	}
+}
+
+func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("jq is required to exercise the diagnostic completion step")
+	}
+	var check string
+	for _, step := range readPrivateStorageWorkflow(t, "e2e-quick.yml").Jobs["capnico-amd64"].Steps {
+		if step.Name == "Check completion and record archive integrity" {
+			check = step.Run
+		}
+	}
+	if check == "" {
+		t.Fatal("diagnostic completion check is missing")
+	}
+	const output = "capnico-controller-amd64/"
+	files := []string{
+		"lifecycle.json", "compile-inputs.json", ".runner/plan.json",
+		output + "terminal-observation.json", output + "results/producer.json",
+		output + "source-receipts/source.json", output + "sbom/image.json",
+		output + "out/capnico-controller/capnico-controller-amd64.oci.tar",
+	}
+	for _, missing := range append([]string{""}, files...) {
+		name := missing
+		if name == "" {
+			name = "complete evidence"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, file := range files {
+				if file == missing {
+					continue
+				}
+				path := filepath.Join(root, ".nvkr/runs/test", file)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("{\"status\":\"complete\"}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Use a deterministic hash stand-in to isolate the evidence gate.
+			bin := filepath.Join(root, "bin")
+			if err := os.Mkdir(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bin, "sha256sum"), []byte("#!/bin/sh\nprintf 'synthetic archive digest\\n'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", "-c", check)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "ATTEMPT=test", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			output, err := cmd.CombinedOutput()
+			if (err == nil) != (missing == "") {
+				t.Fatalf("missing %q: completion error=%v: %s", missing, err, output)
+			}
+			if _, err := os.Stat(filepath.Join(root, "archive.sha256")); missing != "" && !os.IsNotExist(err) {
+				t.Fatal("incomplete evidence reached archive digest recording")
 			}
 		})
 	}
