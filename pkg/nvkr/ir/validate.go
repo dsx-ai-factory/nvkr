@@ -213,6 +213,15 @@ func (g *Graph) Validate() error {
 // adapter executes one node in isolation. Graph.Validate adds topology, target platform,
 // and cross-node pin consistency; both interfaces share these same field checks.
 func (n Node) Validate() error {
+	if n.BuildKitProfile != "" || n.BuildKitProfileGrant != "" {
+		if n.Kind != KindBuild || n.BuilderType != BuilderBuildKit || n.BuildKitProfile == "" ||
+			n.BuildKitProfileGrant != "" && n.BuildKitProfileGrant != n.BuildKitProfile {
+			return e.New(e.CodeEngineCapability, "nested BuildKit request/grant is incompatible with its producer")
+		}
+		if err := execution.ValidateNestedBuildRequest(n.BuildKitProfile, n.Component, n.Platform, n.OutputType); err != nil {
+			return err
+		}
+	}
 	if n.ToolchainProducer != nil && n.ProducedToolchain != nil {
 		return e.New(e.CodeEngineCapability, "producer selects incompatible runtime receipt contracts")
 	}
@@ -366,7 +375,7 @@ func validateBuildNode(n Node) error {
 	}
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding",
-		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
+		"component", "builderType", "buildKitProfile", "buildKitProfileGrant", "flakeRef", "flakeOutput", "flakeLockDigest",
 		"toolchainProducer", "toolchain", "producedToolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
 		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest", "sourcePreparationDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
@@ -459,17 +468,15 @@ func validateBuildNode(n Node) error {
 	}
 	switch n.BuilderType {
 	case BuilderBuildKit:
+		if err := execution.ValidateBuildKitCommand(n.ID, n.Command, n.BuildKitProfile == execution.RootlessNestedBuildProfile && n.BuildKitProfileGrant == n.BuildKitProfile); err != nil {
+			return err
+		}
 		if len(n.Materials) != 0 {
 			return e.New(e.CodeEngineCapability,
 				"rootless BuildKit node %q does not support material inputs", n.ID)
 		}
-		if n.OutputType != "oci-image" || n.FlakeRef != "" || n.FlakeOutput != "" || n.FlakeLockDigest != "" {
+		if n.OutputType != "oci-image" && n.BuildKitProfile == "" || n.FlakeRef != "" || n.FlakeOutput != "" || n.FlakeLockDigest != "" {
 			return e.New(e.CodeInvalidCatalog, "rootless BuildKit node %q requires an OCI export and build arguments", n.ID)
-		}
-		for _, variable := range n.Env {
-			if variable.Name == "BUILDKITD_FLAGS" {
-				return e.New(e.CodeInvalidCatalog, "rootless BuildKit node %q may not override fixed daemon isolation", n.ID)
-			}
 		}
 	case BuilderOCIHermetic, BuilderNativeGo:
 		if n.FlakeRef != "" || n.FlakeOutput != "" || n.FlakeLockDigest != "" {

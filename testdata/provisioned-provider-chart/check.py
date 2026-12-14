@@ -33,12 +33,11 @@ def main():
         selected.write_text(yaml.safe_dump(definition))
         environment = f"docs/examples/nvke-tutorial/environment-local-{args.arch}.yaml"
         command = [
-            "bin/nvkr", "run", "local", "--definition", str(selected.relative_to(root)),
-            "--environment", environment, "--attempt", "check", "--attempts-root",
-            str(scratch.relative_to(root) / "runs"),
+            "bin/nvkr", "run", "plan" if args.dry_run else "local",
+            "--definition", str(selected.relative_to(root)), "--environment", environment,
         ]
-        if args.dry_run:
-            command.append("--dry-run")
+        if not args.dry_run:
+            command.extend(["--attempt", "check", "--attempts-root", str(scratch.relative_to(root) / "runs")])
         status = subprocess.run(command, cwd=root).returncode
         if status:
             if not args.dry_run:
@@ -73,7 +72,9 @@ def main():
     actual = (metadata["version"], metadata["appVersion"])
     if actual != expected:
         raise SystemExit(f"{archive}: expected version/appVersion {expected}, found {actual}")
-    print(f"Verified {archive}: version={actual[0]}, appVersion={actual[1]}")
+    print(f"Verified source archive {archive}: version={actual[0]}, appVersion={actual[1]}")
+    package = scratch / "runs/check/packages/provisioned-provider-chart"
+    print(f"Image-bound OCI package: {package}")
 
 
 if __name__ == "__main__":

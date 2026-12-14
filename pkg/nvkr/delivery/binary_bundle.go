@@ -43,7 +43,20 @@ type capturedBinary struct {
 // BuildBinaryBundle creates a deterministic OCI layout containing one typed
 // binary-bundle artifact. It captures every source through an immutable held-file
 // capability before the output directory becomes visible.
+// Boot bindings require BuildImagerBundle's inspection of the captured payload.
 func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest) (Result, error) {
+	if err := deliveryContext(ctx); err != nil {
+		return Result{}, err
+	}
+	if request.Boot != nil && !mockBootBinding {
+		return Result{}, e.New(e.CodeInvalidCatalog, "boot binding requires BuildImagerBundle inspection")
+	}
+	return buildBinaryBundle(ctx, out, request, nil)
+}
+
+func buildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest,
+	inspect func(context.Context, *heldfile.File, string) error,
+) (Result, error) {
 	if err := deliveryContext(ctx); err != nil {
 		return Result{}, err
 	}
@@ -70,6 +83,9 @@ func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 		InventoryDigest: request.InventoryDigest, Entries: make([]BinaryEntry, 0, len(files))}
 	if request.Boot != nil {
 		bundle.SchemaVersion, bundle.Boot = BinaryBootSchemaVersion, request.Boot.clone()
+		// Caller descriptions cannot assert that inspection happened. Only the
+		// package-owned capture inspector can issue the marker below.
+		bundle.Boot.Inspection = ""
 	}
 	for index, input := range files {
 		if index > 0 && files[index-1].Name == input.Name {
@@ -85,8 +101,16 @@ func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 			return Result{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing binary bundle file %q", input.Name))
 		}
 		captures = append(captures, capturedBinary{input: input, file: held})
+		if inspect != nil {
+			if err := inspect(ctx, held, request.Arch); err != nil {
+				return Result{}, err
+			}
+		}
 		bundle.Entries = append(bundle.Entries, BinaryEntry{Name: input.Name, InstallPath: input.InstallPath,
 			Mode: input.Mode, SHA256: held.Digest(), Size: held.Size()})
+	}
+	if bundle.Boot != nil && inspect != nil {
+		bundle.Boot.Inspection = ImagerInspectionVersion
 	}
 	if err := bundle.Validate(); err != nil {
 		return Result{}, err

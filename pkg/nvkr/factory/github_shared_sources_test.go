@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -31,31 +32,52 @@ func TestGitHubSourceSeedsRejectUnknownPlatforms(t *testing.T) {
 }
 
 func TestGitHubSourceSeedsRequireExactPins(t *testing.T) {
-	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree"} {
-		t.Run(scenario, func(t *testing.T) {
-			first := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: "https://example.invalid/source", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
-			second := first
-			want := true
-			switch scenario {
-			case "different vendor":
-				second.VendorCmd = []string{"different-vendor"}
-				second.VendorImage = "registry.example/vendor@sha256:" + strings.Repeat("c", 64)
-			case "different repository":
-				second.Repo, want = "https://example.invalid/other", false
-			case "different commit":
-				second.Commit, want = strings.Repeat("c", 40), false
-			case "different tree":
-				second.TreeHash, want = strings.Repeat("c", 40), false
+	const repo = "https://github.com/example/source"
+	fetch := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: repo, Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
+	otherVendor, otherRepo, otherCommit, otherTree, suffixed := fetch, fetch, fetch, fetch, fetch
+	otherVendor.VendorCmd = []string{"different-vendor"}
+	otherVendor.VendorImage = "registry.example/vendor@sha256:" + strings.Repeat("c", 64)
+	otherRepo.Repo = "https://github.com/example/other"
+	otherCommit.Commit = strings.Repeat("c", 40)
+	otherTree.TreeHash = strings.Repeat("c", 40)
+	suffixed.Repo += ".git"
+
+	floating := definition.GitHubRuntimeSource{Repository: repo, Ref: "refs/heads/main"}
+	unrelated := definition.GitHubRuntimeSource{Repository: otherRepo.Repo, Ref: "refs/heads/main"}
+	for _, test := range []struct {
+		name          string
+		first, second ir.Node
+		single        *definition.GitHubRuntimeSource
+		sources       []definition.GitHubRuntimeSource
+		want          bool
+	}{
+		{name: "same closure", first: fetch, second: fetch, want: true},
+		{name: "different vendor", first: fetch, second: otherVendor, want: true},
+		{name: "different repository", first: fetch, second: otherRepo},
+		{name: "different commit", first: fetch, second: otherCommit},
+		{name: "different tree", first: fetch, second: otherTree},
+		{name: "same floating pin", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{floating}},
+		{name: "same floating pin with git suffix", first: suffixed, second: suffixed, sources: []definition.GitHubRuntimeSource{floating}},
+		{name: "single frozen repository", first: fetch, second: fetch, single: &floating},
+		{name: "other frozen repository", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{unrelated}, want: true},
+		{name: "other single frozen repository", first: fetch, second: fetch, single: &unrelated, want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := &Plan{
+				Environment: definition.Environment{GitHubRuntimeSource: test.single, GitHubRuntimeSources: test.sources},
+				Builds: []BuildPlan{
+					{Name: "a", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{test.first}}},
+					{Name: "b", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{test.second}}},
+				},
 			}
-			plan := &Plan{Builds: []BuildPlan{{Name: "a", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{first}}}, {Name: "b", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{second}}}}}
 			nodes := []Node{{ID: "a/fetch", Kind: NodeFetch, BuildTarget: "a", IRNode: "fetch"}, {ID: "b/fetch", Kind: NodeFetch, BuildTarget: "b", IRNode: "fetch"}}
 			seeds, err := githubSourceSeeds(plan, nodes)
 			if err != nil {
 				t.Fatal(err)
 			}
 			seed, shared := seeds["b/fetch"]
-			if shared != want || shared && seed.ID != "a/fetch" {
-				t.Fatalf("seed = %+v, shared = %t, want %t", seed, shared, want)
+			if shared != test.want || shared && seed.ID != "a/fetch" {
+				t.Fatalf("seed = %+v, shared = %t, want %t", seed, shared, test.want)
 			}
 		})
 	}

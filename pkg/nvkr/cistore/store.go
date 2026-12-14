@@ -28,7 +28,7 @@ import (
 
 // Upload checks package privacy before accessing payload files. The default
 // and platform-token profiles seed missing packages with metadata alone, then
-// check their respective linkage policies again. No binary fallback exists.
+// recheck their respective privacy and access policies. No binary fallback exists.
 func Upload(ctx context.Context, request Request, root string, paths []string, opts Options) (Locator, error) {
 	return newBackend().upload(ctx, request, root, paths, opts)
 }

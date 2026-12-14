@@ -4,7 +4,7 @@ apiVersion: nvkr.dev/definition/v5
 kind: Definition
 metadata:
   name: provider-chart-catalog-check
-  description: Build the provisioned-provider chart from the maintained NVKE catalog.
+  description: Build and bind the provisioned-provider chart from the maintained NVKE catalog.
 catalog:
   base: ../../inputs/catalogs/nvke
 internalTools:
@@ -14,7 +14,14 @@ internalTools:
   components: [provisioned-provider-chart-runtime]
   result: provisioned-provider-chart-runtime
 outputs:
+- name: cluster-api-provider-provisioned
+  format: oci
+  platform: linux/amd64
+  components: [cluster-api-provider-provisioned]
 - name: provisioned-provider-chart
   format: helm-oci
   platform: linux/amd64
   components: [cluster-api-provider-provisioned-chart]
+  helm:
+    images:
+      manager: cluster-api-provider-provisioned

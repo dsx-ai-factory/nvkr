@@ -23,9 +23,10 @@
   executable platform-set admission), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
   and qualification), ADR-20 (Binary Bundle, runnable image indexes, `release pull`), ADR-21 (regeneration),
   ADR-22 (tool release assets, lock v1), ADR-27 §3 (one tool pin per platform).
-- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `static-unqualified` and
-  `pipeline-attested` lanes. Darwin children, local qualification rehearsal over an index, Tekton index
-  execution and the qualified lane are deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
+- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `unqualified-local-execution` and
+  `pipeline-attested` lanes, with `static-unqualified` previews. Darwin children, local qualification rehearsal
+  over an index, Tekton index execution and the qualified lane are deferred and fail closed. Single-platform
+  executable outputs and their Binary Bundle are unchanged.
 
 ## Context
 
@@ -351,7 +352,7 @@ Admission runs before acquisition, packaging or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Implemented; `static-unqualified` |
-| `run local` | Implemented on the hosts that already admit each child's native executable output; `static-unqualified` |
+| `run local` | Implemented on the hosts that already admit each child's native executable output; `unqualified-local-execution`. Dry-run previews remain `static-unqualified`. `--native-only` does not shrink an executable index's platform set; under ADR-18 §8 a missing child prevents index assembly and observation, and successful selected execution records `partial` under ADR-17 §6. |
 | `run generate`, hosted GitHub Run | Implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job; hosted acceptance unexercised |
 | Tekton generation over an executable index, including a singleton | Deferred; `engine-capability` |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |

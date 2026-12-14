@@ -23,7 +23,8 @@ type PublicationOptions struct {
 
 // AdmitPublication checks every destination before payload writes. The platform
 // token profile can seed missing packages for a private/internal publishing
-// repository. Only fixed metadata is written before exact-link/privacy admission.
+// repository. Only fixed metadata is written before visibility and access policy
+// admission.
 func AdmitPublication(ctx context.Context, sourceRepository string, repositories []string, opts PublicationOptions) error {
 	return newBackend().admitPublication(ctx, sourceRepository, repositories, opts)
 }
@@ -39,6 +40,11 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 	}
 	defer cancel()
 	opts.Options = credentials
+	if opts.PlatformToken {
+		if err := validatePlatformTokenPair(opts.Options); err != nil {
+			return err
+		}
+	}
 	if len(repositories) == 0 || len(repositories) > 512 {
 		return e.New(e.CodeUsage, "publication requires a bounded nonempty exact package set")
 	}
@@ -83,6 +89,16 @@ func (b *backend) admitPublication(ctx context.Context, sourceRepository string,
 		}
 	}
 	// Seeding may take time; every exact package must still pass before return.
+	if opts.PlatformToken && len(missing) < len(parsed) {
+		current, err := b.source(ctx, sourceRepository, opts.Options)
+		if err != nil {
+			return err
+		}
+		if current.ID != source.ID {
+			return e.New(e.CodeTrustPolicyMissing, "platform-token publishing repository identity changed during admission")
+		}
+		source = current
+	}
 	for _, ref := range parsed {
 		packageName := strings.TrimPrefix(ref.RepositoryStr(), owner+"/")
 		var exists bool
@@ -112,7 +128,7 @@ func (b *backend) checkPublicationPackage(ctx context.Context, packageName strin
 		return false, err
 	}
 	if !exists {
-		if source.Private == nil || !*source.Private || !privateRepositoryVisibility(source.Visibility) {
+		if !isPrivateRepository(source) {
 			return false, e.New(e.CodeTrustPolicyMissing, "seeding a platform-token destination requires a private/internal publishing repository")
 		}
 		return false, nil
@@ -120,7 +136,13 @@ func (b *backend) checkPublicationPackage(ctx context.Context, packageName strin
 	if !privateVisibility(record.Visibility) && !(opts.AllowPublicPackages && record.Visibility == "public") {
 		return false, e.New(e.CodeTrustPolicyMissing, "destination package %q requires private/internal visibility or publication.allowPublicPackages for public visibility", packageName)
 	}
-	if _, matches := linkedPackageRepository(record, source); !matches {
+	if privateVisibility(record.Visibility) && isPrivateRepository(source) {
+		if err := validatePresentPrivateLink(record.Repository); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if !linkedPackageRepository(record, source) {
 		return false, e.New(e.CodeTrustPolicyMissing, "platform-token destination package %q must be linked to the authenticated publishing repository", packageName)
 	}
 	return true, nil

@@ -65,7 +65,8 @@ type rawComponent struct {
 	Platforms              []string            `json:"platforms"`
 	FromSource             bool                `json:"fromSource"`
 	Source                 string              `json:"source,omitempty"`
-	BuilderType            string              `json:"builderType,omitempty"`    // oci-hermetic (default) | nix | buildkit-rootless | vm-image (ADR-10)
+	BuilderType            string              `json:"builderType,omitempty"` // oci-hermetic (default) | nix | buildkit-rootless | vm-image (ADR-10)
+	BuildKitProfile        string              `json:"buildKitProfile,omitempty"`
 	BuildNetwork           string              `json:"buildNetwork,omitempty"`   // none (default) | default; default is admitted separately by Environment
 	ToolchainImage         string              `json:"toolchainImage,omitempty"` // component-specific exact builder image
 	ToolchainTool          string              `json:"toolchainTool,omitempty"`  // selected Run-built internal OCI tool
