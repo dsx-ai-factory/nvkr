@@ -26,6 +26,9 @@ func TestArtifactTestInputCommand(t *testing.T) {
 			raw, err := invokeLifecycleCLI(t, args...)
 			if output != "nvkectl/linux/amd64" && output != "nvkectl/linux/arm64" {
 				assertLifecycleCommandCode(t, err, e.CodeUsage)
+				if output == "" && !strings.Contains(err.Error(), "multiple CLI build targets") {
+					t.Fatalf("omitted selector did not report ambiguity: %v", err)
+				}
 				if (output == "nvkectl" || output == "nvkectl-linux-arm64") && !strings.Contains(err.Error(), "no matching standalone CLI output") {
 					t.Fatalf("aggregate or removed output was refused for another reason: %v", err)
 				}

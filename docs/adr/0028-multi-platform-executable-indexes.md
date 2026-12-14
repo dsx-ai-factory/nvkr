@@ -5,8 +5,9 @@
   and release-executable graph projection are implemented under ADR-22. The executable aggregate identity
   and held packaging owner are implemented. Executable `platforms` output admission, lifecycle integration,
   generation, publication, consumption and hosted qualification are implemented. The maintained NVKE CLI
-  and operator-tool outputs use executable indexes. Local diagnostic and validation consumers that select a
-  native executable remain deferred ([ADR-20](0020-artifact-publication-and-target-configuration.md#executable-image-indexes)),
+  and operator-tool outputs use executable indexes. Local diagnostic and validation consumers that select and
+  consume a native payload from a published executable index remain deferred
+  ([ADR-20](0020-artifact-publication-and-target-configuration.md#executable-image-indexes)),
   as do local qualification rehearsal and Tekton index execution.
 - **Acceptance-test maturity:** Catalog and buildgraph contract tests cover declaration and lock admission,
   all-platform acquisition failure, exact platform selection and native graph equivalence. Identity and

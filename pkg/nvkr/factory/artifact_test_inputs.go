@@ -76,7 +76,7 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 			continue
 		}
 		if selected != nil {
-			return nil, e.New(e.CodeUsage, "multiple CLI build targets; select --output (for example nvkectl/linux/arm64)")
+			return nil, e.New(e.CodeUsage, "multiple CLI build targets; select --output (for example %s or %s)", selected.Name, build.Name)
 		}
 		selected = build
 	}

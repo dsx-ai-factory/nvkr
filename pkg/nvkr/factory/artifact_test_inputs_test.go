@@ -141,12 +141,24 @@ func TestCLIArtifactTestToolchains(t *testing.T) {
 func TestCLIArtifactTestSelection(t *testing.T) {
 	path := writeCLIPlan(t, cliTestPlan(t, "amd64", "scalar", 2))
 	for _, output := range []string{"", "missing"} {
-		_, err := LoadCLIArtifactTestInputs(t.Context(), path, output)
+		inputs, err := LoadCLIArtifactTestInputs(t.Context(), path, output)
 		assertFactoryErrorCode(t, err, e.CodeUsage)
+		if inputs != nil {
+			t.Fatal("ambiguous or missing target returned inputs")
+		}
+		if output == "" {
+			for _, hint := range []string{"multiple CLI build targets", "other-cli", "renamed-cli"} {
+				if !strings.Contains(err.Error(), hint) {
+					t.Fatalf("ambiguity error omits available target or reason %q: %v", hint, err)
+				}
+			}
+		}
 	}
-	inputs, err := LoadCLIArtifactTestInputs(t.Context(), path, "other-cli")
-	if err != nil || inputs.Output != "other-cli" {
-		t.Fatalf("explicit selection: %+v, %v", inputs, err)
+	for _, output := range []string{"other-cli", "renamed-cli"} {
+		inputs, err := LoadCLIArtifactTestInputs(t.Context(), path, output)
+		if err != nil || inputs.Output != output {
+			t.Fatalf("explicit selection %q: %+v, %v", output, inputs, err)
+		}
 	}
 }
 

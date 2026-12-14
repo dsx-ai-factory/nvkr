@@ -126,7 +126,8 @@ spellings, and executable outputs published as standard OCI image indexes. Maint
 operator-tool outputs use indexes; the AICR CLI migration remains separate. Multi-platform tool declarations,
 complete locks and exact native selection are implemented under ADR-22. Executable platform-set admission,
 native compilation, packaging, publication, consumption and hosted qualification are implemented and
-contract-tested. Local diagnostic and validation consumers that select a native executable remain deferred
+contract-tested. Local diagnostic and validation consumers that select and consume a native payload from a
+published executable index remain deferred
 ([ADR-20](adr/0020-artifact-publication-and-target-configuration.md#executable-image-indexes)), as do other
 output retrofits, local qualification rehearsal and Tekton index execution. Hosted acceptance is unexercised.
 
