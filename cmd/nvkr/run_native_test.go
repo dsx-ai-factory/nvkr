@@ -203,6 +203,11 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				}
 				run.Status, run.Lane = lifecycle.RunFailed, factory.TierLocalExecution.String()
 				run.NativeSelection = tc.selection.Clone()
+				// A different returned identity proves JSON projects the prepared one.
+				run.Attempt, run.PlanDigest = expectedAttempt+"-returned", "sha256:"+strings.Repeat("b", 64)
+				if run.PlanDigest == expectedPlanDigest {
+					t.Fatal("returned plan digest must differ from the prepared digest")
+				}
 				return &run, cause
 			}
 			args := nativePresentationArgs(t, "--format=json")
@@ -302,13 +307,17 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 
 func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 	lifecycleCommandRepo(t)
-	for _, mode := range []string{"cleanup-json", "presentation-tui", "cleanup-tui"} {
+	for _, mode := range []string{"cleanup-json", "cleanup-complete-json", "presentation-tui", "cleanup-tui"} {
 		t.Run(mode, func(t *testing.T) {
 			var out bytes.Buffer
 			cause := e.New(e.CodeImmutableViolation, "retained result cleanup")
+			wantStatus := lifecycle.RunPartial
+			if mode == "cleanup-complete-json" {
+				wantStatus = lifecycle.RunComplete
+			}
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				run := completedPresentationRun(prepared)
-				run.Status = lifecycle.RunPartial
+				run.Status = wantStatus
 				run.NativeSelection = &factory.NativeSelectionDescription{Platform: "linux/arm64", Native: 5}
 				if strings.HasPrefix(mode, "cleanup") {
 					return run, cause
@@ -325,19 +334,21 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 				return shown
 			}
 			flags := []string{"--ui=tui"}
-			if mode == "cleanup-json" {
+			jsonMode := strings.HasSuffix(mode, "-json")
+			if jsonMode {
 				flags = []string{"--format=json"}
 			}
 			args := nativePresentationArgs(t, flags...)
 			err := localPresentationTestApp(execute, &out, services).RunContext(t.Context(), args)
 			assertLifecycleCommandCode(t, err, e.CodeImmutableViolation)
-			if mode == "cleanup-json" {
+			if jsonMode {
 				var result localRunResult
 				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}
-				if result.Status != lifecycle.RunPartial || !result.RecordAvailable || !result.CleanupIncomplete {
-					t.Fatalf("lost retained partial: %+v", result)
+				if result.Status != wantStatus || !result.RecordAvailable || !result.CleanupIncomplete ||
+					result.ExitCode == 0 || result.ExitCode != e.ExitCode(cause) || result.FailureCode != string(e.CodeImmutableViolation) {
+					t.Fatalf("lost retained %s or its error fields: %+v", wantStatus, result)
 				}
 			} else if !strings.Contains(out.String(), "native platform: linux/arm64") || !strings.Contains(out.String(), "status: partial") {
 				t.Fatalf("partial summary replaced by failure summary: %s", out.String())
