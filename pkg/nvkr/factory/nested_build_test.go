@@ -183,6 +183,9 @@ esac
 			if _, err := os.Stat(marker); err != nil {
 				t.Fatalf("factory handed off %s before its namespace probe: %v", node.ID, err)
 			}
+			if instruction.Kind == ir.KindFetch && options.NestedBuild != nil {
+				t.Fatal("fetch received a nested-build receipt")
+			}
 			if instruction.Kind != ir.KindFetch {
 				options.DryRun = true
 				if _, err := (pipeline.Local{}).ExecNode(instruction, options); err != nil {

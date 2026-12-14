@@ -476,10 +476,12 @@ BuildKit build step; it runs before each fetch in the build and again at build a
 An opaque process-local receipt binds the exact instruction and observed image/runtime;
 launch reauthenticates the image without pulling. A passing probe does not guarantee
 the inner build will succeed.
-The admission probe runs before the cap starts. Source materialization,
-private-volume preparation, build execution and output collection share a fixed 90-minute cap
+Source materialization, private-volume preparation, build execution and output
+collection share a fixed 90-minute cap
 (or the caller's earlier deadline); expiry reports `NVKR-E-TIMEOUT`, while cleanup
-uses its independent bounded context. This cap is not configurable through the
+uses its independent bounded context. After image preparation, the admission
+probe runs before that cap with its own one-minute limit (or the caller's earlier
+deadline). The 90-minute cap is not configurable through the
 Definition or Environment; changing it requires updating the executor's
 `nestedBuildDeadline` constant and this contract.
 
