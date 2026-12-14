@@ -51,7 +51,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
 [nine-output deploy example](examples/nvke-deploy/README.md),
-[NVKE release composite with 61 payloads plus its release inventory](../inputs/definitions/nvke/README.md),
+[NVKE release composite with 62 payloads plus its release inventory](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
