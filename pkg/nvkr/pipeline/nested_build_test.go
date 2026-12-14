@@ -185,6 +185,11 @@ func writeNestedFixture(t *testing.T, path, value string, mode os.FileMode) {
 func TestNestedNamespaceProbeCancellation(t *testing.T) {
 	for _, scenario := range []string{"canceled", "deadline", "probe deadline", "reauthentication deadline", "live failure", "canceled during cleanup"} {
 		t.Run(scenario, func(t *testing.T) {
+			ownDeadline := scenario == "probe deadline" || scenario == "reauthentication deadline"
+			if ownDeadline {
+				// Each case owns its runtime files, context and joined cleanup.
+				t.Parallel()
+			}
 			runtime, subject, dir := imageAdmissionRuntimeFixture(t)
 			script, err := os.ReadFile(runtime)
 			if err != nil {
@@ -223,7 +228,6 @@ func TestNestedNamespaceProbeCancellation(t *testing.T) {
 			if scenario == "deadline" {
 				budget = 2 * time.Second
 			}
-			ownDeadline := scenario == "probe deadline" || scenario == "reauthentication deadline"
 			if ownDeadline {
 				budget = 30 * time.Second
 			}
