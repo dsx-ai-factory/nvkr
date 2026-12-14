@@ -38,23 +38,23 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 			if strings.HasPrefix(tc.name, "non-Linux") && runtime.GOOS == "linux" {
 				t.Skip("non-Linux host contract")
 			}
-			var out bytes.Buffer
-			execute := func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error) {
-				t.Fatal("refused mode reached executor")
-				return nil, nil
-			}
 			args := []string{"nvkr", "run", "local", "--definition", "missing", "--environment", "missing", "--attempt", "native-test"}
 			for _, mode := range []struct {
 				name  string
 				flags []string
 				json  bool
 			}{
+				{name: "default"},
 				{name: "text", flags: []string{"--format=text"}},
 				{name: "json", flags: []string{"--format=json"}, json: true},
 				{name: "legacy json", flags: []string{"--json"}, json: true},
 			} {
 				t.Run(mode.name, func(t *testing.T) {
-					out.Reset()
+					var out bytes.Buffer
+					execute := func(context.Context, *lifecycle.PreparedRun, lifecycle.LocalOptions) (*lifecycle.Run, error) {
+						t.Fatal("refused mode reached executor")
+						return nil, nil
+					}
 					app := localPresentationTestApp(execute, &out, defaultRunPresentationServices())
 					err := app.RunContext(t.Context(), append(append(args, tc.flags...), mode.flags...))
 					assertLifecycleCommandCode(t, err, e.CodeEngineCapability)
@@ -75,6 +75,7 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 						result.Status != "not-started" || result.FailureCode != string(e.CodeEngineCapability) ||
 						result.ExitCode != factory.GitHubStepExitCode(err) || result.RecordAvailable || result.Attempt != "" ||
 						result.PlanDigest != "" || result.Lane != "" || result.NativeSelection != nil ||
+						result.RequiredOutputs == nil || result.ObservedOutputs == nil || result.CleanupIncomplete ||
 						len(result.RequiredOutputs) != 0 || len(result.ObservedOutputs) != 0 {
 						t.Fatalf("admission refusal invented execution: %+v", result)
 					}
