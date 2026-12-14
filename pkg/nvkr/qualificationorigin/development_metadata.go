@@ -4,7 +4,6 @@
 package qualificationorigin
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 // DownloadDevelopmentMetadata recovers one original public control carrier from
@@ -110,8 +110,7 @@ func (g *GitHub) downloadDevelopmentLocator(ctx context.Context, source *SourceR
 	if err != nil || int64(len(archive)) != size || artifact.Digest != "sha256:"+hex.EncodeToString(digest[:]) {
 		return cistore.Locator{}, e.New(e.CodeVerifyFailed, "development carrier differs from provider integrity metadata")
 	}
-	bounded := &handoffZIPReaderAt{ctx: ctx, reader: bytes.NewReader(archive), metadata: true, remaining: maxQualificationZIPMetadataBytes}
-	reader, err := zip.NewReader(bounded, int64(len(archive)))
+	reader, err := boundedzip.NewReader(ctx, bytes.NewReader(archive), int64(len(archive)), boundedzip.MemberLimitsOnly)
 	if err != nil {
 		return cistore.Locator{}, e.Wrap(e.CodeVerifyFailed, err, "decoding development metadata archive")
 	}
@@ -123,7 +122,6 @@ func (g *GitHub) downloadDevelopmentLocator(ctx context.Context, source *SourceR
 		return cistore.Locator{}, e.New(e.CodeVerifyFailed, "development carrier selection exceeds its decoded aggregate bound")
 	}
 	*decodedBytes += reader.File[0].UncompressedSize64
-	bounded.metadata = false
 	input, err := reader.File[0].Open()
 	if err != nil {
 		return cistore.Locator{}, e.Wrap(e.CodeVerifyFailed, err, "opening development metadata record")

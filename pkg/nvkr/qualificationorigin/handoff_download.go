@@ -4,7 +4,6 @@
 package qualificationorigin
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 // MaxQualificationHandoffBytes bounds the original canonical handoff document.
@@ -26,10 +26,6 @@ import (
 const MaxQualificationHandoffBytes = 96 << 20
 
 const maxQualificationArchiveBytes = 128 << 20
-
-// A single-member archive needs only bounded footer and directory metadata.
-// Limit parsing before archive/zip allocates its complete member collection.
-const maxQualificationZIPMetadataBytes = 1 << 20
 
 // QualificationArtifactName selects one exact attempt's generated handoff. The
 // name is a discovery convention, not proof of the archive or its contents.
@@ -257,8 +253,7 @@ func readQualificationHandoffArchive(ctx context.Context, archive io.ReaderAt, s
 	if size < 0 || size > maxQualificationArchiveBytes {
 		return nil, e.New(e.CodeVerifyFailed, "qualification archive exceeds its byte bound")
 	}
-	bounded := &handoffZIPReaderAt{ctx: ctx, reader: archive, metadata: true, remaining: maxQualificationZIPMetadataBytes}
-	reader, err := zip.NewReader(bounded, size)
+	reader, err := boundedzip.NewReader(ctx, archive, size, boundedzip.MemberLimitsOnly)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "qualification archive metadata decoding canceled")
@@ -274,7 +269,6 @@ func readQualificationHandoffArchive(ctx context.Context, archive io.ReaderAt, s
 	}
 	// Metadata has now admitted exactly one bounded regular member. Payload
 	// reads retain context checks and the separate uncompressed byte ceiling.
-	bounded.metadata = false
 	input, err := member.Open()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -315,30 +309,4 @@ func (reader handoffContextReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return reader.reader.Read(p)
-}
-
-// One synchronous parser/extractor owns this reader. The budget includes repeated
-// footer/header reads; it cannot be bypassed by overlapping directory offsets.
-type handoffZIPReaderAt struct {
-	ctx       context.Context
-	reader    io.ReaderAt
-	metadata  bool
-	remaining int64
-}
-
-func (reader *handoffZIPReaderAt) ReadAt(p []byte, offset int64) (int, error) {
-	if err := reader.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if reader.metadata {
-		if int64(len(p)) > reader.remaining {
-			return 0, e.New(e.CodeVerifyFailed, "qualification ZIP metadata exceeds its read bound")
-		}
-		reader.remaining -= int64(len(p))
-	}
-	n, err := reader.reader.ReadAt(p, offset)
-	if cause := reader.ctx.Err(); cause != nil {
-		return n, cause
-	}
-	return n, err
 }

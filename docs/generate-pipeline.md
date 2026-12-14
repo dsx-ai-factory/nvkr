@@ -295,9 +295,11 @@ Generated workflows admit at most 2,000 record uploads per attempt, including co
 finalization uploads. The helper looks up exact selected names and fetches their record ZIPs serially,
 with bounded, cancellable waits for GitHub rate limits. Exact-name discovery avoids truncating a growing
 inventory at a fixed page count. Each ZIP must match its provider digest and contain one bounded canonical
-record for the selected Run and attempt. Public metadata is limited to 4,096 entries, 8 MiB per file,
-64 MiB total text and 128 MiB encoded JSON. The serialized records extracted from all candidate ZIPs,
-including unselected retries, must total at most 256 MiB.
+record for the selected Run. Exact-attempt downloads require the requested attempt. When retries are
+allowed, the helper also checks earlier attempts of the same Run and selects the newest eligible record
+for each name. Public metadata is limited to 4,096 entries, 8 MiB per file, 64 MiB total text and
+128 MiB encoded JSON. For each acquisition selection, serialized records extracted from all candidate
+ZIPs, including unselected earlier attempts, must total at most 256 MiB.
 Oversized or invalid metadata fails closed. Metadata-only transfers need no registry token or package API
 checks. Private payload restoration follows its existing checks. The
 generator rejects larger bundles before writing them; signed development retries require a fresh complete Run.

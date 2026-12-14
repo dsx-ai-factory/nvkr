@@ -24,6 +24,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 func TestGitHubLocatorSelectionAdmission(t *testing.T) {
@@ -449,6 +450,35 @@ func TestGitHubLocatorZIPRejectsUnexpectedMembersAndBounds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := unpackGitHubLocator(t.Context(), tc.archive, testRequest, false)
 			assertCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestGitHubLocatorZIPMemberOpenCancellation(t *testing.T) {
+	raw := githubLocatorZIPFixture(t, testRequest.Name+locatorSuffix, []byte("{}"), false)
+	for _, phase := range []string{"local header", "decompressor opened"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			archive, err := boundedzip.NewReader(ctx, bytes.NewReader(raw), int64(len(raw)), MaxGitHubLocatorZIPBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closed := false
+			payload := bytes.NewReader(raw)
+			if phase == "local header" {
+				cancel() // The directory is admitted, but the next ReadAt must fail.
+			} else {
+				archive.RegisterDecompressor(zip.Deflate, func(io.Reader) io.ReadCloser {
+					cancel()
+					return &chunkRetryCloser{Reader: payload, close: func() error { closed = true; return nil }}
+				})
+			}
+			got, err := readGitHubLocatorMember(ctx, archive.File[0])
+			assertCode(t, err, e.CodeTimeout)
+			if got != nil || !errors.Is(err, context.Canceled) || closed != (phase == "decompressor opened") || payload.Len() != len(raw) {
+				t.Fatalf("canceled open: returned=%d, read=%d, closed=%t, err=%v", len(got), len(raw)-payload.Len(), closed, err)
+			}
 		})
 	}
 }
