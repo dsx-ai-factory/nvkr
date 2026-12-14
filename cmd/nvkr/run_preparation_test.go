@@ -36,7 +36,7 @@ func TestLocalPreviewHelpDisclosesPreparation(t *testing.T) {
 	}
 }
 
-func TestLocalDryRunAuthenticatesPinSetBeforePreview(t *testing.T) {
+func TestLocalDryRunAttemptsPinSetAcquisitionBeforePreview(t *testing.T) {
 	lifecycleCommandRepo(t)
 	catalogPath, err := filepath.Abs("inputs/catalogs/nvke")
 	if err != nil {

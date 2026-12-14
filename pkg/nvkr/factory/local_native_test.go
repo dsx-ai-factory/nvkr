@@ -18,6 +18,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -306,18 +307,47 @@ func TestNativeSelectionHintMatchesHost(t *testing.T) {
 }
 
 func TestNativeSelectionHintMatchesPlan(t *testing.T) {
+	native := nativeLocalFixture(t)
+	definition, environment, stack := vmFactoryInputs(t, "linux/amd64", execution.CapabilityPreferred)
+	_, _, nativeStack := rawDebianInputs(t)
+	producer := nativeStack.Catalog.Components["agent"]
+	producer.Platforms = []string{"linux/amd64", "linux/arm64"}
+	stack.Catalog.Components["independent"] = producer
+	for _, arch := range []string{"amd64", "arm64"} {
+		definition.Outputs = append(definition.Outputs, authored.DefinitionOutput{
+			Name: "z-native-" + arch, Platform: "linux/" + arch, Format: authored.OutputExecutable, Components: []string{"independent"},
+		})
+	}
+	stack, err := catalog.ApplyStack(stack.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := Compile(t.Context(), definition, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
-		name string
-		plan *Plan
-		want map[string]bool
+		name   string
+		plan   *Plan
+		want   map[string]bool
+		reason string
 	}{
-		{"eligible", nativeLocalFixture(t), map[string]bool{"linux/amd64": true, "linux/arm64": true}},
-		{"amd64 producers only", githubTestPlan(t), map[string]bool{"linux/amd64": true}},
-		{"disk", &Plan{LifecycleOutputs: []LifecycleOutputPlan{{Kind: authored.OutputDiskImage}}}, nil},
-		{"VM only", &Plan{Builds: []BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{{BuilderType: ir.BuilderVMImage}}}}}}, nil},
+		{name: "eligible", plan: native, want: map[string]bool{"linux/amd64": true, "linux/arm64": true}},
+		{name: "amd64 producers only", plan: githubTestPlan(t), want: map[string]bool{"linux/amd64": true}},
+		{name: "disk with native producers", plan: disk, reason: "does not support disk outputs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.plan.Validate(); err != nil {
+				t.Fatalf("invalid fixture: %v", err)
+			}
 			for _, host := range []string{"linux/amd64", "linux/arm64"} {
+				if tc.reason != "" {
+					_, err := selectLocalNative(tc.plan, host)
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+					if !strings.Contains(err.Error(), tc.reason) {
+						t.Fatalf("%s refusal = %v; want %q", host, err, tc.reason)
+					}
+				}
 				if got := strings.Contains(nativeSelectionHintFor(tc.plan, host), "--native-only"); got != tc.want[host] {
 					t.Fatalf("%s hint present=%v; want %v", host, got, tc.want[host])
 				}
@@ -327,6 +357,7 @@ func TestNativeSelectionHintMatchesPlan(t *testing.T) {
 }
 
 func TestNativeAdmissionSkipsForeignProducers(t *testing.T) {
+	_, _, nativeStack := rawDebianInputs(t)
 	host, foreign := "linux/arm64", "linux/amd64"
 	if runtime.GOARCH == "amd64" {
 		host, foreign = "linux/amd64", "linux/arm64"
@@ -360,6 +391,12 @@ func TestNativeAdmissionSkipsForeignProducers(t *testing.T) {
 				}
 				stack.Catalog.Components[name] = component
 			}
+			native := nativeStack.Catalog.Components["agent"]
+			native.Platforms = []string{host}
+			stack.Catalog.Components["independent"] = native
+			definition.Outputs = append(definition.Outputs, authored.DefinitionOutput{
+				Name: "z-native", Platform: host, Format: authored.OutputExecutable, Components: []string{"independent"},
+			})
 			stack, err := catalog.ApplyStack(stack.Catalog)
 			if err != nil {
 				t.Fatal(err)
@@ -368,13 +405,9 @@ func TestNativeAdmissionSkipsForeignProducers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			operations, err := ClassifyNativeOperations(plan, host)
+			selection, err := selectLocalNative(plan, host)
 			if err != nil {
 				t.Fatal(err)
-			}
-			selection := &localNativeSelection{operations: map[string]NativeOperation{}}
-			for _, operation := range operations {
-				selection.operations[operation.ID] = operation
 			}
 			admit := func(selection *localNativeSelection) error {
 				switch kind {
