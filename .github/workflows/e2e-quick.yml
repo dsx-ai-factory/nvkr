@@ -120,7 +120,7 @@ jobs:
     env:
       GOTOOLCHAIN: local
       EXPECTED_COMMIT: ${{ inputs.expected_commit }}
-      ATTEMPT: capnico-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+      ATTEMPT: capnico-amd64-${{ github.run_attempt }}
     steps:
       - name: Check out the reviewed source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,13 +203,13 @@ jobs:
             ${{ runner.temp }}/capnico-amd64/*.json
             ${{ runner.temp }}/capnico-amd64/*.log
             ${{ runner.temp }}/capnico-amd64/*.sha256
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/lifecycle.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/compile-inputs.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/.runner/plan.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/results/*.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/source-receipts/*.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/terminal-observation.json
-            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/*/capnico-controller-amd64/sbom/*.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/lifecycle.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/compile-inputs.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/.runner/plan.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/capnico-controller-amd64/results/*.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/capnico-controller-amd64/source-receipts/*.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/capnico-controller-amd64/terminal-observation.json
+            ${{ runner.temp }}/capnico-amd64/.nvkr/runs/capnico-amd64-${{ github.run_attempt }}/capnico-controller-amd64/sbom/*.json
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0

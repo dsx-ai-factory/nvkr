@@ -65,7 +65,7 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 		t.Fatal("CAPNICo diagnostic must not receive a secret or explicit repository token")
 	}
 	const root = "${{ runner.temp }}/capnico-amd64/"
-	const attempt = ".nvkr/runs/*/"
+	const attempt = ".nvkr/runs/capnico-amd64-${{ github.run_attempt }}/"
 	allowed := map[string]bool{}
 	for _, path := range []string{
 		"*.txt", "*.json", "*.log", "*.sha256",
