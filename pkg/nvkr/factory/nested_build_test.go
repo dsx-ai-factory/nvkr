@@ -107,13 +107,14 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 			fetches := 0
 			for _, node := range plan.Graph.Nodes {
 				if node.Kind == NodeBuild {
-					assertNestedFactoryHandoff(t, plan, node)
+					assertNestedFactoryHandoff(t, plan, node, false)
 				}
 				if node.Kind != NodeFetch {
 					continue
 				}
 				fetches++
-				assertNestedFactoryHandoff(t, plan, node)
+				assertNestedFactoryHandoff(t, plan, node, false)
+				assertNestedFactoryHandoff(t, plan, node, true)
 				called := false
 				err := executeProducer(t.Context(), plan, node, "/missing/nested-runtime/docker", 1, io.Discard, io.Discard,
 					func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
@@ -136,7 +137,7 @@ func TestNestedBuildPlanAdmission(t *testing.T) {
 	}
 }
 
-func assertNestedFactoryHandoff(t *testing.T, plan *Plan, node Node) {
+func assertNestedFactoryHandoff(t *testing.T, plan *Plan, node Node, probeFails bool) {
 	t.Helper()
 	build, _, err := plan.producerInstruction(node)
 	if err != nil {
@@ -152,18 +153,25 @@ func assertNestedFactoryHandoff(t *testing.T, plan *Plan, node Node) {
 	if toolchain == "" {
 		t.Fatal("fixture has no nested producer to admit before the operation")
 	}
-	runtime := filepath.Join(t.TempDir(), "docker")
-	// Model successful admission for both source fetch and build. The build's
+	dir := t.TempDir()
+	runtime := filepath.Join(dir, "docker")
+	marker := filepath.Join(dir, "probe-started")
+	exit := 0
+	if probeFails {
+		exit = 1
+	}
+	// Image preparation succeeds even when the namespace probe fails. The build's
 	// dry run must also accept the factory-issued receipt; no source is executed.
 	script := fmt.Sprintf(`#!/bin/sh
 case "$1" in
 info) printf '%%s\n' '{"ID":"factory-fixture","OSType":"linux","Architecture":"amd64"}';;
 version) printf '%%s\n' '{}';;
 image) printf '%%s\n' '{"Id":"sha256:%s","Os":"linux","Architecture":"amd64","RepoDigests":[%q]}';;
-run|rm) exit 0;;
+run) printf ready > %q; exit %d;;
+rm|ps) exit 0;;
 *) exit 94;;
 esac
-`, strings.Repeat("b", 64), toolchain)
+`, strings.Repeat("b", 64), toolchain, marker, exit)
 	if err := os.WriteFile(runtime, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +180,12 @@ esac
 	err = executeProducer(t.Context(), plan, node, runtime, 1, io.Discard, io.Discard,
 		func(instruction ir.Node, options pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			called = true
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("factory handed off %s before its namespace probe: %v", node.ID, err)
+			}
+			if instruction.Kind == ir.KindFetch && options.NestedBuild != nil {
+				t.Fatal("fetch received a nested-build receipt")
+			}
 			if instruction.Kind != ir.KindFetch {
 				options.DryRun = true
 				if _, err := (pipeline.Local{}).ExecNode(instruction, options); err != nil {
@@ -180,6 +194,16 @@ esac
 			}
 			return nil, stop
 		}, nil)
+	if probeFails {
+		if _, markerErr := os.Stat(marker); markerErr != nil {
+			t.Fatalf("refusal never reached the namespace probe: %v", markerErr)
+		}
+		if called || factoryErrorCode(err) != e.CodeEngineCapability ||
+			!strings.Contains(err.Error(), "nested-build user/mount namespace probe failed") {
+			t.Fatalf("failed namespace probe did not prevent fetching: called=%t err=%v", called, err)
+		}
+		return
+	}
 	if !called || !errors.Is(err, stop) {
 		t.Fatalf("factory did not hand off the admitted instruction: %v", err)
 	}

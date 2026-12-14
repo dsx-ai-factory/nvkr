@@ -64,6 +64,10 @@ func AdmitNestedBuild(ctx context.Context, node ir.Node, runtime string, profile
 }
 
 func probeNestedNamespaces(ctx context.Context, runtime string, image *PreparedImage) error {
+	return probeNestedNamespacesWithTimeout(ctx, runtime, image, time.Minute)
+}
+
+func probeNestedNamespacesWithTimeout(ctx context.Context, runtime string, image *PreparedImage, timeout time.Duration) error {
 	name := containerName(ir.Node{ID: "nested-preflight"})
 	args := []string{"run", "--rm", "--name", name, "--platform", image.platform, "--network=none"}
 	args = append(args, buildKitRuntimeArgs(runtime)...)
@@ -76,7 +80,7 @@ func probeNestedNamespaces(ctx context.Context, runtime string, image *PreparedI
 	cleanup := func(ctx context.Context, grace time.Duration, _ string, names []string) error {
 		return removeIsolatedContainer(ctx, grace, runtime, names)
 	}
-	if err := runBoundedContainer(ctx, name, time.Minute, args, io.Discard, io.Discard, run, cleanup); err != nil {
+	if err := runBoundedContainer(ctx, name, timeout, args, io.Discard, io.Discard, run, cleanup); err != nil {
 		// The runner classifies the execution before independent cleanup, so
 		// preserve caller cancellation and the probe's own deadline alike.
 		var coded *e.Error
