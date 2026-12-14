@@ -12,7 +12,7 @@
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
   ADR-13 (supply-chain evidence), ADR-16 (release gates), ADR-17 (CLI, SDK and package topology), ADR-18 (pipeline IR
   and CI adapter emission), ADR-20 (artifact publication and target configuration), ADR-21 (generated pipeline maintenance), ADR-23 (upstream artifact
-  behavioral validation), ADR-24 (imported validator catalog).
+  behavioral validation), ADR-24 (imported validator catalog), ADR-35 (validation results index).
 - **Scope:** Describing what to validate for one authenticated published release, as a list of targets that
   independent workflow jobs can run. It does not run a target, schedule a job, authenticate release membership or
   decide that a release passes. Planning for a local Run is not part of this decision.
@@ -116,8 +116,6 @@ requires, and refuses a target that lacks one.
 A plan is used only inside the workflow run that generated it. It is never stored or committed, so the release
 check and the pulls happen in one trust domain. A stored plan is only as trustworthy as where it is stored.
 Passing the plan between the jobs of that same workflow run, for example as a run artifact, stays inside the run.
-ADR-35 (proposed) permits one stored copy: a published validation result carries a projection of its target, as a
-description. No NVKR code reads it back as input, and it grants no authority.
 
 An executor name is admitted only when a planner produces it. Today that is `nvke-e2e-gotest`. The validator
 catalog (ADR-24) is the intended second executor, under the name `validators`. It is added with the planner that

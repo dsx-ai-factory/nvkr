@@ -11,7 +11,7 @@
 - **Deciders:** njhensley
 - **Relates to:** ADR-03 (coded errors), ADR-16 (diagnostic and conformance boundaries), ADR-17 (package
   ownership), ADR-21 (generated workflows), ADR-23 (upstream artifact-test interfaces), ADR-26 (composite
-  Definitions).
+  Definitions), ADR-35 (validation results index).
 - **Scope:** Discovery, selection, Run binding, test-environment admission, execution and result recording for
   imported validation suites. It does not define hardware provider integrations, CI scheduling, authenticated
   publication membership or release qualification. [ADR-32](0032-validation-plan.md) describes what to validate for
@@ -247,12 +247,15 @@ held throughout; otherwise it is an execution error. Neither rule proves exhaust
 establishes that testing was
 complete.
 
-A suite's `results` may name its report: a `testReport` with a format, a path relative to the reports directory,
-the digest of the report's exact bytes as `sha256:<hex>` and its byte length. The field is optional and is
-omitted when a suite wrote no report. A ValidationResult for an executor that does not bind a Run, such as
-`nvke-e2e-gotest`, has a null `build.run` and omits `testEnvironment` and each suite's `documentDigest`, `inputs`,
-`testOrigin`, `executionImage` and `cleanup`, so those fields are optional. The executor registry (ADR-32) says
-which an executor requires. ADR-35 (proposed) publishes a result to the TestGrid index.
+ADR-35 (proposed) moves the ValidationResult to `nvkr.dev/validation-result/v2`. It adds an optional `metadata` map of
+string keys and values, set with a repeatable `validators run --metadata <key>=<value>`, and an optional `testReport`
+on a suite's `results`: a format, a path relative to the reports directory, the digest of the report's exact bytes as
+`sha256:<hex>` and its byte length, omitted when a suite wrote no report. For a suite under `junit-xml/v1` (proposed
+in #826), `path` is the file name its registration declares, and `validators run --out` retains the report beside the
+result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
+`cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
+binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
+requires. The `v1` record above is unchanged.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
