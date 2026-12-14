@@ -111,17 +111,8 @@ func TestInventoryProducerPrecedesConsumingBuilds(t *testing.T) {
 func TestInventoryProducerWithRunBuiltRuntime(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			d, environment, stack := inventoryProducerInputs(t, platform)
-			_, _, tools := pinnedToolFactoryInputs(t, nil)
-			runtime := tools.Catalog.Components["consumer"]
-			runtime.Platforms, runtime.Materials = []string{platform}, nil
-			runtime.OutputType, runtime.ArtifactPath = "oci-image", "out/runtime.tar"
-			stack.Catalog.Components["runtime"] = runtime
-			recipe := tools.Catalog.Components["recipe"]
-			pin := *recipe.ToolExecutable
-			pin.Platform = platform
-			recipe.Platforms, recipe.ToolExecutable = []string{platform}, &pin
-			recipe.ToolchainImage, recipe.ToolchainTool = "", "runtime"
+			d, environment, stack := runBuiltInventoryInputs(t, platform)
+			recipe := stack.Catalog.Components["recipe"]
 			recipe.Materials = map[string]string{"inventory": "inventory"}
 			recipe.ToolArgs = []string{"recipe", "--data", `{{.Material "inventory"}}`, "--output", "{{.Output}}/recipe.yaml"}
 			stack.Catalog.Components["recipe"] = recipe
@@ -131,7 +122,6 @@ func TestInventoryProducerWithRunBuiltRuntime(t *testing.T) {
 			bundle.ToolArgs = []string{"bundle", "--recipe", `{{.Material "recipe.yaml"}}`, "--deployer", "flux", "--output", "oci-layout:{{.Output}}"}
 			stack.Catalog.Components["consumer"] = bundle
 			d.Outputs[1].Components = []string{"consumer", "inventory", "recipe"}
-			d.InternalTools = []authored.InternalTool{{Name: "runtime", Platform: platform, Format: authored.OutputOCI, Components: []string{"runtime"}, Result: "runtime"}}
 			environment.RunsOn = ""
 			environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04", "linux/arm64": "ubuntu-24.04-arm"}
 			if environment.ToolchainAccess == nil {

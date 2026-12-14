@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -16,19 +15,8 @@ import (
 func TestRuntimeInventoryComposition(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			definition, environment, stack := inventoryProducerInputs(t, platform)
-			_, _, producers := pinnedToolFactoryInputs(t, nil)
-			runtime := producers.Catalog.Components["consumer"]
-			runtime.Platforms = []string{platform}
-			runtime.Materials = nil
-			runtime.OutputType, runtime.ArtifactPath = "oci-image", "out/runtime.tar"
-			stack.Catalog.Components["runtime"] = runtime
-			recipe := producers.Catalog.Components["recipe"]
-			recipe.Platforms = []string{platform}
-			pin := *recipe.ToolExecutable
-			pin.Platform = platform
-			recipe.ToolExecutable = &pin
-			recipe.ToolchainImage, recipe.ToolchainTool = "", "runtime"
+			definition, environment, stack := runBuiltInventoryInputs(t, platform)
+			recipe := stack.Catalog.Components["recipe"]
 			recipe.Materials = map[string]string{"inventory.yaml": "inventory"}
 			recipe.ToolArgs = []string{"recipe", "--inventory", `{{.Material "inventory.yaml"}}`, "--data", `{{.File "config.yaml"}}`, "--output", "{{.Output}}/recipe.yaml"}
 			data := []byte("kind: test\n")
@@ -41,7 +29,6 @@ func TestRuntimeInventoryComposition(t *testing.T) {
 			bundle.ToolArgs = []string{"bundle", "--recipe", `{{.Material "recipe.yaml"}}`, "--deployer", "flux", "--output", "oci-layout:{{.Output}}"}
 			stack.Catalog.Components["bundle"] = bundle
 			definition.Outputs[1].Components = []string{"bundle", "inventory", "recipe"}
-			definition.InternalTools = []authored.InternalTool{{Name: "runtime", Platform: platform, Format: authored.OutputOCI, Components: []string{"runtime"}, Result: "runtime"}}
 			stack, err := catalog.ApplyStack(stack.Catalog)
 			if err != nil {
 				t.Fatal(err)
