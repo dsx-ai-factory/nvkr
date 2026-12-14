@@ -249,9 +249,13 @@ func producerLaunch(ctx context.Context, plan *Plan, node Node, graph *ir.Graph,
 	if instruction.Requirements == nil {
 		return instruction, graph, nil
 	}
+	if !localTimedBuild(plan, instruction) {
+		if err := admitGitHubDiskTimedBuild(plan, node, instruction); err != nil {
+			return ir.Node{}, nil, err
+		}
+	}
 	deadline, bounded := ctx.Deadline()
-	if !(githubDiskTimedBuild(plan, node, instruction) || localTimedBuild(plan, instruction)) || !bounded ||
-		time.Until(deadline) > time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second {
+	if !bounded || time.Until(deadline) > time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second {
 		return ir.Node{}, nil, e.New(e.CodeEngineCapability, "producer %q lacks an enforced local or native disk deadline", node.ID)
 	}
 	instruction.Requirements, instruction.ExecutionBinding = nil, nil

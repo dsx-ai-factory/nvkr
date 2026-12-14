@@ -1035,6 +1035,7 @@ The timeout must fit the native runner's class. Without a declaration the build 
 as do acquisitions and internal tool SBOMs. The disk helper enforces each producer's budget under
 the shared deadline. The generator sums seconds before rounding the complete job up to minutes.
 The local Run owner enforces the same declared limit so both routes can use one catalog.
+Even in an ARC Environment, separate runtime groups, package scans and other non-disk jobs reject it.
 Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
@@ -1059,7 +1060,9 @@ fetch stays outside the disk job. All other material/runtime producer allowances
 hour remain unchanged. With that closure, the helper budget is 1,379 minutes. Development destination
 staging adds its existing one-minute writer preflight and 35-minute push allowance to the 25 minutes
 of provider, cleanup and failure-diagnostic reserves: the complete job is exactly 1,440 minutes.
-Without destination staging it is 1,404 minutes. The class ceiling remains 360 minutes; the authored
+Without destination staging it is 1,404 minutes. Development has no spare time. Adding two package
+builds there requires shorter declarations on existing builds (for example, sysconfig) that save at
+least the combined deadlines of the new packages. The class ceiling remains 360 minutes; the authored
 producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
 selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
 minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
@@ -1306,8 +1309,9 @@ unrepresentable values fail validation.
 
 Compilation filters by every hard request, prefers classes exposing each `preferred` capability, and breaks equal
 scores by canonical class name. It records the selected class and resolved capability choice once in the full IR embedded in the
-Plan and resolves scheduling through that selected class. Only the native ARC disk group constrains a
-timeout-only ordinary build to the group's native architecture. Plan admission recomputes the
+Plan and resolves scheduling through that selected class. In a `native-kvm-v1` Environment the compiler
+matches a timeout-only ordinary build to its own platform. ARC admission requires that platform and
+the selected runner to match the disk job. Plan admission recomputes the
 deterministic selection from the exact Environment inventory and
 rejects a substituted class, route, request, or binding. The class inventory affects Environment and Plan identities; the selected binding affects full-IR bytes and Plan identity. Neither
 enters logical build identity.
