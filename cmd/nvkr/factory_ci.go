@@ -164,12 +164,16 @@ func factoryCIContext() (cistore.Request, cistore.Options, error) {
 		return cistore.Request{}, cistore.Options{}, err
 	}
 	token, username := os.Getenv("NVKR_CI_STORAGE_TOKEN"), os.Getenv("NVKR_CI_STORAGE_USER")
+	repoToken := os.Getenv("NVKR_CI_REPOSITORY_TOKEN")
 	if profile != "" {
 		token, username = os.Getenv("NVKR_CI_CARRIER_TOKEN"), os.Getenv("NVKR_CI_CARRIER_USER")
+		if err := cistore.RequirePlatformTokenPair(token, repoToken); err != nil {
+			return cistore.Request{}, cistore.Options{}, err
+		}
 	}
 	if strings.TrimSpace(username) == "" {
 		return cistore.Request{}, cistore.Options{}, e.New(e.CodeTrustPolicyMissing, "CI transfer requires its configured storage username")
 	}
 	return cistore.Request{Repository: os.Getenv("GITHUB_REPOSITORY"), RunID: os.Getenv("GITHUB_RUN_ID"), Attempt: os.Getenv("GITHUB_RUN_ATTEMPT")},
-		cistore.Options{Token: token, RepositoryToken: os.Getenv("NVKR_CI_REPOSITORY_TOKEN"), Username: username, PlatformTokenCarrier: profile != ""}, nil
+		cistore.Options{Token: token, RepositoryToken: repoToken, Username: username, PlatformTokenCarrier: profile != ""}, nil
 }
