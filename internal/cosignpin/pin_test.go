@@ -49,6 +49,14 @@ func TestLinuxAMD64(t *testing.T) {
 	wrongURL.URL = arm64.URL
 	wrongPath := amd64
 	wrongPath.ExecutablePath = "cosign-linux-arm64"
+	fragmentAsset := amd64
+	fragmentAsset.URL = arm64.URL + "#/cosign-linux-amd64"
+	fragment := amd64
+	fragment.URL += "#fragment"
+	queryAsset := amd64
+	queryAsset.URL = arm64.URL + "?asset=/cosign-linux-amd64"
+	query := amd64
+	query.URL += "?download=1"
 	lock, err := yaml.Marshal(catalog.PinLock{Pins: map[string]catalog.Pin{"cosign-module-tags": {Tools: []catalog.ToolPin{amd64}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +88,10 @@ func TestLinuxAMD64(t *testing.T) {
 		{name: "ARM64 asset under AMD64 platform", pin: catalog.Pin{Tool: &wrongAsset}, code: e.CodeInvalidCatalog},
 		{name: "ARM64 URL with AMD64 executable path", pin: catalog.Pin{Tool: &wrongURL}, code: e.CodeInvalidCatalog},
 		{name: "wrong executable path", pin: catalog.Pin{Tool: &wrongPath}, code: e.CodeInvalidCatalog},
+		{name: "fragment masks wrong asset", pin: catalog.Pin{Tool: &fragmentAsset}, code: e.CodeInvalidCatalog},
+		{name: "fragment on expected asset", pin: catalog.Pin{Tool: &fragment}, code: e.CodeInvalidCatalog},
+		{name: "query masks wrong asset", pin: catalog.Pin{Tool: &queryAsset}, code: e.CodeInvalidCatalog},
+		{name: "query on expected asset", pin: catalog.Pin{Tool: &query}, code: e.CodeInvalidCatalog},
 		{name: "duplicate tools key", raw: strings.Replace(valid, "    tools:", "    tools: []\n    tools:", 1), code: e.CodeInvalidCatalog},
 		{name: "duplicate source key", raw: strings.Replace(valid, "  cosign-module-tags:", "  cosign-module-tags: {}\n  cosign-module-tags:", 1), code: e.CodeInvalidCatalog},
 		{name: "unknown field", raw: valid + "unknownField: true\n", code: e.CodeInvalidCatalog},

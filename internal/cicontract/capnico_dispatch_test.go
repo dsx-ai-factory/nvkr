@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func TestCAPNICoDispatchRetainsOnlyRecords(t *testing.T) {
 }
 
 func TestCAPNICoDispatchAdmission(t *testing.T) {
-	for _, shell := range []string{"bash", "/bin/bash"} {
+	for _, shell := range diagnosticShells(t, "bash", "/bin/bash") {
 		t.Run(shell, func(t *testing.T) { testCAPNICoDispatchAdmission(t, shell) })
 	}
 }
@@ -205,7 +206,7 @@ func testCAPNICoDispatchAdmission(t *testing.T, shell string) {
 }
 
 func TestCAPNICoCompletionRequiresEvidence(t *testing.T) {
-	for _, shell := range []string{"bash", "/bin/bash"} {
+	for _, shell := range diagnosticShells(t, "bash", "/bin/bash") {
 		t.Run(shell, func(t *testing.T) { testCAPNICoCompletionRequiresEvidence(t, shell) })
 	}
 }
@@ -241,13 +242,15 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 		{name: "running Run", status: "running"},
 	}
 	for _, file := range files {
-		cases = append(cases, completionCase{name: "missing " + file, missing: file, status: "complete"})
+		cases = append(cases,
+			completionCase{name: "missing " + file, missing: file, status: "complete"},
+			completionCase{name: "directory " + file, directory: file, status: "complete"})
 	}
 	for _, file := range []string{output + "results/producer.json", output + "source-receipts/source.json", output + "sbom/image.json"} {
 		cases = append(cases,
-			completionCase{name: "empty " + file, empty: file, status: "complete"},
-			completionCase{name: "directory " + file, directory: file, status: "complete"})
+			completionCase{name: "empty " + file, empty: file, status: "complete"})
 	}
+	cases = append(cases, completionCase{name: "later empty group record", empty: output + "source-receipts/z-last.json", status: "complete"})
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -270,6 +273,11 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 					contents = ""
 				}
 				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.empty != "" {
+				if err := os.WriteFile(filepath.Join(root, ".nvkr/runs/test", test.empty), nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -297,6 +305,73 @@ func testCAPNICoCompletionRequiresEvidence(t *testing.T, shell string) {
 				}
 			} else if !os.IsNotExist(err) {
 				t.Fatal("incomplete evidence reached archive digest recording")
+			}
+		})
+	}
+}
+
+// The first shell is required; additional installations are optional and deduplicated.
+func diagnosticShells(t *testing.T, candidates ...string) []string {
+	t.Helper()
+	var paths []string
+	var files []os.FileInfo
+	for i, candidate := range candidates {
+		path, err := exec.LookPath(candidate)
+		if err != nil {
+			if i == 0 {
+				t.Fatal(err)
+			}
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		duplicate := false
+		for _, previous := range files {
+			if os.SameFile(info, previous) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			paths = append(paths, path)
+			files = append(files, info)
+		}
+	}
+	return paths
+}
+
+func TestDiagnosticShells(t *testing.T) {
+	root := t.TempDir()
+	first, second, link, hardLink := filepath.Join(root, "bash"), filepath.Join(root, "other-bash"), filepath.Join(root, "bash-link"), filepath.Join(root, "bash-hard-link")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(first, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(first, hardLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		optional []string
+		want     []string
+	}{
+		{"single installation", nil, []string{first}},
+		{"missing optional", []string{filepath.Join(root, "missing")}, []string{first}},
+		{"same path", []string{first}, []string{first}},
+		{"symlink", []string{link}, []string{first}},
+		{"hard link", []string{hardLink}, []string{first}},
+		{"distinct installation", []string{second}, []string{first, second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := diagnosticShells(t, append([]string{first}, tc.optional...)...)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("shells = %v, want %v", got, tc.want)
 			}
 		})
 	}

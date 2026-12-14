@@ -5,6 +5,7 @@
 package cosignpin
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -32,8 +33,11 @@ func LinuxAMD64(raw []byte) (catalog.ToolPin, error) {
 	if err != nil {
 		return catalog.ToolPin{}, err
 	}
-	if tool.Format != "raw" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") ||
-		!strings.HasSuffix(tool.URL, "/cosign-linux-amd64") || tool.ExecutablePath != "cosign-linux-amd64" {
+	asset, err := url.Parse(tool.URL)
+	if err != nil || asset.Scheme != "https" || asset.Host != "github.com" || asset.User != nil ||
+		asset.RawQuery != "" || asset.ForceQuery || strings.Contains(tool.URL, "#") ||
+		!strings.HasPrefix(asset.Path, "/sigstore/cosign/releases/download/") ||
+		!strings.HasSuffix(asset.Path, "/cosign-linux-amd64") || tool.Format != "raw" || tool.ExecutablePath != "cosign-linux-amd64" {
 		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected raw linux/amd64 release asset")
 	}
 	if !canonical.IsDigest(tool.ArchiveDigest) || tool.ExecutableDigest != tool.ArchiveDigest {
