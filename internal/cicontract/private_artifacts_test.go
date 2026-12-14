@@ -67,8 +67,11 @@ func TestUploadCheckWithScalarPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps := workflow.Jobs["compute"].Steps
-	if len(steps) != 1 || publicUploadAllowed(steps[0]) {
-		t.Fatal("expected the product upload to be decoded and rejected")
+	if len(steps) != 1 || steps[0].With["path"] != "out/" {
+		t.Fatalf("expected one decoded upload of out/, got %#v", steps)
+	}
+	if publicUploadAllowed(steps[0]) {
+		t.Fatal("expected the product upload to be rejected")
 	}
 }
 
@@ -76,8 +79,8 @@ func publicUploadAllowed(step storageWorkflowStep) bool {
 	uses := strings.ToLower(strings.TrimSpace(step.Uses))
 	paths, _ := step.With["path"].(string)
 	if strings.HasPrefix(uses, "actions/upload-pages-artifact@") {
-		// Pages archives one directory, not a list of file patterns.
-		return publicArtifactDirectory(strings.TrimSpace(paths))
+		// Pages passes the directory to tar verbatim, including whitespace.
+		return publicArtifactDirectory(paths)
 	}
 	if !strings.HasPrefix(uses, "actions/upload-artifact@") {
 		return true
@@ -246,12 +249,14 @@ func TestPagesUploadAllowed(t *testing.T) {
 		{"metadata suffix", map[string]any{"path": "report.json"}, false},
 		{"multiple paths", map[string]any{"path": "docs/\nfern/"}, false},
 		{"docs", map[string]any{"path": "docs/"}, true},
-		{"padded directory", map[string]any{"path": " docs/ \n"}, true},
+		{"padded directory", map[string]any{"path": " docs/ \n"}, false},
+		{"leading space", map[string]any{"path": " docs/"}, false},
+		{"trailing newline", map[string]any{"path": "docs/\n"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := storageWorkflowStep{Uses: "actions/upload-pages-artifact@v3", With: test.with}
 			if got := publicUploadAllowed(step); got != test.want {
-				t.Fatalf("publicUploadAllowed(%v) = %t, want %t", test.with, got, test.want)
+				t.Fatalf("publicUploadAllowed(%#v) = %t, want %t", test.with, got, test.want)
 			}
 		})
 	}
