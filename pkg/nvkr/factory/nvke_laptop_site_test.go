@@ -112,7 +112,7 @@ func TestLaptopSiteArtifactContract(t *testing.T) {
 						}
 						if build.Name == "nvkectl" {
 							command := strings.Join(node.VendorCmd, " ")
-							for _, required := range []string{"GOWORK=off", "go mod verify", "go mod vendor", "controller/api/go.sum", "controller/deploy/charts/go.mod", "test ! -e controller/deploy/charts/go.sum", "sha256sum --quiet -c"} {
+							for _, required := range []string{"GOWORK=off", "go mod verify", "go mod vendor", "cli/go.mod cli/go.sum", "$i == \"=>\"", "CLI has no local replace targets", "test ! -e controller/deploy/charts/go.sum", "sha256sum --quiet -c"} {
 								if !strings.Contains(command, required) {
 									t.Fatalf("CLI preparation lacks %q", required)
 								}

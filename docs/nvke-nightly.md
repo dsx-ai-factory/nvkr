@@ -14,6 +14,36 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
+After those site/tenant checks, before cleanup, `observe-site` and `observe-tenant`
+invoke `observe` with the same NVKR executable used to build the Runs. Each uses
+a fresh owner-only kubeconfig copy pinned by its exact SHA-256, an explicit context,
+the live kube-system UID, and all existing namespaces, including NVKE's namespaces.
+The CLI accepts at most
+64 namespaces; a larger inventory fails admission without narrowing the scope.
+The request budget is 256, allowing pagination beyond one request per list,
+with collection still bounded to one minute and by the collector's byte/page limits.
+The assertions require complete capture, both completed Node lists (initial and
+identity recheck), and one completed Pod list per namespace. They freeze deployed
+container placements before collection and require each inventoried container
+using a selected Run image to appear with the manifest digest verified during
+that Run's native image handoff.
+Digest assertions cover only Pods present in that inventory. Pods first appearing
+during collection are outside those assertions, even if they use a Run image at
+a different digest. A correctly imaged additional Pod is allowed; a replacement
+cannot satisfy a missing inventoried Pod UID, so either correctly or incorrectly
+imaged replacements fail when the original is absent.
+The site must include the NVKE controller, CAPNICo and OVN;
+the tenant must include OVN and the workload/DNS Job. Missing identities, changed
+placements or digest differences fail the E2E with a coded verification error.
+
+These are local Run assertions, not authenticated Release comparison. This nightly
+does not produce a signed published Release root, so `--release`/`--profile` remain
+uncovered. Image-volume contents, host binaries and chart identity are also outside
+these runtime container assertions. The temporary bootstrap cluster and its
+provisioned provider have already stopped before these subtests. Adding these tests
+does not establish a live acceptance result; that requires a successful workflow
+run at the candidate commit.
+
 Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.1
 catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain

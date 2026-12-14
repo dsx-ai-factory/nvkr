@@ -186,32 +186,35 @@ One way to connect the finalizer's carrier download to the original disk job nee
 before the generated job artifacts expire, collect the original disk job's outcome records, under
 `.nvkr/gitlab/outcomes/` in its job artifacts, and its producer-result carrier, under `.nvkr/gitlab/carriers/`. Each
 outcome record names its pipeline, its own job ID and each carrier's digest and size. Find the producer-result carrier's
-entry in the outcome record and check that the collected archive's SHA-256 digest and byte size equal that entry before
-using it. The producer-result record in that carrier then holds the payload digest to compare with the completed Run.
-After the finalizer finishes, capture the provider's job list for the pipeline, with each job's status and its creation,
-start and finish times. Request retried jobs, which the provider's job list omits by default, and follow all pages. An
-incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID against the captured
-job list. The finalizer downloads a carrier only from the provider's current job for that operation, refuses an outcome
-record that names a different job ID, and refuses carrier bytes that differ from the recorded digest or size. A
-successful finalizer therefore consumed the disk job that was current through its last check of the acquired jobs. That
-check runs before the finalizer writes the Run record and before the provider marks it finished. The job history
-identifies the attempt only when no disk-job attempt was created between the finalizer's start time and its finish time,
-inclusive. The consumed attempt is then the newest one created before the finalizer started, and it must have finished
-successfully before that start. The collected outcome record must name that attempt's job ID before its producer-result
-record is used. A missing or tied timestamp, or a disk-job attempt created inside that window, requires separate
-sanitized download evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on
-a provider record of the download.
+entry in the outcome record and check that the collected carrier `.tar` member's SHA-256 digest and byte size equal that
+entry before using it. The enclosing job-artifacts archive is not the file to hash. The producer-result record in that
+carrier then holds the payload digest to compare with the completed Run. After the finalizer finishes, match its job ID,
+project and pipeline to the completed Run, then capture the provider's job list for the pipeline, with each job's status
+and its creation, start and finish times. Request retried jobs, which the provider's job list omits by default, and
+follow all pages. An incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID
+against the captured job list. The finalizer downloads a carrier only from the provider's current job for that
+operation, refuses an outcome record that names a different job ID, and refuses carrier bytes that differ from the
+recorded digest or size. A successful finalizer therefore consumed the disk job that was current through its last check
+of the acquired jobs. That check runs before the finalizer writes the Run record and before the provider marks it
+finished. The job history identifies the attempt only when no attempt of that disk job was created between the
+finalizer's start time and its finish time, inclusive. The consumed attempt is then the newest attempt of that disk job
+created before the finalizer started, and it must have finished successfully before that start. The collected outcome
+record must name that attempt's job ID before its producer-result record is used. A missing or tied timestamp needed for
+these comparisons, or an attempt of that disk job created inside that window, requires separate sanitized download
+evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on a provider record
+of the download.
 
 Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
 remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep the
 request timestamp, the target job ID, the artifact path, the response status and a sanitized record of how the capture
-point ties the request to the finalizer job ID, such as the job whose container or runner the capture ran in. The
-timestamp places the request inside the successful finalizer's execution window, which separates it from a later
-download of the same artifact. It does not separate it from another request for the same artifact made inside that
-window. Without that attribution to the finalizer job, the attempt stays unproven. Provider debug tracing prints job
-variables to the job log, so it cannot be used to capture this evidence. The generated workflow rules refuse a pipeline
-when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation and set to a value other than the literal
-`false`. They cannot see a variable set only in the runner's configuration, so do not enable debugging there.
+point ties the request to the finalizer job ID, such as a capture inside the finalizer's container, or evidence that a
+runner-level capture is exclusive to that job. The timestamp places the request inside the successful finalizer's
+execution window, which separates it from a later download of the same artifact. It does not separate it from another
+request for the same artifact made inside that window. Without that attribution to the finalizer job, the attempt stays
+unproven. Provider debug tracing prints job variables to the job log, so it cannot be used to capture this evidence. The
+generated workflow rules refuse a pipeline when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation
+and set to a value other than the literal `false`. They cannot see a variable set only in the runner's configuration, so
+do not enable debugging there.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
