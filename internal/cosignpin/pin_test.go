@@ -62,6 +62,11 @@ func TestLinuxAMD64(t *testing.T) {
 		t.Fatal(err)
 	}
 	valid := string(lock)
+	withURL := func(value string) catalog.Pin {
+		tool := amd64
+		tool.URL = value
+		return catalog.Pin{Tool: &tool}
+	}
 	for _, tc := range []struct {
 		name string
 		pin  catalog.Pin
@@ -92,6 +97,13 @@ func TestLinuxAMD64(t *testing.T) {
 		{name: "fragment on expected asset", pin: catalog.Pin{Tool: &fragment}, code: e.CodeInvalidCatalog},
 		{name: "query masks wrong asset", pin: catalog.Pin{Tool: &queryAsset}, code: e.CodeInvalidCatalog},
 		{name: "query on expected asset", pin: catalog.Pin{Tool: &query}, code: e.CodeInvalidCatalog},
+		{name: "wrong host with expected path", pin: withURL(strings.Replace(amd64.URL, "github.com", "example.invalid", 1)), code: e.CodeInvalidCatalog},
+		{name: "HTTP scheme", pin: withURL(strings.Replace(amd64.URL, "https:", "http:", 1)), code: e.CodeInvalidCatalog},
+		{name: "user info", pin: withURL(strings.Replace(amd64.URL, "github.com", "user@github.com", 1)), code: e.CodeInvalidCatalog},
+		{name: "empty query", pin: withURL(amd64.URL + "?"), code: e.CodeInvalidCatalog},
+		{name: "encoded asset separator", pin: withURL(arm64.URL + "%2Fcosign-linux-amd64"), code: e.CodeInvalidCatalog},
+		{name: "encoded repository separator", pin: withURL(strings.Replace(amd64.URL, "sigstore/cosign", "sigstore%2Fcosign", 1)), code: e.CodeInvalidCatalog},
+		{name: "encoded asset character", pin: withURL(strings.Replace(amd64.URL, "amd64", "amd6%34", 1)), code: e.CodeInvalidCatalog},
 		{name: "duplicate tools key", raw: strings.Replace(valid, "    tools:", "    tools: []\n    tools:", 1), code: e.CodeInvalidCatalog},
 		{name: "duplicate source key", raw: strings.Replace(valid, "  cosign-module-tags:", "  cosign-module-tags: {}\n  cosign-module-tags:", 1), code: e.CodeInvalidCatalog},
 		{name: "unknown field", raw: valid + "unknownField: true\n", code: e.CodeInvalidCatalog},

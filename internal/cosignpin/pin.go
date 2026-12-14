@@ -35,7 +35,7 @@ func LinuxAMD64(raw []byte) (catalog.ToolPin, error) {
 	}
 	asset, err := url.Parse(tool.URL)
 	if err != nil || asset.Scheme != "https" || asset.Host != "github.com" || asset.User != nil ||
-		asset.RawQuery != "" || asset.ForceQuery || strings.Contains(tool.URL, "#") ||
+		asset.RawPath != "" || asset.RawQuery != "" || asset.ForceQuery || strings.Contains(tool.URL, "#") ||
 		!strings.HasPrefix(asset.Path, "/sigstore/cosign/releases/download/") ||
 		!strings.HasSuffix(asset.Path, "/cosign-linux-amd64") || tool.Format != "raw" || tool.ExecutablePath != "cosign-linux-amd64" {
 		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected raw linux/amd64 release asset")
