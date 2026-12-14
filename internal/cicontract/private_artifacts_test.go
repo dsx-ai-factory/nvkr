@@ -115,7 +115,11 @@ func TestUnprefixedActionVersions(t *testing.T) {
 		{"input named uses", step + "with:\n          uses: " + pin + " # 4.2.2", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for range 64 { // Job map iteration order can vary on each call.
+			iterations := 1
+			if len(test.want) > 1 { // Only multiple findings can expose job map ordering.
+				iterations = 64
+			}
+			for range iterations {
 				lines, err := unprefixedActionVersions([]byte(test.raw))
 				if err != nil {
 					t.Fatal(err)
