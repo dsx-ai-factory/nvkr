@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/cosignpin"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -29,7 +29,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
-	"sigs.k8s.io/yaml"
 )
 
 // localPublicationMode selects the ADR-18 §8 local publication profile: the
@@ -57,7 +56,7 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 	if err != nil {
 		return nil, err
 	}
-	tool, err := localCosignPin(raw)
+	tool, err := cosignpin.LinuxAMD64(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -74,30 +73,6 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 		return nil, err
 	}
 	return &localSigner{cosign: cosign, cosignDigest: tool.ArchiveDigest, privateKey: private, publicKey: public}, nil
-}
-
-func localCosignPin(raw []byte) (catalog.ToolPin, error) {
-	var lock catalog.PinLock
-	if err := yaml.Unmarshal(raw, &lock); err != nil {
-		return catalog.ToolPin{}, e.Wrap(e.CodeInvalidCatalog, err, "reading local signer pin")
-	}
-	const name = "cosign-module-tags"
-	pin := lock.Pins[name]
-	selected := &catalog.Catalog{}
-	if pin.Tool != nil {
-		selected.Tools = map[string]catalog.ToolPin{name: *pin.Tool}
-	}
-	if pin.Tools != nil {
-		selected.ToolPlatforms = map[string][]catalog.ToolPin{name: pin.Tools}
-	}
-	tool, err := selected.SelectTool(name, "linux/amd64")
-	if err != nil {
-		return catalog.ToolPin{}, err
-	}
-	if tool.Format != "raw" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
-		return catalog.ToolPin{}, e.New(e.CodeInvalidCatalog, "pinned cosign is not the expected raw linux/amd64 release asset")
-	}
-	return tool, nil
 }
 
 // generateKeyPair makes an unencrypted key pair in its own new 0700 directory

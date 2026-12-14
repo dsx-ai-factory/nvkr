@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/cosignpin"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -48,6 +49,12 @@ func TestLocalCosignPin(t *testing.T) {
 	tar.Format = "tar-gzip"
 	zip := amd64
 	zip.Format = "zip"
+	missingDigest := amd64
+	missingDigest.ArchiveDigest = ""
+	invalidDigest := amd64
+	invalidDigest.ArchiveDigest = "sha256:invalid"
+	mismatchedDigest := amd64
+	mismatchedDigest.ExecutableDigest = arm64.ExecutableDigest
 	for _, tc := range []struct {
 		name string
 		pin  catalog.Pin
@@ -66,6 +73,9 @@ func TestLocalCosignPin(t *testing.T) {
 		{name: "platform tar archive", pin: catalog.Pin{Tools: []catalog.ToolPin{tar}}, code: e.CodeInvalidCatalog},
 		{name: "legacy zip archive", pin: catalog.Pin{Tool: &zip}, code: e.CodeInvalidCatalog},
 		{name: "platform zip archive", pin: catalog.Pin{Tools: []catalog.ToolPin{zip}}, code: e.CodeInvalidCatalog},
+		{name: "legacy missing digest", pin: catalog.Pin{Tool: &missingDigest}, code: e.CodeUnpinnedSource},
+		{name: "legacy invalid digest", pin: catalog.Pin{Tool: &invalidDigest}, code: e.CodeUnpinnedSource},
+		{name: "legacy mismatched digest", pin: catalog.Pin{Tool: &mismatchedDigest}, code: e.CodeUnpinnedSource},
 		{name: "empty platform pins", raw: "pins:\n  cosign-module-tags:\n    tools: []\n", code: e.CodeInvalidCatalog},
 		{name: "invalid YAML", raw: "pins: [", code: e.CodeInvalidCatalog},
 	} {
@@ -78,7 +88,7 @@ func TestLocalCosignPin(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := localCosignPin(raw)
+			got, err := cosignpin.LinuxAMD64(raw)
 			if tc.code != "" {
 				var coded *e.Error
 				if !errors.As(err, &coded) || coded.Code != tc.code {
@@ -101,7 +111,7 @@ func TestLocalCosignPinFromMaintainedCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool, err := localCosignPin(raw)
+	tool, err := cosignpin.LinuxAMD64(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

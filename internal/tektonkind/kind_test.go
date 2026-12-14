@@ -26,12 +26,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/cosignpin"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationpolicy"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releasemanifest"
-	"sigs.k8s.io/yaml"
 )
 
 // Build the small reference-profile image and acquire pinned operator executables
@@ -221,6 +221,8 @@ func (l *lab) corePlan(ctx context.Context, image string, ca []byte, keys map[st
 }
 
 func (l *lab) runner(ctx context.Context, registry string) (string, string) {
+	tool, err := cosignpin.LinuxAMD64(read(l.t, filepath.Join(l.root, "inputs/catalogs/nvke/pins.lock.yaml")))
+	must(l.t, err)
 	build := filepath.Join(l.scratch, "runner")
 	must(l.t, os.Mkdir(build, 0700))
 	must(l.t, os.WriteFile(filepath.Join(build, "Dockerfile"), read(l.t, filepath.Join(l.root, "toolchains/tekton-kind/Dockerfile")), 0600))
@@ -242,13 +244,6 @@ func (l *lab) runner(ctx context.Context, registry string) (string, string) {
 	l.docker(ctx, nil, "build", "--platform", "linux/amd64", "--tag", image, build)
 	l.docker(ctx, nil, "push", image)
 	digest := strings.TrimSpace(string(l.docker(ctx, nil, "image", "inspect", image, "--format", "{{index .RepoDigests 0}}")))
-	var lock struct {
-		Pins map[string]struct {
-			Tool struct{ URL, ArchiveDigest string }
-		}
-	}
-	must(l.t, yaml.Unmarshal(read(l.t, filepath.Join(l.root, "inputs/catalogs/nvke/pins.lock.yaml")), &lock))
-	tool := lock.Pins["cosign-module-tags"].Tool
 	cosign := filepath.Join(l.scratch, "cosign")
 	must(l.t, os.WriteFile(cosign, l.download(ctx, tool.URL, strings.TrimPrefix(tool.ArchiveDigest, "sha256:"), 256<<20), 0700))
 	return digest, cosign
