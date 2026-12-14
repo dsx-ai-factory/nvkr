@@ -93,9 +93,11 @@ reject_seed_mutation 'renamed seed target and matching port' \
   '(service_port.targetPort) = "other" | (pg_port.name) = "other"'
 reject_seed_mutation 'missing seed target port' 'del(service_port.targetPort)'
 reject_seed_mutation 'UDP seed Service' '(service_port.protocol) = "UDP"'
+reject_seed_mutation 'SCTP seed Service' '(service_port.protocol) = "SCTP"'
 reject_seed_mutation 'unresolved seed port name' '(pg_port.name) = "other"'
 reject_seed_mutation 'wrong seed container port' '(pg_port.containerPort) = 5433'
 reject_seed_mutation 'UDP seed container' '(pg_port.protocol) = "UDP"'
+reject_seed_mutation 'SCTP seed container' '(pg_port.protocol) = "SCTP"'
 reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)

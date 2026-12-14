@@ -76,12 +76,12 @@ When changing this pin, run the [provider diagnostic](https://github.com/dsx-ai-
 and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
 on both native Linux platforms. Omit `--dry-run` to execute packaging.
 
-Moving `nvke-provisioned-provider` does not move the deployment pin. If the seed chart's default
-image digest changes, check whether the revision pinned by `nvke-deployment-selection`
-declares the new digest. Keep that shared pin aligned with the
-controller. If the revision lacks the digest, review and lock a separate source that declares it,
-bind only `seed-postgresql-image` to that source and update the seed source assertion in
-`TestMaintainedNVKEDeploymentImageMembership`.
+Moving `nvke-provisioned-provider` does not move `nvke-deployment-selection`. If the seed
+chart's default image digest changes, check whether the pinned deployment revision declares
+the new digest. If it does not, review and lock a separate source that declares it, bind only
+`seed-postgresql-image` to that source and update the seed source assertion in
+`TestMaintainedNVKEDeploymentImageMembership`. Keep the shared `nvke-deployment-selection`
+pin aligned with the controller.
 
 Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
 the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
