@@ -35,6 +35,12 @@ func decodeDocument(raw []byte, target any) error {
 		if depth > 64 || n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!null" {
 			return usage("aliases, anchors, nulls and excessive nesting are forbidden")
 		}
+		// Documents are JSON-shaped. A YAML timestamp or binary value has no JSON
+		// type, so normalization would rewrite it into different text, such as
+		// 2026-12-15 into 2026-12-15T00:00:00Z, that a string field then accepts.
+		if n.Kind == yaml.ScalarNode && (n.Tag == "!!timestamp" || n.Tag == "!!binary") {
+			return usage("timestamp and binary values are forbidden; quote text such as dates")
+		}
 		if n.Kind == yaml.MappingNode {
 			keys := map[string]bool{}
 			for i := 0; i < len(n.Content); i += 2 {

@@ -19,7 +19,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -255,20 +254,9 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	if info, err := os.Stat(filepath.Join(source, filepath.FromSlash(suite.WorkingDirectory))); err != nil || !info.IsDir() {
 		return setupFailure(ctx, result, e.New(e.CodeEngineCapability, "test origin has no working directory %q", suite.WorkingDirectory))
 	}
-	references := map[string]string{}
-	for role, input := range suite.Inputs {
-		references["inputs."+role+".path"] = path.Join(inputsPath, role, input.Output)
-		references["inputs."+role+".version"] = input.Version
-	}
-	for name, value := range suite.ParameterValues {
-		references["parameters."+name] = value
-	}
-	environment := make([]string, 0, len(suite.Environment))
-	for _, name := range slices.Sorted(maps.Keys(suite.Environment)) {
-		environment = append(environment, name+"="+substitute(suite.Environment[name], references))
-	}
+	references := suiteReferences(suite.Registration, suite.ParameterValues, suite.versions())
 	command := pipeline.IsolatedCommand{Image: suite.Image, Platform: suite.Platform, Source: source, Cache: cache,
-		WorkingDirectory: suite.WorkingDirectory, Environment: environment}
+		WorkingDirectory: suite.WorkingDirectory, Environment: suiteEnvironment(suite.Registration, references)}
 	if suite.Acquisition != nil {
 		acquire := command
 		acquire.Command, acquire.Timeout = substituteAll(suite.Acquisition.Command, references), acquisitionTimeout
@@ -801,34 +789,6 @@ func codedAs(err error, code e.Code, format string, args ...any) error {
 		return err
 	}
 	return e.Wrap(code, err, format, args...)
-}
-
-// substitute replaces each admitted ${inputs.<role>.path|version} and
-// ${parameters.<name>} reference as plain text in one pass, so substituted
-// text is never expanded again; loading refused every other ${ text.
-func substitute(value string, references map[string]string) string {
-	var output strings.Builder
-	for {
-		start := strings.Index(value, "${")
-		if start < 0 {
-			return output.String() + value
-		}
-		end := strings.IndexByte(value[start:], '}')
-		if end < 0 {
-			return output.String() + value
-		}
-		output.WriteString(value[:start])
-		output.WriteString(references[value[start+2:start+end]])
-		value = value[start+end+1:]
-	}
-}
-
-func substituteAll(values []string, references map[string]string) []string {
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		result = append(result, substitute(value, references))
-	}
-	return result
 }
 
 func fileDigest(ctx context.Context, file string) (string, error) {

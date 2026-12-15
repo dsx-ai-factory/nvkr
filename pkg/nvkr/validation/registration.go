@@ -203,6 +203,10 @@ func (r *Registration) validate(id string) error {
 			return err
 		}
 	}
+	// Its literal text alone must already fit a process launch.
+	if err := checkLaunchSize(e.CodeUsage, *r, suiteReferences(*r, nil, nil)); err != nil {
+		return err
+	}
 	sort.Strings(r.Requires.Platforms)
 	sort.Strings(r.Requires.Capabilities)
 	return nil

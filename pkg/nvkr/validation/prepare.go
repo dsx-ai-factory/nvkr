@@ -143,17 +143,20 @@ func resolveParameters(r Registration, supplied map[string]string) (map[string]s
 		}
 		values[name] = value
 	}
-	// The program a command runs cannot be empty; input references are never
-	// empty, so only parameters can empty it, and that is known before any build.
-	references := map[string]string{}
+	// The program a command runs cannot be empty. Input paths and versions are
+	// never empty, so only parameters can empty it, and that is known before
+	// any build; the role name stands in for a version not yet known.
+	present := make(map[string]string, len(r.Inputs))
 	for role := range r.Inputs {
-		references["inputs."+role+".path"], references["inputs."+role+".version"] = role, role
+		present[role] = role
 	}
-	for name, value := range values {
-		references["parameters."+name] = value
-	}
+	references := suiteReferences(r, values, present)
 	if substitute(r.Command[0], references) == "" || (r.Acquisition != nil && substitute(r.Acquisition.Command[0], references) == "") {
 		return nil, e.New(e.CodeUsage, "suite %q parameters leave a command without a program", r.ID)
+	}
+	// Input versions are not known yet; binding checks again with them.
+	if err := checkLaunchSize(e.CodeUsage, r, suiteReferences(r, values, nil)); err != nil {
+		return nil, err
 	}
 	return values, nil
 }

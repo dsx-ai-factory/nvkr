@@ -318,3 +318,56 @@ func TestPrepareRefusesParameters(t *testing.T) {
 		})
 	}
 }
+
+// A quoted date default reaches the suite exactly as written.
+func TestPrepareKeepsQuotedDateDefaults(t *testing.T) {
+	root := registrationFixture(t)
+	declareParameters(t, root, "nvke/nvkectl/cli", "parameters:\n  since: {default: '2026-12-15'}\n  until: {default: !!str 2026-12-16}\n")
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/cli"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Suites()[0].ParameterValues; !reflect.DeepEqual(got, map[string]string{"since": "2026-12-15", "until": "2026-12-16"}) {
+		t.Fatalf("defaults %v", got)
+	}
+}
+
+// Once parameters are replaced, every argument and environment binding, and
+// each command with the environment, must still fit a process launch; that is
+// known before any build. repeated is 33 references to kube.
+func TestPrepareRefusesLaunchesOverTheArgumentLimit(t *testing.T) {
+	repeated := strings.Repeat("${parameters.kube}", 33)
+	for _, tc := range []struct {
+		name, old, replacement, value string
+		code                          e.Code
+	}{
+		// 33 values of 3971 bytes and 28 literal bytes are exactly the limit.
+		{"argument-at-limit", "  - --no-print-directory\n", "  - " + repeated + strings.Repeat("x", 28) + "\n", strings.Repeat("v", 3971), ""},
+		{"argument-over-limit", "  - --no-print-directory\n", "  - " + repeated + strings.Repeat("x", 29) + "\n", strings.Repeat("v", 3971), e.CodeUsage},
+		{"environment-over-limit", "${inputs.executable.path}", repeated + strings.Repeat("x", 29), strings.Repeat("v", 3971), e.CodeUsage},
+		{"acquisition-over-limit", "command: [go, mod, download]", "command: [go, mod, '" + repeated + strings.Repeat("x", 29) + "']", strings.Repeat("v", 3971), e.CodeUsage},
+		// Three arguments under the per-argument limit together exceed the launch budget.
+		{"launch-over-budget", "  - --no-print-directory\n", strings.Repeat("  - "+strings.Repeat("${parameters.kube}", 22)+"\n", 3), strings.Repeat("v", 4096), e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := registrationFixture(t)
+			raw := shippedContract(t)
+			if !bytes.Contains(raw, []byte(tc.old)) {
+				t.Fatalf("fixture no longer contains %q", tc.old)
+			}
+			raw = append(bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1), "parameters:\n  kube: {}\n"...)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			// The registration alone fits; only its parameter value overflows the launch.
+			if _, err := LoadRegistrations(t.Context(), root); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", []ParameterValue{{Name: "kube", Value: tc.value}})
+			if tc.code == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.code != "" {
+				catalogMessage(t, err, tc.code, "once references are replaced")
+			}
+		})
+	}
+}
