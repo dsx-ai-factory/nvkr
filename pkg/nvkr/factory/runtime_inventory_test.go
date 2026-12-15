@@ -11,6 +11,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	yamlv3 "go.yaml.in/yaml/v3"
 )
 
 func runtimeInventoryInputs(t *testing.T, platform string) (authored.Definition, authored.Environment, *catalog.Stack) {
@@ -227,6 +228,15 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 					t.Fatalf("%s has %d executors", id, count)
 				}
 			}
+			t.Run("reject ID-less executor for another shard", func(t *testing.T) {
+				ids := sortedKeys(shards)
+				changed := mutateGitHubBundleYAML(t, bundle, bundle.WorkflowPath, func(root *yamlv3.Node) {
+					steps := githubTestYAMLField(t, root, "jobs", ids[0], "steps")
+					command := githubRunnerCommand(plan, "run-runtime", "stage", ids[1])
+					steps.Content = append(steps.Content, githubYAMLMap("run", githubYAMLString(command)))
+				})
+				assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, changed), e.CodeEngineCapability)
+			})
 		})
 	}
 }
