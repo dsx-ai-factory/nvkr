@@ -131,7 +131,7 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 				owner := jobs["internal/"+name+"/build-"+name]
 				stage := runtimeJobs[owner]
 				want := "nvkr-runtime-linux-amd64"
-				label := "Build runtime and execute consumers on linux/amd64"
+				label := "Build runtime and execute consumers on " + platform
 				if len(tc.wantSizes) > 1 {
 					want += fmt.Sprintf("-part-%d", i+1)
 					label = fmt.Sprintf("Build %s and execute consumers on %s (part %d)", name, platform, i+1)
@@ -225,6 +225,10 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 		group := groups[tc.owner]
 		if got := group.label(plan, members[group]); got != tc.label {
 			t.Fatalf("runtime %s: label %q, want %q", tc.owner, got, tc.label)
+		}
+		slices.Reverse(members[group])
+		if got := group.label(plan, members[group]); got != tc.label {
+			t.Fatalf("runtime %s with reversed members: label %q, want %q", tc.owner, got, tc.label)
 		}
 	}
 }

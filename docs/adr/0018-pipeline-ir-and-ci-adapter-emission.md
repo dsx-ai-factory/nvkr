@@ -2002,17 +2002,18 @@ must fit the provider ceiling; an operation that does not fit starts a new job. 
 does not depend on adjacency in the global topological order.
 
 For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
-`run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
+`run-runtime` once so each owner in the job, its evidence and every consumer of its live receipt share one process.
 A forward path follows artifact dependencies from producer to consumer. GitHub selects one job for
 each runtime-owner platform when its owners, their evidence and live-receipt consumers, and all
 intervening operations on forward paths between them fit within sixteen operations.
 
-The scheduler splits a platform's operations only when they exceed that limit. In the scheduling graph only, it links
-each owner in both directions with its evidence and the consumers of its live receipt. Ordinary artifact consumers
-gain no such links. Each strongly connected component containing an owner is indivisible and forms one
-job. This keeps intervening operations together where splitting a forward path would create a cycle
-between jobs, even though the operation graph is acyclic. One-way dependencies use ordinary artifact
-transport; receipts never cross jobs. Generation fails if an indivisible group exceeds sixteen operations.
+The scheduler splits a platform's runtime group only when that group exceeds sixteen operations.
+In the scheduling graph only, it links each owner in both directions with its evidence and the consumers
+of its live receipt. Ordinary artifact consumers gain no such links. Each strongly connected component
+containing an owner is indivisible and forms one job. This keeps intervening operations together where
+splitting a forward path would create a cycle between jobs, even though the operation graph is acyclic.
+One-way dependencies use ordinary artifact transport; receipts never cross jobs. Generation fails if an
+indivisible group exceeds sixteen operations.
 
 After selecting the groups, the GitHub adapter checks that all operations in each job, including intervening
 operations, share the same native platform and runner and have credential-free producer authority. Incompatible
