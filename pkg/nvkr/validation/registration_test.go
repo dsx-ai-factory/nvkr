@@ -313,6 +313,27 @@ func TestRegistrationFieldValidation(t *testing.T) {
 	}
 }
 
+// A refusal the document decoder makes names the line and column it found,
+// since it has no typed field to name; a type error names the field itself.
+func TestRegistrationDocumentRefusalsNameTheirPlace(t *testing.T) {
+	raw := shippedContract(t)
+	line := bytes.Count(raw, []byte("\n")) + 2
+	for _, tc := range []struct{ name, block, place string }{
+		{"date", "  since: {default: 2026-12-15}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"application-tag", "  since: {default: !custom x}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"null", "  since: {default: null}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"duplicate-key", "  since: {}\n  since: {}\n", fmt.Sprintf("line %d column 3:", line+1)},
+		{"bool", "  since: {default: false}\n", "parameters.since.default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), append(bytes.Clone(raw), "parameters:\n"+tc.block...))
+			_, err := LoadRegistrations(t.Context(), root)
+			catalogMessage(t, err, e.CodeUsage, tc.place)
+		})
+	}
+}
+
 func TestRegistrationOptionalFields(t *testing.T) {
 	for _, tc := range []struct{ name, old, replacement string }{
 		{"no-working-directory", "workingDirectory: cli\n", ""},
