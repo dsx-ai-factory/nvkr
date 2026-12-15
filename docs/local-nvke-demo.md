@@ -939,24 +939,38 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 
 ## Where the NVKE versions come from
 
-The shared OS (`nvke-os`), SPIRE packaging (`nvke-spire-agent-source`) and OS configuration
-(`nvke-node-sysconfig-source`) sources use merged NVKE commit
-[`677260d9`](https://github.com/dsx-ai-factory/nvke/commit/677260d9b5853aa9c196a2a2364cfbbd9bb0f897)
-and tree `04f5e56e8de30c11ac11c91a7c611c01e350432a`. These are exact commit pins,
-not a new release tag. Other NVKE product sources select `v0.24.1` at commit
-[`9261977a`](https://github.com/dsx-ai-factory/nvke/commit/9261977adfa370f69f818b064e8071af3af3016e).
-Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+Every NVKE release-family product source, including the SPIRE package and the shared OS source, uses NVKE release
+candidate `v0.25.0-rc.5` at commit
+[`676e6794`](https://github.com/dsx-ai-factory/nvke/commit/676e67942b206f4ab4fff02ca8f7a3a5d215850a)
+and tree `f53622ff93ce8ebc632a7a60f955617273ac45fb`. Three kinds of source keep their own revisions instead:
+
+1. Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+2. The `nightly-go` overlays that the default `amd64-nvidia-local-kvm.json` Definition also selects rebuild the
+   controller, the CLI and the installer sources (`nvke-controller-native-site`, `nvkectl-native-site`,
+   `nvke-installer-sources` and `nvkectl`) from `v0.24.1`, not from `v0.25.0-rc.5`, to keep their earlier Go compiler
+   selection.
+3. The `nvke-provisioned-provider` source, used by the provisioned-provider chart and by its packaging runtime, is
+   retained at its independently reviewed commit `b3a5d172`. Migrating its packaging stream to rc.5 is separate
+   from updating the release-family pins. See the
+   [catalog maintenance guide](catalog-maintenance.md).
+
 NVKR verifies each pinned commit and tree; NVIDIA OVN retains its separate pin.
+
+The first two rows show the base locks. The default AMD64 Definition also applies the `nightly-go` overlays in the
+third row, which replace four of those components.
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
-| Native host CLI, installer and NICoSim | `v0.24.1` / `9261977a` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
-| Site CLI/controller/charts and provisioned provider | `v0.24.1` / `9261977a` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| Shared OS, agent and image-input sources | exact commit `677260d9` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
-| Kubeadm and other NVKE package sources | `v0.24.1` / `9261977a` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Native host CLI, installer and NICoSim (base lock) | `v0.25.0-rc.5` / `676e6794` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
+| Site CLI/controller/other charts (base lock) | `v0.25.0-rc.5` / `676e6794` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Default AMD64 `nightly-go` rebuild of `nvkectl`, `nvke-installer-sources`, `nvkectl-native-site` and `nvke-controller-native-site` | `v0.24.1` / `9261977a` | [Tools overlay](../inputs/catalogs/tools/variants/nightly-go.json) and [native site overlay](../inputs/catalogs/nvke/variants/nightly-go.json) |
+| Provisioned-provider chart and its packaging runtime | commit `b3a5d172`, no release tag | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Node-image sysconfig, boot and identity packages | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Shared OS, agent and image-input sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Kubeadm and other NVKE package sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | Frozen local/TCG producer overrides | recorded per producer | [Overlay maintenance inputs](../inputs/policies/ovn-producer-overlays.json) |
-| Profiles and runbooks | `v0.24.1` / `9261977a` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| SPIRE/TPM/IMDS agent packaging | exact commit `677260d9` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Profiles and runbooks | `v0.25.0-rc.5` / `676e6794` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| SPIRE/TPM/IMDS agent packaging | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | NVIDIA OVN image/chart | [`8af51273`](https://github.com/dsx-ai-factory/ovn-kubernetes/commit/8af51273d52dfa07454435d18d37230e582d797a), 2.4.2 | [Native NVIDIA overlay](../inputs/catalogs/node-images/variants/native-nvidia.json) |
 
 These host architectures use the same package source selections. SPIRE packaging

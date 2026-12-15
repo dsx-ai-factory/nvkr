@@ -4,7 +4,7 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.24.1`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.25.0-rc.5`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
 The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
 selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
@@ -35,31 +35,36 @@ Omit it to use the existing registry transport. It retains its accepted values d
 two-minor-release window; non-default runtime values still fail before catalog reads.
 The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
 
-The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
+The maintained NVKE family selects 21 source roles across four domain catalogs used by the maintained Plans.
 Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
 and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
 
-The IMDS integration and OS configuration packages pin the node-images catalog's three-source group,
-`nvke-os`, `nvke-spire-agent-source` and `nvke-node-sysconfig-source`, to exact merged commit
-[`677260d9b5853aa9c196a2a2364cfbbd9bb0f897`](https://github.com/dsx-ai-factory/nvke/commit/677260d9b5853aa9c196a2a2364cfbbd9bb0f897),
-the NVKE `main` commit that merged the last of the three packages (nvke#2442). Their authored release
-constraints remain unchanged. Routine bumping refuses commit-mode pins; moving these sources requires
-explicit `catalog pin --commit` or `catalog pin --tag` intent before resuming release-family maintenance.
-The alignment test and OS-plan gate require all three source pins to share the same commit and tree.
+The whole NVKE family selects NVKE release candidate `v0.25.0-rc.5`, which contains the merged
+optional IMDS agent packaging (NVKE PR 2419) and the sysconfig, boot and identity packages
+(NVKE PRs 2414, 2437 and 2442). The node-images catalog's `nvke-os`,
+`nvke-spire-agent-source` and `nvke-node-sysconfig-source` therefore select the same release as every other NVKE source, and the
+authored constraints of all of them carry the same exact tag. A range constraint resolves only stable
+tags, but a constraint that names exactly one pre-release version selects that tag, so `catalog bump
+--all nvke` and the daily refresh keep resolving to it and report no change. To move the family to
+another candidate, change all the constraints together and pin each family source with
+`catalog pin --tag` (this is how `v0.25.0-rc.5` was applied), then run `catalog pin-artifacts --all`
+for the catalogs that hold prebuilt images and regenerate the overlays and bundles. Once NVKE tags a
+stable `v0.25.0`, change the constraints to that tag.
 
 The node-image OS configuration packages (`nvke-node-sysconfig`, `nvke-node-boot` and `nvke-node-identity`)
 share the `nvke-node-sysconfig-source` pin. The sysconfig producer runs the package's packaging script and
 checks the package count, name, architecture and version. The boot and identity producers run each package's
 `make debs`. Every producer emits a deterministic archive containing only the Debian package, because the
-composer rejects the flat apt index. The package source stays outside the 20-role release family until the
-release source includes these packages. Nightly source selection freezes these producers with the other
-NVKE source producers.
+composer rejects the flat apt index. Their source now follows the same rc.5 tag, commit and tree as
+`nvke-os` and SPIRE packaging, and participates in release-family maintenance. The OS-plan gate admits
+no separate OS-config revision. Nightly source selection freezes these producers with the other NVKE
+source producers.
 
 Both architectures bind the three archives as `nvke-node-sysconfig`, `nvke-node-boot` and
-`nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/677260d9b5853aa9c196a2a2364cfbbd9bb0f897/os-image/packer/scripts/compose-image-inputs.py#L21)
+`nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/os-image/packer/scripts/compose-image-inputs.py#L21)
 requires each binding to supply at least one Debian package and each of the three expected OS-config
 `.deb` filename patterns to occur exactly once across the staged archives. This does not check the Debian
 `Package` control field. Older composers at the retained
@@ -71,8 +76,9 @@ bindings; their Definitions and runtime mappings retain only the consumed materi
 continue staging the loose configuration files consumed by their matching provisioning scripts.
 
 In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
-independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
-[the chart packaging target](https://github.com/dsx-ai-factory/nvke/pull/2639).
+independent `nvke-provisioned-provider` source. The maintained `v0.25.0-rc.5` source includes
+[the chart packaging target](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/cluster-api-provider-provisioned/Makefile#L49),
+but this pin update retains the independently reviewed chart producer and packaging stream.
 This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
 and that only the chart and its packaging runtime consume it. The exact revision lives in
@@ -80,8 +86,8 @@ and that only the chart and its packaging runtime consume it. The exact revision
 the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
 Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
 
-Once the maintained release includes the target, move both consumers to the release source and retire the
-independent pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
+To migrate this packaging stream, move both consumers to the release source and retire the independent
+pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
 in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
 appVersion `v1.2.3`.
 
@@ -427,8 +433,8 @@ claims remain with the production Run and consumer policy. Even a green candidat
 ## Scheduled catalog refresh
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
-It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact stable
-`v0.24.1` constraints keep refreshes at that release until an authored change widens them.
+It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact
+`v0.25.0-rc.5` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -558,7 +564,7 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.24.1` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.25.0-rc.5` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
 expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.

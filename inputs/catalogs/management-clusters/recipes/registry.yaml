@@ -36,7 +36,7 @@ components:
   helm:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: nvke-controller
-    defaultVersion: 0.24.1
+    defaultVersion: 0.25.0-rc.4
     defaultNamespace: nke-controller
 - name: nktp
   displayName: NKTP

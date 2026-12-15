@@ -19,7 +19,7 @@ components:
           memoryMiB: 10240
         timeoutSeconds: 21600
       builderType: vm-image
-      commit: 677260d9b5853aa9c196a2a2364cfbbd9bb0f897
+      commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
       disk:
         encryption: none
         format: qcow2
@@ -69,10 +69,10 @@ components:
       platforms:
       - linux/arm64
       repo: https://github.com/dsx-ai-factory/nvke.git
-      sourceDateEpoch: 1797008597
-      tag: 677260d9b5853aa9c196a2a2364cfbbd9bb0f897
+      sourceDateEpoch: 1797293434
+      tag: v0.25.0-rc.5
       toolchainFromRun: true
-      treeHash: 04f5e56e8de30c11ac11c91a7c611c01e350432a
+      treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
       vendorCommand:
       - bash
       - -ec
@@ -117,4 +117,4 @@ components:
         }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:e7475902b15a58c0927c0195c65178cf562f7f5a49495251a085d706c566f50b
+requiresCatalogDigest: sha256:ad6f9438c71b600134ea494d911bd169522d22dd7e474b659849eb305e0add7a
