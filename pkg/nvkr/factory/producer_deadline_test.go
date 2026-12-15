@@ -281,22 +281,54 @@ func TestLocalTimedDiskAndRuntimeLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 		if node.BuildTarget == tool.BuildTarget {
-			checkTimedToolLaunch(ctx, t, plan, node, build, original)
-			// The same OCI producer can supply a runtime instead of a disk image.
-			t.Run("runtime launcher", func(t *testing.T) {
-				checkTimedToolDispatch(ctx, t, plan, node, tool)
-			})
-		} else {
-			launch, _, err := producerLaunch(ctx, plan, node, build.Graph, original)
-			if err != nil || launch.Requirements != nil || launch.ExecutionBinding != nil {
-				t.Fatalf("launch %s: %v", id, err)
-			}
+			checkTimedToolLaunch(ctx, t, plan, node, build, original, "image")
+			continue
+		}
+		launch, _, err := producerLaunch(ctx, plan, node, build.Graph, original)
+		if err != nil || launch.Requirements != nil || launch.ExecutionBinding != nil {
+			t.Fatalf("launch %s: %v", id, err)
 		}
 		_, retained, err := plan.producerInstruction(node)
 		if err != nil || retained.ExecutionBinding == nil || retained.Requirements == nil || retained.Requirements.TimeoutSeconds != 600 {
 			t.Fatalf("launch mutated Plan for %s: %v", id, err)
 		}
 	}
+}
+
+func TestLocalTimedRuntimeLauncher(t *testing.T) {
+	d, env, stack := runtimeInventoryInputs(t, "linux/amd64")
+	env.GitHubRunners = nil
+	env.ExecutionClasses = testExecutionClasses()
+	producer := stack.Catalog.Components["runtime"]
+	producer.BuildRequirements = &execution.Requirements{TimeoutSeconds: 600}
+	stack.Catalog.Components["runtime"] = producer
+	stack, err := catalog.ApplyStack(stack.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), d, env, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectUnsupportedLocalPlanRequirements(plan, "local"); err != nil {
+		t.Fatal(err)
+	}
+	_, recipe, err := plan.producerInstruction(planNode(plan, "inventory/build-recipe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := planNode(plan, "internal/runtime/build-runtime")
+	build, original, err := plan.producerInstruction(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use := recipe.ToolchainProducer; use == nil || use.Name != "runtime" ||
+		use.Component != original.Component || use.BuildDigest != build.BuildDigest || plan.usesProducedImage(use.Name) {
+		t.Fatalf("recipe must consume the selected runtime, not a disk image: %+v", use)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	checkTimedToolLaunch(ctx, t, plan, node, build, original, "runtime")
 }
 
 func TestLocalTimedExecutableLauncher(t *testing.T) {
@@ -313,42 +345,22 @@ func TestLocalTimedExecutableLauncher(t *testing.T) {
 	plan.InternalTools = []InternalToolPlan{tool}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	checkTimedToolDispatch(ctx, t, plan, node, tool)
-}
-
-func checkTimedToolDispatch(ctx context.Context, t *testing.T, plan *Plan, node Node, tool InternalToolPlan) {
-	t.Helper()
-	build, original, err := plan.producerInstruction(node)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, launchGraph, err := producerLaunch(ctx, plan, node, build.Graph, original)
+	_, launchGraph, err := producerLaunch(ctx, plan, node, build.Graph, instruction)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := errors.New("stop before tool production")
-	check := func(format string, graph *ir.Graph, digest, component string, opts pipeline.RunOptions) {
-		t.Helper()
-		if format != tool.Format || graph != launchGraph || graph == build.Graph || digest != build.BuildDigest ||
-			component != original.Component || opts.Ctx != ctx {
-			t.Fatal("wrong tool launcher, graph, identity or deadline")
-		}
-		for _, n := range graph.Nodes {
-			if n.ID == original.ID && (n.Requirements != nil || n.ExecutionBinding != nil) {
-				t.Fatal("tool launcher received unconsumed requirements")
-			}
-		}
-	}
 	access := producerRuntimeAccess{
-		produceRuntime: func(g *ir.Graph, digest, component string, opts pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedRuntime, error) {
-			check(definition.OutputOCI, g, digest, component, opts)
-			if err := pipeline.ValidateProducedRuntimeProducer(g, digest, component); err != nil {
-				t.Fatal(err)
-			}
-			return nil, nil, stop
-		},
 		produceExecutable: func(g *ir.Graph, digest, component string, opts pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedExecutable, error) {
-			check(definition.OutputExecutable, g, digest, component, opts)
+			if g != launchGraph || g == build.Graph || digest != build.BuildDigest ||
+				component != instruction.Component || opts.Ctx != ctx {
+				t.Fatal("executable launcher lost the bounded launch graph or its identity")
+			}
+			for _, n := range g.Nodes {
+				if n.ID == instruction.ID && (n.Requirements != nil || n.ExecutionBinding != nil) {
+					t.Fatal("executable launcher received unconsumed requirements")
+				}
+			}
 			if err := pipeline.ValidateProducedExecutableProducer(g, digest, component); err != nil {
 				t.Fatal(err)
 			}
@@ -361,7 +373,7 @@ func checkTimedToolDispatch(ctx context.Context, t *testing.T, plan *Plan, node 
 	}
 }
 
-func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node Node, build BuildPlan, original ir.Node) {
+func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node Node, build BuildPlan, original ir.Node, want string) {
 	t.Helper()
 	digest, err := plan.IdentityDigest()
 	if err != nil {
@@ -370,6 +382,23 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 	owner := &LocalRunResult{PlanDigest: digest}
 	stop := e.New(e.CodeEngineCapability, "stop before BuildKit")
 	admitted := false
+	check := func(kind string, graph *ir.Graph, buildDigest, component string, opts pipeline.RunOptions) {
+		t.Helper()
+		if kind != want {
+			t.Fatalf("selected %s launcher, want %s", kind, want)
+		}
+		if !admitted || opts.Ctx != ctx || graph == build.Graph || component != original.Component || buildDigest != build.BuildDigest {
+			t.Fatal("tool launcher lost the bounded launch graph or its identity")
+		}
+		if deadline, ok := opts.Ctx.Deadline(); !ok || time.Until(deadline) > time.Minute || opts.Ctx.Err() != nil {
+			t.Fatal("tool launcher lost the earlier one-minute caller deadline")
+		}
+		for _, n := range graph.Nodes {
+			if n.ID == original.ID && (n.Requirements != nil || n.ExecutionBinding != nil) {
+				t.Fatal("tool graph retained consumed execution requirements")
+			}
+		}
+	}
 	access := producerRuntimeAccess{
 		admitNested: func(c context.Context, p *Plan, b BuildPlan, n ir.Node, runtime string, images pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error) {
 			if c != ctx || n.ID != original.ID || n.Requirements != nil || n.ExecutionBinding != nil {
@@ -379,15 +408,15 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 			return admitProducerNestedBuild(c, p, b, n, runtime, images)
 		},
 		produceImage: func(graph *ir.Graph, buildDigest, component string, opts pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedImage, error) {
-			if !admitted || opts.Ctx != ctx || graph == build.Graph || component != original.Component || buildDigest != build.BuildDigest {
-				t.Fatal("tool launcher lost the bounded launch graph or its identity")
-			}
-			for _, n := range graph.Nodes {
-				if n.ID == original.ID && (n.Requirements != nil || n.ExecutionBinding != nil) {
-					t.Fatal("tool graph retained consumed execution requirements")
-				}
-			}
+			check("image", graph, buildDigest, component, opts)
 			if err := pipeline.ValidateProducedImageProducer(graph, buildDigest, component); err != nil {
+				t.Fatal(err)
+			}
+			return nil, nil, stop
+		},
+		produceRuntime: func(graph *ir.Graph, buildDigest, component string, opts pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedRuntime, error) {
+			check("runtime", graph, buildDigest, component, opts)
+			if err := pipeline.ValidateProducedRuntimeProducer(graph, buildDigest, component); err != nil {
 				t.Fatal(err)
 			}
 			return nil, nil, stop
@@ -395,7 +424,11 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 	}
 	err = executeProducerWithRuntime(ctx, plan, node, "docker", 1, io.Discard, io.Discard, nil, owner, access)
 	if !errors.Is(err, stop) {
-		t.Fatalf("timed tool failed before image launch: %v", err)
+		t.Fatalf("timed tool failed before %s launch: %v", want, err)
+	}
+	_, retained, err := plan.producerInstruction(node)
+	if err != nil || retained.ExecutionBinding == nil || retained.Requirements == nil || retained.Requirements.TimeoutSeconds != 600 {
+		t.Fatalf("%s launch changed the Plan's timed instruction: %v", want, err)
 	}
 }
 
