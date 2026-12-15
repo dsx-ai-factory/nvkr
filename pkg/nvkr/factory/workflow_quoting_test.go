@@ -139,16 +139,20 @@ func TestGitHubPartitionNestedQuoting(t *testing.T) {
 			if names, err := githubPartitionSecretNames(githubYAMLString(value)); err != nil || len(names) != 1 || names[0] != "REAL" {
 				t.Fatalf("secret names=%v, error=%v", names, err)
 			}
-			// The reader resumes after the first closing delimiter and ignores the literal between expressions.
-			multi := "${{ " + tc.got + " }} secrets.OUTSIDE ${{ secrets.REAL }}"
-			if bodies, err := githubExpressions(multi); err != nil || len(bodies) != 2 || bodies[0] != " "+tc.got+" " || bodies[1] != " secrets.REAL " {
+			// The reader resumes after the first closing delimiter, ignores the literal between
+			// expressions and keeps the names from every expression.
+			multi := "${{ " + tc.got + " && secrets.FIRST }} secrets.OUTSIDE ${{ secrets.REAL }}"
+			if bodies, err := githubExpressions(multi); err != nil || len(bodies) != 2 || bodies[0] != " "+tc.got+" && secrets.FIRST " || bodies[1] != " secrets.REAL " {
 				t.Fatalf("multi expression bodies=%q, error=%v", bodies, err)
 			}
-			if names, err := githubPartitionSecretNames(githubYAMLString(multi)); err != nil || len(names) != 1 || names[0] != "REAL" {
+			if names, err := githubPartitionSecretNames(githubYAMLString(multi)); err != nil || strings.Join(names, ",") != "FIRST,REAL" {
 				t.Fatalf("multi secret names=%v, error=%v", names, err)
 			}
 		})
 	}
+	// A valid first expression must not hide an unterminated second one.
+	_, err := githubPartitionSecretNames(githubYAMLString("${{ secrets.FIRST }} ${{ secrets.OPEN"))
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	var decoded string
 	if err := json.Unmarshal([]byte(strings.ReplaceAll(key, "''", "'")), &decoded); err != nil || decoded != id {
 		t.Fatalf("JSON member round trip: %q, %v", decoded, err)
