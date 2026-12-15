@@ -107,8 +107,8 @@ func Prepare(ctx context.Context, catalog string, selections []string, environme
 	return prepared, nil
 }
 
-// suppliedParameters checks the supplied values by name. A refusal names the
-// parameter and never repeats its value.
+// suppliedParameters checks the supplied values by name. A refusal never
+// repeats a value, and names the parameter only when its name is valid.
 func suppliedParameters(parameters []ParameterValue) (map[string]string, error) {
 	supplied := make(map[string]string, len(parameters))
 	for _, parameter := range parameters {
@@ -119,7 +119,7 @@ func suppliedParameters(parameters []ParameterValue) (map[string]string, error) 
 			return nil, e.New(e.CodeUsage, "parameter %q is given more than once", parameter.Name)
 		}
 		if !validParameterValue(parameter.Value) {
-			return nil, e.New(e.CodeUsage, "parameter %q value must be valid UTF-8 of at most 4096 bytes without NUL", parameter.Name)
+			return nil, e.New(e.CodeUsage, "parameter %q value must be printable text of at most 4096 bytes", parameter.Name)
 		}
 		supplied[parameter.Name] = parameter.Value
 	}

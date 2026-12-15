@@ -497,9 +497,9 @@ from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-im
 _Avoid_: Environment, runner, provider credentials
 
 **Suite parameter**:
-Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
-default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
-the value; the suite owns its meaning. Never a credential
+Implemented; acceptance pending: a run-scoped value a suite reads, declared by name in its own validator
+registration with an optional default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks
+the name, size and printable text and records the value; the suite owns its meaning. Never a credential
 ([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
 _Avoid_: Capability, property, environment variable
 

@@ -303,6 +303,8 @@ func TestPrepareRefusesParameters(t *testing.T) {
 		{"name-empty", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "", Value: secret}}, "parameter names"},
 		{"name-form", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "dry-run", Value: secret}}, "parameter names"},
 		{"value-nul", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "kube", Value: secret + "\x00"}}, `parameter "kube" value`},
+		{"value-newline", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "kube", Value: secret + "\nforged line"}}, `parameter "kube" value`},
+		{"value-bidi", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "kube", Value: secret + "\u202e"}}, `parameter "kube" value`},
 		{"value-utf8", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "kube", Value: secret + "\xff"}}, `parameter "kube" value`},
 		{"value-long", []string{"nvke/nvkectl/contract"}, []ParameterValue{{Name: "kube", Value: secret + strings.Repeat("v", 4097-len(secret))}}, `parameter "kube" value`},
 		// The isolated command refuses an empty program, so the refusal comes before any build.
@@ -346,6 +348,12 @@ func TestPrepareRefusesLaunchesOverTheArgumentLimit(t *testing.T) {
 		{"argument-over-limit", "  - --no-print-directory\n", "  - " + repeated + strings.Repeat("x", 29) + "\n", strings.Repeat("v", 3971), e.CodeUsage},
 		{"environment-over-limit", "${inputs.executable.path}", repeated + strings.Repeat("x", 29), strings.Repeat("v", 3971), e.CodeUsage},
 		{"acquisition-over-limit", "command: [go, mod, download]", "command: [go, mod, '" + repeated + strings.Repeat("x", 29) + "']", strings.Repeat("v", 3971), e.CodeUsage},
+		// The program reaches the engine as one --entrypoint=<program> argument,
+		// so its limit is 13 bytes lower, in either command.
+		{"program-at-limit", "  - make\n", "  - " + repeated + strings.Repeat("x", 15) + "\n", strings.Repeat("v", 3971), ""},
+		{"program-over-limit", "  - make\n", "  - " + repeated + strings.Repeat("x", 16) + "\n", strings.Repeat("v", 3971), e.CodeUsage},
+		{"acquisition-program-at-limit", "command: [go, mod, download]", "command: ['" + repeated + strings.Repeat("x", 15) + "', mod, download]", strings.Repeat("v", 3971), ""},
+		{"acquisition-program-over-limit", "command: [go, mod, download]", "command: ['" + repeated + strings.Repeat("x", 16) + "', mod, download]", strings.Repeat("v", 3971), e.CodeUsage},
 		// Three arguments under the per-argument limit together exceed the launch budget.
 		{"launch-over-budget", "  - --no-print-directory\n", strings.Repeat("  - "+strings.Repeat("${parameters.kube}", 22)+"\n", 3), strings.Repeat("v", 4096), e.CodeUsage},
 	} {

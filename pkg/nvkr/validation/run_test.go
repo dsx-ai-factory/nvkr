@@ -284,7 +284,9 @@ func TestRunCancellationStopsRemainingSuites(t *testing.T) {
 			cancel()
 		}
 	}
-	result, err := run(ctx, f.request(bothSuites...), f.invocation())
+	request := f.request(bothSuites...)
+	declareParameters(t, request.Catalog, "nvke/nvkectl/cli", "parameters:\n  stage: {default: full}\n")
+	result, err := run(ctx, request, f.invocation())
 	catalogCode(t, err, e.CodeTimeout)
 	if result == nil || result.Status != ResultCanceled || len(f.executed) != 1 || f.run.closes != 1 {
 		t.Fatalf("cancellation did not stop the invocation: %+v executed=%v closes=%d", result, f.executed, f.run.closes)
@@ -297,6 +299,10 @@ func TestRunCancellationStopsRemainingSuites(t *testing.T) {
 		second.Execution.Termination != nil || second.Execution.ExitCode != nil || second.Execution.StartedAt != nil ||
 		second.Cleanup.State != CleanupNotRequired || len(second.Inputs) != 1 {
 		t.Fatalf("remaining suite not recorded as not started: %+v", second)
+	}
+	// A suite that never started still records its resolved configuration.
+	if want := map[string]string{"stage": "full"}; !reflect.DeepEqual(second.Parameters, want) {
+		t.Fatalf("not-started suite parameters %v, want %v", second.Parameters, want)
 	}
 	// Canceled between suites, with no suite error, the invocation still fails.
 	f = newRunFixture(t)

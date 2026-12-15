@@ -35,11 +35,13 @@ func decodeDocument(raw []byte, target any) error {
 		if depth > 64 || n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!null" {
 			return usage("aliases, anchors, nulls and excessive nesting are forbidden")
 		}
-		// Documents are JSON-shaped. A YAML timestamp or binary value has no JSON
-		// type, so normalization would rewrite it into different text, such as
-		// 2026-12-15 into 2026-12-15T00:00:00Z, that a string field then accepts.
-		if n.Kind == yaml.ScalarNode && (n.Tag == "!!timestamp" || n.Tag == "!!binary") {
-			return usage("timestamp and binary values are forbidden; quote text such as dates")
+		// Documents are JSON-shaped: every node must resolve to a JSON type.
+		// Normalization would otherwise rewrite a value into different text, such
+		// as an unquoted date 2026-12-15 into 2026-12-15T00:00:00Z, or read an
+		// application tag such as !custom as plain text, which a string field
+		// then accepts.
+		if !jsonTags[n.Kind][n.Tag] {
+			return usage("values must be JSON strings, numbers, booleans, lists or maps; quote text such as dates, and use no other YAML tags")
 		}
 		if n.Kind == yaml.MappingNode {
 			keys := map[string]bool{}
@@ -185,4 +187,13 @@ func exactDocumentFields(value any, schema reflect.Type) error {
 		}
 	}
 	return nil
+}
+
+// jsonTags lists, for each node kind, the resolved tags that have a JSON type.
+// A document node carries no tag; nulls are refused separately.
+var jsonTags = map[yaml.Kind]map[string]bool{
+	yaml.DocumentNode: {"": true},
+	yaml.MappingNode:  {"!!map": true},
+	yaml.SequenceNode: {"!!seq": true},
+	yaml.ScalarNode:   {"!!str": true, "!!int": true, "!!float": true, "!!bool": true},
 }
