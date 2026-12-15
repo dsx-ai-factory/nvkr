@@ -24,8 +24,8 @@ existing terms and identities. The domain vocabulary owns these distinctions.
 
 ## Declare outputs
 
-A Definition declares named outputs. Each output selects exact catalog components and a concrete target
-platform. Catalog components own reusable build or acquisition
+A Definition declares named outputs, listed once each in name order. Each output selects exact catalog
+components and a concrete target platform. Catalog components own reusable build or acquisition
 instructions. The compiler derives a closed, pinned build graph for each output and derives its packaging,
 publication route, and evidence requirements from the output and selected Environment.
 
