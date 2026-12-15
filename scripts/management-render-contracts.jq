@@ -28,7 +28,8 @@ def exporters: .exporters | map_values(.endpoint);
 # Only project site overrides on receivers used by the intended pipeline.
 def active_receiver($pipeline; $receiver; settings):
   .spec.config as $config |
-  $config.service.pipelines[$pipeline].receivers[]? | select(. == $receiver) |
+  $config.service.pipelines[$pipeline].receivers | select(type == "array") |
+  .[] | select(. == $receiver) |
   {pipeline: $pipeline, receiver: ., settings: ($config.receivers[.] | settings)};
 def receiver_overrides:
   if .metadata.name == "nktp-daemonset" then
