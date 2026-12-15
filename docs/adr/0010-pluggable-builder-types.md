@@ -480,8 +480,8 @@ Source materialization, private-volume preparation, build execution and output
 collection share a fixed 90-minute cap (or the caller's earlier deadline);
 expiry reports `NVKR-E-TIMEOUT`, while cleanup uses its independent bounded
 context. Initial service-image preparation and the admission probe run before
-that cap. Each admission's initial preparation is bounded by ten minutes or the caller's earlier
-deadline; expiry reports `NVKR-E-TIMEOUT`.
+that cap. Each admission check, before each fetch and again at build admission, bounds initial
+preparation by ten minutes or the caller's earlier deadline; expiry reports `NVKR-E-TIMEOUT`.
 Each probe run has its own one-minute limit (or the caller's earlier deadline).
 Reauthentication within the probe consumes that one-minute budget; probe expiry
 reports `NVKR-E-TIMEOUT`, even if the namespace command has not started. Probe

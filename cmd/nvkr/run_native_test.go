@@ -203,8 +203,9 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				}
 				run.Status, run.Lane = lifecycle.RunFailed, factory.TierLocalExecution.String()
 				run.NativeSelection = tc.selection.Clone()
-				// A different returned identity proves JSON projects the prepared one.
+				// Different returned identity and requirements prove JSON projects the prepared ones.
 				run.Attempt, run.PlanDigest = expectedAttempt+"-returned", "sha256:"+strings.Repeat("b", 64)
+				run.Expected = nil
 				if run.PlanDigest == expectedPlanDigest {
 					t.Fatal("returned plan digest must differ from the prepared digest")
 				}
@@ -311,6 +312,7 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			var out bytes.Buffer
 			cause := e.New(e.CodeImmutableViolation, "retained result cleanup")
+			var expectedObserved []runResultOutput
 			wantStatus := lifecycle.RunPartial
 			if mode == "cleanup-complete-json" {
 				wantStatus = lifecycle.RunComplete
@@ -318,6 +320,13 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				run := completedPresentationRun(prepared)
 				run.Status = wantStatus
+				if wantStatus == lifecycle.RunPartial {
+					run.Observed = run.Observed[:1]
+				}
+				for _, output := range run.Observed {
+					expectedObserved = append(expectedObserved, runResultOutput{Name: output.Name, Kind: output.Kind, Digest: output.Digest})
+				}
+				sort.Slice(expectedObserved, func(i, j int) bool { return expectedObserved[i].Name < expectedObserved[j].Name })
 				run.NativeSelection = &factory.NativeSelectionDescription{Platform: "linux/arm64", Native: 5}
 				if strings.HasPrefix(mode, "cleanup") {
 					return run, cause
@@ -349,6 +358,10 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 				if result.Status != wantStatus || !result.RecordAvailable || !result.CleanupIncomplete ||
 					result.ExitCode == 0 || result.ExitCode != e.ExitCode(cause) || result.FailureCode != string(e.CodeImmutableViolation) {
 					t.Fatalf("lost retained %s or its error fields: %+v", wantStatus, result)
+				}
+				if (len(expectedObserved) == len(result.RequiredOutputs)) != (wantStatus == lifecycle.RunComplete) ||
+					!reflect.DeepEqual(result.ObservedOutputs, expectedObserved) {
+					t.Fatalf("retained %s observed outputs = %+v; want %+v", wantStatus, result.ObservedOutputs, expectedObserved)
 				}
 			} else if !strings.Contains(out.String(), "native platform: linux/arm64") || !strings.Contains(out.String(), "status: partial") {
 				t.Fatalf("partial summary replaced by failure summary: %s", out.String())
