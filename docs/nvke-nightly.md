@@ -56,8 +56,11 @@ On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
 root with the pinned Go version, Git, jq, Docker and a container-backed Buildx
 builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
 and the host architecture's catalog pins. It does not follow NVKE `main`, build
-NVKE artifacts, start VMs or publish anything. Each invocation leaves a fresh
-`.nvkr/native-build/preflight-*` directory and a local toolchain image.
+NVKE artifacts, start VMs or publish anything. Local runs retain diagnostics
+and a toolchain image that can consume several GiB. After inspecting a run,
+remove its `.nvkr/native-build/preflight-<id>` directory and use `docker image rm`
+on the matching `localhost/nvkr-packer-toolchain:laptop-preflight-<id>` tag
+printed by the bootstrap. `make clean` does not remove either.
 
 The merge gate checks both architectures when a pull request or combined merge
 group changes the CLI, demo, inputs, toolchains, scripts or the check itself.
@@ -78,12 +81,12 @@ not time limits. The functions are in [native build preparation](../demos/nvke/i
 
 | Demo phase | Owner | KVM | Time |
 |---|---|---|---|
-| `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | <1 s |
+| `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | under 1 s |
 | `native-build-baseline` | `prepareDefaultNativeBuild` | No | 19 s |
 | `native-build-toolchain-admission` | `prepareDefaultNativeBuild` | No | 1 s |
 | `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s; [26](https://github.com/dsx-ai-factory/nvkr/actions/runs/48706381059)–[66 min](https://github.com/dsx-ai-factory/nvkr/actions/runs/48465080217) with a slow mirror |
 | `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | 1 s |
-| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | <1 s |
+| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | under 1 s |
 | `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
 | `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
 
