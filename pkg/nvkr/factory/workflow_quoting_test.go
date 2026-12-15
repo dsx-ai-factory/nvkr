@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
@@ -17,6 +18,8 @@ func TestGitHubExpressionOperands(t *testing.T) {
 		{"ordinary", "build-1", "'build-1'"},
 		{"quotes", `a'b"c`, `'a''b"c'`},
 		{"shell", "$(example) `example`", "'$(example) `example`'"},
+		{"CR", "a\rb", `fromJSON('"a\rb"')`},
+		{"LF", "a\nb", `fromJSON('"a\nb"')`},
 		{"lines", "a\r\nb", `fromJSON('"a\r\nb"')`},
 		{"expression", "${{ example }}", `fromJSON('"$\u007b\u007b example \u007d\u007d"')`},
 	} {
@@ -26,13 +29,31 @@ func TestGitHubExpressionOperands(t *testing.T) {
 			if got := githubVariableExpression("github:" + id); got != "${{ vars"+index+" }}" {
 				t.Errorf("variable: %s", got)
 			}
+			destination := definition.ObjectStoreDestination{S3: &definition.S3ObjectStoreDestination{ExpectedBucketOwnerRef: "github:" + id}}
+			if got := objectBucketOwnerExpression(destination); got != "${{ vars"+index+" }}" {
+				t.Errorf("bucket owner: %s", got)
+			}
+			if got := githubParametersExpression(id); got != "${{ fromJSON(steps."+githubContextStepID+".outputs.data)"+index+" }}" {
+				t.Errorf("parameters: %s", got)
+			}
 			if got := githubPartitionResultExpression(id, map[string]string{id: id}); got != "needs"+index {
 				t.Errorf("inline result: %s", got)
 			}
 			if got := githubPartitionStatusesFragment([]string{id}); got != "format('{0}', needs"+index+".result)" {
 				t.Errorf("status: %s", got)
 			}
+			if got := githubPartitionStatusesExpression("c", []string{id}, map[string]string{id: id}); got != "format('{0}', needs"+index+".result)" {
+				t.Errorf("inline status: %s", got)
+			}
 			plan := &Plan{}
+			plan.Environment.GitHubDispatchBranches = []string{id}
+			ref := githubExpressionString("refs/heads/" + id)
+			if got := githubDispatchCondition(plan); !strings.HasSuffix(got, " || github.ref == "+ref+")") {
+				t.Errorf("dispatch guard: %s", got)
+			}
+			if got := githubCompletionCondition(plan, []string{id}); !strings.HasSuffix(got, " && needs"+index+".result == 'success' }}") {
+				t.Errorf("completion guard: %s", got)
+			}
 			source := githubYAMLMap("if", githubYAMLString("${{ "+githubDispatchCondition(plan)+" }}"))
 			job, err := projectGitHubPartitionJob(plan, "job", source, []string{id}, nil, runir.AfterSuccess)
 			if err != nil {
@@ -43,11 +64,42 @@ func TestGitHubExpressionOperands(t *testing.T) {
 			}
 		})
 	}
-	plan := &Plan{}
-	plan.Environment.GitHubDispatchBranches = []string{"dev's"}
-	if got := githubDispatchCondition(plan); !strings.HasSuffix(got, " || github.ref == 'refs/heads/dev''s')") {
-		t.Errorf("dispatch guard: %s", got)
+}
+
+func TestGitHubObjectRoleQuoting(t *testing.T) {
+	_, plan := objectPublicationPlanWith(t, true, func(s3 *definition.S3ObjectStoreDestination) {
+		s3.RoleRef = "github:Publish_Role"
+	})
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
 	}
+	_, jobs, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _ := planIndex(plan)
+	node := nodes["publish-object/customer"]
+	stage := githubStage{ID: jobs[node.ID], Nodes: []Node{node}}
+	job := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs[stage.ID]
+	if got := job.Env["NVKR_S3_ROLE_ARN"]; got != "${{ vars['Publish_Role'] }}" {
+		t.Fatalf("rendered role: %s", got)
+	}
+
+	// Public rendering rejects invalid names before emission. Exercise the
+	// job validator separately so it must compare the encoded operand.
+	plan.Environment.Publication.ObjectStores[0].S3.RoleRef = "github:Publish'Role"
+	rejected, err := RenderGitHub(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
+	if rejected != nil {
+		t.Fatal("invalid role emitted a workflow")
+	}
+	job.Env["NVKR_S3_ROLE_ARN"] = "${{ vars['Publish''Role'] }}"
+	if err := validateObjectPublicationJob(plan, node, stage, job); err != nil {
+		t.Fatal(err)
+	}
+	job.Env["NVKR_S3_ROLE_ARN"] = "${{ vars['Publish'Role'] }}"
+	assertFactoryErrorCode(t, validateObjectPublicationJob(plan, node, stage, job), e.CodeEngineCapability)
 }
 
 func TestGitHubPartitionNestedQuoting(t *testing.T) {
