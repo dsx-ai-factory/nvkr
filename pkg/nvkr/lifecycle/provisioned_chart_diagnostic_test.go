@@ -29,7 +29,7 @@ func checkProviderChartPlan(t *testing.T, plan *factory.Plan) {
 	t.Helper()
 	outputs := plan.LifecycleOutputs
 	if len(outputs) != 2 || outputs[0].Name != "cluster-api-provider-provisioned" ||
-		outputs[1].Name != "provisioned-provider-chart" ||
+		outputs[1].Name != "provisioned-provider-chart" || outputs[1].Kind != OutputHelm ||
 		!slices.Equal(outputs[1].Components, []string{"cluster-api-provider-provisioned-chart"}) {
 		t.Fatalf("unexpected provider selection: %+v", outputs)
 	}
@@ -51,7 +51,7 @@ func checkProviderChartPlan(t *testing.T, plan *factory.Plan) {
 func checkSeedChartPlan(t *testing.T, plan *factory.Plan) {
 	t.Helper()
 	outputs := plan.LifecycleOutputs
-	if len(outputs) != 1 || outputs[0].Name != "seed-postgresql" ||
+	if len(outputs) != 1 || outputs[0].Name != "seed-postgresql" || outputs[0].Kind != OutputHelm ||
 		!slices.Equal(outputs[0].Components, []string{"seed-postgresql-chart"}) {
 		t.Fatalf("unexpected chart selection: %+v", outputs)
 	}
