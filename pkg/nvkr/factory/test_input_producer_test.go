@@ -42,6 +42,10 @@ func TestSelectTestInputProducer(t *testing.T) {
 				producer.ToolchainImage != tc.toolchain {
 				t.Fatalf("unexpected producer: %+v", producer)
 			}
+			// A compiled CLI bundle packages the component as an executable member.
+			if producer.ExecutableMember != (tc.format == "executable") {
+				t.Fatalf("executable member %v for a %s output", producer.ExecutableMember, tc.format)
+			}
 			if tc.fromSource && (producer.Repo != component.Repo || producer.Commit != component.Commit || producer.TreeHash != component.TreeHash || len(producer.Commit) != 40) {
 				t.Fatalf("source not reported: %+v", producer)
 			}
@@ -125,5 +129,49 @@ func TestSelectTestInputProducerHeldPlanEdges(t *testing.T) {
 	producer, err = SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
 	if err != nil || producer.FromSource || producer.Repo != "" || producer.Commit != "" || producer.TreeHash != "" {
 		t.Fatalf("prebuilt component reported a source: %+v, %v", producer, err)
+	}
+}
+
+// A member is executable only when the binary bundle packages exactly one
+// member named for the component, with the mode the packager gives its kind.
+func TestExecutableBundleMember(t *testing.T) {
+	bundle := func(inputs ...Artifact) *Plan {
+		plan := &Plan{Graph: ArtifactGraph{Artifacts: []Artifact{{ID: "package/cli", Name: "cli", Kind: PackageBinaryBundle}}}}
+		node := Node{ID: "package-cli", Kind: NodePackage, PackageKind: PackageBinaryBundle, Outputs: []string{"package/cli"}}
+		for _, input := range inputs {
+			plan.Graph.Artifacts = append(plan.Graph.Artifacts, input)
+			node.Inputs = append(node.Inputs, input.ID)
+		}
+		plan.Graph.Nodes = []Node{node}
+		return plan
+	}
+	tool := Artifact{ID: "artifact/cli/tool", Name: "tool", Kind: "binary", Component: "tool"}
+	for _, tc := range []struct {
+		name string
+		plan *Plan
+		want bool
+	}{
+		{"executable", bundle(tool), true},
+		// Runtime assets, release companions and pinned-tool files are packaged 0644.
+		{"runtime-assets", bundle(Artifact{ID: "artifact/cli/tool", Name: "tool", Kind: "tarball"}), false},
+		{"release-companion", bundle(Artifact{ID: "artifact/cli/tool", Name: "tool", Kind: ArtifactReleaseCompanion}), false},
+		{"file-result", bundle(Artifact{ID: "artifact/cli/tool", Name: "tool", Kind: "file"}), false},
+		{"no-member", bundle(Artifact{ID: "artifact/cli/other", Name: "other", Kind: "binary"}), false},
+		{"two-members", bundle(tool, Artifact{ID: "artifact/cli/tool-2", Name: "tool", Kind: "binary"}), false},
+		// Inputs that only authenticate the bundle are not members.
+		{"producer-result", bundle(Artifact{ID: "result/cli/tool", Name: "tool", Kind: "producer-result"}), false},
+		{"other-output", func() *Plan { p := bundle(tool); p.Graph.Artifacts[0].Name = "other"; return p }(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := executableBundleMember(tc.plan, "cli", "tool"); got != tc.want {
+				t.Fatalf("executable member %v, want %v", got, tc.want)
+			}
+		})
+	}
+	// An inventory input is not a member.
+	plan := bundle(tool)
+	plan.Graph.Nodes[0].InventoryInputs = []string{tool.ID}
+	if executableBundleMember(plan, "cli", "tool") {
+		t.Fatal("inventory input counted as a member")
 	}
 }

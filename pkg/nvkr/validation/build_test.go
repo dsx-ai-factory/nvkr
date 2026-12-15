@@ -105,6 +105,8 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		{"image-without-toolchain", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
 		{"producer-format-differs", func(b *fakeBuild) { b.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		{"version-stamp-missing", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = nil }, e.CodeVerifyFailed},
+		// An executable output can package non-executable members, such as runtime assets.
+		{"member-not-executable", func(b *fakeBuild) { b.producers["nvkectl"].ExecutableMember = false }, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
 		// The planned version is the bound one, so a launch it cannot fit is refused before building.
 		{"version-too-long", func(b *fakeBuild) {

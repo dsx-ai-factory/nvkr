@@ -88,7 +88,7 @@ kind: ValidatorRegistration
 id: nvke/nvkectl/contract
 description: Run upstream process contracts against a built nvkectl executable.
 inputs:
-  executable: {output: nvkectl, component: nvkectl, format: executable}
+  executable: {output: nvkectl, component: nvkectl, format: executable, versionStamp: NVKECTL_VERSION}
 testOrigin: {fromInput: executable}
 image: {fromInput: executable}       # the producer's pinned toolchain image
 workingDirectory: cli
@@ -117,8 +117,9 @@ before building, and a failed build binds nothing. Validation continues only fro
 Lifecycle opens the Run through `CaptureLocalDiagnosticArtifacts`, which checks every output's bytes. Each input
 role binds to exactly one named output with the declared format, a declared platform and one build subject of
 the declared component. Callers supply no artifact paths or digests. Binding derives facts from an input's producer
-in the Run's Plan, for any component: the test origin's role must be built from source and the execution image's
-role in a pinned container toolchain. A role's version is the value of the build stamp its `versionStamp` names,
+in the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
+execute mode, by the packager's own rule; the test origin's role must be built from source and the execution
+image's role in a pinned container toolchain. A role's version is the value of the build stamp its `versionStamp` names,
 as rendered for the bound build; a registration that reads a role's version must name one, and a bound component
 without that stamp is refused as `verify-failed`. Build-first checks the same from the compiled Plan before
 building. An existing Run must be a local Run with

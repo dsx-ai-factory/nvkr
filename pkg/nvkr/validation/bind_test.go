@@ -83,7 +83,7 @@ func fixtureRun() *fakeRun {
 		producers: map[string]*factory.TestInputProducer{"nvkectl": {
 			Output: "nvkectl", BuildDigest: fixtureBuildDigest, Platform: "linux/arm64",
 			Repo: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40),
-			ToolchainImage: fixtureImage, Format: "executable", Component: "nvkectl", FromSource: true,
+			ToolchainImage: fixtureImage, Format: "executable", Component: "nvkectl", FromSource: true, ExecutableMember: true,
 			VersionStamps: map[string]string{"NVKECTL_VERSION": "v1.2.3"},
 		}},
 	}
@@ -215,6 +215,7 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"image-without-toolchain", func(r *fakeRun) { r.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
 		{"producer-format-differs", func(r *fakeRun) { r.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		// The registration names the stamp its version is read from.
+		{"member-not-executable", func(r *fakeRun) { r.producers["nvkectl"].ExecutableMember = false }, e.CodeEngineCapability},
 		{"version-stamp-missing", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NKECTL_VERSION": "v1.2.3"} }, e.CodeVerifyFailed},
 		{"version-stamp-empty", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": ""} }, e.CodeVerifyFailed},
 	} {

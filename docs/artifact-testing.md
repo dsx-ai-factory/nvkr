@@ -202,7 +202,9 @@ It is printed only; no record is retained.
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
-one named output of a completed local Run. Inputs may be executables of any component; the
+one named output of a completed local Run. Inputs may be executables of any component, as long as
+the output's bundle packages that component as one executable member: runtime assets, release
+companions and other files it packages without an execute mode are refused as `engine-capability`. The
 `testOrigin` role's component must be built from source and the `image` role's built in a pinned
 container toolchain. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which

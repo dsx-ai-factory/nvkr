@@ -227,6 +227,10 @@ func admitProducer(r Registration, role string, producer *factory.TestInputProdu
 	if producer.Format != input.Format {
 		return "", e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, producer.Format, input.Format)
 	}
+	// The member is staged as a program; staging still checks the captured bytes.
+	if input.Format == lifecycle.OutputExecutable && !producer.ExecutableMember {
+		return "", e.New(e.CodeEngineCapability, "output %q packages no executable member %q", input.Output, input.Component)
+	}
 	if role == r.TestOrigin.FromInput && (!producer.FromSource || producer.Commit == "") {
 		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
 	}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -31,6 +32,10 @@ type TestInputProducer struct {
 	ToolchainImage string
 	// VersionStamps are the component's rendered build stamps by name.
 	VersionStamps map[string]string
+	// ExecutableMember reports, for an executable output, that its binary
+	// bundle packages exactly one member named for the component, with the
+	// executable mode the packager gives that member's artifact kind.
+	ExecutableMember bool
 }
 
 // SelectTestInputProducer describes the producer of one explicitly named output
@@ -74,6 +79,9 @@ func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputPr
 	if entry.FromSource {
 		producer.Repo, producer.Commit, producer.TreeHash = entry.Repo, entry.Commit, entry.TreeHash
 	}
+	if format == definition.OutputExecutable {
+		producer.ExecutableMember = executableBundleMember(plan, output, component)
+	}
 	var node *ir.Node
 	nodes := 0
 	if selected.Graph != nil {
@@ -98,4 +106,30 @@ func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputPr
 		producer.ToolchainImage = node.Toolchain
 	}
 	return producer, nil
+}
+
+// executableBundleMember reports whether the binary bundle of output packages
+// exactly one member named component and gives it an executable mode, by the
+// same rules the packager applies, so the member can be staged as a program.
+func executableBundleMember(plan *Plan, output, component string) bool {
+	artifacts := make(map[string]Artifact, len(plan.Graph.Artifacts))
+	for _, artifact := range plan.Graph.Artifacts {
+		artifacts[artifact.ID] = artifact
+	}
+	members, executable := 0, false
+	for _, node := range plan.Graph.Nodes {
+		if node.Kind != NodePackage || node.PackageKind != PackageBinaryBundle || len(node.Outputs) != 1 ||
+			artifacts[node.Outputs[0]].Name != output {
+			continue
+		}
+		for _, id := range node.Inputs {
+			planned, ok := artifacts[id]
+			if !ok || !packagedInput(node, planned) || planned.Name != component {
+				continue
+			}
+			members++
+			executable = binaryBundleMemberMode(planned.Kind)&0o111 != 0
+		}
+	}
+	return members == 1 && executable
 }
