@@ -1057,10 +1057,12 @@ instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` 
 one-minute producer-deadline contract change, not an adapter budget exception. Boot, identity,
 sysconfig, image inputs and the AMD64 patched installer each declare a 1,800-second (30-minute)
 allowance. These timed ARC builds bind to platform-matched execution classes under the timeout
-contract above. Sysconfig retains its independently pinned source; its unvendored fetch stays
-outside the disk job. In main pipeline run 49368701676 (2026-12-14), each non-VM producer in the AMD64
-FDE disk job finished in under four minutes, about 19 minutes combined. This supports the allowance choice
-without proving every future build or transfer fits it.
+contract above. The sysconfig source retains its own declaration and unvendored fetch outside the disk job,
+but is pinned in lockstep with `nvke-os`. In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14),
+builds and acquires took about 11 minutes and source fetches plus the internal runtime about 8 more: 19 minutes
+total, with no non-VM step over 189 seconds. The VM producer took 1,474 seconds. The run predates boot and
+identity, so measured only sysconfig (33 seconds), image inputs (78 seconds) and the patched installer
+(90 seconds) of the five declared producers. This supports the allowance choice without proving every future build or transfer fits it.
 The AMD64 plain and FDE closures each have 18 build/acquire producers totaling 1,229 minutes
 (`359 + 5 × 30 + 12 × 60`); the internal runtime SBOM and shared completion hour bring the helper
 to 1,349 minutes. Development destination staging adds its existing one-minute writer preflight
@@ -1070,8 +1072,8 @@ Without destination staging the job is 1,374 minutes. ARM64 retains its patched 
 hour, so its helper is 1,379 minutes and its staged/unstaged jobs are 1,440/1,404 minutes.
 The class ceiling remains 360 minutes; the authored producer deadline wins. These same four native
 recipes feed the Ubuntu 24 variants and local native selections; alternative TCG recipes retain
-their existing deadlines. A build that needs the removed minute now fails with timeout. No hosted
-execution evidence establishes that representative bakes or transfers fit these bounds. There is
+their existing deadlines. A build that needs the removed minute now fails with timeout. Beyond the run cited above,
+no hosted execution evidence establishes that representative bakes or transfers fit these bounds. There is
 no receipt handoff between jobs.
 
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads

@@ -279,11 +279,11 @@ native image digests. Do not maintain a second digest table in documentation. Po
 retain their source-owned index digests as well as the selected native child pins; acquisition checks
 actual parent-to-child membership before using the native image.
 
-OS assembly, the base agent and SPIRE packaging select the merged NVKE optional-input implementation at
+OS assembly, the base agent, SPIRE packaging and `nvke-node-sysconfig-source` select the merged NVKE optional-input implementation at
 `677260d9b5853aa9c196a2a2364cfbbd9bb0f897`. Calico, kubeadm and DOCA OVS acquisition select NVKE `v0.24.1` at
 `9261977adfa370f69f818b064e8071af3af3016e`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
 `3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
-image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.
+image-inputs material, which the source's composer requires. The complete [nine material bindings](../../catalogs/shared/node-images.yaml) are declared in the shared node-images catalog. NVIDIA publishes these packages without source.
 SPIRE stages `1.14.1` and TPM plugin `1.9.0`. The updated package adapter selects the
 WLI v1.15.0 IMDS executable as an authenticated native material, passes its digest
 to NVKE's optional package input, and requests Debian revision `5`. It verifies the

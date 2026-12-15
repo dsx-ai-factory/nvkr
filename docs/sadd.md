@@ -882,10 +882,12 @@ a 1,800-second allowance. Timed ARC builds bind to a platform-matched execution 
 owner enforces the same declared limit. The AMD64 helper requires 1,349 minutes and the development
 job 1,410 minutes, including all 61 minutes of provider, cleanup, diagnostic and destination staging
 reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
-In main pipeline run 49368701676 (2026-12-14), each non-VM producer in the AMD64 FDE disk job finished
-in under four minutes, about 19 minutes combined, which supports the allowance
-choice (ADR-18 §8). The one-minute VM deadline reduction applies to the same recipes in local native
-selections; these declarations are not operational evidence that bakes fit the bound.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3). The one-minute VM deadline reduction applies to the same recipes in local native
+selections; beyond the run cited above, these declarations are not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.

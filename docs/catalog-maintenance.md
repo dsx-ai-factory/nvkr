@@ -60,8 +60,9 @@ NVKE source producers.
 
 Both architectures bind the three archives as `nvke-node-sysconfig`, `nvke-node-boot` and
 `nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/677260d9b5853aa9c196a2a2364cfbbd9bb0f897/os-image/packer/scripts/compose-image-inputs.py#L21)
-requires each binding to supply at least one Debian package and each of the three OS-config
-package names to appear exactly once across the composed archive. Older composers at the retained
+requires each binding to supply at least one Debian package and each of the three expected OS-config
+`.deb` filename patterns to occur exactly once across the staged archives. This does not check the Debian
+`Package` control field. Older composers at the retained
 [`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L21)
 and [DOCA adaptation pin](https://github.com/dsx-ai-factory/nvke/blob/82c8b7e8a3d4fa0ca301cb8eead4a6abea043755/os-image/packer/scripts/compose-image-inputs.py#L21)
 iterate only five fixed `ARCHIVE_BINDINGS` and ignore all three OS-config bindings. The frozen TCG and

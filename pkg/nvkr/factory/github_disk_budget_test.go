@@ -618,7 +618,7 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 					t.Fatalf("%s: helper %s/job %d; want %dm/%dm", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes, wantHelper, wantHelper+tc.reserves)
 				}
 				t.Logf("%s: helper=%dm job=%dm", stage.DiskOutput, wantHelper, stage.diskJobTimeoutMinutes)
-				sysconfig, root, declarations := -1, -1, 0
+				sysconfig, boot, root, declarations := -1, -1, -1, 0
 				for i, node := range stage.Nodes {
 					if node.ExecutionBinding != nil && execution.RequiresKVM(node.Requirements) {
 						root = i
@@ -638,9 +638,12 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 					if node.IRNode == "build-nvke-node-sysconfig" {
 						sysconfig = i
 					}
+					if node.IRNode == "build-nvke-node-boot" {
+						boot = i
+					}
 				}
-				if sysconfig < 0 || root < 0 || declarations != wantDeclarations {
-					t.Fatalf("%s lacks sysconfig or VM root", stage.ID)
+				if sysconfig < 0 || boot < 0 || root < 0 || declarations != wantDeclarations {
+					t.Fatalf("%s lacks sysconfig, boot or VM root", stage.ID)
 				}
 				// No source coalescing or new cross-job runtime receipt is introduced.
 				for _, node := range plan.Graph.Nodes {
@@ -680,9 +683,13 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 				if err != nil || minutes != 1440 {
 					t.Fatalf("exact staged boundary: job %d: %v", minutes, err)
 				}
-				boundary.Nodes[sysconfig].Requirements.TimeoutSeconds++
+				boundary.Nodes[boot].Requirements = execution.Clone(stage.Nodes[boot].Requirements)
+				boundary.Nodes[boot].Requirements.TimeoutSeconds++
 				_, _, err = githubDiskStageBudget(&development, boundary)
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if err == nil || !strings.Contains(err.Error(), "has no provider/cleanup headroom") {
+					t.Fatalf("expected provider/cleanup headroom rejection, got %v", err)
+				}
 				production := *plan
 				production.Environment = plan.Environment.Clone()
 				production.Environment.GitHubDevelopment = false
