@@ -51,7 +51,7 @@ requests, run Lychee 0.24.2 from the repository root (only the weekly scan check
 ```sh
 lychee --no-progress --hidden --include-fragments --offline \
   --exclude '/demos/demo-team-concepts\.html#materials$' \
-  --exclude-path '(^|/)(\.git|testdata|node_modules)/' '**/*.md'
+  --exclude-path '(^|/)(\.git|testdata|node_modules)/' --extensions md .
 ```
 
 Expensive capacity and full-product integration fixtures require

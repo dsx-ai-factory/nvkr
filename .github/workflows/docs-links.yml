@@ -43,6 +43,8 @@ jobs:
           scope=(--offline)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             scope=(
+              --max-concurrency 8
+              --host-concurrency 3
               --exclude-all-private
               --exclude '^https?://([^/]+\.)?(example\.(com|net|org)|invalid|test)([:/]|$)'
               # GitHub requires sign-in for artifacts and renders review threads in JavaScript.
@@ -53,4 +55,4 @@ jobs:
           # The demo renders this route with JavaScript, not a static HTML id.
           "$RUNNER_TEMP/lychee" --no-progress --hidden --include-fragments "${scope[@]}" \
             --exclude '/demos/demo-team-concepts\.html#materials$' \
-            --exclude-path '(^|/)(\.git|testdata|node_modules)/' '**/*.md'
+            --exclude-path '(^|/)(\.git|testdata|node_modules)/' --extensions md .
