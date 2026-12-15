@@ -4,12 +4,17 @@
 package cicontract
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	yamlv3 "go.yaml.in/yaml/v3"
 	"sigs.k8s.io/yaml"
@@ -132,51 +137,192 @@ func TestUnprefixedActionVersions(t *testing.T) {
 	}
 }
 
+// Check uses: in workflows and local actions. CLI uploads inside run: scripts
+// are not parsed.
 func TestPublicArtifactUploadsExcludeProducts(t *testing.T) {
+	check := func(t *testing.T, filename, id string, steps []storageWorkflowStep) {
+		t.Helper()
+		for i, step := range steps {
+			if !publicUploadAllowed(filename, step) {
+				t.Errorf("%s step %d (%s): unreviewed action %q or unsafe public upload path %#v", id, i+1, step.Name, step.Uses, step.With["path"])
+			}
+		}
+	}
 	for _, workflow := range readWorkflowSteps(t) {
 		t.Run(workflow.Filename, func(t *testing.T) {
 			for id, job := range workflow.Jobs {
-				for i, step := range job.Steps {
-					if !publicUploadAllowed(step) {
-						t.Errorf("%s step %d (%s): use private storage for upload path %#v", id, i+1, step.Name, step.With["path"])
-					}
+				if !publicUploadAllowed(workflow.Filename, storageWorkflowStep{Uses: job.Uses}) {
+					t.Errorf("%s: unreviewed workflow %q", id, job.Uses)
 				}
+				check(t, workflow.Filename, id, job.Steps)
+			}
+		})
+	}
+	actions := readActionSteps(t, os.DirFS("../.."))
+	for filename, steps := range actions {
+		t.Run(filename, func(t *testing.T) { check(t, filename, "runs", steps) })
+	}
+	for _, bundle := range reviewedBundles {
+		filename := ".github/" + bundle + "/actions/ci-upload/action.yml"
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		out, err := exec.CommandContext(ctx, "git", "-C", "../..", "check-attr", "nvkr-regenerate", "--", filename).Output()
+		cancel()
+		if err != nil || strings.TrimSpace(string(out)) != filename+": nvkr-regenerate: set" {
+			t.Fatalf("%s: expected generated transfer action, git check-attr: %s (%v)", filename, out, err)
+		}
+		if !slices.ContainsFunc(actions[filename], func(step storageWorkflowStep) bool {
+			return step.ID == "index" && strings.HasPrefix(step.Uses, "actions/upload-artifact@") && step.With["path"] == locatorPath
+		}) {
+			t.Errorf("%s: missing locator upload", filename)
+		}
+	}
+}
+
+func TestUploadCheckWithScalarPermissions(t *testing.T) {
+	const upload = " actions/upload-artifact@v4 "
+	const raw = `jobs:
+  compute:
+    permissions: read-all
+    steps:
+      - id: index
+        uses: %q
+        with:
+          path: %q
+`
+	for _, test := range []struct {
+		name, uses, path string
+		want             bool
+	}{
+		{"metadata", upload, "report.json", true},
+		{"product", upload, "out/", false},
+		{"unknown release uploader", "softprops/action-gh-release@v2", "report.json", false},
+		{"unknown local action", "./.github/nvkr-dev/actions/release", "report.json", false},
+		{"locator in workflow", upload, locatorPath, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var workflow workflowSteps
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(raw, test.uses, test.path)), &workflow); err != nil {
+				t.Fatal(err)
+			}
+			steps := workflow.Jobs["compute"].Steps
+			if len(steps) != 1 || steps[0].Uses != test.uses || steps[0].With["path"] != test.path {
+				t.Fatalf("expected one decoded upload, got %#v", steps)
+			}
+			if got := publicUploadAllowed("build.yml", steps[0]); got != test.want {
+				t.Fatalf("publicUploadAllowed(%q, %q) = %t, want %t", test.uses, test.path, got, test.want)
 			}
 		})
 	}
 }
 
-func TestUploadCheckWithScalarPermissions(t *testing.T) {
-	const raw = `jobs:
-  compute:
-    permissions: read-all
-    steps:
-      - uses: " actions/upload-artifact@v4 "
-        with:
-          path: out/
+func TestCompositeUploadAllowed(t *testing.T) {
+	const generated = ".github/nvkr-dev/actions/ci-upload/action.yml"
+	const nested = ".github/actions/build/archive/action.yaml"
+	const raw = `runs:
+  using: composite
+  steps:
+    - id: %q
+      uses: actions/upload-artifact@v4
+      with:
+        path: %q
 `
-	var workflow workflowSteps
-	if err := yaml.Unmarshal([]byte(raw), &workflow); err != nil {
-		t.Fatal(err)
-	}
-	steps := workflow.Jobs["compute"].Steps
-	if len(steps) != 1 || steps[0].With["path"] != "out/" {
-		t.Fatalf("expected one decoded upload of out/, got %#v", steps)
-	}
-	if publicUploadAllowed(steps[0]) {
-		t.Fatal("expected the product upload to be rejected")
+	for _, test := range []struct {
+		name, filename, id, path string
+		want                     bool
+	}{
+		{"metadata", nested, "index", "report.json", true},
+		{"output", nested, "index", "out/**", false},
+		{"packages", nested, "index", "packages/**", false},
+		{"locator", generated, "index", locatorPath, true},
+		{"other step", generated, "extra", locatorPath, false},
+		{"other action", nested, "index", locatorPath, false},
+		{"other bundle", ".github/nvkr-other/actions/ci-upload/action.yml", "index", locatorPath, false},
+		{"other expression", generated, "index", "${{ steps.store.outputs.path }}", false},
+		{"extra path", generated, "index", locatorPath + "\nout/**", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data := []byte(fmt.Sprintf(raw, test.id, test.path))
+			steps := readActionSteps(t, fstest.MapFS{test.filename: {Data: data}})[test.filename]
+			if len(steps) != 1 {
+				t.Fatalf("expected one composite step, got %#v", steps)
+			}
+			if got := publicUploadAllowed(test.filename, steps[0]); got != test.want {
+				t.Fatalf("publicUploadAllowed(%q, %q) = %t, want %t", test.filename, test.path, got, test.want)
+			}
+		})
 	}
 }
 
-func publicUploadAllowed(step storageWorkflowStep) bool {
-	uses := strings.ToLower(strings.TrimSpace(step.Uses))
+const locatorPath = "${{ steps.store.outputs.locator_path }}"
+
+var reviewedBundles = []string{"nvkr-dev", "nvkr-run-nvke", "nvkr-run-nvke-nightly", "nvkr-run-wli-imds-agent"}
+
+type uploadPolicy int
+
+const (
+	notPublicUploader uploadPolicy = iota + 1
+	checkArtifact
+	checkPages
+)
+
+var reviewedActions = func() map[string]uploadPolicy {
+	actions := map[string]uploadPolicy{
+		"actions/upload-artifact":       checkArtifact,
+		"actions/upload-pages-artifact": checkPages,
+	}
+	for _, name := range []string{
+		"actions/checkout", "actions/create-github-app-token", "actions/dependency-review-action",
+		"actions/download-artifact", "actions/github-script", "actions/setup-go", "actions/setup-node", "actions/stale",
+		"aws-actions/configure-aws-credentials", "docker/setup-buildx-action", "dorny/paths-filter",
+		"google-github-actions/auth",
+		"github/codeql-action/analyze", "github/codeql-action/init",
+		"golangci/golangci-lint-action", "peter-evans/create-pull-request",
+		"./.github/workflows/nvkr-dev-smoke.yml", "./.github/workflows/nvkr-smoke-nvke.yml",
+		"./.github/workflows/nvkr-smoke-nvke-nightly.yml",
+	} {
+		actions[name] = notPublicUploader
+	}
+	// Local references aren't public uploaders themselves. Check their steps
+	// separately, including the public locator upload inside ci-upload.
+	for _, bundle := range reviewedBundles {
+		for _, name := range []string{
+			"bootstrap-linux-amd64", "bootstrap-linux-arm64", "prepare-runner",
+			"ci-bootstrap-download", "ci-download", "ci-upload",
+			"jobs/preflight-images-arc-amd64-kvm/part-1", "jobs/preflight-images-arc-arm64-kvm/part-1",
+			"jobs/preflight-images-ubuntu-24-04/part-1", "jobs/preflight-images-ubuntu-24-04-arm/part-1",
+			"shared/collect-node-outputs", "shared/download-carriers", "shared/execute-node",
+			"shared/execute-publication", "shared/execute-registry", "shared/prepare-inputs",
+			"shared/prepare-stage", "shared/recover-inputs", "shared/upload-carrier",
+		} {
+			actions["./.github/"+bundle+"/actions/"+name] = notPublicUploader
+		}
+	}
+	return actions
+}()
+
+func publicUploadAllowed(filename string, step storageWorkflowStep) bool {
+	if step.Uses == "" {
+		return true
+	}
+	uses := strings.TrimSpace(step.Uses)
+	if !strings.HasPrefix(uses, "./") {
+		uses, _, _ = strings.Cut(strings.ToLower(uses), "@")
+	}
 	paths, _ := step.With["path"].(string)
-	if strings.HasPrefix(uses, "actions/upload-pages-artifact@") {
+	switch reviewedActions[uses] {
+	case notPublicUploader:
+		return true
+	case checkPages:
 		// Pages passes the directory to tar verbatim, including whitespace.
 		return publicArtifactDirectory(paths)
-	}
-	if !strings.HasPrefix(uses, "actions/upload-artifact@") {
-		return true
+	case checkArtifact:
+		if step.ID == "index" && paths == locatorPath {
+			return slices.ContainsFunc(reviewedBundles, func(bundle string) bool {
+				return filename == ".github/"+bundle+"/actions/ci-upload/action.yml"
+			})
+		}
+	default:
+		return false
 	}
 	included := false
 	for line := range strings.SplitSeq(paths, "\n") {
@@ -324,7 +470,7 @@ func TestPublicUploadAllowed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := storageWorkflowStep{Uses: "Actions/Upload-Artifact@v4", With: map[string]any{"path": test.paths}}
-			if got := publicUploadAllowed(step); got != test.want {
+			if got := publicUploadAllowed("build.yml", step); got != test.want {
 				t.Fatalf("publicUploadAllowed(%q) = %t, want %t", test.paths, got, test.want)
 			}
 		})
@@ -348,7 +494,7 @@ func TestPagesUploadAllowed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := storageWorkflowStep{Uses: "actions/upload-pages-artifact@v3", With: test.with}
-			if got := publicUploadAllowed(step); got != test.want {
+			if got := publicUploadAllowed("pages.yml", step); got != test.want {
 				t.Fatalf("publicUploadAllowed(%#v) = %t, want %t", test.with, got, test.want)
 			}
 		})

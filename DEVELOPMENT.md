@@ -487,7 +487,7 @@ runners are the default, with ADR-18's explicitly admitted native ARC disk route
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in nineteen shards: eight divide factory tests; two each divide lifecycle, qualification,
+ordinary suite in twenty-three shards: twelve divide factory tests; two each divide lifecycle, qualification,
 and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and
