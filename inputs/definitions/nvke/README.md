@@ -61,16 +61,16 @@ by this wiring change; qualification-named policies do not enable the retired la
 | [Management](management.yaml) | 9 | Management NKTP chart and eight two-platform image indexes; the native AICR runtime is an internal tool |
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
 
-Only the release management member carries NKTP 0.3.0; development retains its
+Only the release management member carries NKTP 0.4.0; development retains its
 existing selection. Management NKTP uses the independently pinned `management-nktp`
 source; this does not change the NKTP selection used by NVKE's own installer.
-NVKE `v0.24.1` installs the NKTP `0.2.0` chart from NGC's public Helm repository.
+NVKE `v0.25.0-rc.4` installs the NKTP `0.2.0` chart from NGC's public Helm repository.
 A Release that lacks that chart leaves NVKE on its public repository. The NVKE
 pin set still locks the chart's version and archive digest.
 
 The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
 In pinned production releases, the chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
-[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses NVKE `v0.24.1`.
+[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses NVKE `v0.25.0-rc.4`.
 Nightly builds the chart and image from the NVKE `main` commit frozen for that Run. Find the NVKE commit in
 `plan.json` under `runtimeInputs.sources` in the [nightly Run's `nvkr-runtime-inputs` artifact](../../../docs/nvke-nightly.md#dispatch-a-complete-floating-gpu-site-candidate).
 The exported Release lists the image digest under `cluster-api-provider-provisioned`.
@@ -166,8 +166,8 @@ selects their outputs.
 
 | Output group | Owning inputs | Selection |
 |---|---|---|
-| CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.24.1 source pin |
-| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.24.1` installs; no output selects that chart. The management member selects its independently pinned NKTP chart separately |
+| CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.25.0-rc.4 source pin |
+| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.4` installs; no output selects that chart. The management member selects its independently pinned NKTP chart separately |
 | Management NKTP | `management.yaml` and `../../catalogs/nvke` | `management-nktp` chart and eight `management-nktp-*-image` indexes, each with AMD64 and ARM64 payloads |
 | Inventories and management bundles | `nvke-release.composite.yaml`, `../../catalogs/nvke` and `../../catalogs/management-clusters` | `aicr-inventory` and `management-site-capnico`; the native AICR runtime belongs to the management member |
 | Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
@@ -208,7 +208,7 @@ The earlier rendering of PostgreSQL, SPIRE, Temporal and cert-manager with NVKE 
 and five cert-manager images.
 This includes init containers, install/upgrade Jobs and cert-manager's dynamically selected ACME solver.
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
-`spire-test-toolkit-image`, bringing that selected set to 20 images. Management NKTP 0.3.0 is now
+`spire-test-toolkit-image`, bringing that selected set to 20 images. Management NKTP 0.4.0 is now
 carried separately by `management.yaml`; those eight image indexes are outside this earlier rendering scope.
 
 The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
@@ -302,7 +302,7 @@ relocate it.
 Until then, consumers must explicitly relocate/bind those references; chart and image delivery alone
 does not prove offline installation or that a deployed workload uses the signed image outputs.
 
-The controller and CLI now select NVKE `v0.24.1`. The config-only reference image is not a complete
+The controller and CLI now select NVKE `v0.25.0-rc.4`. The config-only reference image is not a complete
 provisioning configuration. Fleet payload selection and delivery of the Kubernetes release resources
 remain separate consumer work; updating source pins does not establish deployment acceptance.
 
@@ -311,9 +311,12 @@ native image digests. Do not maintain a second digest table in documentation. Po
 retain their source-owned index digests as well as the selected native child pins; acquisition checks
 actual parent-to-child membership before using the native image.
 
-OS assembly, the base agent and SPIRE packaging select the merged NVKE optional-input implementation at
-`643e5eb773a5d9834564089461403e1c16f37b64`. Calico, kubeadm and DOCA OVS acquisition select NVKE `v0.24.1` at
-`9261977adfa370f69f818b064e8071af3af3016e`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
+Every NVKE release-family source selects one release, NVKE release candidate `v0.25.0-rc.4` at
+`1dc843d2da6e18a6357922cbc2d354f5852a2837`, which contains the merged optional-input implementation (NVKE PR 2419).
+That covers OS assembly, the base agent and SPIRE packaging, and Calico, kubeadm and DOCA OVS acquisition. The
+provisioned-provider chart, the node-image sysconfig package and the explicitly frozen overlays keep their own
+pins; the [catalog maintenance guide](../../../docs/catalog-maintenance.md) lists them. The release
+is a candidate tag until NVKE tags `v0.25.0`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
 `3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
 image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.
 SPIRE stages `1.14.1` and TPM plugin `1.9.0`. The updated package adapter selects the
@@ -323,7 +326,7 @@ executable extracted from the Debian package before image-input composition and 
 The selected OS and SPIRE pins contain that optional-input contract. TPM remains
 the default attestor; supplying the binary does not select `dsx_imds`.
 SPIRE server/container outputs retain their separately pinned chart-selected versions.
-The base agent package stamps its selected full commit; the explicitly frozen local/TCG
+The base agent package stamps its selected tag; the explicitly frozen local/TCG
 agent, image-input and disk overrides retain `v0.23.0`. Real package execution, guest boot and two-architecture
 attestation acceptance remain separate follow-ups.
 These updated inputs do not establish a new build, source-review acceptance or runtime result.
