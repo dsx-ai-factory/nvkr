@@ -189,17 +189,26 @@ set -eu
 if [[ -n ${UNEXPECTED_CALL:-} ]]; then touch "$UNEXPECTED_CALL"; exit 99; fi
 case "$*" in
   *workflows/merge-gate.yaml*created=2027-01-03*)
-    echo '{"total_count":1,"workflow_runs":[{"id":42,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-03T21:00:00Z","status":"completed","conclusion":"success","run_attempt":2}]}' ;;
+    echo '{"total_count":1,"workflow_runs":[{"id":42,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-03T21:00:00Z","updated_at":"2027-01-04T00:10:00Z","status":"completed","conclusion":"success","run_attempt":2}]}' ;;
+  *workflows/merge-gate.yaml*created=2027-01-02*)
+    echo '{"total_count":1,"workflow_runs":[{"id":43,"head_branch":"feature","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"pull_request","created_at":"2027-01-02T21:00:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
   'run download 42 '*)
     mkdir -p "$9/merge-gate-tests-cli-0"
     printf '%s\n' '{"Action":"skip","Package":"p","Test":"TestA"}' '{"Action":"pass","Package":"p","Elapsed":1}' > "$9/merge-gate-tests-cli-0/go-test.jsonl" ;;
-  'api graphql '*)
-    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":101}}}}}' ;;
+  *pullRequests*cursor=null)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
+  *pullRequests*cursor=next)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' ;;
+  *timelineCursor=older)
+    echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}}}}}' ;;
+  'api graphql '*checkSuite*)
+    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+      "r43":{"databaseId":43,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2027-01-02T21:08:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}}}}' ;;
   *runs/42/attempts/1)
     if [[ $FAIL == yes ]]; then exit 17; fi
-    echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure"}' ;;
+    echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
   *runs/55/artifacts?per_page=100)
@@ -248,7 +257,10 @@ esac
 				t.Fatalf("collect: %s", out)
 			}
 			out, status = swapRun(t, "", "bash", "project-metrics.sh", "scorecard", dir)
-			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 1 | 1 | 1 / 1 | 1 |") ||
+			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 2 | 0.5 | 1 / 1 | 1 |") ||
+				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
+				!strings.Contains(out, "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |") ||
+				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
 			}

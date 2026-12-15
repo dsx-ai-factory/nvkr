@@ -14,7 +14,7 @@ trap 'echo "[NVKR-E-VERIFY-FAILED] project metrics failed at line $LINENO" >&2' 
 metrics() {
   local filter=$1
   shift
-  jq -L "$scripts" "$@" "include \"project-metrics\"; $filter"
+  jq -L "$scripts" "$@" "include \"project-metrics-gate\"; include \"project-metrics\"; $filter"
 }
 
 list_runs() {
@@ -50,10 +50,12 @@ check_suites() {
     query='query {'
     for id in $ids; do
       query+=" r$id:resource(url:\"https://github.com/$repo/actions/runs/$id\"){... on WorkflowRun{databaseId"
-      query+=' checkSuite{checkRuns(first:1){totalCount}}}}'
+      query+=' checkSuite{checkRuns(first:1){totalCount}
+        gate:checkRuns(first:2,filterBy:{checkName:"gate"}){nodes{completedAt}}
+        check:checkRuns(first:2,filterBy:{checkName:"check"}){nodes{conclusion}}}}}'
     done
     gh api graphql --raw-field "query=$query }" < /dev/null |
-      jq -ec '.data[] | {id:.databaseId, jobs:.checkSuite.checkRuns.totalCount}'
+      metrics '.data[] | check_suite' -ec
   done
 }
 
@@ -63,7 +65,9 @@ gate_runs() {
     -nr --argjson now "$now" > "$tmp/windows"
   while read -r start end; do
     list_runs merge-gate.yaml "$start..$end" |
-      metrics '.[] | select(.event != "workflow_dispatch" and (.conclusion | verdict))' -c
+      metrics '.[] | select((.event != "workflow_dispatch" and (.conclusion | verdict))
+        or (.event == "push" and .head_branch == "main" and
+            (.conclusion == "timed_out" or .run_attempt > 1)))' -c
   done < "$tmp/windows" > "$tmp/runs"
 
   jq -sr 'map(.id) | range(0; length; 40) as $i | .[$i:$i+40] | join(" ")' "$tmp/runs" |
@@ -72,10 +76,55 @@ gate_runs() {
     while read -r id attempt; do
       gh api "$api/runs/$id/attempts/$attempt" < /dev/null |
         jq -ec --argjson id "$id" --argjson attempt "$attempt" \
-          'select(.id == $id and .run_attempt == $attempt) | {id,run_attempt,head_sha,conclusion}'
+          'select(.id == $id and .run_attempt == $attempt) | {id,run_attempt,head_sha,conclusion,updated_at}'
     done > "$tmp/attempts"
   metrics 'gate_facts($jobs; $attempts)' -sec --slurpfile jobs "$tmp/jobs" \
     --slurpfile attempts "$tmp/attempts" < "$tmp/runs"
+}
+
+# Page by update time, not creation: a months-old PR can enter the queue
+# today. Page long timelines separately so a busy PR cannot lose removals.
+queue_events() {
+  local start cursor next number timeline query previous
+  start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
+  timeline='timelineItems(first:100,after:$timelineCursor,
+    itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+      pageInfo{hasNextPage endCursor}
+      nodes{__typename ... on AddedToMergeQueueEvent{createdAt}
+            ... on RemovedFromMergeQueueEvent{createdAt reason}}}'
+  query='query($cursor:String,$timelineCursor:String){
+    repository(owner:"dsx-ai-factory",name:"nvkr"){
+      pullRequests(first:50,after:$cursor,baseRefName:"main",orderBy:{field:UPDATED_AT,direction:DESC}){
+        pageInfo{hasNextPage endCursor} nodes{number updatedAt '"$timeline"'}}}}'
+  cursor=null
+  while :; do
+    gh api graphql --raw-field "query=$query" --field "cursor=$cursor" |
+      metrics '.data.repository.pullRequests | connection
+        | if all(.nodes[]; (.number|positive) and (.updatedAt|timestamp)) then .
+          else error("invalid pull request") end' -ec > "$tmp/prs"
+    metrics '.nodes[] | .number as $pr | .timelineItems | queue_events($pr;$start;$now)' \
+      -c --argjson start "$start" --argjson now "$now" < "$tmp/prs"
+    jq -r '.nodes[] | select(.timelineItems.pageInfo.hasNextPage)
+      | [.number,.timelineItems.pageInfo.endCursor] | @tsv' "$tmp/prs" > "$tmp/overflow"
+    while read -r number next; do
+      while [[ -n $next ]]; do
+        gh api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
+          repository(owner:"dsx-ai-factory",name:"nvkr"){pullRequest(number:$number){'"$timeline"'}}}' \
+          --field "number=$number" --raw-field "timelineCursor=$next" < /dev/null |
+          metrics '.data.repository.pullRequest.timelineItems | connection' -ec > "$tmp/more"
+        metrics 'queue_events($pr;$start;$now)' -c --argjson pr "$number" \
+          --argjson start "$start" --argjson now "$now" < "$tmp/more"
+        previous=$next
+        next=$(jq -r 'select(.pageInfo.hasNextPage) | .pageInfo.endCursor' "$tmp/more")
+        [[ $next != "$previous" ]]
+      done
+    done < "$tmp/overflow"
+    previous=$cursor
+    cursor=$(metrics 'select(.pageInfo.hasNextPage and all(.nodes[]; (.updatedAt|timestamp) >= $start))
+      | .pageInfo.endCursor' -r --argjson start "$start" < "$tmp/prs")
+    [[ $cursor != "$previous" ]]
+    if [[ -z $cursor ]]; then break; fi
+  done
 }
 
 daily_samples() {
@@ -101,18 +150,23 @@ daily_samples() {
 }
 
 collect() {
-  local week
+  local week thresholds="$scripts/../.github/project-metrics/thresholds.json"
   mkdir "$out/public"
+  jq -sec 'if length == 1 then .[0] else error("expected one thresholds file") end' \
+    "$thresholds" > "$tmp/config"
   gate_runs > "$tmp/gate.json"
+  queue_events > "$tmp/queue.jsonl"
   daily_samples > "$tmp/daily.json"
-  metrics 'weekly($now; $gate[0]; $daily[0]; .rules.ci_top_level_tests_max_drop_pct.value)[]' \
-    -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile daily "$tmp/daily.json" \
-    < "$scripts/../.github/project-metrics/thresholds.json" > "$tmp/series"
+  metrics 'report($now; $gate[0]; $daily[0]; $queue)[]' \
+    -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile queue "$tmp/queue.jsonl" \
+    --slurpfile daily "$tmp/daily.json" \
+    < "$tmp/config" > "$tmp/series"
   jq -r .week_start "$tmp/series" > "$tmp/weeks"
   while read -r week; do
     jq -e --arg week "$week" 'select(.week_start == $week)' "$tmp/series" > "$out/public/$week.json"
   done < "$tmp/weeks"
-  metrics 'scorecard' -ser < "$tmp/series" > "$out/public/summary.txt"
+  metrics 'scorecard, "", ($config[0] | limits)' -ser --slurpfile config "$tmp/config" \
+    < "$tmp/series" > "$out/public/summary.txt"
 }
 
 if [[ $1 == scorecard ]]; then

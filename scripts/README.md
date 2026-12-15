@@ -113,13 +113,30 @@ empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
 progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
-summary. It pools top-level skips across the sampled days and counts a green
-rerun only if an earlier attempt failed or timed out. If a completed UTC day had
-a green push but no test sample, the summary marks that week's skip share
-incomplete and counts the missing days. This includes days before the first
-harvest. The rates are informational. Failed requests, malformed data and a
-whole series without observations fail collection. `make test-ci-tools`
-exercises the collector without contacting GitHub.
+summary. The weekly job reads Actions and pull request timelines. Each week's
+JSON includes the sample counts and the last week judged for each measure.
+
+- Gate time runs from creation to the end of the required `gate` job for
+  first-attempt pull request runs with a verdict where `check` was not skipped.
+  Queue ejections count distinct pull requests removed for failed checks,
+  divided by distinct entrants. Conflicts and manual removals appear separately.
+- A failed or timed-out first attempt on main counts even if a rerun succeeds.
+  Time to restore starts at that failure and ends when the same run or a later
+  push finishes green. A failure spanning two weeks belongs to the week it
+  started. The summary lists an open incident separately from completed ones.
+- A green rerun counts only if an earlier attempt failed or timed out. The
+  skip share pools top-level tests across sampled days. If a completed UTC day
+  had a green push but no sample, the summary marks the week incomplete and
+  counts the missing days, including days before the first harvest.
+
+The summary reads its thresholds from
+[thresholds.json](../.github/project-metrics/thresholds.json). The current week
+and small samples keep the last state. A week with no red episode is healthy
+for restoration time. During burn-in, review state changes in the summary or
+artifact. The workflow sends no notifications and never fails on a metric
+value. Failed requests, malformed data and a whole expected series without
+observations fail collection. `make test-ci-tools` exercises the collector
+without contacting GitHub.
 
 `make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
 Merge Gate with a local base commit. Pull requests cannot increase the number
