@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/cosignpin"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -28,7 +29,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
-	"sigs.k8s.io/yaml"
 )
 
 // localPublicationMode selects the ADR-18 §8 local publication profile: the
@@ -52,25 +52,13 @@ type localSigner struct {
 // generates an unencrypted key pair, which the profile's signer reads with an
 // empty COSIGN_PASSWORD.
 func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
-	var lock struct {
-		Pins map[string]struct {
-			Tool struct {
-				URL           string `json:"url"`
-				ArchiveDigest string `json:"archiveDigest"`
-				Platform      string `json:"platform"`
-			} `json:"tool"`
-		} `json:"pins"`
-	}
 	raw, err := os.ReadFile(filepath.Join(r.root, "inputs/catalogs/nvke/pins.lock.yaml"))
 	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(raw, &lock); err != nil {
+	tool, err := cosignpin.LinuxAMD64(raw)
+	if err != nil {
 		return nil, err
-	}
-	tool := lock.Pins["cosign-module-tags"].Tool
-	if tool.Platform != "linux/amd64" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
-		return nil, fmt.Errorf("pinned cosign is not the expected linux/amd64 release asset")
 	}
 	directory := filepath.Join(r.work, "cosign")
 	if err := os.Mkdir(directory, 0o700); err != nil {
