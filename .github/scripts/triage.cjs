@@ -124,8 +124,8 @@ async function issueIntake({ github, context, core }) {
     core.setFailed(`Missing repository labels: ${missing.join(', ')}`);
     return;
   }
-  // Maintainers remove needs-triage after review. Type labels from issue
-  // forms and inferred labels do not establish completed triage.
+  // On open issues, maintainers remove needs-triage after review. Neither
+  // inferred labels nor removal by triage-closed.yaml counts as review.
   await github.rest.issues.addLabels({
     ...context.repo,
     issue_number: context.issue.number,

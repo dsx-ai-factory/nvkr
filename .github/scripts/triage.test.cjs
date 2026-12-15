@@ -388,9 +388,72 @@ test('producer writes validated JSON and never labels a PR', async t => {
   assert.deepEqual(calls.removed, []);
 });
 
-test('workflow permission and checkout boundaries', async t => {
+async function workflow(name) {
   const { parse } = require('yaml');
-  const workflow = async name => parse(await fs.readFile(path.join(__dirname, `../workflows/${name}.yaml`), 'utf8'));
+  return parse(await fs.readFile(path.join(__dirname, `../workflows/${name}.yaml`), 'utf8'));
+}
+
+test('issue close waits for intake on the same issue', async () => {
+  const intake = await workflow('triage');
+  const close = await workflow('triage-closed');
+  assert.deepEqual(intake.on, { issues: { types: ['opened', 'reopened'] } });
+  assert.equal(intake.name, 'Triage');
+  assert.equal(intake.concurrency.group,
+    '${{ github.workflow }}-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number }}');
+  assert.deepEqual(close.concurrency, {
+    group: 'Triage-issues-${{ github.event.issue.number }}',
+    'cancel-in-progress': false,
+  });
+});
+
+test('issue close removes only needs-triage from a still-closed issue', async t => {
+  const config = await workflow('triage-closed');
+  const script = config.jobs['clear-triage'].steps[0].with.script;
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  const run = new AsyncFunction('github', 'context', script);
+  const target = { ...repo, issue_number: 7 };
+  const labeled = ['bug', 'needs-triage'];
+  for (const c of [
+    { name: 'label present', remove: true },
+    { name: 'label absent', labels: ['bug'] },
+    { name: 'reopened before cleanup', state: 'open' },
+    { name: 'concurrent removal', remove: true, status: 404, after: ['bug'] },
+    { name: '404 but still labeled', remove: true, status: 404, after: labeled, fails: true },
+    { name: 'permission denied', remove: true, status: 403, fails: true },
+  ]) {
+    await t.test(c.name, async () => {
+      let reads = 0;
+      const removed = [];
+      const issues = {
+        get: async params => {
+          assert.deepEqual(params, target);
+          const labels = ++reads === 1 ? c.labels ?? labeled : c.after;
+          return { data: issue({ state: c.state ?? 'closed', labels: names(labels) }) };
+        },
+        removeLabel: async params => {
+          removed.push(params);
+          if (c.status) throw Object.assign(new Error('synthetic'), { status: c.status });
+        },
+      };
+      const result = run({ rest: { issues } }, { repo, issue: { number: 7 } });
+      if (c.fails) await assert.rejects(result, { status: c.status });
+      else await result;
+      assert.equal(reads, c.after ? 2 : 1);
+      assert.deepEqual(removed, c.remove ? [{ ...target, name: 'needs-triage' }] : []);
+    });
+  }
+});
+
+test('workflow permission and checkout boundaries', async t => {
+  await t.test('issue close can only write issues and never checks out code', async () => {
+    const config = await workflow('triage-closed');
+    assert.deepEqual(config.on, { issues: { types: ['closed'] } });
+    assert.deepEqual(config.permissions, {});
+    const job = config.jobs['clear-triage'];
+    assert.deepEqual(job.permissions, { issues: 'write' });
+    assert.equal(job.steps.length, 1);
+    assert.match(job.steps[0].uses, /^actions\/github-script@[0-9a-f]{40}$/);
+  });
   for (const name of ['pr-labels', 'pr-label-guard', 'pr-title-lint']) {
     await t.test(name, async () => {
       const config = await workflow(name);

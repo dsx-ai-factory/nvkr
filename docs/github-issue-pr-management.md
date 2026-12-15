@@ -46,6 +46,13 @@ job before any label is applied. Type labels and inferred labels do not complete
 triage; maintainers correct the area if needed and remove `needs-triage` after
 review and recording the next action.
 
+Closing an issue ends triage; reopening it restarts triage and restores `needs-triage`.
+When a person or GitHub App closes an issue, the
+[close workflow](../.github/workflows/triage-closed.yaml) removes `needs-triage`
+if the issue is still closed. This does not count as maintainer review. The
+workflow skips past closures and does not run when the stale workflow closes
+an issue with `GITHUB_TOKEN`.
+
 Intake preserves an existing area, then prefers the exact Component, an explicit
 mapped title scope, and finally the `documentation` label as a docs fallback.
 Bare `factory` scopes need review because they span Run and pipeline work.
