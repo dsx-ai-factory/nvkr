@@ -153,11 +153,18 @@ string. Values and defaults are strings, and the empty string is a value: a name
 with `default: ""`, is set and empty, because a suite may give the empty string a meaning of its own. A name is
 a lowercase letter followed by at most 62 letters and digits, a suite declares at most 64, and a value or default
 is valid UTF-8 with no NUL byte and at most 4 KiB, since it is passed as an argument and recorded. A default that
-breaks those rules or is not a string, such as YAML `false`, fails loading as `usage`, like any other invalid
-registration. A name no selected suite declares, a name given twice, a value that breaks those rules, a declared
-name with no value and no default, and a value that leaves a command without a program are refused as `usage`
-before any build, because a misspelled name would otherwise run the suite on its default without notice. Each selected suite receives only the names it
-declares, with its own defaults applied, and that resolved set is frozen before execution (§7).
+breaks those rules or is not a string, such as YAML `false` or an unquoted date, fails loading as `usage`, like any
+other invalid registration. A name no selected suite declares, a name given twice, a value that breaks those rules,
+a declared name with no value and no default, and a value that leaves a command without a program are refused as
+`usage` before any build, because a misspelled name would otherwise run the suite on its default without notice.
+Each selected suite receives only the names it declares, with its own defaults applied, and that resolved set is
+frozen before execution (§7).
+
+Once references are replaced, a command must still fit a process launch: each argument and `NAME=value` binding at
+most 128 KiB less one byte, the Linux limit for one string, and each command's arguments with the environment at
+most 256 KiB, a quarter of macOS's 1 MiB limit for a whole launch. A registration whose literal text exceeds that
+fails loading, values that exceed it are refused as `usage` before any build, and input versions that exceed it are
+refused as `engine-capability` once the Plan gives them, before a build-first run builds.
 
 NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
 URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials

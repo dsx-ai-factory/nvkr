@@ -181,6 +181,8 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"producer-not-found", func(r *fakeRun) { delete(r.producers, "nvkectl") }, e.CodeVerifyFailed},
 		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
+		// The shipped suites pass the version in their environment; a launch cannot carry this one.
+		{"version-too-long", func(r *fakeRun) { r.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
 		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 	} {

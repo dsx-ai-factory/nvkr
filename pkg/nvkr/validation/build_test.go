@@ -101,6 +101,8 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		// Selection admits CLI recipe variants; the declared component must still match.
 		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
+		// The planned version is the bound one, so a launch it cannot fit is refused before building.
+		{"version-too-long", func(b *fakeBuild) { b.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
 		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

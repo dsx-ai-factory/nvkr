@@ -270,6 +270,13 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		// Defaults are strings: YAML false or 1 is not the string a suite reads.
 		{"parameter-default-bool", "timeout: 30m", "timeout: 30m\nparameters:\n  dryRun: {default: false}"},
 		{"parameter-default-number", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: 1}"},
+		// A YAML timestamp would reach the suite rewritten, as 2026-12-15T00:00:00Z.
+		{"parameter-default-date", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: 2026-12-15}"},
+		{"parameter-default-timestamp", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: 2026-12-15T10:00:00Z}"},
+		{"parameter-default-binary", "timeout: 30m", "timeout: 30m\nparameters:\n  blob: {default: !!binary aGk=}"},
+		{"command-date-argument", "  - --no-print-directory\n", "  - 2026-12-15\n"},
+		{"environment-date-value", "${inputs.executable.path}", "2026-12-15"},
+		{"description-date", "description: Run upstream process contracts against a built nvkectl executable", "description: 2026-12-15"},
 		{"parameter-default-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: null}"},
 		{"parameter-default-nul", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\0b\"}"},
 		{"parameter-default-long", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4097) + "}"},
@@ -278,6 +285,8 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"parameters-list", "timeout: 30m", "timeout: 30m\nparameters: [kube]"},
 		// A reference names a declared parameter.
 		{"parameter-reference-undeclared", "  - --no-print-directory\n", "  - ${parameters.kube}\n"},
+		// Literal text alone over the launch budget: 70 bindings of 4000 bytes.
+		{"environment-over-launch-budget", "environment:\n", "environment:\n" + literalBindings(70, 4000)},
 		{"parameter-environment-undeclared", "${inputs.executable.path}", "${parameters.kube}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,6 +324,9 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"junit-xml", goTestJSONResults, junitXMLResults("site.junit.xml")},
 		{"junit-xml-longest-report", goTestJSONResults, junitXMLResults(strings.Repeat("a", 251) + ".xml")},
 		{"junit-xml-report-characters", goTestJSONResults, junitXMLResults("Site_2-a.b.XML")},
+		// Quoted, a date is text and keeps its exact spelling.
+		{"parameter-quoted-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: '2026-12-15'}"},
+		{"parameter-tagged-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: !!str 2026-12-15}"},
 		{"parameter-without-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {}"},
 		// The empty string is a value.
 		{"parameter-empty-default", "timeout: 30m", "timeout: 30m\nparameters:\n  gpu: {default: ''}"},
@@ -443,6 +455,15 @@ func TestRegistrationParameterReferences(t *testing.T) {
 			}
 		})
 	}
+}
+
+// literalBindings declares n environment bindings of size bytes each.
+func literalBindings(n, size int) string {
+	var text strings.Builder
+	for i := range n {
+		fmt.Fprintf(&text, "  LITERAL_%d: %s\n", i, strings.Repeat("v", size))
+	}
+	return text.String()
 }
 
 // declaredParameters declares n parameters without defaults.

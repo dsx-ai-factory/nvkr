@@ -21,7 +21,8 @@ Discovery opens the directory once and reads every registration through it. Any 
 (including hidden files, other extensions and empty directories), a symlink, an invalid
 document or a registration whose `id` differs from its path fails the whole catalog. Documents are
 strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
-and merge keys, and multi-document streams fail loading. Discovery neither imports source, probes Docker nor
+and merge keys, unquoted YAML timestamps such as `2026-12-15` and binary values, and multi-document
+streams fail loading; quote a date to keep it as text. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml
@@ -79,7 +80,7 @@ command: [go, test, ., -args, "-ginkgo.dry-run=${parameters.dryRun}", "-e2e.vers
 ```
 
 A name is a lowercase letter followed by at most 62 letters and digits, and a suite declares at
-most 64. Defaults are strings: a YAML `false` or number fails loading, so quote it. The empty
+most 64. Defaults are strings: a YAML `false`, number or unquoted date fails loading, so quote it. The empty
 string is a value, so `default: ""` is set and empty. A value or default is valid UTF-8 of at most
 4 KiB without NUL. NVKR does not interpret a value; the suite owns its meaning and validation.
 Values are recorded and printed verbatim, so a parameter never carries a secret.
@@ -132,7 +133,10 @@ that declares the name. It splits at the first `=`, so a value may contain `=` a
 with its own defaults for those not supplied. A name no selected suite declares, a name given
 twice, an invalid name or value, a declared name with neither a value nor a default, and a value
 that leaves a command with an empty program are refused as `usage`; a refusal names the parameter
-and never repeats its value.
+and never repeats its value. Once references are replaced, each argument and environment binding
+must stay under 128 KiB and each command with the environment within 256 KiB, the limits a process
+launch accepts: values over them are refused as `usage`, and input versions over them as
+`engine-capability` before a build-first run builds.
 Selection, parameters, test-environment admission and the refusal to run as root complete before
 any build or Run access, and a refusal or a failed build prints no record.
 
