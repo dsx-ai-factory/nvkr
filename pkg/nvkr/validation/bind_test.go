@@ -32,7 +32,7 @@ var (
 type fakeRun struct {
 	description    lifecycle.LocalDiagnosticDescription
 	descriptionErr error
-	producers      map[string]*factory.CLIArtifactTestInputs
+	producers      map[string]*factory.TestInputProducer
 	producerErr    error
 	closes         int
 	closeErr       error
@@ -49,13 +49,13 @@ type fakeRun struct {
 func (r *fakeRun) Description() (lifecycle.LocalDiagnosticDescription, error) {
 	return r.description, r.descriptionErr
 }
-func (r *fakeRun) Producer(output, _ string) (*factory.CLIArtifactTestInputs, error) {
+func (r *fakeRun) Producer(output, _ string) (*factory.TestInputProducer, error) {
 	if r.producerErr != nil {
 		return nil, r.producerErr
 	}
 	inputs, ok := r.producers[output]
 	if !ok {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
+		return nil, e.New(e.CodeUsage, "Plan has no build of output")
 	}
 	copied := *inputs
 	return &copied, nil
@@ -80,10 +80,11 @@ func fixtureRun() *fakeRun {
 	return &fakeRun{
 		description: lifecycle.LocalDiagnosticDescription{Attempt: "build-001", PlanDigest: "sha256:" + strings.Repeat("d", 64), ContentSubject: fixtureContent,
 			Outputs: []delivery.PublicationOutput{fixtureOutput()}},
-		producers: map[string]*factory.CLIArtifactTestInputs{"nvkectl": {
+		producers: map[string]*factory.TestInputProducer{"nvkectl": {
 			Output: "nvkectl", BuildDigest: fixtureBuildDigest, Platform: "linux/arm64",
 			Repo: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40),
-			ToolchainImage: fixtureImage, ExpectedVersion: "v1.2.3",
+			ToolchainImage: fixtureImage, Format: "executable", Component: "nvkectl", FromSource: true,
+			VersionStamps: map[string]string{"NVKECTL_VERSION": "v1.2.3"},
 		}},
 	}
 }
@@ -162,6 +163,27 @@ func TestBindExistingRun(t *testing.T) {
 	}
 }
 
+// A role's version is the value of exactly the stamp its registration names.
+func TestBindReadsTheNamedVersionStamp(t *testing.T) {
+	root := registrationFixture(t)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"),
+		bytes.Replace(shippedContract(t), []byte("versionStamp: NVKECTL_VERSION"), []byte("versionStamp: BUILD_VERSION"), 1))
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, opened := fixtureRun(), []string{}
+	run.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": "v1.2.3", "BUILD_VERSION": "v9.9.9"}
+	bound, err := p.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	if version := bound.Suites()[0].Inputs["executable"].Version; version != "v9.9.9" {
+		t.Fatalf("version %q, want the BUILD_VERSION stamp", version)
+	}
+}
+
 func TestBindRefusesIncompatibleRuns(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -182,9 +204,19 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
 		// The shipped suites pass the version in their environment; a launch cannot carry this one.
-		{"version-too-long", func(r *fakeRun) { r.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
+		{"version-too-long", func(r *fakeRun) {
+			r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes)}
+		}, e.CodeEngineCapability},
 		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
+		// The roles a registration derives facts from must have them.
+		{"test-origin-not-from-source", func(r *fakeRun) { r.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
+		{"test-origin-without-commit", func(r *fakeRun) { r.producers["nvkectl"].Commit = "" }, e.CodeEngineCapability},
+		{"image-without-toolchain", func(r *fakeRun) { r.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
+		{"producer-format-differs", func(r *fakeRun) { r.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
+		// The registration names the stamp its version is read from.
+		{"version-stamp-missing", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NKECTL_VERSION": "v1.2.3"} }, e.CodeVerifyFailed},
+		{"version-stamp-empty", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": ""} }, e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run, opened := fixtureRun(), []string{}

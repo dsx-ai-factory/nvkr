@@ -43,11 +43,11 @@ executor, `container-command/v1`, admits each registration's:
 
 | Configuration | Meaning |
 |---|---|
-| Input roles | Exact Run outputs, expected formats and the required producer component |
+| Input roles | Exact Run outputs, expected formats, the required producer component and, when the role's version is read, the build stamp that gives it |
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
-| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the producer's expected version) or `${parameters.<name>}` (a run-scoped value) |
+| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the value of the build stamp the role names) or `${parameters.<name>}` (a run-scoped value) |
 | Parameters | The names of the run-scoped values the commands read, each with an optional default (§3) |
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
@@ -116,7 +116,12 @@ before building, and a failed build binds nothing. Validation continues only fro
 
 Lifecycle opens the Run through `CaptureLocalDiagnosticArtifacts`, which checks every output's bytes. Each input
 role binds to exactly one named output with the declared format, a declared platform and one build subject of
-the declared component. Callers supply no artifact paths or digests. An existing Run must be a local Run with
+the declared component. Callers supply no artifact paths or digests. Binding derives facts from an input's producer
+in the Run's Plan, for any component: the test origin's role must be built from source and the execution image's
+role in a pinned container toolchain. A role's version is the value of the build stamp its `versionStamp` names,
+as rendered for the bound build; a registration that reads a role's version must name one, and a bound component
+without that stamp is refused as `verify-failed`. Build-first checks the same from the compiled Plan before
+building. An existing Run must be a local Run with
 captured inputs: the default `run local` captures them, and a Run with an explicit `--environment` needs
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;
 composite Runs stay deferred under ADR-26.

@@ -103,13 +103,13 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 	return &PreparedRun{plan: plan, run: run, progress: source}, nil
 }
 
-// CLIArtifactTestInputs derives one explicitly named CLI output's test inputs
-// from the compiled Plan before any build. The Plan itself stays owned here.
-func (prepared *PreparedRun) CLIArtifactTestInputs(output, component string) (*factory.CLIArtifactTestInputs, error) {
+// TestInputProducer describes the producer of one explicitly named output from
+// the compiled Plan before any build. The Plan itself stays owned here.
+func (prepared *PreparedRun) TestInputProducer(output, component string) (*factory.TestInputProducer, error) {
 	if prepared == nil || prepared.plan == nil {
-		return nil, e.New(e.CodeUsage, "CLI test inputs require a prepared Run")
+		return nil, e.New(e.CodeUsage, "test input producers require a prepared Run")
 	}
-	return factory.SelectCLIArtifactTestInputs(prepared.plan, output, component)
+	return factory.SelectTestInputProducer(prepared.plan, output, component)
 }
 
 // AdmitLocalDiagnosticCapture refuses, before any build, a Plan whose completed

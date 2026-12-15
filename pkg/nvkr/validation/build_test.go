@@ -20,7 +20,7 @@ import (
 
 // fakeBuild stands in for a compiled, not yet executed local Run.
 type fakeBuild struct {
-	producers  map[string]*factory.CLIArtifactTestInputs
+	producers  map[string]*factory.TestInputProducer
 	components map[string]string // output -> producer component; default nvkectl
 	captureErr error
 	executeErr error
@@ -28,10 +28,10 @@ type fakeBuild struct {
 	executed   int
 }
 
-func (b *fakeBuild) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
+func (b *fakeBuild) Producer(output, component string) (*factory.TestInputProducer, error) {
 	inputs, ok := b.producers[output]
 	if !ok {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
+		return nil, e.New(e.CodeUsage, "Plan has no build of output")
 	}
 	if built, ok := b.components[output]; ok && built != component {
 		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, built, component)
@@ -100,9 +100,16 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		// Selection admits CLI recipe variants; the declared component must still match.
 		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
+		// Role requirements and the named version stamp are checked from the Plan before building.
+		{"test-origin-not-from-source", func(b *fakeBuild) { b.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
+		{"image-without-toolchain", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
+		{"producer-format-differs", func(b *fakeBuild) { b.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
+		{"version-stamp-missing", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = nil }, e.CodeVerifyFailed},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
 		// The planned version is the bound one, so a launch it cannot fit is refused before building.
-		{"version-too-long", func(b *fakeBuild) { b.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
+		{"version-too-long", func(b *fakeBuild) {
+			b.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes)}
+		}, e.CodeEngineCapability},
 		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

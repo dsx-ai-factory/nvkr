@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"maps"
+	"slices"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+)
+
+// TestInputProducer describes how a validated Plan builds one named output from
+// one of its components: the facts a test of that output may derive from its
+// producer. It authenticates neither the output's bytes nor membership in a Run.
+type TestInputProducer struct {
+	Output      string
+	Format      string
+	BuildDigest string
+	Platform    string
+	Component   string
+	// FromSource reports a source-built component; only then are Repo, Commit
+	// and TreeHash the exact source it was built from.
+	FromSource bool
+	Repo       string
+	Commit     string
+	TreeHash   string
+	// ToolchainImage is the pinned container toolchain of the component's one
+	// hermetic build node, admitted for local use, or empty when it has none.
+	ToolchainImage string
+	// VersionStamps are the component's rendered build stamps by name.
+	VersionStamps map[string]string
+}
+
+// SelectTestInputProducer describes the producer of one explicitly named output
+// built from the named component. It never infers the output or component and
+// is not specific to any component.
+func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputProducer, error) {
+	if plan == nil || output == "" || component == "" {
+		return nil, e.New(e.CodeUsage, "test input producer selection requires a Plan, an explicit output and a component")
+	}
+	var selected *BuildPlan
+	for i := range plan.Builds {
+		if plan.Builds[i].Name != output {
+			continue
+		}
+		if selected != nil {
+			return nil, e.New(e.CodeUsage, "Plan has more than one build of output %q", output)
+		}
+		selected = &plan.Builds[i]
+	}
+	if selected == nil {
+		return nil, e.New(e.CodeUsage, "Plan has no build of output %q", output)
+	}
+	if !slices.Contains(selected.Components, component) {
+		return nil, e.New(e.CodeEngineCapability, "output %q is not built from %q", output, component)
+	}
+	if selected.CatalogSnapshot == nil {
+		return nil, e.New(e.CodeInvalidCatalog, "output %q has no catalog snapshot", output)
+	}
+	entry, ok := selected.CatalogSnapshot.Components[component]
+	if !ok {
+		return nil, e.New(e.CodeInvalidCatalog, "output %q catalog snapshot lacks component %q", output, component)
+	}
+	format := ""
+	for _, declared := range plan.Definition.Outputs {
+		if declared.Name == output {
+			format = declared.Format
+		}
+	}
+	producer := &TestInputProducer{Output: output, Format: format, BuildDigest: selected.BuildDigest, Platform: selected.Platform,
+		Component: component, FromSource: entry.FromSource, VersionStamps: maps.Clone(entry.VersionStamp)}
+	if entry.FromSource {
+		producer.Repo, producer.Commit, producer.TreeHash = entry.Repo, entry.Commit, entry.TreeHash
+	}
+	var node *ir.Node
+	nodes := 0
+	if selected.Graph != nil {
+		for i := range selected.Graph.Nodes {
+			if candidate := &selected.Graph.Nodes[i]; candidate.Kind == ir.KindBuild && candidate.Component == component {
+				nodes++
+				node = candidate
+			}
+		}
+	}
+	if nodes == 1 && node.BuilderType == ir.BuilderOCIHermetic && node.Toolchain != "" {
+		classifier, err := plan.Environment.ToolchainAccess.ImageClassifier()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := plan.resolveImageUse(classifier, "local", ImageUse{
+			ConsumerID: selected.Name + "/diagnostic", Role: "diagnostic", Reference: node.Toolchain,
+			Platform: node.ToolchainPlatform, Placement: "local",
+		}, false); err != nil {
+			return nil, err
+		}
+		producer.ToolchainImage = node.Toolchain
+	}
+	return producer, nil
+}

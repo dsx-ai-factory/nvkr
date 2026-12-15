@@ -37,6 +37,7 @@ inputs:
     output: nvkectl      # exact Run output
     component: nvkectl   # producer component
     format: executable
+    versionStamp: NVKECTL_VERSION  # build stamp read by ${inputs.executable.version}
 testOrigin:
   fromInput: executable  # test source is the role's recorded producer source
 image:
@@ -62,9 +63,11 @@ timeout: 30m
 Arguments of `command` and `acquisition.command`, like `environment` values, may contain
 `${inputs.<declared role>.path|version}` and `${parameters.<declared name>}` anywhere in the text,
 any number of times. `path` stands for the staged input's path inside the test container,
-`version` for its expected version from the Run's build metadata, and a parameter for the value
-the invocation gave it. Each reference is replaced as plain text in one pass before the container
-starts, so substituted text is never expanded again; `command` is an argument vector with no shell
+`version` for the value of the build stamp the input's `versionStamp` names, as rendered for the
+bound build, and a parameter for the value the invocation gave it. A registration that references a
+role's `version` must name its `versionStamp`; binding refuses a component without that stamp as
+`verify-failed`. Each reference is replaced as plain text in one pass before the container starts,
+so substituted text is never expanded again; `command` is an argument vector with no shell
 evaluation, so a substituted value stays inside its argument. Any other `${` text, including a
 literal `${`, fails loading. `acquisition.command` may
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
@@ -199,13 +202,15 @@ It is printed only; no record is retained.
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
-one named output of a completed local Run. All inputs of one suite must be built for the same
-platform. The binding records the Run's content subject and each output's digest and build
+one named output of a completed local Run. Inputs may be executables of any component; the
+`testOrigin` role's component must be built from source and the `image` role's built in a pinned
+container toolchain. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
 root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, and must not come from a composite Definition, whose
+declared component, all on one declared platform, with the role requirements and named version
+stamps above, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 

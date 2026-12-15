@@ -57,7 +57,7 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v", list)
 	}
 	contract := list[1]
-	if contract.Inputs["executable"] != (RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: "executable"}) ||
+	if contract.Inputs["executable"] != (RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: "executable", VersionStamp: "NVKECTL_VERSION"}) ||
 		contract.TestOrigin.FromInput != "executable" || contract.Image.FromInput != "executable" ||
 		contract.WorkingDirectory != "cli" || contract.Timeout != "30m" ||
 		strings.Join(contract.Requires.Platforms, ",") != "linux/amd64,linux/arm64" ||
@@ -186,6 +186,11 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"output-missing", "    output: nvkectl\n", ""},
 		{"component-missing", "    component: nvkectl\n", ""},
 		{"format-missing", "    format: executable\n", ""},
+		// A referenced version is the value of the stamp the role names.
+		{"version-without-stamp", "    versionStamp: NVKECTL_VERSION\n", ""},
+		{"version-stamp-empty", "versionStamp: NVKECTL_VERSION", "versionStamp: ''"},
+		{"version-stamp-form", "versionStamp: NVKECTL_VERSION", "versionStamp: NVKECTL-VERSION"},
+		{"version-stamp-digit", "versionStamp: NVKECTL_VERSION", "versionStamp: 1VERSION"},
 		{"test-origin-role", "testOrigin:\n  fromInput: executable", "testOrigin:\n  fromInput: other"},
 		{"test-origin-missing", "testOrigin:\n  fromInput: executable\n", ""},
 		{"image-role", "image:\n  fromInput: executable", "image:\n  fromInput: other"},
@@ -496,6 +501,46 @@ func literalBindings(n, size int) string {
 		fmt.Fprintf(&text, "  LITERAL_%d: %s\n", i, strings.Repeat("v", size))
 	}
 	return text.String()
+}
+
+// A role whose version is referenced anywhere names its stamp; a role whose
+// version is not referenced need not.
+func TestRegistrationVersionStampRequirement(t *testing.T) {
+	const envVersion = "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n"
+	const stamp = "    versionStamp: NVKECTL_VERSION\n"
+	for _, tc := range []struct {
+		name, old, replacement string
+		stamped, valid         bool
+	}{
+		{"no-reference-no-stamp", "", "", false, true},
+		{"no-reference-with-stamp", "", "", true, true},
+		{"command", "  - --no-print-directory\n", "  - v=${inputs.executable.version}\n", false, false},
+		{"command-stamped", "  - --no-print-directory\n", "  - v=${inputs.executable.version}\n", true, true},
+		{"acquisition", "command: [go, mod, download]", "command: [go, mod, '${inputs.executable.version}']", false, false},
+		{"environment", "  HOME: /tmp\n", "  HOME: /tmp\n  V: x${inputs.executable.version}\n", false, false},
+		// A path reference needs no stamp.
+		{"path-only", "  HOME: /tmp\n", "  HOME: /tmp\n  P: ${inputs.executable.path}\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := string(shippedContract(t))
+			if !strings.Contains(raw, envVersion) || !strings.Contains(raw, stamp) || !strings.Contains(raw, tc.old) {
+				t.Fatalf("fixture no longer contains %q", tc.old)
+			}
+			raw = strings.Replace(strings.Replace(raw, envVersion, "", 1), tc.old, tc.replacement, 1)
+			if !tc.stamped {
+				raw = strings.Replace(raw, stamp, "", 1)
+			}
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
+			_, err := LoadRegistrations(t.Context(), root)
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid {
+				catalogMessage(t, err, e.CodeUsage, "versionStamp")
+			}
+		})
+	}
 }
 
 // declaredParameters declares n parameters without defaults.

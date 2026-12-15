@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -111,19 +112,32 @@ func TestExecuteLocalHandsCapturedInputsToFactory(t *testing.T) {
 	}
 }
 
-func TestPreparedRunCLIArtifactTestInputs(t *testing.T) {
+// The prepared Plan describes the producer of any named output: nvkectl and
+// the controller image alike, each from its own component.
+func TestPreparedRunTestInputProducer(t *testing.T) {
 	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "cli-inputs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := prepared.CLIArtifactTestInputs("nvkectl", factory.ArtifactTestComponent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := factory.SelectCLIArtifactTestInputs(prepared.plan, "nvkectl", factory.ArtifactTestComponent)
-	if err != nil || *inputs != *want || inputs.Platform != "linux/amd64" || inputs.ExpectedVersion == "" {
-		t.Fatalf("unexpected inputs: %+v, %v", inputs, err)
+	for _, tc := range []struct{ output, component, format, stamp string }{
+		{"nvkectl", "nvkectl", "executable", "NVKECTL_VERSION"},
+		{"nvke-controller", "nvke-controller", "oci", "BUILD_VERSION"},
+	} {
+		t.Run(tc.output, func(t *testing.T) {
+			producer, err := prepared.TestInputProducer(tc.output, tc.component)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := factory.SelectTestInputProducer(prepared.plan, tc.output, tc.component)
+			if err != nil || !reflect.DeepEqual(producer, want) {
+				t.Fatalf("prepared producer differs from the Plan's: %+v, %v", producer, err)
+			}
+			if producer.Output != tc.output || producer.Component != tc.component || producer.Format != tc.format || producer.Platform != "linux/amd64" ||
+				!producer.FromSource || len(producer.Commit) != 40 || producer.Repo == "" || producer.VersionStamps[tc.stamp] == "" || producer.BuildDigest == "" {
+				t.Fatalf("unexpected producer: %+v", producer)
+			}
+		})
 	}
 	for _, tc := range []struct {
 		name              string
@@ -131,18 +145,18 @@ func TestPreparedRunCLIArtifactTestInputs(t *testing.T) {
 		output, component string
 		code              e.Code
 	}{
-		{"unknown-output", prepared, "missing", factory.ArtifactTestComponent, e.CodeUsage},
-		{"other-component", prepared, "nvkectl", "nvkectl-local-site", e.CodeEngineCapability},
-		{"implicit-output", prepared, "", factory.ArtifactTestComponent, e.CodeUsage},
+		{"unknown-output", prepared, "missing", "nvkectl", e.CodeUsage},
+		{"other-component", prepared, "nvkectl", "nvke-controller", e.CodeEngineCapability},
+		{"implicit-output", prepared, "", "nvkectl", e.CodeUsage},
 		{"implicit-component", prepared, "nvkectl", "", e.CodeUsage},
-		{"nil", nil, "nvkectl", factory.ArtifactTestComponent, e.CodeUsage},
-		{"zero", &PreparedRun{}, "nvkectl", factory.ArtifactTestComponent, e.CodeUsage},
+		{"nil", nil, "nvkectl", "nvkectl", e.CodeUsage},
+		{"zero", &PreparedRun{}, "nvkectl", "nvkectl", e.CodeUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inputs, err := tc.prepared.CLIArtifactTestInputs(tc.output, tc.component)
+			producer, err := tc.prepared.TestInputProducer(tc.output, tc.component)
 			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != tc.code || inputs != nil {
-				t.Fatalf("expected %v, got %+v, %v", tc.code, inputs, err)
+			if !errors.As(err, &coded) || coded.Code != tc.code || producer != nil {
+				t.Fatalf("expected %v, got %+v, %v", tc.code, producer, err)
 			}
 		})
 	}

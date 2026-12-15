@@ -20,7 +20,7 @@ import (
 // Run. Execution holds the Run for a whole suite and streams checked inputs.
 type completedRun interface {
 	Description() (lifecycle.LocalDiagnosticDescription, error)
-	Producer(output, component string) (*factory.CLIArtifactTestInputs, error)
+	Producer(output, component string) (*factory.TestInputProducer, error)
 	WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error
 	WriteExecutableMember(ctx context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error)
 	Close() error
@@ -40,12 +40,12 @@ func openLocalRun(ctx context.Context, attempt string) (completedRun, error) {
 	return localRun{owner}, nil
 }
 
-func (r localRun) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
+func (r localRun) Producer(output, component string) (*factory.TestInputProducer, error) {
 	plan, err := r.Plan()
 	if err != nil {
 		return nil, err
 	}
-	return factory.SelectCLIArtifactTestInputs(plan, output, component)
+	return factory.SelectTestInputProducer(plan, output, component)
 }
 
 // BoundValidation holds the completed Run open and records each suite's exact
@@ -130,7 +130,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	if err != nil {
 		return nil, err
 	}
-	producers := map[string]*factory.CLIArtifactTestInputs{}
+	producers := map[string]*factory.TestInputProducer{}
 	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest,
 		ContentSubject: description.ContentSubject}}
 	for _, suite := range p.suites {
@@ -138,6 +138,9 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 			input, producer, err := bindInput(description, suite.Requires.Platforms, suite.Inputs[role], run, producers)
 			if err != nil {
+				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
+			}
+			if input.Version, err = admitProducer(suite.Registration, role, producer); err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
 			if result.Platform != "" && result.Platform != input.Platform {
@@ -164,7 +167,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 // platform, built from exactly one subject of the declared component, and a
 // producer description that agrees with it.
 func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []string, input RegistrationInput, run completedRun,
-	producers map[string]*factory.CLIArtifactTestInputs) (BoundInput, *factory.CLIArtifactTestInputs, error) {
+	producers map[string]*factory.TestInputProducer) (BoundInput, *factory.TestInputProducer, error) {
 	matches := 0
 	var output int
 	for i := range description.Outputs {
@@ -213,7 +216,31 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
 		Digest: digest, OutputDigest: selected.Digest,
-		BuildDigest: selected.BuildDigest, Version: producer.ExpectedVersion}, producer, nil
+		BuildDigest: selected.BuildDigest}, producer, nil
+}
+
+// admitProducer requires what a registration derives from one input role's
+// producer, the same before a build and at binding, and returns the role's
+// version: the value of the build stamp its versionStamp names, or empty.
+func admitProducer(r Registration, role string, producer *factory.TestInputProducer) (string, error) {
+	input := r.Inputs[role]
+	if producer.Format != input.Format {
+		return "", e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, producer.Format, input.Format)
+	}
+	if role == r.TestOrigin.FromInput && (!producer.FromSource || producer.Commit == "") {
+		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
+	}
+	if role == r.Image.FromInput && producer.ToolchainImage == "" {
+		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
+	}
+	if input.VersionStamp == "" {
+		return "", nil
+	}
+	version := producer.VersionStamps[input.VersionStamp]
+	if version == "" {
+		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", input.Component, input.VersionStamp)
+	}
+	return version, nil
 }
 
 // versions returns each bound input role's version.

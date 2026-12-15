@@ -117,7 +117,6 @@ func TestPrepareAdmitsEnvironmentAndExecutorRequirements(t *testing.T) {
 		{"unmet-capability", "local", "capabilities: [docker]", "capabilities: [docker, bare-metal]", e.CodeEngineCapability},
 		{"unsupported-platform", "local", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux/amd64, darwin/arm64]", e.CodeEngineCapability},
 		{"unsupported-format", "local", "format: executable", "format: oci", e.CodeEngineCapability},
-		{"unsupported-component", "local", "component: nvkectl", "component: kubectl", e.CodeEngineCapability},
 		// The executor stages each input as /inputs/<role>/<output>.
 		{"unstageable-output-name", "local", "output: nvkectl", "output: bin/nvkectl", e.CodeEngineCapability},
 		{"unstageable-output-dots", "local", "output: nvkectl", "output: ..", e.CodeEngineCapability},
@@ -147,11 +146,24 @@ func TestPrepareAdmitsEnvironmentAndExecutorRequirements(t *testing.T) {
 	}
 }
 
+// Admission is not specific to a component: an executable of any component is admitted.
+func TestPrepareAdmitsAnyComponent(t *testing.T) {
+	root := selectionFixture(t)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(shippedContract(t), []byte("component: nvkectl"), []byte("component: kubectl"), 1))
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input := p.Suites()[0].Inputs["executable"]; input.Component != "kubectl" {
+		t.Fatalf("input %+v", input)
+	}
+}
+
 // With several unsupported roles, the refusal names the first in sorted order.
 func TestPrepareAdmissionRefusalDeterministic(t *testing.T) {
 	roles := "inputs:\n"
 	for _, role := range []string{"e", "d", "c", "b", "a"} {
-		roles += "  " + role + ":\n    output: nvkectl\n    component: kubectl\n    format: executable\n"
+		roles += "  " + role + ":\n    output: nvkectl\n    component: kubectl\n    format: oci\n"
 	}
 	raw := bytes.Replace(shippedContract(t), []byte("inputs:\n"), []byte(roles), 1)
 	root := selectionFixture(t)
