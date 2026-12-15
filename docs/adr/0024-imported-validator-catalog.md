@@ -78,7 +78,8 @@ and `--data` keeps its producer-catalog meaning. Loading is strict and bounded: 
 duplicate ID, unknown field or invalid document fails the whole catalog, even when unselected. Readers dispatch
 on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys,
 multi-document streams and any value without a JSON type: an unquoted timestamp such as a date, a binary value or
-an application tag such as `!custom`, which YAML would otherwise turn into different or untyped text. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
+an application tag such as `!custom`, which YAML would otherwise turn into different or untyped text. These
+refusals name the line and column they found, and a field of the wrong type names the field. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
 most 256 command arguments and environment bindings.
 
 ```yaml
@@ -176,8 +177,9 @@ NVKR does not interpret a value: the suite owns its meaning and validation, so N
 URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials
 reach a suite only through its TestEnvironment's credential bindings (§5). NVKR cannot tell a secret from other
 text, so a token in a URL's userinfo or query string is the caller's error and is not detected. A refusal never
-repeats a value. An undeclared, repeated or missing name, or an invalid value or default, is refused naming the
-parameter; an invalid name is refused without echoing it; and a command left without a program or a launch over
+repeats a value. An undeclared, repeated or missing name, an invalid value, or a default that is text but not
+printable is refused naming the parameter; a default of another type fails loading naming its field, or, for a value
+without a JSON type such as an unquoted date, its line and column; an invalid name is refused without echoing it; and a command left without a program or a launch over
 the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source

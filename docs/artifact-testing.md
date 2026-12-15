@@ -23,7 +23,8 @@ document or a registration whose `id` differs from its path fails the whole cata
 strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
 and merge keys, multi-document streams, and values without a JSON type, such as unquoted YAML
 timestamps like `2026-12-15`, binary values and application tags like `!custom`, fail loading;
-quote a date to keep it as text. Discovery neither imports source, probes Docker nor
+quote a date to keep it as text. The refusal names the line and column of the offending value or
+key, or, for a field of the wrong type such as `default: false`, the field. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml

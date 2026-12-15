@@ -49,3 +49,16 @@ func TestCheckLaunchSizeDoesNotBuildTheLaunch(t *testing.T) {
 		})
 	}
 }
+
+// Preparation asks whether a value empties a program, before the size check,
+// and must answer without building the program: 8000 references to a 4 KiB
+// value would expand to about 31 MiB.
+func TestResolveParametersDoesNotBuildTheProgram(t *testing.T) {
+	r := Registration{ID: "s", Command: []string{strings.Repeat("${parameters.a}", 8000)}, Parameters: map[string]Parameter{"a": {}}}
+	supplied := map[string]string{"a": strings.Repeat("v", 4096)}
+	var err error
+	if allocations := testing.AllocsPerRun(5, func() { _, err = resolveParameters(r, supplied) }); allocations > 20 {
+		t.Fatalf("%v allocations to refuse an oversized program", allocations)
+	}
+	catalogMessage(t, err, e.CodeUsage, "once references are replaced")
+}

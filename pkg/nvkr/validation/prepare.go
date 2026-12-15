@@ -151,7 +151,7 @@ func resolveParameters(r Registration, supplied map[string]string) (map[string]s
 		present[role] = role
 	}
 	references := suiteReferences(r, values, present)
-	if substitute(r.Command[0], references) == "" || (r.Acquisition != nil && substitute(r.Acquisition.Command[0], references) == "") {
+	if substitutedLength(r.Command[0], references) == 0 || (r.Acquisition != nil && substitutedLength(r.Acquisition.Command[0], references) == 0) {
 		return nil, e.New(e.CodeUsage, "suite %q parameters leave a command without a program", r.ID)
 	}
 	// Input versions are not known yet; binding checks again with them.
