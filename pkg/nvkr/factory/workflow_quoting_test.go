@@ -97,7 +97,11 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 	if rejected != nil {
 		t.Fatal("invalid role emitted a workflow")
 	}
-	job.Env["NVKR_S3_ROLE_ARN"] = githubVariableExpression(roleRef)
+	encoded := githubVariableExpression(roleRef)
+	if encoded != "${{ vars['Publish''Role'] }}" {
+		t.Fatalf("encoded role: %s", encoded)
+	}
+	job.Env["NVKR_S3_ROLE_ARN"] = encoded
 	if err := validateObjectPublicationJob(plan, node, stage, job); err != nil {
 		t.Fatal(err)
 	}
@@ -113,20 +117,20 @@ func TestGitHubPartitionNestedQuoting(t *testing.T) {
 	const lookup = `[fromJSON('` + key + `')]`
 	ids := []string{id}
 	inline := map[string]string{id: id}
-	worker := map[string]string{id: "w'1"}
+	// Status expressions include the worker name but not the member key.
+	worker := map[string]string{id: "w' secrets.OWNER"}
 	for _, tc := range []struct{ name, got, want string }{
 		{"fragment", githubPartitionResultsFragment(ids), `format('` + key + `:{0}', toJSON(needs` + lookup + `))`},
 		{"inline", githubPartitionResultsExpression("c", ids, inline), `format('{{` + key + `:{0}}}', toJSON(needs` + lookup + `))`},
-		{"fallback", githubPartitionResultsExpression("c'1", ids, worker), `format('{{{0}}}', (needs['w''1'].outputs['c''1'] || '` + key + `:null'))`},
-		{"worker", githubPartitionResultExpression(id, worker), `fromJSON(needs['w''1'].outputs.results || '{}')` + lookup},
-		{"status", githubPartitionStatusesExpression("c'1", ids, worker), `format('{0}', (needs['w''1'].outputs['c''1-statuses'] || ''))`},
+		{"fallback", githubPartitionResultsExpression("c'1", ids, worker), `format('{{{0}}}', (needs['w'' secrets.OWNER'].outputs['c''1'] || '` + key + `:null'))`},
+		{"worker", githubPartitionResultExpression(id, worker), `fromJSON(needs['w'' secrets.OWNER'].outputs.results || '{}')` + lookup},
+		{"status", githubPartitionStatusesExpression("c'1", ids, worker), `format('{0}', (needs['w'' secrets.OWNER'].outputs['c''1-statuses'] || ''))`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.got != tc.want {
-				t.Fatalf("got %s, want %s", tc.got, tc.want)
+				t.Errorf("got %s, want %s", tc.got, tc.want)
 			}
-			// The encoded key must stay inside the expression as data, without
-			// hiding the reference that follows it or declaring a quoted name.
+			// Only the reference after the encoded names should be visible.
 			body := " " + tc.got + " && secrets.REAL "
 			value := "${{" + body + "}}"
 			if bodies, err := githubExpressions(value); err != nil || len(bodies) != 1 || bodies[0] != body {
