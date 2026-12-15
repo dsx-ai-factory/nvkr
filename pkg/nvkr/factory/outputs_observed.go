@@ -28,6 +28,9 @@ type LifecyclePayloadObservation struct {
 	Digest          string
 	SemanticDigest  string
 	Components      []string
+	// Binary bundle subjects come from the same checked producer results
+	// as the observation, never a second read of the workspace.
+	BuildSubjects []delivery.BuildSubject
 }
 
 // ObserveWorkspaceLifecyclePayload observes an ordinary package in a local or
@@ -293,6 +296,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q bundle platform differs from its exact build target", expected.Name)
 		}
 		components = components[:0]
+		var subjects []delivery.BuildSubject
 		delivered := 0
 		for _, entry := range bundle.Entries {
 			if digest, ok := companions[entry.Name]; ok {
@@ -307,6 +311,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 			if !ok || resultRecord.SHA256 != entry.SHA256 || resultRecord.Size != entry.Size {
 				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, entry.Name)
 			}
+			subjects = append(subjects, delivery.BuildSubject{Component: entry.Name, Digest: resultRecord.SHA256})
 		}
 		if !equalFactoryStrings(components, expected.Components) || delivered != len(companions) {
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q members differ from its plan binding", expected.Name)
@@ -315,7 +320,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 		if err != nil {
 			return LifecyclePayloadObservation{}, err
 		}
-		return LifecyclePayloadObservation{Digest: descriptor.Digest, SemanticDigest: inspection.SemanticDigest, Components: components}, nil
+		return LifecyclePayloadObservation{Digest: descriptor.Digest, SemanticDigest: inspection.SemanticDigest, Components: components, BuildSubjects: subjects}, nil
 	case PackageAPT:
 		repository, err := delivery.InspectAPTRepository(ctx, artifact.Path)
 		if err != nil {

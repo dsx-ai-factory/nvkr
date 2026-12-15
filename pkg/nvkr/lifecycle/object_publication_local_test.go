@@ -367,9 +367,9 @@ type phaseRecordingRelease struct {
 	phase, closed string
 }
 
-func (r *phaseRecordingRelease) ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error) {
+func (r *phaseRecordingRelease) ReferenceReleaseWithSubjects(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, map[string][]delivery.BuildSubject, error) {
 	r.phase = r.monitor.Snapshot().Phase
-	return nil, nil, nil
+	return nil, nil, nil, nil
 }
 
 // Close records the phase when finalization releases the result, before the

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/buildactivity"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -276,8 +277,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		artifacts[artifact.ID] = artifact
 	}
 	diskExports := newDiskExportTransaction(workspace)
+	subjects := make(map[string][]delivery.BuildSubject)
 	observed, err := observeOutputsWithDiskStaging(ctx, workspace, observationSlots,
-		artifacts, prepared.plan, result, diskExports.observe, options.Progress)
+		artifacts, prepared.plan, result, diskExports.observe, options.Progress, subjects)
 	if err != nil {
 		cause := closeLocalExecutionResult(result, err)
 		if cleanupErr := cleanupDiskExports(diskExports.stages, false); cleanupErr != nil {
@@ -319,7 +321,7 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	// marker transaction is needed only when held disk bytes were staged and
 	// must be committed atomically with the Run record.
 	if len(diskExports.stages) == 0 {
-		if _, err := deps.writeRecordState(ctx, recordPath, bound); err != nil {
+		if _, err := deps.writeLocalRecords(ctx, recordPath, prepared.plan, bound, subjects, nil); err != nil {
 			return nil, err
 		}
 		return bound, nil
@@ -338,7 +340,7 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		return recordRunFailure(ctx, recordPath, &runForObservation, err, "recording failed run attempt")
 	}
-	recordLinked, err := deps.writeRecordState(ctx, recordPath, bound)
+	recordLinked, err := deps.writeLocalRecords(ctx, recordPath, prepared.plan, bound, subjects, attemptTransaction)
 	if err != nil {
 		rollbackErr := attemptTransaction.rollback(recordLinked, diskExports.stages)
 		if rollbackErr != nil {

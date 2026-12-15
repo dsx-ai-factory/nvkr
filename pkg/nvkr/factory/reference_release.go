@@ -303,6 +303,10 @@ func assembleReferenceRelease(ctx context.Context, plan *Plan, out string, recei
 // release's signatures and evidence, and returns only exact frozen output claims.
 // Per-output payload validation is attested by this same trusted workflow Run.
 func AuthenticateHostedReferenceRelease(ctx context.Context, workspace string, plan *Plan) ([]delivery.Output, error) {
+	return authenticateReferenceRelease(ctx, workspace, plan, nil)
+}
+
+func authenticateReferenceRelease(ctx context.Context, workspace string, plan *Plan, subjects map[string][]delivery.BuildSubject) ([]delivery.Output, error) {
 	if ctx == nil || !PerOutputPublication(plan) {
 		return nil, e.New(e.CodeEngineCapability, "hosted metadata release is not admitted")
 	}
@@ -344,6 +348,13 @@ func AuthenticateHostedReferenceRelease(ctx context.Context, workspace string, p
 	if err := verifyPublicationOutputs(ctx, signer, subject.Ref, receipt.inspection, plan.Environment.Signing, io.Discard); err != nil {
 		return nil, err
 	}
+	if subjects != nil {
+		for _, object := range receipt.inspection.Root.Objects {
+			if object.Output != nil && object.Output.Format == "executable" && object.Output.ExecutableIndex == nil {
+				subjects[object.Name] = object.Output.BuildSubjects
+			}
+		}
+	}
 	return outputs, nil
 }
 
@@ -351,16 +362,24 @@ func AuthenticateHostedReferenceRelease(ctx context.Context, workspace string, p
 // Run's per-output reference release and locates its selective boot
 // inventories, exactly as hosted finalization does for its own Run.
 func (result *LocalRunResult) ReferenceRelease(ctx context.Context) ([]delivery.Output, []BootInventoryLocator, error) {
+	outputs, inventories, _, err := result.ReferenceReleaseWithSubjects(ctx)
+	return outputs, inventories, err
+}
+
+// ReferenceReleaseWithSubjects also retains the checked binary bundle subjects
+// for the local Run's test inputs. They do not enter the Run record.
+func (result *LocalRunResult) ReferenceReleaseWithSubjects(ctx context.Context) ([]delivery.Output, []BootInventoryLocator, map[string][]delivery.BuildSubject, error) {
 	if result == nil || result.runPlan == nil || result.runPlan.Environment.LocalPublication == nil || result.runPlan.localRun.IsZero() {
-		return nil, nil, e.New(e.CodeEngineCapability, "local reference release requires a completed publishing local profile Run")
+		return nil, nil, nil, e.New(e.CodeEngineCapability, "local reference release requires a completed publishing local profile Run")
 	}
-	outputs, err := AuthenticateHostedReferenceRelease(ctx, result.Workspace, result.runPlan)
+	subjects := make(map[string][]delivery.BuildSubject)
+	outputs, err := authenticateReferenceRelease(ctx, result.Workspace, result.runPlan, subjects)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	inventories, err := HostedBootInventories(ctx, result.Workspace, result.runPlan)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return outputs, inventories, nil
+	return outputs, inventories, subjects, nil
 }

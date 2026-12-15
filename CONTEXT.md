@@ -506,6 +506,12 @@ _Avoid_: Adapter, strategy, validator
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
 
+**Test input record**:
+A generated description of one Run's named outputs and their producers. The planned form omits observations.
+Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
+access to those bytes and carries no qualification authority ([ADR-36](docs/adr/0036-test-input-record.md)).
+_Avoid_: Validation plan, test result, artifact receipt
+
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
 the producer catalog. Each registration describes one suite as a container command: its input roles, test

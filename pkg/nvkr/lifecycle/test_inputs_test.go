@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package lifecycle
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
+)
+
+func TestLocalTestInputsCompletionAndReplay(t *testing.T) {
+	root, prepared := capturedLocalFixture(t)
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	ctx := t.Context()
+	payload := []byte("local test input fixture")
+	var observed Artifact
+	run, err := executeLocalWithDependencies(ctx, prepared, LocalOptions{}, localExecutionDependencies{
+		admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+		runFactory: func(_ context.Context, plan *factory.Plan, opts factory.LocalRunOptions) (localExecutionResult, error) {
+			writeCanonicalTestFile(t, filepath.Join(opts.Workspace, ".runner", "plan.json"), plan)
+			if err := os.WriteFile(filepath.Join(opts.Workspace, "compile-inputs.json"), []byte(opts.CompileInputs), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			observed = writeLocalCaptureFixture(t, opts.Workspace, prepared, payload)
+			return &fakeDiskExporter{}, nil
+		},
+		writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := LocalAttemptDirectory("", run.Attempt)
+	// The existing Run projection remains byte-identical, with no test fields.
+	pending := prepared.Description()
+	pending.Lane = factory.TierLocalExecution.String()
+	want, err := bindObserved(&pending, []Artifact{observed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err = bindReleaseContent(prepared.plan, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRun, err := canonical.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "lifecycle.json")); err != nil || !bytes.Equal(got, wantRun) {
+		t.Fatalf("Run bytes changed: %v", err)
+	}
+	path := filepath.Join(dir, testInputsFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := testinput.Decode(raw)
+	if err != nil || record.Source.Attempt != run.Attempt || record.Source.PlanDigest != run.PlanDigest ||
+		record.Source.ContentSubject != run.ContentSubject || record.Outputs[0].Digest != observed.Digest {
+		t.Fatalf("test input identity: %+v, %v", record, err)
+	}
+	provider := LocalTestInputProvider{}
+	for _, mode := range []string{"stored", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "legacy" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in, err := provider.Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = in.Close() })
+			copy, err := in.Record()
+			if err != nil {
+				t.Fatal(err)
+			}
+			copy.Outputs[0].Producers[0].Component = "other"
+			got, err := in.Record()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if encoded, err := canonical.Marshal(got); err != nil || !bytes.Equal(encoded, raw) {
+				t.Fatalf("record changed: %v", err)
+			}
+			var buf bytes.Buffer
+			if err := in.Hold(ctx, func(ctx context.Context) error {
+				digest, err := in.WriteExecutable(ctx, "cli", "kubectl", 1024, &buf)
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(buf.Bytes(), payload) || digest != got.Outputs[0].Producers[0].SubjectDigest {
+					t.Error("stream does not match the record's subject")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, err = in.WriteExecutable(ctx, "sibling", "kubectl", 1024, &buf)
+			assertCode(t, err, e.CodeEngineCapability)
+			_, _, err = in.WriteImageArchive(ctx, "image", "unused", "unused")
+			assertCode(t, err, e.CodeEngineCapability)
+			if err := in.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = in.Record()
+			assertCode(t, err, e.CodeGateUnmet)
+			if mode == "legacy" {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("opening a legacy Run wrote a record")
+				}
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"empty", nil}, {"extra newline", append(bytes.Clone(raw), '\n')},
+		{"substituted", bytes.Replace(raw, []byte(`"kubectl"`), []byte(`"other"`), 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, tc.raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			in, err := provider.Open(ctx, dir)
+			assertCode(t, err, e.CodePipelineDrift)
+			if in != nil {
+				t.Fatal("drift returned a handle")
+			}
+		})
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	_, err = provider.Open(ctx, dir)
+	assertCode(t, err, e.CodePipelineDrift)
+}
+
+func TestLocalTestInputsNeverReplace(t *testing.T) {
+	owner, _, dir := localDiagnosticFixture(t)
+	description, err := owner.Description()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := loadLocalQualificationInputs(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := localExecutionDependencies{writeRecordState: writeRunRecordState}
+	subjects := map[string][]delivery.BuildSubject{"cli": description.Outputs[0].BuildSubjects}
+	for _, existing := range []string{testInputsFile, "lifecycle.json"} {
+		t.Run(existing, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, existing)
+			if err := os.WriteFile(path, []byte("existing"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			linked, err := deps.writeLocalRecords(t.Context(), filepath.Join(root, "lifecycle.json"), inputs.plan, &inputs.run, subjects, nil)
+			assertCode(t, err, e.CodeImmutableViolation)
+			if raw, err := os.ReadFile(path); err != nil || string(raw) != "existing" || linked {
+				t.Fatalf("existing record changed: %q, %v", raw, err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+				t.Fatalf("failed commit left extra files: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+type testInputRelease struct {
+	fakeDiskExporter
+	outputs  []delivery.Output
+	subjects map[string][]delivery.BuildSubject
+}
+
+func (r *testInputRelease) ReferenceReleaseWithSubjects(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, map[string][]delivery.BuildSubject, error) {
+	return r.outputs, nil, r.subjects, nil
+}
+
+// Per-output local publication obtains subjects from the reference release,
+// not from the ordinary workspace observation loop. This exercises only the
+// lifecycle join, not a registry or the release authentication protocol.
+func TestLocalTestInputsReferenceFinalization(t *testing.T) {
+	_, prepared, complete := localQualificationInputFixture(t)
+	pending := prepared.Description()
+	pending.Lane = factory.TierLocalExecution.String()
+	digest := "sha256:" + repeat("b", 64)
+	release := &testInputRelease{outputs: complete.Observed, subjects: map[string][]delivery.BuildSubject{
+		"cli": {{Component: "kubectl", Digest: digest}},
+	}}
+	dir := t.TempDir()
+	_, err := finalizeLocalReferenceRelease(t.Context(), filepath.Join(dir, "lifecycle.json"), &pending,
+		prepared.plan, release, nil, localExecutionDependencies{writeRecordState: writeRunRecordState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, testInputsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := testinput.Decode(raw)
+	if err != nil || got.Outputs[0].Producers[0].SubjectDigest != digest {
+		t.Fatalf("reference release subject lost: %+v, %v", got, err)
+	}
+}
+
+func TestLocalTestInputsJoin(t *testing.T) {
+	owner, _, dir := localDiagnosticFixture(t)
+	description, err := owner.Description()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := loadLocalQualificationInputs(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*delivery.PublicationOutput)
+	}{
+		{"sibling", func(out *delivery.PublicationOutput) { out.Name = "other" }},
+		{"component", func(out *delivery.PublicationOutput) { out.Components = []string{"other"} }},
+		{"build", func(out *delivery.PublicationOutput) { out.BuildDigest = out.Digest }},
+		{"format", func(out *delivery.PublicationOutput) { out.Kind = OutputOCI }},
+		{"platform", func(out *delivery.PublicationOutput) { out.Arch = "arm64" }},
+		{"missing subject", func(out *delivery.PublicationOutput) { out.BuildSubjects = nil }},
+		{"duplicate subject", func(out *delivery.PublicationOutput) {
+			out.BuildSubjects = append(out.BuildSubjects, out.BuildSubjects[0])
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := description.Outputs[0]
+			tc.edit(&out)
+			raw, err := replayTestInputs(inputs, []delivery.PublicationOutput{out}, nil)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if raw != nil {
+				t.Fatal("failed join emitted bytes")
+			}
+		})
+	}
+}
+
+func TestLocalTestInputBuildAdmission(t *testing.T) {
+	root, prepared := capturedLocalFixture(t)
+	t.Chdir(root)
+	request := testinput.BuildRequest{Definition: "definition.json", Environment: "environment.json",
+		Attempt: "captured", GeneratorVersion: "test"}
+	refusal := e.New(e.CodeEngineCapability, "fixture refuses before execution")
+	in, err := (LocalTestInputProvider{}).Build(t.Context(), request, func(planned testinput.Record) error {
+		if planned.Source.Attempt != request.Attempt || planned.Source.PlanDigest != prepared.run.PlanDigest ||
+			planned.Source.ContentSubject != "" || planned.Outputs[0].Digest != "" || planned.Outputs[0].Producers[0].SubjectDigest != "" {
+			t.Fatalf("unexpected planned record: %+v", planned)
+		}
+		return refusal
+	})
+	if !errors.Is(err, refusal) || in != nil {
+		t.Fatalf("admission failed to stop the build: %v", err)
+	}
+	if _, err := os.Stat(defaultAttemptsRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("admission created attempt storage")
+	}
+}

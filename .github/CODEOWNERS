@@ -57,6 +57,17 @@
 /inputs/experiments/                    @dsx-ai-factory/nvke-write
 /docs/examples/                         @dsx-ai-factory/nvke-write
 
+# Validator catalog and executor (ADR-24).
+/pkg/nvkr/validation/                    @reebxu459 @depohmel
+/inputs/testing/validator-catalog/       @reebxu459 @depohmel
+
+# Test inputs (ADR-36). Core owns the contract and projection. Validation
+# owns the golden records that the contract test compares against them.
+/pkg/nvkr/testinput/                     @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/factory/test_inputs.go         @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/factory/test_inputs_test.go    @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/validation/testdata/test-inputs/ @reebxu459 @depohmel
+
 # Toolchain pins. A toolchain digest is a build-semantic input (ADR-10 §5) and
 # contaminates every artifact built with it.
 /toolchains/**/*.lock.json              @dsx-ai-factory/nvke-write
