@@ -131,12 +131,13 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 				owner := jobs["internal/"+name+"/build-"+name]
 				stage := runtimeJobs[owner]
 				want := "nvkr-runtime-linux-amd64"
+				label := "Build runtime and execute consumers on linux/amd64"
 				if len(tc.wantSizes) > 1 {
 					want += fmt.Sprintf("-part-%d", i+1)
-					label := fmt.Sprintf("Build %s and execute consumers on %s (part %d)", name, platform, i+1)
-					if stage.Name != label {
-						t.Fatalf("job %q for %s: label %q, want %q", owner, name, stage.Name, label)
-					}
+					label = fmt.Sprintf("Build %s and execute consumers on %s (part %d)", name, platform, i+1)
+				}
+				if stage.Name != label {
+					t.Fatalf("job %q for %s: label %q, want %q", owner, name, stage.Name, label)
 				}
 				if len(stage.Nodes) != size || owner != want {
 					t.Fatalf("%s: job %q with %d operations, want %q with %d", name, owner, len(stage.Nodes), want, size)
@@ -200,6 +201,7 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 	if groups["a"].platform != platform || groups["c"].platform != platform || groups["a"] == groups["c"] {
 		t.Fatalf("independent runtime lost its shard: %v", groups)
 	}
+	members := map[githubRuntimeGroup][]Node{}
 	for _, node := range nodes {
 		want := groups["a"]
 		if strings.HasPrefix(node.ID, "c") {
@@ -207,6 +209,22 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 		}
 		if groups[node.ID] != want {
 			t.Fatalf("node %q: got %v, want %v", node.ID, groups[node.ID], want)
+		}
+		members[want] = append(members[want], node)
+	}
+	// Part 1 holds two producers, so part 2 holds the third tool, not the second.
+	plan := &Plan{InternalTools: []InternalToolPlan{
+		{Name: "a", BuildTarget: "internal/a"},
+		{Name: "b", BuildTarget: "internal/b"},
+		{Name: "c", BuildTarget: "internal/c"},
+	}}
+	for _, tc := range []struct{ owner, label string }{
+		{"a", "Build a, b and execute consumers on linux/arm64 (part 1)"},
+		{"c", "Build c and execute consumers on linux/arm64 (part 2)"},
+	} {
+		group := groups[tc.owner]
+		if got := group.label(plan, members[group]); got != tc.label {
+			t.Fatalf("runtime %s: label %q, want %q", tc.owner, got, tc.label)
 		}
 	}
 }

@@ -186,11 +186,15 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 			if !testActionRefs(t, plan).stepUploads(rendered.Jobs[packageJob].Steps, carrier, carrierPath(chart)) {
 				t.Fatalf("package job %q lacks upload of %q", packageJob, carrier)
 			}
-			if !stepDownloadsArtifact(plan, recipe.Steps, carrier) {
-				t.Fatalf("recipe job %q lacks download of %q", recipeJob, carrier)
-			}
-			if !hasExactGitHubRun(recipe.Steps, githubRunnerCommand(plan, "restore-inputs", "stage", recipeJob)) {
+			restoreCommand := githubRunnerCommand(plan, "restore-inputs", "stage", recipeJob)
+			restore := slices.IndexFunc(recipe.Steps, func(step githubStep) bool {
+				return hasExactGitHubRun([]githubStep{step}, restoreCommand)
+			})
+			if restore < 0 {
 				t.Fatalf("recipe job %q lacks its input restore step", recipeJob)
+			}
+			if !stepDownloadsArtifact(plan, recipe.Steps[:restore], carrier) {
+				t.Fatalf("recipe job %q must download %q before restoring inputs", recipeJob, carrier)
 			}
 			for id := range shards {
 				job := rendered.Jobs[id]
