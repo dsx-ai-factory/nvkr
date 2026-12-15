@@ -325,7 +325,7 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 				}
 				sort.Slice(expectedRequired, func(i, j int) bool { return expectedRequired[i].Name < expectedRequired[j].Name })
 				if wantStatus == lifecycle.RunPartial {
-					run.Observed = run.Observed[:1]
+					run.Observed = run.Observed[1:2]
 				}
 				for i := range run.Observed {
 					run.Observed[i].Digest = fmt.Sprintf("sha256:%064x", i+1)
