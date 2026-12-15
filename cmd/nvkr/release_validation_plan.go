@@ -114,7 +114,7 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	if c.IsSet("planner-out") && strings.TrimSpace(c.String("planner-out")) == "" {
 		return e.New(e.CodeUsage, "release validation-plan --planner-out requires a path")
 	}
-	vars, err := parsePlannerVars(plannerVarValues(c))
+	vars, err := parsePlannerVars(verbatimValues(c, "planner-var"))
 	if err != nil {
 		return err
 	}
@@ -269,9 +269,10 @@ func (v *verbatimList) String() string {
 	return strings.Join(*v, " ")
 }
 
-// plannerVarValues returns each --planner-var occurrence in the order given.
-func plannerVarValues(c *cli.Context) []string {
-	list, ok := c.Generic("planner-var").(*verbatimList)
+// verbatimValues returns each occurrence of the named verbatimList flag in the
+// order given, or none when the command declares no such flag.
+func verbatimValues(c *cli.Context, name string) []string {
+	list, ok := c.Generic(name).(*verbatimList)
 	if !ok || list == nil {
 		return nil
 	}

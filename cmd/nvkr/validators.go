@@ -84,7 +84,7 @@ func cmdValidatorsRun() *cli.Command {
 			if !c.IsSet("workspace-root") {
 				workspace = ".nvkr/validations"
 			}
-			parameters, err := splitParameters(*c.Generic("parameters").(*verbatimList))
+			parameters, err := splitParameters(verbatimValues(c, "parameters"))
 			if err != nil {
 				return err
 			}
