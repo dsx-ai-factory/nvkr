@@ -140,12 +140,18 @@ and report digests against the authenticated record. Record post-publication
 verification. Missing evidence leaves the release incomplete; the absence of
 a binary asset is expected for source-only delivery.
 
+## Backport policy
+
+Before 1.0, only `main` receives ongoing bug fixes and security patches.
+NVKR maintains no long-term support branches. Once a new source release
+ships, earlier releases are end of life and receive no backports.
+
 ## Hotfixes and recovery
 
-For a hotfix, branch from the affected tag, review the fix, increment the patch
-version and backport to `main` when applicable. Repeat the candidate checks and
-SBOM validation on the new commit. Follow [SECURITY.md](SECURITY.md) for
-security-sensitive reports.
+If maintainers approve a hotfix for the latest release, branch from its tag,
+backport the reviewed fix from `main` and increment the patch version.
+Repeat the candidate checks and SBOM validation on the new commit. Follow
+[SECURITY.md](SECURITY.md) for security-sensitive reports.
 
 For a partial release, preserve its tag, commit and evidence, identify the
 failed step and mark the release incomplete. Retry only with the same approved

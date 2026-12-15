@@ -56,18 +56,31 @@ Examples of representing our community include using an official e-mail
 address, posting via an official social media account, or acting as an
 appointed representative at an online or offline event.
 
+In NVKR, community spaces include issues, pull requests, code reviews and
+discussions. Good-faith technical disagreements and decisions to decline a
+change are outside the scope of enforcement. Harassment or abuse during
+those exchanges is still in scope.
+
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-**GitHub_Conduct@nvidia.com**.
-All complaints will be reviewed and investigated promptly and fairly.
+Report unacceptable behavior privately to **GitHub_Conduct@nvidia.com**.
+Describe what happened and include relevant links if you can. Do not open a
+public issue.
 
-Repository maintainer responsibilities are listed in [MAINTAINERS.md](MAINTAINERS.md) and
-[GOVERNANCE.md](GOVERNANCE.md). Conduct reports still go to the address above, not to a public issue.
+Community leaders follow these steps for NVKR reports:
+
+1. Acknowledge the report within 3 business days of receipt. This deadline
+   covers the first response, not resolution.
+2. Investigate promptly and fairly. Review the evidence and ask those
+   involved for context as needed. Leaders with a conflict of interest
+   must step aside.
+3. Apply the [enforcement guidelines](#enforcement-guidelines) if a violation
+   occurred. Tell the reporter the outcome to the extent privacy permits.
 
 All community leaders are obligated to respect the privacy and security of the
-reporter of any incident.
+reporter of any incident. See [MAINTAINERS.md](MAINTAINERS.md) for maintainer
+responsibilities and [GOVERNANCE.md](GOVERNANCE.md#removing-and-stepping-down)
+for the vote required to remove a maintainer.
 
 ## Enforcement Guidelines
 

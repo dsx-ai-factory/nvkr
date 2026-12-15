@@ -32,6 +32,7 @@
   ],
   "timezone": "America/Los_Angeles",
   "schedule": ["* * * * 1"],
+  "minimumReleaseAge": "3 days",
   "dependencyDashboard": {
     "enabled": true
   },
@@ -39,6 +40,11 @@
   "prHourlyLimit": 2,
   "automerge": false,
   "packageRules": [
+    {
+      "description": "Digest pins and refreshes can lack a release timestamp. Check their age when one is available.",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
     {
       "description": "Reserve major migrations for explicit maintainer approval.",
       "matchUpdateTypes": ["major"],
