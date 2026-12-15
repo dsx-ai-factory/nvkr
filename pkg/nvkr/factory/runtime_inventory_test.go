@@ -120,7 +120,7 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			closure, err := runtimeGroupClosure(topologicalFactoryNodes(plan.Graph), targets)
+			closure, _, err := runtimeGroupClosure(topologicalFactoryNodes(plan.Graph), targets)
 			if err != nil || len(closure) != 17 {
 				t.Fatalf("platform closure = %d operations, want 17: %v", len(closure), err)
 			}

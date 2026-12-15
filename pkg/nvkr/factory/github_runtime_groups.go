@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 type githubRuntimeGroup struct {
@@ -24,10 +22,24 @@ func (group githubRuntimeGroup) jobID() string {
 	return githubJobID(key)
 }
 
+func (group githubRuntimeGroup) label(plan *Plan, nodes []Node) string {
+	if group.part == 0 {
+		return "Build runtime and execute consumers on " + group.platform
+	}
+	var names []string
+	for _, node := range nodes {
+		if tool, ok := plan.internalToolForTarget(node.BuildTarget); ok {
+			names = append(names, tool.Name)
+		}
+	}
+	return "Build " + strings.Join(uniqueSorted(names), ", ") + " and execute consumers on " +
+		group.platform + " (part " + strconv.Itoa(group.part) + ")"
+}
+
 // Keep the existing single process and job ID wherever the platform fits.
 // Only an overflowing platform needs to distinguish live production owners.
 func githubRuntimeGroups(ordered []Node, targets map[string]string) (map[string]githubRuntimeGroup, error) {
-	closure, err := runtimeGroupClosure(ordered, targets)
+	closure, owners, err := runtimeGroupClosure(ordered, targets)
 	if err != nil {
 		return nil, err
 	}
@@ -46,11 +58,7 @@ func githubRuntimeGroups(ordered []Node, targets map[string]string) (map[string]
 			}
 			continue
 		}
-		parts, err := runtimeOwnerParts(nodes, targets)
-		if err != nil {
-			return nil, err
-		}
-		for id, part := range parts {
+		for id, part := range runtimeOwnerParts(nodes, owners) {
 			groups[id] = githubRuntimeGroup{platform: platform, part: part}
 		}
 	}
@@ -61,13 +69,13 @@ func githubRuntimeGroups(ordered []Node, targets map[string]string) (map[string]
 // evidence and exact uses. Contracting a strongly connected component is then
 // mandatory: splitting it would either move a receipt or create a job cycle.
 // A one-way dependency between owners needs only ordinary artifact transport.
-func runtimeOwnerParts(nodes []Node, targets map[string]string) (map[string]int, error) {
+func runtimeOwnerParts(nodes []Node, owners map[string]string) map[string]int {
 	forward, reverse := map[string][]string{}, map[string][]string{}
 	connect := func(from, to string) {
 		forward[from] = append(forward[from], to)
 		reverse[to] = append(reverse[to], from)
 	}
-	producers, owners := map[string]string{}, map[string]string{}
+	producers, firstUse := map[string]string{}, map[string]string{}
 	for _, node := range nodes {
 		for _, input := range node.Inputs {
 			if producer, ok := producers[input]; ok {
@@ -77,21 +85,15 @@ func runtimeOwnerParts(nodes []Node, targets map[string]string) (map[string]int,
 		for _, output := range node.Outputs {
 			producers[output] = node.ID
 		}
-		if runtimeGroupFor(node, targets) == "" {
+		name := owners[node.ID]
+		if name == "" {
 			continue
 		}
-		name, internal := strings.CutPrefix(node.BuildTarget, "internal/")
-		if !internal {
-			if len(node.InternalTools) != 1 {
-				return nil, e.New(e.CodeEngineCapability, "runtime consumer %q requires one exact owner", node.ID)
-			}
-			name = node.InternalTools[0]
-		}
-		if first, ok := owners[name]; ok {
+		if first, ok := firstUse[name]; ok {
 			connect(first, node.ID)
 			connect(node.ID, first)
 		} else {
-			owners[name] = node.ID
+			firstUse[name] = node.ID
 		}
 	}
 
@@ -101,7 +103,7 @@ func runtimeOwnerParts(nodes []Node, targets map[string]string) (map[string]int,
 	parts, result := map[string]int{}, map[string]int{}
 	for _, node := range nodes {
 		root := component[node.ID]
-		if runtimeGroupFor(node, targets) != "" && parts[root] == 0 {
+		if owners[node.ID] != "" && parts[root] == 0 {
 			parts[root] = len(parts) + 1
 		}
 	}
@@ -110,7 +112,7 @@ func runtimeOwnerParts(nodes []Node, targets map[string]string) (map[string]int,
 			result[id] = part
 		}
 	}
-	return result, nil
+	return result
 }
 
 // Kosaraju's algorithm: walk the reverse edges in decreasing finish order

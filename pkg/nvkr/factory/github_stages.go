@@ -60,8 +60,8 @@ func githubStageTimeoutMinutes(stage githubStage) (int, error) {
 	// retains its own deadline; the shared bound includes all consumer uses.
 	if stage.RuntimeGroup != "" {
 		if len(stage.Nodes) > githubMaximumStageNodes {
-			return 0, e.New(e.CodeEngineCapability, "runtime group %q has %d operations, exceeding the hosted operation limit %d",
-				stage.RuntimeGroup, len(stage.Nodes), githubMaximumStageNodes)
+			return 0, e.New(e.CodeEngineCapability, "runtime job %q on %q has %d operations, exceeding the hosted operation limit %d",
+				stage.ID, stage.RuntimeGroup, len(stage.Nodes), githubMaximumStageNodes)
 		}
 		return githubMaximumJobTimeoutMinutes, nil
 	}
@@ -317,8 +317,9 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 			}
 		}
 		if stage.RuntimeGroup != "" {
-			stage.ID = runtimeGroups[stage.Nodes[0].ID].jobID()
-			stage.Name = "Build runtime and execute consumers on " + stage.RuntimeGroup
+			group := runtimeGroups[stage.Nodes[0].ID]
+			stage.ID = group.jobID()
+			stage.Name = group.label(plan, stage.Nodes)
 			if _, err := githubStageTimeoutMinutes(*stage); err != nil {
 				return nil, nil, err
 			}

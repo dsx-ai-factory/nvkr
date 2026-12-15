@@ -5,6 +5,7 @@ package factory
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,12 +23,34 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		consumers []int // Each runtime also requires build, observation and SBOM.
+		edit      func(*catalog.Catalog, *authored.Definition)
 		wantSizes []int
 	}{
-		{"platform fits exactly", []int{5, 5}, []int{16}},
-		{"two owners over limit", []int{5, 6}, []int{8, 9}},
-		{"single owner at limit", []int{13, 1}, []int{16, 4}},
-		{"indivisible overflow", []int{14}, nil},
+		{"platform fits exactly", []int{5, 5}, nil, []int{16}},
+		{"two owners over limit", []int{5, 6}, nil, []int{8, 9}},
+		{"single owner at limit", []int{13, 1}, nil, []int{16, 4}},
+		{"indivisible overflow", []int{14}, nil, nil},
+		{"oversized owner alongside another", []int{14, 1}, nil, nil},
+		{"aggregate named internal", []int{1, 10}, func(cat *catalog.Catalog, d *authored.Definition) {
+			image := cat.Components["component-0"]
+			image.OutputType, image.ArtifactPath = "oci-image", "out/image.tar"
+			cat.Components["component-0"] = image
+			d.Outputs = append(d.Outputs[1:], authored.DefinitionOutput{
+				Name: "internal", Platforms: []string{platform}, Format: authored.OutputOCI, Components: []string{"component-0"},
+			})
+		}, []int{4, 13}},
+		{"oversized owner cycle", []int{5, 4}, func(cat *catalog.Catalog, d *authored.Definition) {
+			// A -> B -> A forces both owners together. Six internal operations,
+			// nine original consumers and two added builds now share one job.
+			middle := cat.Components["component-1"]
+			middle.Materials = map[string]string{"first": "component-0"}
+			cat.Components["middle"] = middle
+			last := cat.Components["component-0"]
+			last.Materials = map[string]string{"middle": "middle"}
+			cat.Components["last"] = last
+			d.Outputs[0].Format = authored.OutputExecutable
+			d.Outputs[0].Components = []string{"component-0", "last", "middle"}
+		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, env, stack := pinnedToolFactoryInputs(t, func(cat *catalog.Catalog, d *authored.Definition) {
@@ -52,6 +75,9 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 						})
 					}
 				}
+				if tc.edit != nil {
+					tc.edit(cat, d)
+				}
 			})
 			env.RunsOn = ""
 			env.GitHubRunners = map[string]string{platform: "ubuntu-24.04"}
@@ -63,7 +89,8 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 			if tc.wantSizes == nil {
 				bundle, err := RenderGitHub(t.Context(), plan)
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-				if bundle != nil || !strings.Contains(err.Error(), "17 operations, exceeding the hosted operation limit 16") {
+				if bundle != nil || !strings.Contains(err.Error(), "nvkr-runtime-linux-amd64-part-1") ||
+					!strings.Contains(err.Error(), "17 operations, exceeding the hosted operation limit 16") {
 					t.Fatalf("expected refusal of an indivisible owner before emission: %v", err)
 				}
 				return
@@ -72,10 +99,22 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			for _, node := range plan.Graph.Nodes {
+				for _, tool := range node.InternalTools {
+					owner := jobs["internal/"+tool+"/build-"+tool]
+					if owner == "" || jobs[node.ID] != owner {
+						t.Fatalf("%s in %q lost runtime owner %q", node.ID, jobs[node.ID], owner)
+					}
+				}
+			}
 			sizes := map[string]int{}
 			for _, stage := range stages {
 				if stage.RuntimeGroup != "" {
 					sizes[stage.ID] = len(stage.Nodes)
+					if len(tc.wantSizes) > 1 && (!strings.Contains(stage.Name, fmt.Sprintf("(part %d)", len(sizes))) ||
+						!strings.Contains(stage.Name, fmt.Sprintf("runtime-%d", len(sizes)-1))) {
+						t.Fatalf("missing runtime name or part in %q", stage.Name)
+					}
 				}
 			}
 			if len(sizes) != len(tc.wantSizes) {
@@ -83,9 +122,20 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 			}
 			for i, size := range tc.wantSizes {
 				owner := jobs[fmt.Sprintf("internal/runtime-%d/build-runtime-%d", i, i)]
-				if sizes[owner] != size || len(tc.wantSizes) == 1 && owner != "nvkr-runtime-linux-amd64" {
+				want := "nvkr-runtime-linux-amd64"
+				if len(tc.wantSizes) > 1 {
+					want += fmt.Sprintf("-part-%d", i+1)
+				}
+				if sizes[owner] != size || owner != want {
 					t.Fatalf("runtime %d: job %q, sizes %v, want %d operations", i, owner, sizes, size)
 				}
+			}
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
@@ -109,6 +159,22 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 	}
 	for i := range 9 {
 		nodes = append(nodes, Node{ID: fmt.Sprintf("c%d", i), BuildTarget: "shared", InternalTools: []string{"c"}})
+	}
+	for _, tc := range []struct {
+		name  string
+		tools []string
+	}{
+		{"ambiguous", []string{"a", "b"}},
+		{"not a runtime", []string{"foreign"}},
+	} {
+		for _, size := range []int{9, 17} {
+			t.Run(fmt.Sprintf("%s/%d", tc.name, size), func(t *testing.T) {
+				bad := slices.Clone(nodes[:size])
+				bad[3].InternalTools = tc.tools
+				_, err := githubRuntimeGroups(bad, targets)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			})
+		}
 	}
 	groups, err := githubRuntimeGroups(nodes, targets)
 	if err != nil {
