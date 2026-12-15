@@ -6,32 +6,31 @@ name: Triage
 
 on:
   issues:
-    types: [opened, reopened]
+    types: [opened, reopened, closed]
 
-permissions:
-  contents: read
+permissions: {}
 
+# Pending runs can replace each other. Every run checks the current issue state.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: Triage-issues-${{ github.event.issue.number }}
+  cancel-in-progress: false
 
 jobs:
   issues:
-    if: github.event_name == 'issues'
-    name: Mark Issues for Triage
+    name: Update Issue Triage Labels
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
       issues: write
     steps:
-      - name: Check out scripts
+      - name: Check out triage scripts at the default-branch event commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Add intake labels
+      - name: Apply labels for the current issue state
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |

@@ -40,18 +40,22 @@ Maintainers also review the latest [vulnerability scan](cve-management.md) at
 this cadence. A report forwarded by NVIDIA PSIRT is triaged promptly when received.
 
 The [triage workflow](../.github/workflows/triage.yaml) adds `needs-triage` to new
-open issues and infers one `area/*` label using the precedence below. It never
+and reopened issues and infers one `area/*` label using the precedence below. It never
 infers an area from free text and never creates labels: a missing label fails the
 job before any label is applied. Type labels and inferred labels do not complete
 triage; maintainers correct the area if needed and remove `needs-triage` after
 review and recording the next action.
 
-Closing an issue ends triage; reopening it restarts triage and restores `needs-triage`.
-When a person or GitHub App closes an issue, the
-[close workflow](../.github/workflows/triage-closed.yaml) removes `needs-triage`
-if the issue is still closed. This does not count as maintainer review. The
-workflow skips past closures and does not run when the stale workflow closes
-an issue with `GITHUB_TOKEN`.
+Closing an issue ends triage; reopening it restarts triage. Each run checks
+the current issue state. If the issue is closed, the workflow removes only
+`needs-triage`. Removal does not count as maintainer review. The workflow
+does not scan previously closed issues.
+
+Closing or reopening an issue with the repository's `GITHUB_TOKEN` does not
+trigger the workflow. A reopen with that token does not restore `needs-triage`.
+The [stale workflow](../.github/workflows/stale-issues.yaml) uses that token,
+and the pinned `actions/stale` action closes issues without removing
+`needs-triage`, so those issues keep the label if they had it.
 
 Intake preserves an existing area, then prefers the exact Component, an explicit
 mapped title scope, and finally the `documentation` label as a docs fallback.
