@@ -22,7 +22,8 @@ The Docker Linux VM must support rootless BuildKit with overlayfs; the nvke-cont
 disk, memory and time than the CLI alone. Docker must support execution of linux/amd64 images; an arm64 laptop uses
 emulation. The default registry binds loopback port 5000. New containers use a digest-pinned
 `registry:3` index for Linux AMD64 and ARM64. A `REGISTRY_IMAGE` override also needs a digest.
-The script reuses an existing demo container without changing its image.
+The script reuses an existing demo container without changing its image. Stop and remove the
+default `nvkr-m1-registry` container before switching images.
 
 From the repository root:
 

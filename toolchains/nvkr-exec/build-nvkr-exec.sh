@@ -20,6 +20,22 @@ out="$here/out"
 lock="$here/helper-image.lock.json"
 
 ARCHES=(amd64 arm64)
+# Only a binary-only lock can use the placeholder. The operator owns the runtime pin.
+RUNTIME_BASE="${RUNTIME_BASE:-quay.io/podman/stable@sha256:0000000000000000000000000000000000000000000000000000000000000000}"
+IMAGE_REPO="${IMAGE_REPO:-ghcr.io/dsx-ai-factory/nvkr-exec}"
+runtime=""
+if [[ "${1:-}" == --image ]]; then
+  image_ref='^(\[[0-9a-fA-F:.]*:[0-9a-fA-F:.]+\](:[0-9]+)?/)?[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
+  if [[ ! "$RUNTIME_BASE" =~ $image_ref || "$RUNTIME_BASE" =~ @sha256:0{64}$ ]]; then
+    echo "--image requires RUNTIME_BASE in repository@sha256:<64 lowercase hex digits> form with a nonzero digest; only the reference format is checked" >&2
+    exit 1
+  fi
+  if ! runtime="$(command -v podman || command -v docker)"; then
+    echo "--image requires Podman or Docker on PATH" >&2
+    exit 1
+  fi
+fi
+
 GO="${GO:-go}"
 # The recorded binary digest is only meaningful for an EXACT Go version, so the canonical
 # builder must use .go-version's toolchain. Default GOTOOLCHAIN=local so this runs offline
@@ -30,18 +46,6 @@ ACTUAL_TOOLCHAIN="$("$GO" version | awk '{print $3}')"
 if [ "$ACTUAL_TOOLCHAIN" != "$CANONICAL_TOOLCHAIN" ]; then
   echo "WARNING: building with $ACTUAL_TOOLCHAIN but the canonical pin is $CANONICAL_TOOLCHAIN;" >&2
   echo "         the recorded digest is a DEMO — publishers must build under $CANONICAL_TOOLCHAIN." >&2
-fi
-# Only a binary-only lock can use the placeholder. The operator owns the runtime pin.
-RUNTIME_BASE="${RUNTIME_BASE:-quay.io/podman/stable@sha256:0000000000000000000000000000000000000000000000000000000000000000}"
-IMAGE_REPO="${IMAGE_REPO:-ghcr.io/dsx-ai-factory/nvkr-exec}"
-
-want_image=0
-if [[ "${1:-}" == --image ]]; then
-  if [[ ! "$RUNTIME_BASE" =~ ^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$ || "$RUNTIME_BASE" =~ @sha256:0{64}$ ]]; then
-    echo "--image requires RUNTIME_BASE pinned to a nonzero SHA-256 index digest" >&2
-    exit 1
-  fi
-  want_image=1
 fi
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -78,21 +82,16 @@ done
 # Optional image assembly. Cannot push or sign here; only builds + captures the manifest
 # digest so the value that goes into HelperImage is real, not guessed.
 declare -A IMAGE
-if [ "$want_image" = 1 ]; then
-  runtime="$(command -v podman || command -v docker || true)"
-  if [ -z "$runtime" ]; then
-    echo "  --image requested but no podman/docker found; skipping image assembly" >&2
-  else
-    for arch in "${ARCHES[@]}"; do
-      tag="$IMAGE_REPO:dev-$arch"
-      "$runtime" build --platform "linux/$arch" \
-        --build-arg "RUNTIME_REPOSITORY=${RUNTIME_BASE%@*}" \
-        --build-arg "RUNTIME_SHA256=${RUNTIME_BASE#*@sha256:}" \
-        -f "$here/Dockerfile" -t "$tag" "$out"
-      IMAGE[$arch]="$("$runtime" inspect --format '{{index .RepoDigests 0}}' "$tag" 2>/dev/null || echo "$tag (not pushed; no digest yet)")"
-      echo "  $arch  image=${IMAGE[$arch]}"
-    done
-  fi
+if [[ -n "$runtime" ]]; then
+  for arch in "${ARCHES[@]}"; do
+    tag="$IMAGE_REPO:dev-$arch"
+    "$runtime" build --platform "linux/$arch" \
+      --build-arg "RUNTIME_REPOSITORY=${RUNTIME_BASE%@*}" \
+      --build-arg "RUNTIME_SHA256=${RUNTIME_BASE#*@sha256:}" \
+      -f "$here/Dockerfile" -t "$tag" "$out"
+    IMAGE[$arch]="$("$runtime" inspect --format '{{index .RepoDigests 0}}' "$tag" 2>/dev/null || echo "$tag (not pushed; no digest yet)")"
+    echo "  $arch  image=${IMAGE[$arch]}"
+  done
 fi
 
 # Write the lock. binarySHA256 == the profile RunnerDigest the from-source bootstrap
