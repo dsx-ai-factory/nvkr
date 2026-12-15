@@ -1991,17 +1991,21 @@ does not depend on adjacency in the global topological order.
 
 For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
 `run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
-All operations in the job, including intervening operations, must share the same native platform and
-runner and have credential-free producer authority. Incompatible placement fails generation.
+A forward path follows artifact dependencies from producer to consumer. GitHub selects one job for
+the platform when its runtime operations and all intervening operations on forward paths between them
+fit within sixteen operations.
 
-GitHub groups a platform's runtime operations and the forward dependency paths between them in one job
-when they fit within sixteen operations. Above that limit, the scheduler links each owner, its evidence
-and its consumers in both directions for scheduling only. Each strongly connected component containing
-an owner forms one job. This keeps intervening operations together where splitting a forward path would
-create a cycle between jobs, even though the operation graph is acyclic. One-way dependencies use ordinary
-artifact transport; receipts never cross jobs. Generation fails if an indivisible group exceeds sixteen
-operations. Each runtime job shares one six-hour deadline across its operations, which also retain their
-individual timeouts.
+The scheduler splits the group only when it exceeds that limit. In the scheduling graph only, it links
+each owner in both directions with its evidence and the consumers of its live receipt. Ordinary artifact consumers
+gain no such links. Each strongly connected component containing an owner is indivisible and forms one
+job. This keeps intervening operations together where splitting a forward path would create a cycle
+between jobs, even though the operation graph is acyclic. One-way dependencies use ordinary artifact
+transport; receipts never cross jobs. Generation fails if an indivisible group exceeds sixteen operations.
+
+After selecting the groups, the GitHub adapter checks that all operations in each job, including intervening
+operations, share the same native platform and runner and have credential-free producer authority. Incompatible
+placement or authority fails generation; it does not trigger a split. Each runtime job shares one six-hour
+deadline across its operations, which also retain their individual timeouts.
 
 Single-platform OCI image publication operations may additionally share a release job across output
 routes when their runner, platform and publication credential reference match. A batch contains at most
