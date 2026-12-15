@@ -29,13 +29,14 @@ BUNDLE=${BUNDLE:-nvkectl}
 BUILD_TARGET=${BUILD_TARGET:-nvkectl}
 JOBS=${JOBS:-1}
 REGISTRY_CONTAINER=${REGISTRY_CONTAINER:-nvkr-m1-registry}
-REGISTRY_IMAGE=${REGISTRY_IMAGE:-registry:3}
+# registry:3
+REGISTRY_IMAGE=${REGISTRY_IMAGE:-docker.io/library/registry@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2}
 REGISTRY_HOSTPORT=${REGISTRY_HOSTPORT:-127.0.0.1:5000}
 KEEP_REGISTRY=1
 
 # The same pinned toolchain image the catalog builds nvkectl with, reused here as the
 # amd64 execution environment for the recovered binary. Reusing it keeps this script from
-# introducing another execution image. The loopback registry service uses registry:3.
+# introducing another execution image.
 RUN_IMAGE=golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 # The version string the catalog passes to upstream's cli/Makefile for the shared release.
 EXPECT_VERSION=${EXPECT_VERSION:-v0.22.0-beta.6}
@@ -70,6 +71,7 @@ Environment:
                     redirected to it for this process only, via GIT_CONFIG_COUNT.
                     The catalog keeps its https://github.com/dsx-ai-factory/nvke identity and
                     the user's own git configuration is never modified.
+  REGISTRY_IMAGE    digest-pinned registry image for new demo containers.
 
 Requires docker with rootless BuildKit/overlayfs support, git, curl, a Go toolchain,
 and network access for tools, images and nvke-controller build dependencies. Re-running is safe: the registry
@@ -93,6 +95,7 @@ case "$ATTEMPT" in ""|*/*|*..*) demo_die "--attempt must be one clean name" ;; e
 WORKSPACE=$ATTEMPTS_ROOT/$ATTEMPT
 case "$CONSUME" in .nvkr/?*) ;; *) demo_die "--consume must be a repository-relative child of .nvkr" ;; esac
 [ "$WORKSPACE" != "$CONSUME" ] || demo_die "the Run attempt and --consume must differ"
+[[ "$REGISTRY_IMAGE" =~ ^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$ ]] || demo_die "REGISTRY_IMAGE must be pinned by SHA-256 digest"
 
 demo_need_command docker
 demo_need_command git

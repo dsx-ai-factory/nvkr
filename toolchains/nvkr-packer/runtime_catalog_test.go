@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,13 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 		}
 	}
 	read("toolchain.lock.json", &lock)
+	// Matching the lock isn't enough if both inputs move to a mutable tag.
+	pinned := regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
+	for _, image := range []string{lock.BaseImage, lock.DownloadImage} {
+		if !pinned.MatchString(image) {
+			t.Fatalf("runtime base image %q is not digest-pinned", image)
+		}
+	}
 	var nightly struct{ Packer, QEMUPlugin toolPin }
 	read("nightly-packer.lock.json", &nightly)
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))

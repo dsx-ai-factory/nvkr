@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Documentation links
+
+on:
+  pull_request:
+  schedule:
+    - cron: '23 9 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Lychee
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: lychee-v0.24.2
+          SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          set -euo pipefail
+          dist=lychee-x86_64-unknown-linux-gnu
+          curl --fail --location --retry 3 --max-time 60 -o lychee.tar.gz \
+            "https://github.com/lycheeverse/lychee/releases/download/$VERSION/$dist.tar.gz"
+          echo "$SHA256  lychee.tar.gz" | sha256sum --check
+          tar -xzf lychee.tar.gz --strip-components=1 "$dist/lychee"
+
+      - name: Check Markdown links and anchors
+        run: |
+          set -euo pipefail
+          scope=(--offline)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            scope=(--exclude-all-private --exclude '^https?://([^/]+\.)?(example\.(com|net|org)|invalid|test)([:/]|$)')
+          fi
+          # The demo renders this route with JavaScript, not a static HTML id.
+          "$RUNNER_TEMP/lychee" --no-progress --include-fragments "${scope[@]}" \
+            --exclude '/demos/demo-team-concepts\.html#materials$' \
+            --exclude-path '(^|/)(testdata|node_modules)/' '**/*.md'

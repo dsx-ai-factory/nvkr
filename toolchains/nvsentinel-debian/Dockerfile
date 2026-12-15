@@ -4,10 +4,10 @@
 # Both inputs are native manifest digests from toolchain.lock.json. The Go SDK
 # is the only compiler copied from the donor; dpkg and the runtime come from
 # the selected Ubuntu image. This component uses CGO_ENABLED=0.
-ARG GO_IMAGE
-ARG UBUNTU_IMAGE
-FROM ${GO_IMAGE} AS go_sdk
-FROM ${UBUNTU_IMAGE}
+ARG GO_IMAGE_SHA256
+ARG UBUNTU_IMAGE_SHA256
+FROM docker.io/library/golang@sha256:${GO_IMAGE_SHA256} AS go_sdk
+FROM docker.io/library/ubuntu@sha256:${UBUNTU_IMAGE_SHA256}
 ARG UBUNTU_VERSION
 ARG TARGETARCH
 COPY --from=go_sdk /usr/local/go /usr/local/go

@@ -9,10 +9,10 @@
 # (b) the nvkr-exec bytes reproducing to the profile RunnerDigest in helper-image.lock.json.
 # Publish it through nvkr's own signed/SBOM'd release path, not a hand build.
 
-# RUNTIME_BASE is the rootless-podman base, pinned by @sha256. Its real value lives in the
-# operator's Environment runtime config; the 0…0 placeholder MUST be replaced.
-ARG RUNTIME_BASE=quay.io/podman/stable@sha256:0000000000000000000000000000000000000000000000000000000000000000
-FROM ${RUNTIME_BASE}
+# The operator selects the rootless Podman index in the Environment.
+ARG RUNTIME_REPOSITORY
+ARG RUNTIME_SHA256
+FROM ${RUNTIME_REPOSITORY}@sha256:${RUNTIME_SHA256}
 
 # Set automatically for `podman/docker build --platform linux/<arch>`.
 ARG TARGETARCH
