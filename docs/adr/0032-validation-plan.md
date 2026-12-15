@@ -12,7 +12,7 @@
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
   ADR-13 (supply-chain evidence), ADR-16 (release gates), ADR-17 (CLI, SDK and package topology), ADR-18 (pipeline IR
   and CI adapter emission), ADR-20 (artifact publication and target configuration), ADR-21 (generated pipeline maintenance), ADR-23 (upstream artifact
-  behavioral validation), ADR-24 (imported validator catalog).
+  behavioral validation), ADR-24 (imported validator catalog), ADR-35 (validation results index).
 - **Scope:** Describing what to validate for one authenticated published release, as a list of targets that
   independent workflow jobs can run. It does not run a target, schedule a job, authenticate release membership or
   decide that a release passes. Planning for a local Run is not part of this decision.
@@ -287,7 +287,7 @@ caller supply resolvers, this choice is worth revisiting.
 | Job scheduling and runners | ADR-18 (pipeline IR and CI adapter emission) and ADR-21 (generated pipeline maintenance) | No generated job consumes a plan |
 | Downstream NVKE E2E adapter | ADR-16 §6 (release gates) and ADR-18 §3 (pipeline IR and CI adapter emission) | Stays downstream CI, outside the product lifecycle, until a validator catalog executor replaces it. The hardware workflow that consumes a plan has runner and trust constraints that ADR-18 §3 does not record yet |
 | SBOM source properties | ADR-13 (supply-chain evidence) | A release whose SBOMs do not record `nvkr:tag` cannot be planned, because the version a build stamps is derived from the tag and cannot be rebuilt from the other properties |
-| Results of a target | The target's executor | ADR-24 (validator catalog) defines ValidationResult for the `validators` executor only. ADR-31 (qualification results index) is the nearest precedent for publishing outcomes |
+| Results of a target | The target's executor | ADR-24 (validator catalog) defines ValidationResult, and ADR-35 (proposed) lets each executor report one and publishes it to the ADR-31 TestGrid index |
 | NVKE strategy semantics | NVKE's `release` module | NVKR admits a closed set of strategies. The module is pinned at a commit until NVKE tags a release |
 
 ## Consequences
