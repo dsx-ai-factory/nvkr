@@ -1990,7 +1990,7 @@ must fit the provider ceiling; an operation that does not fit starts a new job. 
 does not depend on adjacency in the global topological order.
 
 For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
-`run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
+`run-runtime` once so each owner in the job, its evidence and every consumer of its live receipt share one process.
 A forward path follows artifact dependencies from producer to consumer. GitHub selects one job for
 each runtime-owner platform when its owners, their evidence and live-receipt consumers, and all
 intervening operations on forward paths between them fit within sixteen operations.
