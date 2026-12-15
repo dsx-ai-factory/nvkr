@@ -17,8 +17,8 @@ func (output DefinitionOutput) validatePlatforms() error {
 		}
 		return target.ValidatePlatform(output.Platform)
 	}
-	if output.Platform != "" || output.Format != OutputOCI {
-		return e.New(e.CodeInvalidCatalog, "output %q platforms require OCI format and exclude platform", output.Name)
+	if output.Platform != "" || (output.Format != OutputOCI && output.Format != OutputExecutable) {
+		return e.New(e.CodeInvalidCatalog, "output %q platforms require OCI or executable format and exclude platform", output.Name)
 	}
 	return target.ValidatePlatforms(output.Platforms)
 }

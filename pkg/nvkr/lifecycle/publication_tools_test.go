@@ -36,7 +36,13 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 		{"valid", func(_ *Definition, _ *Environment) {}, ""},
 		{"unknown scanner", func(d *Definition, _ *Environment) { d.SBOMTool = "missing-scanner" }, e.CodeUnpinnedSource},
 		{"arm64 scanner", func(_ *Definition, v *Environment) { v.UtilityPlatform = "linux/arm64" }, ""},
-		{"signer missing platform", func(_ *Definition, v *Environment) {
+		{"arm64 signer", func(_ *Definition, v *Environment) {
+			v.UtilityPlatform = "linux/arm64"
+			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
+		}, ""},
+		{"signer missing platform", func(d *Definition, v *Environment) {
+			// cosign-module-tags supports ARM64; cosign is pinned only for AMD64.
+			d.CosignTool = "cosign"
 			v.UtilityPlatform = "linux/arm64"
 			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
 		}, e.CodeEngineCapability},
@@ -73,9 +79,18 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 			}
 
 			found := false
+			foundSigner := false
+			wantSigner := v.Signing != nil && v.Signing.Mode == "cosign"
 			for _, node := range plan.Graph.Nodes {
 				if node.ID == "tool/"+d.CosignTool {
-					t.Fatal("dry-run acquired unused signer")
+					if !wantSigner {
+						t.Fatal("dry-run acquired unused signer")
+					}
+					foundSigner = true
+					pin, err := plan.CatalogSnapshot.SelectTool(d.CosignTool, v.UtilityPlatform)
+					if err != nil || pin.Platform != v.UtilityPlatform || node.ExecutableDigest != pin.ExecutableDigest {
+						t.Fatalf("signer does not bind %s pin: %+v, %v", v.UtilityPlatform, node, err)
+					}
 				}
 				if node.ID == "tool/"+d.SBOMTool {
 					found = true
@@ -87,6 +102,9 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("catalog scanner was not acquired")
+			}
+			if wantSigner && !foundSigner {
+				t.Fatal("catalog signer was not acquired")
 			}
 		})
 	}

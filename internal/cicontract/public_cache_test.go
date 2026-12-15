@@ -14,6 +14,7 @@ import (
 )
 
 type storageWorkflowStep struct {
+	ID              string            `json:"id"`
 	Name            string            `json:"name"`
 	Run             string            `json:"run"`
 	Uses            string            `json:"uses"`

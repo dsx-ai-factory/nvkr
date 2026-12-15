@@ -1481,10 +1481,13 @@
       "constraint": "3.1.x",
       "repo": "https://github.com/sigstore/cosign",
       "tool": {
-        "executablePath": "cosign-linux-amd64",
+        "executablePath": "cosign-linux-{{.Arch}}",
         "format": "raw",
-        "platform": "linux/amd64",
-        "url": "https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-amd64"
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "url": "https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-{{.Arch}}"
       }
     },
     "download-artifact": {
@@ -1724,6 +1727,24 @@
     }
   },
   "ToolPlatforms": {
+    "cosign-module-tags": [
+      {
+        "archiveDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
+        "executableDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
+        "executablePath": "cosign-linux-amd64",
+        "format": "raw",
+        "platform": "linux/amd64",
+        "url": "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+      },
+      {
+        "archiveDigest": "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334",
+        "executableDigest": "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334",
+        "executablePath": "cosign-linux-arm64",
+        "format": "raw",
+        "platform": "linux/arm64",
+        "url": "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64"
+      }
+    ],
     "syft": [
       {
         "archiveDigest": "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
@@ -1763,14 +1784,6 @@
   },
   "Tools": {
     "cosign": {
-      "archiveDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
-      "executableDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
-      "executablePath": "cosign-linux-amd64",
-      "format": "raw",
-      "platform": "linux/amd64",
-      "url": "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
-    },
-    "cosign-module-tags": {
       "archiveDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
       "executableDigest": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
       "executablePath": "cosign-linux-amd64",
