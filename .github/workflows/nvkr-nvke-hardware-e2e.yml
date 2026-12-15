@@ -238,8 +238,10 @@ jobs:
           go-version-file: nvkr/.go-version
           cache: false
 
-      # Built once here, so every leg pulls nvkectl from the Release with the same executable. The legs
-      # check its digest before they run it.
+      # Built here to plan, and measured. Every leg builds it again from the same checkout with the same
+      # flags and checks that it is byte for byte this executable before it runs it. The executable is
+      # not passed between jobs as an artifact: the repository's upload guard keeps built products out
+      # of public artifacts.
       - name: Build nvkr
         id: nvkr
         working-directory: nvkr
@@ -249,7 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/nvkr-bin"
-          go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o "$GITHUB_WORKSPACE/nvkr-bin/nvkr" ./cmd/nvkr
+          go build -trimpath -buildvcs=false -ldflags '-X main.version=dev -X main.commit=unknown' -o "$GITHUB_WORKSPACE/nvkr-bin/nvkr" ./cmd/nvkr
           printf 'sha256=%s\n' "$(sha256sum "$GITHUB_WORKSPACE/nvkr-bin/nvkr" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # The cosign that authenticates the Release is installed here at the version and digest the qualification
@@ -340,7 +342,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nvkr-hardware-e2e-plan-${{ github.run_id }}
-          path: plan-out
+          path: plan-out/*.json
           if-no-files-found: error
           retention-days: 30
 
@@ -352,14 +354,6 @@ jobs:
           path: generated/validation-plan.json
           if-no-files-found: error
           retention-days: 30
-
-      - name: Upload nvkr
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nvkr-hardware-e2e-nvkr-${{ github.run_id }}
-          path: nvkr-bin/nvkr
-          if-no-files-found: error
-          retention-days: 7
 
   # Checks each node image the plan names before any machine is taken, by the method the outputs
   # manifest names for it. http-get fetches the URL exactly as the hardware site's imager will. s3-readback
@@ -416,7 +410,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nvkr-hardware-e2e-node-image-checks-${{ github.run_id }}
-          path: checks
+          path: checks/*.json
           if-no-files-found: error
           retention-days: 30
 
@@ -555,6 +549,18 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/hwe2e-bin"
           go build -trimpath -o "$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" ./internal/hwe2e
 
+      # The executable the plan job measured, built again here with the same toolchain, flags and
+      # checkout. The check below refuses the leg unless it is byte for byte that executable.
+      - name: Build nvkr
+        working-directory: nvkr
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/nvkr-bin"
+          go build -trimpath -buildvcs=false -ldflags '-X main.version=dev -X main.commit=unknown' -o "$GITHUB_WORKSPACE/nvkr-bin/nvkr" ./cmd/nvkr
+
       # Empty is valid: the OSS os-image releases bake no account. Anything but a plain account name is
       # refused, so the value can neither carry a second output line nor name something else.
       - name: Publish the node account
@@ -590,12 +596,6 @@ jobs:
         with:
           name: nvkr-hardware-e2e-plan-${{ github.run_id }}
           path: plan-out
-
-      - name: Download nvkr
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: nvkr-hardware-e2e-nvkr-${{ github.run_id }}
-          path: nvkr-bin
 
       # Each check costs a second and saves an hour: everything here would otherwise fail after a
       # machine exists.
@@ -786,13 +786,17 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nvkr-hardware-e2e-leg-${{ matrix.slug }}-${{ github.run_id }}
-          path: leg
+          path: |
+            leg/*.json
+            leg/*.xml
           if-no-files-found: warn
           retention-days: 30
 
-      # The site bundle is redacted by the suite before it is written. The Ginkgo JSON report is not
-      # uploaded: it carries remote command output. Nothing is uploaded unless the redaction succeeded:
-      # a failed redaction would otherwise publish exactly what it was there to withhold.
+      # The suite redacts its files before they are written. The Ginkgo JSON report is not uploaded: it
+      # carries remote command output. The diagnostics archive and the site bundle are not uploaded
+      # either: the repository's upload guard admits only text and JSON metadata in a public artifact,
+      # and an archive needs private storage. Nothing is uploaded unless the redaction succeeded: a
+      # failed redaction would otherwise publish exactly what it was there to withhold.
       - name: Upload the run files
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -801,10 +805,8 @@ jobs:
           path: |
             nvke/controller/test/e2e/qualify-e2e.log
             nvke/controller/test/e2e/qualify-e2e.junit.xml
-            nvke/controller/test/e2e/nvkectl-diagnostics.tar.gz
             nvke/controller/test/e2e/tenant-diagnostics.json
             nvke/controller/test/e2e/site-cluster-state.txt
-            nvke/controller/test/e2e/site-bundle*
             ${{ runner.temp }}/tbot.log
           if-no-files-found: warn
           retention-days: 7

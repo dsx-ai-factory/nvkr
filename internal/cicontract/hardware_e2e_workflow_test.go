@@ -645,7 +645,6 @@ func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.
 		"Build the matrix",
 		"Upload the plan",
 		"Upload the generated plan",
-		"Upload nvkr",
 	}
 	if len(plan.Steps) != len(order) {
 		t.Fatalf("the plan job has %d steps, want exactly %d: %v", len(plan.Steps), len(order), order)
@@ -672,7 +671,7 @@ func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.
 	if build.ID != "nvkr" || build.WorkingDirectory != "nvkr" || build.Env["GOTOOLCHAIN"] != "local" || build.Env["CGO_ENABLED"] != "0" {
 		t.Fatalf("nvkr must build in its checkout with the pinned local toolchain and no cgo, got %+v", build)
 	}
-	if !strings.Contains(build.Run, `go build -trimpath`) || !strings.Contains(build.Run, `./cmd/nvkr`) ||
+	if !strings.Contains(build.Run, `go build -trimpath -buildvcs=false`) || !strings.Contains(build.Run, `./cmd/nvkr`) ||
 		!strings.Contains(build.Run, `printf 'sha256=%s\n'`) {
 		t.Fatalf("the build must write the executable and its digest for the legs, got %q", build.Run)
 	}
@@ -759,29 +758,49 @@ func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.
 		t.Fatalf("the legs' matrix is the matrix step's output, got %v", plan.Outputs)
 	}
 
-	// The plan is the legs' one source of truth, and the executable is the one the plan job measured.
+	// The plan is the legs' one source of truth. It is uploaded as the intake's JSON files only: the
+	// repository's upload guard admits no bare directory in a public artifact.
 	_, upload := hardwareE2EWorkflowStepNamed(t, plan, "Upload the plan")
-	if upload.With["name"] != "nvkr-hardware-e2e-plan-${{ github.run_id }}" || upload.With["path"] != "plan-out" ||
+	if upload.With["name"] != "nvkr-hardware-e2e-plan-${{ github.run_id }}" || upload.With["path"] != "plan-out/*.json" ||
 		upload.With["if-no-files-found"] != "error" {
 		t.Fatalf("the plan the legs run is uploaded from the intake's output, got %v", upload.With)
 	}
-	_, nvkr := hardwareE2EWorkflowStepNamed(t, plan, "Upload nvkr")
-	if nvkr.With["name"] != "nvkr-hardware-e2e-nvkr-${{ github.run_id }}" || nvkr.With["path"] != "nvkr-bin/nvkr" ||
-		nvkr.With["if-no-files-found"] != "error" {
-		t.Fatalf("the executable the legs pull from is uploaded from where it was built, got %v", nvkr.With)
+
+	// No job passes the executable as an artifact, and nothing uploads the directory it is built in.
+	for _, name := range hardwareE2EJobNames(doc) {
+		for _, step := range doc.Jobs[name].Steps {
+			path, _ := step.With["path"].(string)
+			artifact, _ := step.With["name"].(string)
+			if (strings.HasPrefix(step.Uses, "actions/upload-artifact@") || strings.HasPrefix(step.Uses, "actions/download-artifact@")) &&
+				(strings.Contains(path, "nvkr-bin") || strings.Contains(artifact, "-nvkr-")) {
+				t.Fatalf("%s/%s moves the nvkr executable between jobs as an artifact: %v", name, step.Name, step.With)
+			}
+		}
 	}
 
-	// Each leg verifies the executable it downloaded against the digest the plan job measured, before
-	// it runs it.
+	// Each leg builds the executable again, from its own checkout with the pinned toolchain and the plan
+	// job's flags, and runs it only if it is byte for byte the executable the plan job measured.
 	leg := doc.Jobs["hardware-e2e"]
-	downloadAt, download := hardwareE2EWorkflowStepNamed(t, leg, "Download nvkr")
+	buildAt, legBuild := hardwareE2EWorkflowStepNamed(t, leg, "Build nvkr")
 	checkAt, check := hardwareE2EWorkflowStepNamed(t, leg, "Check the leg is what the plan job prepared")
 	stageAt, _ := hardwareE2EWorkflowStepNamed(t, leg, "Stage the NVKR-built inputs")
-	if download.With["name"] != "nvkr-hardware-e2e-nvkr-${{ github.run_id }}" || download.With["path"] != "nvkr-bin" {
-		t.Fatalf("the leg must download the executable the plan job uploaded, got %v", download.With)
+	if legBuild.WorkingDirectory != "nvkr" || legBuild.Env["GOTOOLCHAIN"] != "local" || legBuild.Env["CGO_ENABLED"] != "0" {
+		t.Fatalf("a leg must build nvkr in its checkout with the pinned local toolchain and no cgo, got %+v", legBuild)
 	}
-	if !(downloadAt < checkAt && checkAt < stageAt) {
-		t.Fatal("a leg checks the executable's digest after downloading it and before staging with it")
+	goBuild := func(run string) string {
+		for line := range strings.SplitSeq(run, "\n") {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, "go build ") {
+				return line
+			}
+		}
+		return ""
+	}
+	if goBuild(legBuild.Run) == "" || goBuild(legBuild.Run) != goBuild(build.Run) {
+		t.Fatalf("a leg must build nvkr with the plan job's exact go build command, so the digests can match:\nleg:  %q\nplan: %q",
+			goBuild(legBuild.Run), goBuild(build.Run))
+	}
+	if !(buildAt < checkAt && checkAt < stageAt) {
+		t.Fatal("a leg checks the executable's digest after building it and before staging with it")
 	}
 	if leg.Env["NVKR_SHA256"] != "${{ needs.plan.outputs.nvkr-sha256 }}" ||
 		!strings.Contains(check.Run, `[ "$have" = "$NVKR_SHA256" ]`) {
@@ -1159,8 +1178,8 @@ func TestHardwareE2EWorkflowHandsTheNodeImageChecksToTheSummary(t *testing.T) {
 		t.Fatalf("the check job must download the plan into plan-out, where the check reads substitutions.json, got %v", download.With["path"])
 	}
 	upload := only("verify-node-images", "actions/upload-artifact", checks)
-	if upload.With["path"] != "checks" || upload.With["if-no-files-found"] != "error" {
-		t.Fatalf("the check job must upload checks and fail when it is empty, got path %v and if-no-files-found %v", upload.With["path"], upload.With["if-no-files-found"])
+	if upload.With["path"] != "checks/*.json" || upload.With["if-no-files-found"] != "error" {
+		t.Fatalf("the check job must upload the check records and fail when it has none, got path %v and if-no-files-found %v", upload.With["path"], upload.With["if-no-files-found"])
 	}
 	summary := only("summarize", "actions/download-artifact", checks)
 	if summary.With["path"] != "checks" || summary.If != "" {

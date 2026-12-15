@@ -1240,8 +1240,9 @@ with origin `override`. The selected plan's raw SHA-256 is recorded in the summa
 description of the file's bytes, not a typed identity.
 
 Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
-from the plan's Release with `nvkr release pull` using an executable the plan job built once and the legs check
-against its digest, and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
+from the plan's Release with `nvkr release pull` using an executable each leg builds from its own checkout with the
+plan job's exact command and refuses to run unless it matches the digest the plan job measured (the executable is not
+passed between jobs as an artifact), and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
 `payloadDigest` of its bytes, which is the digest of the file served, not the digest in its release reference; the
 URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
 how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
