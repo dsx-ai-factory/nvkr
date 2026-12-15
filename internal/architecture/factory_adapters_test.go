@@ -22,8 +22,8 @@ const (
 	runIRDir   = "pkg/nvkr/internal/runir"
 )
 
-// ADR-18: factory composes the adapters. Neither the shared graph nor an
-// adapter may depend on that composition or another adapter's implementation.
+// Repository guard: neither the shared graph nor an adapter may import
+// factory's composition code or another adapter's implementation.
 func TestFactoryAdapterImports(t *testing.T) {
 	violations, err := factoryImportViolations(os.DirFS("../.."))
 	if err != nil {
@@ -173,14 +173,21 @@ func TestFactoryImportRules(t *testing.T) {
 }
 
 func TestFactoryImportDiscoveryFailsClosed(t *testing.T) {
-	for _, tc := range []struct{ name, file, source string }{
-		{"missing graph", factoryDir + "/x.go", "package factory"},
-		{"only tests", runIRDir + "/x_test.go", "package runir"},
-		{"malformed import", runIRDir + "/x.go", "package runir\nimport ("},
-		{"nested module", runIRDir + "/sub/go.mod", "module other"},
+	for _, tc := range []struct {
+		name, file, source string
+		withGraph          bool
+	}{
+		{"missing graph", factoryDir + "/x.go", "package factory", false},
+		{"only tests", runIRDir + "/x_test.go", "package runir", false},
+		{"malformed import", runIRDir + "/x.go", "package runir\nimport (", true},
+		{"nested module", runIRDir + "/sub/go.mod", "module other", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := fstest.MapFS{factoryDir + "/compose.go": {Data: []byte("package factory")}, tc.file: {Data: []byte(tc.source)}}
+			if tc.withGraph {
+				// The package-presence check must not mask a broken discovery guard.
+				files[runIRDir+"/graph.go"] = &fstest.MapFile{Data: []byte("package runir")}
+			}
 			if _, err := factoryImportViolations(files); err == nil {
 				t.Fatal("expected discovery error")
 			}
