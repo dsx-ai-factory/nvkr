@@ -5,7 +5,7 @@
 # so a Model-B job can run every node on ONE digest-pinned image (nvkr-exec on PATH) with no
 # from-source bootstrap. Assembled by build-nvkr-exec.sh; the build context is ./out.
 #
-# Trust note: this image is only as trustworthy as (a) RUNTIME_BASE pinned by digest, and
+# Trust note: this image is only as trustworthy as (a) RUNTIME_REPOSITORY pinned by RUNTIME_SHA256, and
 # (b) the nvkr-exec bytes reproducing to the profile RunnerDigest in helper-image.lock.json.
 # Publish it through nvkr's own signed/SBOM'd release path, not a hand build.
 

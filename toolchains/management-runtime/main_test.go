@@ -7,9 +7,31 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
+
+func TestCompilerImageMatchesCatalog(t *testing.T) {
+	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/management-clusters"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := strings.Join(resolved.Components["management-aicr-runtime"].BuildCommand, "\n")
+	pins := regexp.MustCompile(`build-arg:GOLANG_IMAGE=([^'"\s]+@sha256:[0-9a-f]{64})['"\s]`).FindAllStringSubmatch(command, -1)
+	if len(pins) != 1 {
+		t.Fatal("expected one digest-pinned Go compiler in the management runtime build command")
+	}
+	dockerfile, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dockerfile), "\nARG GOLANG_IMAGE="+pins[0][1]+"\n") {
+		t.Fatalf("standalone compiler must match the management catalog: %s", pins[0][1])
+	}
+}
 
 func TestLauncherExit(t *testing.T) {
 	for _, tc := range []struct {

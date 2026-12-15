@@ -37,7 +37,7 @@ IMAGE_REPO="${IMAGE_REPO:-ghcr.io/dsx-ai-factory/nvkr-exec}"
 
 want_image=0
 if [[ "${1:-}" == --image ]]; then
-  if [[ ! "$RUNTIME_BASE" =~ ^[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$ || "$RUNTIME_BASE" =~ @sha256:0{64}$ ]]; then
+  if [[ ! "$RUNTIME_BASE" =~ ^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$ || "$RUNTIME_BASE" =~ @sha256:0{64}$ ]]; then
     echo "--image requires RUNTIME_BASE pinned to a nonzero SHA-256 index digest" >&2
     exit 1
   fi
