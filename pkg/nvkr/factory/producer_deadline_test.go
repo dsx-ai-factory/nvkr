@@ -173,6 +173,47 @@ func TestLocalTimedBuildPreservesFailures(t *testing.T) {
 	}
 }
 
+func TestLocalTimedBuildSuccessKeepsResultContract(t *testing.T) {
+	t.Chdir(t.TempDir())
+	plan := buildOnlyPlan(t, "ubuntu-24.04")
+	node := plan.Graph.Nodes[bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: 60})]
+	_, original, err := plan.producerInstruction(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, artifacts := planIndex(plan)
+	key := node.BuildTarget + "/" + original.Component
+	planned, slot := artifacts["artifact/"+key], artifacts["result/"+key]
+	const payload = "timed producer output"
+	session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(n ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+		deadline, ok := opts.Ctx.Deadline()
+		if !ok || time.Until(deadline) > time.Minute || n.Requirements != nil || n.ExecutionBinding != nil {
+			t.Fatal("producer did not receive a bounded launch copy")
+		}
+		if err := writeFactoryFile(opts.Ctx, planned.Path, []byte(payload), 0o644); err != nil {
+			return nil, err
+		}
+		digest, err := digestFactoryPath(opts.Ctx, planned.Path)
+		if err != nil {
+			return nil, err
+		}
+		return &pipeline.ArtifactResult{Component: n.Component, OutputType: n.OutputType, AbsPath: planned.Path,
+			Path: n.ArtifactPath, Qualification: pipeline.ArtifactUnqualified, SHA256: digest, Size: int64(len(payload))}, nil
+	})
+	if err := session.dispatch(t.Context(), plan, node); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := digestFactoryPath(t.Context(), planned.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := readProducerResult(t.Context(), slot.Path)
+	if err != nil || result.Component != original.Component || result.OutputType != original.OutputType ||
+		result.Path != original.ArtifactPath || result.SHA256 != digest || result.Size != int64(len(payload)) {
+		t.Fatalf("planned artifact not recorded in %s: %+v, %v", slot.Path, result, err)
+	}
+}
+
 func TestLocalTimedDiskAndRuntimeLaunch(t *testing.T) {
 	t.Chdir("../../..")
 	const dPath = "inputs/definitions/diagnostics/os-amd64.yaml"
