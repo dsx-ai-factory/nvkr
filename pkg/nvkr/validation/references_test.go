@@ -23,17 +23,29 @@ func TestSubstitutedLengthMatchesSubstitution(t *testing.T) {
 	}
 }
 
-// A refusal must not first build the oversized launch: 199 arguments of 255
-// references to a 4 KiB value would expand to about 200 MiB.
+// A refusal must not first build the oversized launch, in either path: an
+// environment binding of 255 references to a 4 KiB value would expand to 1 MiB,
+// and 199 arguments each just under the string limit to 24 MiB.
 func TestCheckLaunchSizeDoesNotBuildTheLaunch(t *testing.T) {
-	r := Registration{ID: "s", Command: []string{"make"}, Environment: map[string]string{"A": strings.Repeat("${parameters.a}", 255)}}
+	arguments := []string{"make"}
 	for range 199 {
-		r.Command = append(r.Command, strings.Repeat("${parameters.a}", 255))
+		arguments = append(arguments, strings.Repeat("${parameters.a}", 30))
 	}
 	references := map[string]string{"parameters.a": strings.Repeat("v", 4096)}
-	var err error
-	if allocations := testing.AllocsPerRun(5, func() { err = checkLaunchSize(e.CodeUsage, r, references) }); allocations > 10 {
-		t.Fatalf("%v allocations to refuse an oversized launch", allocations)
+	for _, tc := range []struct {
+		name         string
+		registration Registration
+	}{
+		{"environment", Registration{ID: "s", Command: []string{"make"}, Environment: map[string]string{"A": strings.Repeat("${parameters.a}", 255)}}},
+		// Each argument fits the string limit, so only the command's total refuses it.
+		{"command", Registration{ID: "s", Command: arguments}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			if allocations := testing.AllocsPerRun(5, func() { err = checkLaunchSize(e.CodeUsage, tc.registration, references) }); allocations > 10 {
+				t.Fatalf("%v allocations to refuse an oversized launch", allocations)
+			}
+			catalogMessage(t, err, e.CodeUsage, "once references are replaced")
+		})
 	}
-	catalogMessage(t, err, e.CodeUsage, "once references are replaced")
 }
