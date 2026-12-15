@@ -58,6 +58,37 @@ func TestNotices(t *testing.T) {
 		t.Fatal("incorrect order or duplication")
 	}
 }
+
+func TestNoticesModuleUpgrade(t *testing.T) {
+	const license = "MIT License\nSynthetic license text."
+	const original = "Original attribution."
+	const revised = "Revised attribution."
+	render := func(version, dir, notice string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "NOTICE"), []byte(notice), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := generate(t.Context(), "example.test/m\t"+version+"\t"+dir+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	baseline := render("v1.0.0", module(t, "m@v1.0.0", license), original)
+	if strings.Count(baseline, original) != 1 {
+		t.Fatal("expected the original attribution exactly once")
+	}
+	newDir := module(t, "m@v1.1.0", license)
+	for _, tc := range []struct{ notice, want string }{
+		{original, baseline},
+		{revised, strings.Replace(baseline, original, revised, 1)},
+	} {
+		if got := render("v1.1.0", newDir, tc.notice); got != tc.want {
+			t.Fatalf("unexpected output after upgrade with NOTICE %q:\n%s", tc.notice, got)
+		}
+	}
+}
+
 func TestNoticesFailClosed(t *testing.T) {
 	dir := module(t, "m", "MIT License")
 	empty := t.TempDir()
