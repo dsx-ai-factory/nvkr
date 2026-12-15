@@ -4,6 +4,7 @@
 package cicontract
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ type storageWorkflowStep struct {
 type workflowSteps struct {
 	Filename string `json:"-"`
 	Jobs     map[string]struct {
+		Uses  string                `json:"uses"`
 		Steps []storageWorkflowStep `json:"steps"`
 	} `json:"jobs"`
 }
@@ -48,8 +50,8 @@ func workflowPaths(t *testing.T) []string {
 	return paths
 }
 
-// Decode only job steps so unrelated fields like permissions can use any
-// supported workflow syntax.
+// Decode only job references and steps so unrelated fields like permissions
+// can use any supported workflow syntax.
 func readWorkflowSteps(t *testing.T) []workflowSteps {
 	t.Helper()
 	var workflows []workflowSteps
@@ -65,6 +67,37 @@ func readWorkflowSteps(t *testing.T) []workflowSteps {
 		workflows = append(workflows, workflow)
 	}
 	return workflows
+}
+
+func readActionSteps(t *testing.T, repo fs.FS) map[string][]storageWorkflowStep {
+	t.Helper()
+	actions := make(map[string][]storageWorkflowStep)
+	err := fs.WalkDir(repo, ".github", func(filename string, file fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if file.IsDir() || file.Name() != "action.yml" && file.Name() != "action.yaml" {
+			return nil
+		}
+		raw, err := fs.ReadFile(repo, filename)
+		if err != nil {
+			return err
+		}
+		var action struct {
+			Runs struct {
+				Steps []storageWorkflowStep `json:"steps"`
+			} `json:"runs"`
+		}
+		if err := yaml.Unmarshal(raw, &action); err != nil {
+			t.Fatalf("%s: %v", filename, err)
+		}
+		actions[filename] = action.Runs.Steps
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actions
 }
 
 func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
