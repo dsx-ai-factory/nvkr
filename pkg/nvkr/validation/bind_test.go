@@ -219,6 +219,10 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"version-too-long", func(r *fakeRun) {
 			r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes)}
 		}, e.CodeEngineCapability},
+		// Length is the launch's limit, whatever the stamp's length.
+		{"version-over-string-limit", func(r *fakeRun) {
+			r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes+1)}
+		}, e.CodeEngineCapability},
 		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 		// The roles a registration derives facts from must have them.
@@ -435,6 +439,16 @@ func TestBindIgnoresPayloadRoleToolchainAccess(t *testing.T) {
 	if bound.Suites()[0].Image != fixtureImage {
 		t.Fatalf("image not from the image role: %s", bound.Suites()[0].Image)
 	}
+}
+
+// An image role whose toolchain is not admitted is refused naming the image
+// and the access rule's reason, since a root and a reader need different fixes.
+func TestBindNamesTheUnadmittedToolchain(t *testing.T) {
+	run, opened := fixtureRun(), []string{}
+	run.producers["nvkectl"].ToolchainLocal = false
+	run.producers["nvkectl"].ToolchainRefusal = "execution image has no declared toolchainAccess root"
+	_, err := preparedFixture(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	catalogMessage(t, err, e.CodeEngineCapability, fixtureImage+`" is not admitted for local use: execution image has no declared toolchainAccess root`)
 }
 
 func TestBindRefusesInputsOnDifferentPlatforms(t *testing.T) {

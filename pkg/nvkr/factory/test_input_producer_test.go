@@ -117,11 +117,17 @@ func TestSelectTestInputProducerToolchains(t *testing.T) {
 // that runs an image requires admission.
 func TestSelectTestInputProducerDescribesUnadmittedToolchain(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 1)
+	admitted, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
+	if err != nil || !admitted.ToolchainLocal || admitted.ToolchainRefusal != "" {
+		t.Fatalf("admitted control: %+v, %v", admitted, err)
+	}
 	access := *plan.Environment.ToolchainAccess
 	access.PublicRoots, access.PrivateRoots = []string{"elsewhere.example/toolchains"}, nil
 	plan.Environment.ToolchainAccess = &access
 	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	if err != nil || producer.ToolchainImage == "" || producer.ToolchainLocal {
+	// The pin is described unchanged, with the access rule's own reason.
+	if err != nil || producer.ToolchainImage != admitted.ToolchainImage || producer.ToolchainLocal ||
+		!strings.Contains(producer.ToolchainRefusal, "toolchainAccess root") || strings.HasPrefix(producer.ToolchainRefusal, "[") {
 		t.Fatalf("unadmitted toolchain: %+v, %v", producer, err)
 	}
 }

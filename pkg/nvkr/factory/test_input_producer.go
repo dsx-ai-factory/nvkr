@@ -4,8 +4,10 @@
 package factory
 
 import (
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -29,11 +31,13 @@ type TestInputProducer struct {
 	TreeHash   string
 	// ToolchainImage is the pinned container toolchain of the component's one
 	// hermetic build node, or empty when it has none. ToolchainLocal reports
-	// whether the Plan's toolchainAccess admits it for local use; the lookup
-	// describes and never refuses, so only a caller that runs the image
-	// requires it.
-	ToolchainImage string
-	ToolchainLocal bool
+	// whether the Plan's toolchainAccess admits it for local use, and
+	// ToolchainRefusal gives the access rule's reason when it does not; the
+	// lookup describes and never refuses, so only a caller that runs the image
+	// requires admission.
+	ToolchainImage   string
+	ToolchainLocal   bool
+	ToolchainRefusal string
 	// VersionStamps are the component's rendered build stamps by name.
 	VersionStamps map[string]string
 	// ExecutableMember reports, for an executable output, that its binary
@@ -106,8 +110,21 @@ func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputPr
 			Platform: node.ToolchainPlatform, Placement: "local",
 		}, false)
 		producer.ToolchainImage, producer.ToolchainLocal = node.Toolchain, err == nil
+		if err != nil {
+			producer.ToolchainRefusal = refusalReason(err)
+		}
 	}
 	return producer, nil
+}
+
+// refusalReason is a refusal's text without its error code, for a description
+// that records why a rule refused without being that refusal.
+func refusalReason(err error) string {
+	var coded *e.Error
+	if errors.As(err, &coded) {
+		return strings.TrimPrefix(err.Error(), "["+string(coded.Code)+"] ")
+	}
+	return err.Error()
 }
 
 // executableBundleMember reports whether the binary bundle of output packages

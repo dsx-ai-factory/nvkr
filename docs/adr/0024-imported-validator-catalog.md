@@ -124,11 +124,12 @@ the declared component. Callers supply no artifact paths or digests. Binding der
 in the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
 execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
-Only that role's toolchain is launched, so other roles' toolchains are not checked. A role's version is the value
+Only that role's toolchain is launched, so other roles' toolchains are not checked, and its refusal names the image
+and the access rule's reason, such as no declared root or a missing reader. A role's version is the value
 of the build stamp its `versionStamp` names, as rendered for the bound build; a registration that reads a role's
 version must name one. A bound component without that stamp does not match the registration and is refused as
 `verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect
-and is refused as `invalid-catalog`. A role reads exactly the stamp it names, with no alias: the
+and is refused as `invalid-catalog`. A stamp's length is bounded only by the launch limits below. A role reads exactly the stamp it names, with no alias: the
 shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
 pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the compiled Plan before
 building. An existing Run must be a local Run with

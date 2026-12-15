@@ -244,18 +244,19 @@ func admitProducer(r Registration, role string, producer *factory.TestInputProdu
 		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
 	}
 	if role == r.Image.FromInput && !producer.ToolchainLocal {
-		return "", e.New(e.CodeEngineCapability, "component %q toolchain is not admitted for local use by the Run's toolchainAccess", input.Component)
+		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", input.Component, producer.ToolchainImage, producer.ToolchainRefusal)
 	}
 	if input.VersionStamp == "" {
 		return "", nil
 	}
 	// A Run that lacks the named stamp does not match the registration; one
-	// that renders it blank or unprintable has a catalog defect.
+	// that renders it blank or unprintable has a catalog defect. Its length is
+	// the launch-size check's, which names the limit a launch imposes.
 	version, ok := producer.VersionStamps[input.VersionStamp]
 	if !ok {
 		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", input.Component, input.VersionStamp)
 	}
-	if strings.TrimSpace(version) == "" || !safetext.Valid(version, maxLaunchStringBytes, false) {
+	if strings.TrimSpace(version) == "" || !safetext.Valid(version, len(version), false) {
 		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", input.Component, input.VersionStamp)
 	}
 	return version, nil

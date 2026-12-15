@@ -211,8 +211,8 @@ one named output of a completed local Run. Inputs may be executables of any comp
 the output's bundle packages that component as one executable member: runtime assets, release
 companions and other files it packages without an execute mode are refused as `engine-capability`. The
 `testOrigin` role's component must be built from source and the `image` role's built in a pinned
-container toolchain that the Run's `toolchainAccess` admits for local use; other roles' toolchains are
-never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
+container toolchain that the Run's `toolchainAccess` admits for local use, and a refusal names the
+image and the access rule's reason; other roles' toolchains are never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
