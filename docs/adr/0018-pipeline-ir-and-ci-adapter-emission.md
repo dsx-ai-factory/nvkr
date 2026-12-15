@@ -2010,9 +2010,9 @@ intervening operations on forward paths between them fit within sixteen operatio
 The scheduler splits a platform's runtime group only when that group exceeds sixteen operations.
 In the scheduling graph only, it links each owner in both directions with its evidence and the consumers
 of its live receipt. Ordinary artifact consumers gain no such links. Each strongly connected component
-containing an owner is indivisible. When the scheduler splits the runtime group, it assigns each such
-component its own job. This keeps intervening operations together where splitting a forward path would
-create a cycle between jobs, even though the operation graph is acyclic.
+containing an owner is indivisible. This keeps intervening operations together where splitting a forward
+path would create a cycle between jobs, even though the operation graph is acyclic. When the scheduler
+splits the runtime group, it assigns each such component its own job.
 One-way dependencies use ordinary artifact transport; receipts never cross jobs. Generation fails if an
 indivisible group exceeds sixteen operations.
 
