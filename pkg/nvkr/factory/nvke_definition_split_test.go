@@ -22,7 +22,7 @@ var nvkeSplitFamilies = []struct {
 	name            string
 	outputs, native int
 }{
-	{"core", 27, 38},
+	{"core", 28, 39},
 	{"services", 25, 40},
 	{"disks", 4, 4},
 	{"disks-ubuntu24", 4, 4},
@@ -46,6 +46,7 @@ var nvkeFamilyOnlyOutputs = map[string]struct {
 	"nico-core-image":                    {"core", definition.DefinitionOutput{Name: "nico-core-image", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: &definition.Catalog{Base: "../../catalogs/nico"}, Components: []string{"nico-core-image"}, Format: definition.OutputOCI}},
 	"nico-flow-image":                    {"core", definition.DefinitionOutput{Name: "nico-flow-image", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: &definition.Catalog{Base: "../../catalogs/nico"}, Components: []string{"nico-flow-image"}, Format: definition.OutputOCI}},
 	"controller-profiles":                {"core", definition.DefinitionOutput{Name: "controller-profiles", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: &definition.Catalog{Base: "../../catalogs/nvke"}, Components: []string{"nvke-nico-reference-profiles"}, Format: definition.OutputOCI}},
+	"provisioned-provider-chart":         {"core", nvkeFamilyOnlyOutput("provisioned-provider-chart", "linux/amd64", "nvke", definition.OutputHelm, "cluster-api-provider-provisioned-chart", map[string]string{"manager": "cluster-api-provider-provisioned"})},
 	"local-path-helper-image":            {"services", nvkeFamilyOnlyOutput("local-path-helper-image", "linux/amd64", "local-path-provisioner", definition.OutputOCI, "local-path-helper-image", nil)},
 	"local-path-helper-image-arm64":      {"services", nvkeFamilyOnlyOutput("local-path-helper-image-arm64", "linux/arm64", "local-path-provisioner", definition.OutputOCI, "local-path-helper-image", nil)},
 	"local-path-provisioner":             {"services", nvkeFamilyOnlyOutput("local-path-provisioner", "linux/amd64", "local-path-provisioner", definition.OutputHelm, "local-path-provisioner-chart", map[string]string{"helper": "local-path-helper-image", "provisioner": "local-path-provisioner-image"})},
@@ -369,6 +370,10 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, build := range plan.Builds {
+				// The chart's runtime is selected by core with its chart producer.
+				if family.name == "core" && build.Name == "internal/provisioned-provider-chart-runtime" {
+					continue
+				}
 				// Multi-platform outputs name each native build <output>/<os>/<arch>.
 				if _, familyOnly := nvkeFamilyOnlyOutputs[strings.SplitN(build.Name, "/", 2)[0]]; familyOnly {
 					continue
@@ -385,7 +390,7 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 					t.Fatalf("output %q changed its named artifact, evidence or native-child binding", output.Name)
 				}
 			}
-			buildCount += len(plan.Builds)
+			buildCount += len(plan.Builds) - len(plan.InternalTools)
 			outputCount += len(plan.LifecycleOutputs)
 			bundle, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
@@ -430,11 +435,11 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 			}
 			jobs := decodeGitHubWorkflow(t, workflow).Jobs
 			t.Logf("%d outputs, %d native builds, %d nodes, %d jobs, %d workflow bytes, %d Plan bytes, %d YAML events",
-				len(plan.LifecycleOutputs), len(plan.Builds), len(plan.Graph.Nodes), len(jobs), len(workflow), len(bundle.Files[bundle.PlanPath]), events)
+				len(plan.LifecycleOutputs), len(plan.Builds)-len(plan.InternalTools), len(plan.Graph.Nodes), len(jobs), len(workflow), len(bundle.Files[bundle.PlanPath]), events)
 		})
 	}
 	if wantOutputs, wantNative := nvkeSplitExpectedTotals(combined.Definition); buildCount != wantNative || outputCount != wantOutputs {
-		t.Fatalf("compiled families retain %d native builds and %d outputs, want %d and %d", buildCount, outputCount, wantNative, wantOutputs)
+		t.Fatalf("compiled families retain %d native output builds and %d outputs, want %d and %d", buildCount, outputCount, wantNative, wantOutputs)
 	}
 }
 

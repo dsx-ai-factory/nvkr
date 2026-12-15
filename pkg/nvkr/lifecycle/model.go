@@ -110,17 +110,18 @@ type GitLabInvocation struct {
 // Run joins frozen expectations to observations without deriving requirements
 // from success. Plans and node reports are inspectable internal records.
 type Run struct {
-	SchemaVersion     string           `json:"schemaVersion"`
-	Attempt           string           `json:"attempt"`
-	DefinitionDigest  string           `json:"definitionDigest"`
-	EnvironmentDigest string           `json:"environmentDigest"`
-	PlanDigest        string           `json:"planDigest"`
-	Lane              string           `json:"lane"`
-	Status            string           `json:"status"`
-	Expected          []requiredOutput `json:"expected"`
-	Observed          []Artifact       `json:"observed,omitempty"`
-	Failure           *runFailure      `json:"failure,omitempty"`
-	ContentSubject    string           `json:"contentSubject,omitempty"`
+	SchemaVersion     string                              `json:"schemaVersion"`
+	Attempt           string                              `json:"attempt"`
+	DefinitionDigest  string                              `json:"definitionDigest"`
+	EnvironmentDigest string                              `json:"environmentDigest"`
+	PlanDigest        string                              `json:"planDigest"`
+	Lane              string                              `json:"lane"`
+	Status            string                              `json:"status"`
+	Expected          []requiredOutput                    `json:"expected"`
+	Observed          []Artifact                          `json:"observed,omitempty"`
+	Failure           *runFailure                         `json:"failure,omitempty"`
+	ContentSubject    string                              `json:"contentSubject,omitempty"`
+	NativeSelection   *factory.NativeSelectionDescription `json:"nativeSelection,omitempty"`
 	// GitLab is descriptive finalizer metadata, not serialized provider authority.
 	GitLab *GitLabInvocation `json:"gitlab,omitempty"`
 

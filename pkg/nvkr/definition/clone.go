@@ -44,6 +44,10 @@ func (input Definition) Clone() Definition {
 			value := *out.APT
 			out.APT = &value
 		}
+		if out.Imager != nil {
+			value := *out.Imager
+			out.Imager = &value
+		}
 		if out.Helm != nil {
 			value := *out.Helm
 			value.Images = maps.Clone(value.Images)
@@ -55,6 +59,7 @@ func (input Definition) Clone() Definition {
 
 // Clone transfers ownership without changing the authored environment's identity.
 func (input Environment) Clone() Environment {
+	input.Runtime.BuildKitProfiles = slices.Clone(input.Runtime.BuildKitProfiles)
 	if input.Tekton != nil {
 		value := *input.Tekton
 		value.Smoke = value.Smoke.Clone()

@@ -144,6 +144,12 @@ components:
     platforms: [linux/amd64, linux/arm64]
     outputType: tarball
     writeDir: charts
+    helm:
+      chart: .
+      images:
+        manager:
+          values:
+            digest: manager.image.digest
     sourceRecipe:
       commitVersion: 0.1.0
       artifactPath: charts/cluster-api-provider-provisioned-{{.ReleaseVersion}}.tgz

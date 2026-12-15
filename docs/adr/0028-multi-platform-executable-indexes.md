@@ -17,9 +17,10 @@
   executable platform-set admission), ADR-13 (SBOMs, `evidence: none`), ADR-16 (artifact check
   and qualification), ADR-20 (Binary Bundle, runnable image indexes, `release pull`), ADR-21 (regeneration),
   ADR-22 (tool release assets, lock v1), ADR-27 §3 (one tool pin per platform).
-- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `static-unqualified` and
-  `pipeline-attested` lanes. Darwin children, qualification over an index output and the qualified lane are
-  deferred and fail closed. Single-platform executable outputs and their Binary Bundle are unchanged.
+- **Scope:** `linux/amd64` and `linux/arm64` executable outputs on the `unqualified-local-execution` and
+  `pipeline-attested` lanes, with `static-unqualified` previews. Darwin children, qualification over an index
+  output and the qualified lane are deferred and fail closed. Single-platform executable outputs and their
+  Binary Bundle are unchanged.
 
 ## Context
 
@@ -333,7 +334,7 @@ Admission runs before acquisition, packaging or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `static-unqualified` |
+| `run local` | Supported once implemented, on the hosts that already admit each child's native executable output; `unqualified-local-execution`. Dry-run previews remain `static-unqualified`. Executable-index outputs remain unimplemented. `--native-only` does not enable them or shrink their platform set; under ADR-18 §8 a missing child prevents index assembly and observation, and successful selected execution records `partial` under ADR-17 §6. |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing with one native job per child plus the index job |
 | `darwin/arm64` in an executable `platforms` set | `invalid-catalog` |
 | Qualification, `run check-artifacts` or `run qualify` over an index output | `engine-capability` until unit E7 |
