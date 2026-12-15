@@ -22,15 +22,19 @@ import (
 // instruction, workspace and result slot; pipeline owns launching and collecting it.
 func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) error {
-	return executeProducerWithRuntime(ctx, plan, node, runtime, jobs, stdout, stderr, run, owner,
-		producerRuntimeAccess{loadImage: owner.loadProducerImage, holdWorkspace: pipeline.HoldSourceWorkspace})
+	return executeProducerWithRuntime(ctx, plan, node, runtime, jobs, stdout, stderr, run, owner, producerRuntimeAccess{
+		loadImage: owner.loadProducerImage, holdWorkspace: pipeline.HoldSourceWorkspace,
+		admitNested: admitProducerNestedBuild, produceImage: (pipeline.Local{}).ExecuteProducedImage,
+	})
 }
 
-// Private dependencies let deadline tests reach held-source admission without
+// Private dependencies let deadline tests reach source and tool admission without
 // fabricating a ProducedImage or requiring a native BuildKit daemon.
 type producerRuntimeAccess struct {
 	loadImage     func(context.Context, *Plan, string, string) (*pipeline.ProducedImage, error)
 	holdWorkspace func(context.Context) (*pipeline.SourceWorkspace, error)
+	admitNested   func(context.Context, *Plan, BuildPlan, ir.Node, string, pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error)
+	produceImage  func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedImage, error)
 }
 
 func (owner *LocalRunResult) loadProducerImage(ctx context.Context, plan *Plan, name, runtime string) (*pipeline.ProducedImage, error) {
@@ -78,7 +82,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	if err != nil {
 		return err
 	}
-	nested, err := admitProducerNestedBuild(ctx, plan, build, launch, runtime, access)
+	nested, err := runtimeAccess.admitNested(ctx, plan, build, launch, runtime, access)
 	if err != nil {
 		return err
 	}
@@ -157,7 +161,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		}
 	}
 	if selectedTool && tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) {
-		result, image, err = (pipeline.Local{}).ExecuteProducedImage(launchGraph, build.BuildDigest, instruction.Component, opts)
+		result, image, err = runtimeAccess.produceImage(launchGraph, build.BuildDigest, instruction.Component, opts)
 	} else if selectedTool && tool.Format == definition.OutputOCI {
 		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(launchGraph, build.BuildDigest, instruction.Component, opts)
 	} else if selectedTool {

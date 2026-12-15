@@ -24,6 +24,8 @@ func timedBuild(instruction ir.Node) bool {
 
 // Local container builds can run under a different host architecture (e.g.
 // Darwin). A wall-clock limit alone imposes no additional host constraint.
+// Environment shape does not identify the route. Hosted admission rejects
+// these builds independently, even without an explicit runner selection.
 func localTimedBuild(plan *Plan, instruction ir.Node) bool {
 	env := &plan.Environment
 	return env.GitLab == nil && env.Tekton == nil && env.GitHubARC == "" && len(env.GitHubRunners) == 0 &&
