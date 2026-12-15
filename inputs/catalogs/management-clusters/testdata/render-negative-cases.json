@@ -104,6 +104,18 @@
     "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= (. + map(select(startswith(\"--target-allocator-image=\"))))"
   },
   {
+    "label": "collector uses the target allocator image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.image = .targetAllocator.image)"
+  },
+  {
+    "label": "target allocator uses the collector image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.targetAllocator.image = .image)"
+  },
+  {
+    "label": "collector sidecar uses the target allocator image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.initContainers[0].image = .targetAllocator.image)"
+  },
+  {
     "label": "lost collector",
     "mutation": ".nktp |= map(select(.metadata.name != \"nktp-gateway-logs\"))"
   },

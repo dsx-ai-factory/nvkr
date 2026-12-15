@@ -75,10 +75,13 @@ def image_args($flag; $images):
   nktpTestHooks: [.nktp[] | select(.metadata.annotations["helm.sh/hook"] == "test") |
     hook + {images: [.spec.containers[] | $images[.image]]}] | ordered,
   nktp: [.nktp[] | select(.kind == "OpenTelemetryCollector") | identity + {
+    image: $images[.spec.image],
+    targetAllocatorImage: (if .spec.targetAllocator then $images[.spec.targetAllocator.image] else null end),
     clusterEnv: (.spec.env | cluster_env),
     exporters: (.spec.config | exporters),
     sidecars: [.spec.initContainers[]? | {
       name,
+      image: $images[.image],
       clusterEnv: (.env | cluster_env),
       exporters: [.args[]? | select(startswith("--config=yaml:")) | ltrimstr("--config=yaml:") | fromjson | exporters]
     }]
