@@ -878,21 +878,13 @@ a source credential and an object publication keep their own jobs; the explicit 
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
 The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
 class ceiling. Boot, identity, sysconfig, image inputs and the AMD64 patched installer each declare
-a timeout-only 30-minute allowance. The AMD64 helper requires 1,349 minutes and the development
-job requires 1,410 minutes including all 61 minutes of provider, cleanup, diagnostic and destination
-staging reserves, below the unchanged 1,440-minute ceiling. ARM64 retains the patched-installer hour:
-its helper/job totals are 1,379/1,440 minutes. Non-VM work measured on a successful main pipeline run
-supports the declarations (ADR-18 §8). The one-minute VM deadline reduction is an input
-contract change and applies to the same recipes in local native selections; it is not operational
-evidence that bakes fit the bound.
-On the native GitHub disk route, selected non-VM producers may tighten their default hour with
-a timeout-only declaration of 1 through 3600 seconds, subject to existing catalog restrictions.
-This grants no execution class or host capability. The helper bounds the whole operation,
-including retries; the stage sums exact seconds before rounding and retains all existing reserves
-and the 1440-minute ceiling (ADR-18 §8).
-Local Run and execute-node routes also admit these timeout-only declarations without an execution
-class. The shared pipeline executor enforces the deadline before runtime preparation, launch and
-collection; earlier caller deadlines win. Other non-VM requirement shapes remain rejected.
+a 1,800-second allowance. Timed ARC builds bind to a platform-matched execution class; the local Run
+owner enforces the same declared limit. The AMD64 helper requires 1,349 minutes and the development
+job 1,410 minutes, including all 61 minutes of provider, cleanup, diagnostic and destination staging
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+An author-reported measurement of under five minutes for combined non-VM work supports the allowance
+choice (ADR-18 §8). The one-minute VM deadline reduction applies to the same recipes in local native
+selections; these declarations are not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.

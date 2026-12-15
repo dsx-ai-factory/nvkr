@@ -435,6 +435,22 @@
             "value": "UTC"
           }
         ],
+        "executionBinding": {
+          "class": {
+            "capabilities": [
+              "kvm"
+            ],
+            "hostPlatform": "linux/amd64",
+            "maxTimeoutSeconds": 21600,
+            "name": "arc-amd64-kvm",
+            "resources": {
+              "cpuMillis": 8000,
+              "ephemeralStorageMiB": 229376,
+              "memoryMiB": 36864
+            },
+            "runsOn": "arc-amd64-kvm"
+          }
+        },
         "id": "build-nvke-image-inputs",
         "kind": "build",
         "materials": [
@@ -636,6 +652,22 @@
             "value": "UTC"
           }
         ],
+        "executionBinding": {
+          "class": {
+            "capabilities": [
+              "kvm"
+            ],
+            "hostPlatform": "linux/amd64",
+            "maxTimeoutSeconds": 21600,
+            "name": "arc-amd64-kvm",
+            "resources": {
+              "cpuMillis": 8000,
+              "ephemeralStorageMiB": 229376,
+              "memoryMiB": 36864
+            },
+            "runsOn": "arc-amd64-kvm"
+          }
+        },
         "id": "build-nvke-node-boot",
         "kind": "build",
         "needs": [
@@ -710,6 +742,22 @@
             "value": "UTC"
           }
         ],
+        "executionBinding": {
+          "class": {
+            "capabilities": [
+              "kvm"
+            ],
+            "hostPlatform": "linux/amd64",
+            "maxTimeoutSeconds": 21600,
+            "name": "arc-amd64-kvm",
+            "resources": {
+              "cpuMillis": 8000,
+              "ephemeralStorageMiB": 229376,
+              "memoryMiB": 36864
+            },
+            "runsOn": "arc-amd64-kvm"
+          }
+        },
         "id": "build-nvke-node-identity",
         "kind": "build",
         "needs": [
@@ -928,6 +976,22 @@
             "value": "UTC"
           }
         ],
+        "executionBinding": {
+          "class": {
+            "capabilities": [
+              "kvm"
+            ],
+            "hostPlatform": "linux/amd64",
+            "maxTimeoutSeconds": 21600,
+            "name": "arc-amd64-kvm",
+            "resources": {
+              "cpuMillis": 8000,
+              "ephemeralStorageMiB": 229376,
+              "memoryMiB": 36864
+            },
+            "runsOn": "arc-amd64-kvm"
+          }
+        },
         "id": "build-nvke-node-sysconfig",
         "kind": "build",
         "needs": [
@@ -1001,6 +1065,22 @@
             "value": "UTC"
           }
         ],
+        "executionBinding": {
+          "class": {
+            "capabilities": [
+              "kvm"
+            ],
+            "hostPlatform": "linux/amd64",
+            "maxTimeoutSeconds": 21600,
+            "name": "arc-amd64-kvm",
+            "resources": {
+              "cpuMillis": 8000,
+              "ephemeralStorageMiB": 229376,
+              "memoryMiB": 36864
+            },
+            "runsOn": "arc-amd64-kvm"
+          }
+        },
         "id": "build-nvke-patched-installer-iso-amd64",
         "kind": "build",
         "materials": [

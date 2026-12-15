@@ -10,6 +10,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -119,7 +120,8 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 			continue
 		}
 		members++
-		if node.ExecutionBinding != nil {
+		// Timed materials also bind a class. Only the VM requests KVM.
+		if node.ExecutionBinding != nil && execution.RequiresKVM(node.Requirements) {
 			roots++
 		}
 	}
@@ -144,6 +146,10 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 }
 
 func githubDiskProducerTimeoutSeconds(node Node) (uint64, error) {
+	if (node.Requirements != nil || node.ExecutionBinding != nil) && !execution.RequiresKVM(node.Requirements) &&
+		(node.Kind != NodeBuild || !producerTimeoutOnly(node.Requirements)) {
+		return 0, e.New(e.CodeEngineCapability, "GitHub disk producer %q requires a bounded non-VM build timeout", node.ID)
+	}
 	seconds := uint64(githubDefaultStageTimeoutMinutes * 60)
 	if node.Requirements != nil && node.Requirements.TimeoutSeconds != 0 {
 		seconds = node.Requirements.TimeoutSeconds

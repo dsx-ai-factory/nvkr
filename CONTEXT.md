@@ -335,20 +335,13 @@ Route-level KVM checks apply only to required-KVM builds; local VM admission enf
 binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
 360-minute execution-class ceiling (ADR-18 §8). Boot, identity, sysconfig, image inputs and the AMD64
-patched installer each declare a timeout-only 30-minute allowance. The AMD64 helper requires 1,349
-minutes; all 61 minutes of development staging and cleanup reserves bring the job to 1,410 minutes,
-30 below the 1,440-minute ceiling. ARM64 retains the default patched-installer hour, giving a
-1,379-minute helper and 1,440-minute staged job. These declarations are supported by non-VM work
-measured on a successful main pipeline run (ADR-18 §8). The one-minute VM deadline reduction
-also affects local selections of those recipes and does not establish hosted completion or capacity.
-For the GitHub native disk route, a selected non-VM producer's optional timeout-only declaration
-tightens its default hour to 1 through 3600 seconds, under existing catalog restrictions. The helper
-enforces the whole-operation deadline, including retries, without selecting an execution class or
-granting host capabilities. Exact-second budgeting retains the shared reserve, route headroom and
-1440-minute job ceiling (ADR-18 §8).
-Local Run and execute-node routes also admit these timeout-only declarations without an execution
-class. The shared pipeline executor enforces the deadline before runtime preparation, launch and
-collection; earlier caller deadlines win. Other non-VM requirement shapes remain rejected.
+patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched
+execution class; the local Run owner enforces the same declared limit. The AMD64 helper requires
+1,349 minutes and the development job 1,410 minutes, including all 61 minutes of staging and other
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+An author-reported measurement of under five minutes for combined non-VM work supports the allowance
+choice (ADR-18 §8); it does not establish hosted completion or capacity. The one-minute VM deadline
+reduction also affects local selections of those recipes.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed

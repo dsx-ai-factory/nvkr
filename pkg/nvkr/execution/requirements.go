@@ -7,7 +7,6 @@
 package execution
 
 import (
-	"reflect"
 	"slices"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -75,14 +74,6 @@ type Requirements struct {
 	AllowedHostPlatforms []HostPlatform          `json:"allowedHostPlatforms,omitempty"`
 	Capabilities         []CapabilityRequirement `json:"capabilities,omitempty"`
 	TimeoutSeconds       uint64                  `json:"timeoutSeconds,omitempty"`
-}
-
-// TimeoutOnly reports a positive deadline request with no host, resource or
-// capability constraint. Call Validate before converting seconds to a duration;
-// adapters may impose a tighter ceiling without selecting an execution class.
-func TimeoutOnly(requirements *Requirements) bool {
-	return requirements != nil && requirements.TimeoutSeconds > 0 &&
-		reflect.DeepEqual(requirements, &Requirements{TimeoutSeconds: requirements.TimeoutSeconds})
 }
 
 // Validate checks only the request shape. Deterministic execution-class selection is

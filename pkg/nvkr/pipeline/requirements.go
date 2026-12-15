@@ -11,8 +11,7 @@ import (
 // rejectUnsupportedExecutionRequirements is the admission boundary until an
 // adapter can authenticate and enforce the compiler-selected Environment class on
 // the realized runtime. Structural validation and identity inspection remain
-// available, but no adapter may silently ignore a request. ExecNode separately
-// enforces timeout-only requests, which do not select a class or request capacity.
+// available, but no adapter may silently ignore a request.
 func rejectUnsupportedExecutionRequirements(nodes []ir.Node, adapter string) error {
 	for _, node := range nodes {
 		if node.Requirements != nil {

@@ -4,9 +4,10 @@
 package factory
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,171 +16,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
-
-func TestGitHubDiskTimeoutSecondsRoundingAndMembership(t *testing.T) {
-	for _, staged := range []bool{false, true} {
-		for _, tc := range []struct {
-			name       string
-			seconds    []uint64
-			root       uint64
-			wantBudget time.Duration
-			wantCode   e.Code
-		}{
-			{"sum before rounding", []uint64{1, 59}, 21540, 540 * time.Minute, ""},
-			{"exact limit", []uint64{1, 59}, 0, 0, ""},
-			{"one second over", []uint64{1, 60}, 0, 0, e.CodeEngineCapability},
-		} {
-			t.Run(fmt.Sprintf("%s/staged=%v", tc.name, staged), func(t *testing.T) {
-				p := &Plan{Environment: definition.Environment{GitHubARC: "native-kvm-v1", GitHubDevelopment: staged,
-					Publication: &definition.Publication{Mode: "per-output-v1"}},
-					LifecycleOutputs: []LifecycleOutputPlan{{Name: "image", Kind: PackageDiskImage}},
-					InternalTools:    []InternalToolPlan{{BuildTarget: "internal/runtime"}}}
-				headroom := 25
-				if staged {
-					headroom = 61
-				}
-				root := tc.root
-				if root == 0 {
-					// Reserve, internal runtime build and SBOM, and 60 material seconds.
-					root = uint64((1440-headroom-3*60)*60 - 60)
-				}
-				s := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{
-					{ID: "root", Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: root}, ExecutionBinding: &execution.Binding{Class: execution.Class{MaxTimeoutSeconds: root}}},
-					{ID: "runtime", Kind: NodeBuild, BuildTarget: "internal/runtime"},
-					{ID: "runtime/sbom", Kind: NodeSBOM, BuildTarget: "internal/runtime"},
-					{Kind: NodeFetch}, {Kind: NodeSBOM}, {Kind: NodePackage},
-				}}
-				for _, seconds := range tc.seconds {
-					s.Nodes = append(s.Nodes, Node{Kind: NodeAcquire, Requirements: &execution.Requirements{TimeoutSeconds: seconds}})
-				}
-				budget, minutes, err := githubDiskStageBudget(p, s)
-				if tc.wantCode != "" {
-					assertFactoryErrorCode(t, err, tc.wantCode)
-					return
-				}
-				want := tc.wantBudget
-				if want == 0 {
-					want = time.Duration(1440-headroom) * time.Minute
-				}
-				if err != nil || budget != want || minutes != int(want/time.Minute)+headroom {
-					t.Fatalf("budget=%s, minutes=%d, want=%s+%dm: %v", budget, minutes, want, headroom, err)
-				}
-			})
-		}
-	}
-}
-
-// Use this branch's complete closure, including boot and identity, and the real
-// disk-group membership predicate. No catalog declarations are changed on disk.
-func TestPR761DiskTimeoutFit(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
-	const dp = "inputs/definitions/nvke/disks.yaml"
-	const ep = "inputs/environments/github-development.yaml"
-	d, err := definition.LoadDefinition(t.Context(), dp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := definition.LoadEnvironment(t.Context(), ep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := CompileDocuments(t.Context(), dp, d, ep, env, "dev (unknown)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderGitHub(t.Context(), p); err != nil {
-		t.Fatal(err)
-	}
-	base := githubStage{ID: "nvkr-disk-nvke-node-fde-amd64", DiskOutput: "nvke-node-fde-amd64"}
-	for _, raw := range p.Graph.Nodes {
-		node, err := p.GitHubExecutionFor(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if githubDiskOutput(p, node) == base.DiskOutput {
-			base.Nodes = append(base.Nodes, node)
-		}
-	}
-	producers, internalSBOM, declared := 0, 0, 0
-	total := uint64(githubDefaultStageTimeoutMinutes * 60)
-	for _, n := range base.Nodes {
-		if n.Kind == NodeBuild || n.Kind == NodeAcquire {
-			producers++
-			seconds, err := githubDiskProducerTimeoutSeconds(n)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("branch member %s (%s): %ds", n.ID, n.Kind, seconds)
-			switch n.IRNode {
-			case "build-nvke-node-boot", "build-nvke-node-identity", "build-nvke-node-sysconfig", "build-nvke-image-inputs", "build-nvke-patched-installer-iso-amd64":
-				declared++
-				if seconds != 1800 || !execution.TimeoutOnly(n.Requirements) || n.ExecutionBinding != nil {
-					t.Fatalf("%s lost its timeout-only 1800-second declaration", n.ID)
-				}
-			}
-			total += seconds
-		}
-		if _, internal := p.internalToolForTarget(n.BuildTarget); internal && n.Kind == NodeSBOM {
-			internalSBOM++
-			seconds, err := githubDiskProducerTimeoutSeconds(n)
-			if err != nil {
-				t.Fatal(err)
-			}
-			total += seconds
-		}
-	}
-	if producers != 18 || internalSBOM != 1 || declared != 5 || total != 1349*60 || !stagedDiskRoute(p, outputPublicationRoute(base.DiskOutput)) {
-		t.Fatalf("branch membership changed: producers=%d, internal SBOM=%d, declarations=%d, execution=%ds", producers, internalSBOM, declared, total)
-	}
-	for _, tc := range []struct {
-		name        string
-		staged      bool
-		boot, id    uint64
-		maintained  bool
-		wantBudget  time.Duration
-		wantMinutes int
-	}{
-		{"defaults", true, 0, 0, false, 0, 0},
-		{"one declaration", false, 600, 0, false, 0, 0},
-		{"two declarations without staging", false, 600, 600, false, 1399 * time.Minute, 1424},
-		{"two declarations with staging", true, 600, 600, false, 0, 0},
-		{"maintained staged", true, 0, 0, true, 1349 * time.Minute, 1410},
-		{"maintained unstaged", false, 0, 0, true, 1349 * time.Minute, 1374},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			candidate := *p
-			candidate.Environment = p.Environment.Clone()
-			candidate.Environment.GitHubDevelopment = tc.staged
-			s := base
-			s.Nodes = append([]Node(nil), base.Nodes...)
-			if !tc.maintained {
-				for i := range s.Nodes {
-					switch s.Nodes[i].IRNode {
-					case "build-nvke-node-boot", "build-nvke-node-identity", "build-nvke-node-sysconfig", "build-nvke-image-inputs", "build-nvke-patched-installer-iso-amd64":
-						s.Nodes[i].Requirements = nil
-					}
-					seconds := map[string]uint64{"build-nvke-node-boot": tc.boot, "build-nvke-node-identity": tc.id}[s.Nodes[i].IRNode]
-					if seconds != 0 {
-						s.Nodes[i].Requirements = &execution.Requirements{TimeoutSeconds: seconds}
-					}
-				}
-			}
-			budget, minutes, err := githubDiskStageBudget(&candidate, s)
-			if tc.wantMinutes == 0 {
-				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-				t.Logf("rejected: %v", err)
-			} else if err != nil || budget != tc.wantBudget || minutes != tc.wantMinutes {
-				t.Fatalf("execution=%s, job=%d: %v", budget, minutes, err)
-			}
-		})
-	}
-}
 
 func TestGitHubDebianBudgetHasNoPackerDiagnosticReserve(t *testing.T) {
 	d, environment, stack := debianObjectPublicationInputs(t, true)
@@ -190,7 +29,12 @@ func TestGitHubDebianBudgetHasNoPackerDiagnosticReserve(t *testing.T) {
 	for _, extra := range []uint64{0, 1} {
 		t.Run((time.Duration(extra) * time.Second).String(), func(t *testing.T) {
 			seconds := uint64((githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes)*60) + extra
-			stage := githubStage{ID: "package", DiskOutput: "agent", Nodes: []Node{{Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}}}}
+			stage := githubStage{ID: "package", DiskOutput: "agent"}
+			for seconds > 3600 {
+				stage.Nodes = append(stage.Nodes, Node{Kind: NodeBuild})
+				seconds -= 3600
+			}
+			stage.Nodes = append(stage.Nodes, Node{Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}})
 			_, minutes, err := githubDiskStageBudget(plan, stage)
 			if extra != 0 {
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
@@ -287,6 +131,188 @@ func TestGitHubLongDiskStepKeepsHelperAndJobBudgets(t *testing.T) {
 	}
 }
 
+func diskVMRequirements(seconds uint64) *execution.Requirements {
+	return &execution.Requirements{
+		Capabilities:   []execution.CapabilityRequirement{{Name: execution.CapabilityKVM, Policy: execution.CapabilityRequired}},
+		TimeoutSeconds: seconds,
+	}
+}
+
+func TestGitHubDiskBudgetSumsProducerSeconds(t *testing.T) {
+	binding := &execution.Binding{Class: execution.Class{MaxTimeoutSeconds: 21600}}
+	for _, first := range []uint64{0, 1, 59, 60, 61, 3599, 3600} {
+		for _, second := range []uint64{0, 1, 59, 60, 61, 3599, 3600} {
+			stage := githubStage{DiskOutput: "image", Nodes: []Node{
+				{Kind: NodeBuild, Requirements: diskVMRequirements(21540), ExecutionBinding: binding},
+				{Kind: NodeAcquire}, {Kind: NodeVerify}, {Kind: NodeSBOM}, {Kind: NodePackage},
+			}}
+			want := uint64(3600 + 21540 + 3600) // completion, VM, acquisition
+			for _, seconds := range []uint64{first, second} {
+				node := Node{Kind: NodeBuild}
+				if seconds == 0 {
+					want += 3600
+				} else {
+					node.Requirements = &execution.Requirements{TimeoutSeconds: seconds}
+					node.ExecutionBinding = binding
+					want += seconds
+				}
+				stage.Nodes = append(stage.Nodes, node)
+			}
+			budget, minutes, err := githubDiskStageBudget(&Plan{}, stage)
+			if err != nil || budget != time.Duration(want)*time.Second || minutes != int((want+59)/60)+25 {
+				t.Fatalf("declarations %d/%d: helper %s/job %d: %v; want %ds plus 25m", first, second, budget, minutes, err, want)
+			}
+		}
+	}
+}
+
+func TestGitHubDiskTimeoutOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request execution.Requirements
+	}{
+		{"zero", execution.Requirements{}},
+		{"over one hour", execution.Requirements{TimeoutSeconds: 3601}},
+		{"overflow", execution.Requirements{TimeoutSeconds: ^uint64(0)}},
+		{"resources", execution.Requirements{TimeoutSeconds: 30, Resources: &execution.ResourceRequest{CPUMillis: 1}}},
+		{"host", execution.Requirements{TimeoutSeconds: 30, AllowedHostPlatforms: []execution.HostPlatform{execution.HostPlatformLinuxAMD64}}},
+		{"capability", execution.Requirements{TimeoutSeconds: 30, Capabilities: []execution.CapabilityRequirement{{Name: execution.CapabilityKVM, Policy: execution.CapabilityRequired}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name != "capability" {
+				for _, binding := range []*execution.Binding{nil, {Class: execution.Class{MaxTimeoutSeconds: 21600}}} {
+					_, err := githubDiskProducerTimeoutSeconds(Node{Kind: NodeBuild, Requirements: &tc.request, ExecutionBinding: binding})
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				}
+			}
+			plan := arcTestPlan(t, "linux/amd64")
+			for i := range plan.Builds[0].ResolvedComponents {
+				component := &plan.Builds[0].ResolvedComponents[i]
+				if component.Name == "agent" {
+					component.BuildRequirements = &tc.request
+				}
+			}
+			err := admitGitHubRequirements(plan, "test")
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "buildRequirements.timeoutSeconds") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestARCTimedBuildRequiresDiskOwner(t *testing.T) {
+	const platform = "linux/amd64"
+	for _, tc := range []string{"disk", "ordinary", "package scan", "runtime group", "foreign class", "foreign build", "wrong runner", "class ceiling", "unbound", "no ARC"} {
+		t.Run(tc, func(t *testing.T) {
+			// Exercise adapter admission independently of structural validation.
+			plan := arcTestPlan(t, platform)
+			target := "node-image"
+			instruction := ir.Node{ID: "build-config", Kind: ir.KindBuild, Platform: platform, BuilderType: ir.BuilderOCIHermetic,
+				Requirements: &execution.Requirements{TimeoutSeconds: 60}, ExecutionBinding: &execution.Binding{Class: plan.Environment.ExecutionClasses[0]}}
+			want := "requires linux/amd64 on arc-amd64-kvm"
+			switch tc {
+			case "ordinary":
+				target = "ordinary"
+				want = "no native ARC disk job"
+			case "package scan":
+				target = "deb"
+				want = "cannot enforce a disk timeout"
+				plan.Definition.SBOMTool = "syft"
+				plan.Environment.PackageInspectionProfiles = map[string]definition.PackageInspectionProfile{platform: {}}
+				plan.LifecycleOutputs = append(plan.LifecycleOutputs, LifecycleOutputPlan{Name: target, Kind: PackageDebian})
+				plan.Definition.Outputs = append(plan.Definition.Outputs, definition.DefinitionOutput{Name: target, Format: PackageDebian, Platform: platform})
+			case "foreign class":
+				instruction.ExecutionBinding.Class.HostPlatform = execution.HostPlatformLinuxARM64
+			case "foreign build":
+				instruction.Platform = "linux/arm64"
+			case "wrong runner":
+				instruction.ExecutionBinding.Class.Name = "aaa-hosted-amd64"
+				instruction.ExecutionBinding.Class.RunsOn = "ubuntu-24.04"
+			case "class ceiling":
+				instruction.ExecutionBinding.Class.MaxTimeoutSeconds = 59
+				want = "bound class limit"
+			case "unbound":
+				instruction.ExecutionBinding = nil
+				want = "bound class limit"
+			case "runtime group":
+				want = "runtime group cannot enforce"
+				plan.InternalTools = []InternalToolPlan{{Name: "tool", BuildTarget: "internal/tool", Format: "oci", Platform: platform}}
+				instruction.ToolchainProducer = &ir.RuntimeProducer{Name: "tool"}
+			}
+			node := Node{ID: target + "/" + instruction.ID, BuildTarget: target, Kind: NodeBuild, IRNode: instruction.ID}
+			if tc == "runtime group" {
+				node.InternalTools = []string{"tool"}
+			}
+			if target == "node-image" {
+				plan.Builds[0].Graph.Nodes = append(plan.Builds[0].Graph.Nodes, instruction)
+			} else {
+				plan.Builds = append(plan.Builds, BuildPlan{Name: target, Platform: platform, Graph: &ir.Graph{Nodes: []ir.Node{instruction}}})
+			}
+			plan.Graph.Nodes = append(plan.Graph.Nodes, node)
+			if tc == "no ARC" {
+				plan.Environment.GitHubARC = ""
+				err := admitGitHubDiskTimedBuild(plan, node, instruction)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if !strings.Contains(err.Error(), "timeout-only native ARC build") {
+					t.Fatal(err)
+				}
+				return
+			}
+			err := admitSharedExecutionRequirements(plan, "test")
+			if tc == "disk" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), want) || tc == "wrong runner" && !strings.Contains(err.Error(), "aaa-hosted-amd64") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestTimeoutOnlyRequiresNativeDiskRoute(t *testing.T) {
+	plan := buildOnlyPlan(t, "ubuntu-24.04")
+	req := &execution.Requirements{TimeoutSeconds: 60}
+	bindFirstTestPlanExecution(t, plan, req)
+	for _, tc := range []struct {
+		name  string
+		admit func() error
+		want  string
+	}{
+		{"hosted", func() error { return admitGitHubRequirements(plan, "GitHub") }, "cannot enforce execution requirements"},
+		{"Tekton", func() error {
+			_, err := projectTektonExecution(t.Context(), plan, plan.Environment.UtilityPlatform)
+			return err
+		}, "unsupported execution capability"},
+		{"GitLab", func() error {
+			return ValidateGitLabPlan(t.Context(), gitlabResolvedExecutionPlan(t, req, []string{"linux/amd64", "linux/arm64"}))
+		}, "cannot enforce execution requirements"},
+		{"GitLab disk", func() error {
+			disk := gitlabDiskPlan(t, "linux/amd64", true, func(_ *definition.Environment, cat *catalog.Catalog) {
+				agent := cat.Components["agent"]
+				agent.Prebuilt, agent.FromSource = nil, true
+				agent.Repo, agent.Commit, agent.TreeHash = "https://example.test/agent", strings.Repeat("a", 40), strings.Repeat("b", 40)
+				agent.BuildCommand, agent.ArtifactPath, agent.WriteDir = []string{"build"}, "out/agent.deb", "out"
+				agent.ToolchainImage, agent.BuildRequirements = cat.Components["image"].ToolchainImages["amd64"], req
+				cat.Components["agent"] = agent
+			})
+			return ValidateGitLabPlan(t.Context(), disk)
+		}, "cannot enforce execution requirements"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.admit()
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestGitHubDiskBudgetRejectsSummedBounds(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		for _, test := range []struct {
@@ -295,15 +321,15 @@ func TestGitHubDiskBudgetRejectsSummedBounds(t *testing.T) {
 			profileSeconds    uint64
 			materialSeconds   []uint64
 		}{
-			{"summed producers under individual caps", `GitHub disk stage "disk" exceeds its job duration bound`, false, 600, []uint64{21600, 21600, 21600}},
+			{"summed producers under individual caps", `GitHub disk stage "disk" exceeds its job duration bound`, false, 600, slices.Repeat([]uint64{3600}, 18)},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
 				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{{ID: "root", Kind: NodeBuild,
-					Requirements:     &execution.Requirements{TimeoutSeconds: 21600},
+					Requirements:     diskVMRequirements(21600),
 					ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}}}}
 				for _, seconds := range test.materialSeconds {
-					stage.Nodes = append(stage.Nodes, Node{ID: "material", Kind: NodeAcquire, Requirements: &execution.Requirements{TimeoutSeconds: seconds}})
+					stage.Nodes = append(stage.Nodes, Node{ID: "material", Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}})
 				}
 				for _, node := range stage.Nodes {
 					if _, err := githubDiskProducerTimeoutSeconds(node); err != nil {
@@ -354,7 +380,7 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
 				plan := &Plan{Environment: definition.Environment{DiskEvidence: sbom.DiskBuildProvenance}}
 				stage := githubStage{ID: "disk", DiskOutput: "image", Nodes: []Node{
-					{ID: "root", Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: 21600}, ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}},
+					{ID: "root", Kind: NodeBuild, Requirements: diskVMRequirements(21600), ExecutionBinding: &execution.Binding{Class: execution.Class{HostPlatform: execution.HostPlatform(platform), MaxTimeoutSeconds: 21600}}},
 					{ID: "material", Kind: NodeAcquire},
 					// These are completed live, not three additional default jobs.
 					{Kind: NodeVerify}, {Kind: NodeSBOM}, {Kind: NodePackage},
@@ -389,28 +415,189 @@ func TestGitHubDiskBudgetUsesClassAndLiveCompletion(t *testing.T) {
 	}
 }
 
+// Keep the real VM, in-Run toolchain, scanner and staging reserves. Two
+// additional packages share the sysconfig source/runtime. Development must
+// also shorten the existing sysconfig allowance; zero leaves it undeclared.
+func timedDiskPlan(t *testing.T, envPath string, sysconfigSeconds uint64) *Plan {
+	t.Helper()
+	const dPath = "inputs/definitions/nvke/disks.yaml"
+	d, err := definition.LoadDefinition(t.Context(), dPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := definition.LoadEnvironment(t.Context(), envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const original = "nvke-node-sysconfig"
+	extra := []string{"config-deb-a", "config-deb-b"}
+	// One variant on each architecture is enough for the rendering check.
+	d.Outputs = slices.DeleteFunc(d.Outputs, func(o definition.DefinitionOutput) bool { return !strings.Contains(o.Name, "-fde-") })
+	d.InternalTools = slices.DeleteFunc(d.InternalTools, func(tool definition.InternalTool) bool { return !strings.Contains(tool.Name, "-fde-") })
+	for i := range d.Outputs {
+		output := &d.Outputs[i]
+		output.Components = append(output.Components, extra...)
+		slices.Sort(output.Components)
+		for _, name := range extra {
+			output.RuntimeTools[name] = output.RuntimeTools[original]
+		}
+	}
+	plan, err := compileDocumentsWithLoader(t.Context(), dPath, d, envPath, env, "dev (unknown)",
+		func(ctx context.Context, spec definition.Catalog) (*catalog.Stack, error) {
+			stack, err := loadFactoryCatalogStack(ctx, dPath, spec)
+			if err != nil || spec.Base != d.Outputs[0].Catalog.Base {
+				return stack, err
+			}
+			components := stack.Catalog.Components
+			base := components[original]
+			base.BuildRequirements = nil
+			if sysconfigSeconds != 0 {
+				base.BuildRequirements = &execution.Requirements{TimeoutSeconds: sysconfigSeconds}
+			}
+			components[original] = base
+			for i, name := range extra {
+				deb := base
+				deb.BuildRequirements = &execution.Requirements{TimeoutSeconds: uint64(301 + i)}
+				deb.ArtifactPath = "nvkr-output/" + name + ".tar"
+				components[name] = deb
+				components["nvke-image-inputs"].Materials[name] = name
+			}
+			return catalog.ApplyStack(stack.Catalog)
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func TestGitHubDiskTwoNewTimeoutsWithoutReclaim(t *testing.T) {
+	t.Chdir("../../..")
+	for _, environment := range []string{"github-development", "github-nvke-disks"} {
+		t.Run(environment, func(t *testing.T) {
+			plan := timedDiskPlan(t, "inputs/environments/"+environment+".yaml", 0)
+			if err := admitGitHubRequirements(plan, "test"); err != nil {
+				t.Fatal(err)
+			}
+			// With boot and identity in the maintained closure, ARM64 also
+			// exceeds the unstaged limit if sysconfig keeps its default hour.
+			stages, _, err := githubStages(plan)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if stages != nil || !strings.Contains(err.Error(), "headroom") {
+				t.Fatalf("expected job to exceed the cap: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitHubDiskTimedMaterials(t *testing.T) {
+	t.Chdir("../../..")
+	const envPath = "inputs/environments/github-development.yaml"
+	plan := timedDiskPlan(t, envPath, 600)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+	stages, _, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disks := 0
+	deadlines := map[string]time.Duration{
+		"build-config-deb-a": 301 * time.Second, "build-config-deb-b": 302 * time.Second,
+		"build-nvke-node-sysconfig": 600 * time.Second,
+	}
+	for _, stage := range stages {
+		if stage.DiskOutput == "" {
+			continue
+		}
+		disks++
+		// The maintained AMD64 closure saves another 30m on its patched installer.
+		wantHelper := 1369*time.Minute + 3*time.Second
+		wantJob := 1431
+		if strings.HasSuffix(stage.DiskOutput, "-amd64") {
+			wantHelper -= 30 * time.Minute
+			wantJob -= 30
+		}
+		if stage.diskExecutionBudget != wantHelper || doc.Jobs[stage.ID].TimeoutMinutes != wantJob {
+			t.Fatalf("%s: helper %s/job %d", stage.ID, stage.diskExecutionBudget, doc.Jobs[stage.ID].TimeoutMinutes)
+		}
+		timed := 0
+		err := executeGitHubDiskNodes(t.Context(), plan, stage, &LocalRunResult{}, GitHubStepOptions{}, func(ctx context.Context, node Node) error {
+			want := deadlines[node.IRNode]
+			if want == 0 {
+				return nil
+			}
+			timed++
+			build, instruction, err := plan.producerInstruction(node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if instruction.ProducedToolchain == nil || instruction.ExecutionBinding.Class.RunsOn != githubARCRunner(node.Platform) {
+				t.Fatalf("%s lost its native runtime or class", node.ID)
+			}
+			deadline, ok := ctx.Deadline()
+			if left := time.Until(deadline); !ok || left > want || left < want-time.Second {
+				t.Fatalf("%s deadline %s, want %s", node.ID, left, want)
+			}
+			launch, _, err := producerLaunch(ctx, plan, node, build.Graph, instruction)
+			if err != nil || launch.Requirements != nil || launch.ExecutionBinding != nil || launch.ProducedToolchain == nil {
+				t.Fatalf("%s invalid launch projection: %v", node.ID, err)
+			}
+			if err := launch.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = producerLaunch(context.WithoutCancel(ctx), plan, node, build.Graph, instruction)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			late, cancel := context.WithTimeout(t.Context(), want+time.Minute)
+			defer cancel()
+			_, _, err = producerLaunch(late, plan, node, build.Graph, instruction)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			return nil
+		}, func(context.Context) error { return nil })
+		if err != nil || timed != 3 {
+			t.Fatalf("%s: %d timed producers: %v", stage.ID, timed, err)
+		}
+	}
+	if disks != 2 {
+		t.Fatalf("got %d disks, want one per architecture", disks)
+	}
+	// AMD64 is one second past the staged ceiling; ARM64 is already over it.
+	over := timedDiskPlan(t, envPath, 2998)
+	partial, err := RenderGitHub(t.Context(), over)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if partial != nil || !strings.Contains(err.Error(), "headroom") {
+		t.Fatalf("expected rejection at 1440m1s, got %v", err)
+	}
+}
+
 // Exercise the maintained compiler and scheduler at the development provider
-// boundary. Exhausting its remaining slack must preserve every reserve.
+// boundary, including both maintained composites. Every declared material keeps
+// its native class and the full provider, staging and cleanup reserves.
 func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 	repo, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
-	for _, family := range []string{"disks", "disks-ubuntu24"} {
-		t.Run(family, func(t *testing.T) {
-			definitionPath := "inputs/definitions/nvke/" + family + ".yaml"
-			environmentPath := "inputs/environments/github-development.yaml"
-			d, err := definition.LoadDefinition(t.Context(), definitionPath)
+	for _, tc := range []struct {
+		name, definition, environment string
+		disks, reserves               int
+	}{
+		{"disks", "disks.yaml", "github-development", 4, 61},
+		{"disks-ubuntu24", "disks-ubuntu24.yaml", "github-development", 4, 61},
+		{"development", "nvke.composite.yaml", "github-development", 8, 61},
+		{"release", "nvke-release.composite.yaml", "github-nvke", 8, 25},
+		{"nightly", "nvke-release.composite.yaml", "github-nvke-nightly", 8, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			definitionPath := "inputs/definitions/nvke/" + tc.definition
+			environmentPath := "inputs/environments/" + tc.environment + ".yaml"
+			plan, err := CompileAuthoredFiles(t.Context(), repo, definitionPath, environmentPath, "dev (unknown)")
 			if err != nil {
 				t.Fatal(err)
 			}
-			env, err := definition.LoadEnvironment(t.Context(), environmentPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, err := CompileDocuments(t.Context(), definitionPath, d, environmentPath, env, "dev (unknown)")
-			if err != nil {
+			if _, err := RenderGitHub(t.Context(), plan); err != nil {
 				t.Fatal(err)
 			}
 			stages, jobs, err := githubStages(plan)
@@ -423,30 +610,36 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 					continue
 				}
 				disks++
-				wantHelper := 1379
+				wantHelper, wantDeclarations := 1379, 4
 				if strings.HasSuffix(stage.DiskOutput, "-amd64") {
-					wantHelper = 1349
+					wantHelper, wantDeclarations = 1349, 5
 				}
-				if stage.diskExecutionBudget != time.Duration(wantHelper)*time.Minute || stage.diskJobTimeoutMinutes != wantHelper+61 {
-					t.Fatalf("%s: helper %s/job %d; want %dm/%dm", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes, wantHelper, wantHelper+61)
+				if stage.diskExecutionBudget != time.Duration(wantHelper)*time.Minute || stage.diskJobTimeoutMinutes != wantHelper+tc.reserves {
+					t.Fatalf("%s: helper %s/job %d; want %dm/%dm", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes, wantHelper, wantHelper+tc.reserves)
 				}
-				sysconfig, root := -1, -1
+				t.Logf("%s: helper=%dm job=%dm", stage.DiskOutput, wantHelper, stage.diskJobTimeoutMinutes)
+				sysconfig, root, declarations := -1, -1, 0
 				for i, node := range stage.Nodes {
-					if node.ExecutionBinding != nil {
+					if node.ExecutionBinding != nil && execution.RequiresKVM(node.Requirements) {
 						root = i
 						if node.Requirements.TimeoutSeconds != 21540 || node.ExecutionBinding.Class.MaxTimeoutSeconds != 21600 {
 							t.Fatalf("%s changed producer deadline or class ceiling", node.ID)
 						}
 					}
-					if node.IRNode == "build-nvke-node-sysconfig" {
-						sysconfig = i
+					switch node.IRNode {
+					case "build-nvke-node-boot", "build-nvke-node-identity", "build-nvke-node-sysconfig", "build-nvke-image-inputs", "build-nvke-patched-installer-iso-amd64":
+						declarations++
 						seconds, err := githubDiskProducerTimeoutSeconds(node)
-						if err != nil || seconds != 1800 {
-							t.Fatalf("sysconfig allowance: %d, %v", seconds, err)
+						if err != nil || seconds != 1800 || !producerTimeoutOnly(node.Requirements) || node.ExecutionBinding == nil ||
+							string(node.ExecutionBinding.Class.HostPlatform) != node.Platform || node.ExecutionBinding.Class.RunsOn != githubARCRunner(node.Platform) {
+							t.Fatalf("%s lost its 1800-second declaration or platform-matched ARC class: %+v, %v", node.ID, node, err)
 						}
 					}
+					if node.IRNode == "build-nvke-node-sysconfig" {
+						sysconfig = i
+					}
 				}
-				if sysconfig < 0 || root < 0 {
+				if sysconfig < 0 || root < 0 || declarations != wantDeclarations {
 					t.Fatalf("%s lacks sysconfig or VM root", stage.ID)
 				}
 				// No source coalescing or new cross-job runtime receipt is introduced.
@@ -474,18 +667,21 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 						}
 					}
 				}
-				// Probe the scheduler's exact boundary without changing the VM deadline
-				// or class ceiling. The AMD64 declarations leave 30 minutes of slack.
+				// Probe the development boundary as a budget-only projection;
+				// release and nightly omit the 36m destination-staging reserve.
+				development := *plan
+				development.Environment = plan.Environment.Clone()
+				development.Environment.GitHubDevelopment = true
 				boundary := stage
 				boundary.Nodes = append([]Node(nil), stage.Nodes...)
 				boundary.Nodes[sysconfig].Requirements = execution.Clone(stage.Nodes[sysconfig].Requirements)
 				boundary.Nodes[sysconfig].Requirements.TimeoutSeconds += uint64((1440 - wantHelper - 61) * 60)
-				_, minutes, err := githubDiskStageBudget(plan, boundary)
+				_, minutes, err := githubDiskStageBudget(&development, boundary)
 				if err != nil || minutes != 1440 {
 					t.Fatalf("exact staged boundary: job %d: %v", minutes, err)
 				}
 				boundary.Nodes[sysconfig].Requirements.TimeoutSeconds++
-				_, _, err = githubDiskStageBudget(plan, boundary)
+				_, _, err = githubDiskStageBudget(&development, boundary)
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 				production := *plan
 				production.Environment = plan.Environment.Clone()
@@ -495,8 +691,8 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 					t.Fatalf("production helper %s/job %d: %v", budget, minutes, err)
 				}
 			}
-			if disks != 4 {
-				t.Fatalf("got %d native disk stages, want four", disks)
+			if disks != tc.disks {
+				t.Fatalf("got %d native disk stages, want %d", disks, tc.disks)
 			}
 		})
 	}

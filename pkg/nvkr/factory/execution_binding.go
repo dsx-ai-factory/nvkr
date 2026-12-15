@@ -5,18 +5,21 @@ package factory
 
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
-// matchOptionsForBuildNode is the single owner for compiler-derived hard
-// constraints passed to execution.Match. VM lowering derives required-KVM host
-// affinity here so initial binding and Plan revalidation cannot diverge.
-func matchOptionsForBuildNode(node ir.Node) execution.MatchOptions {
-	return matchOptionsForVM(node.BuilderType, node.Platform, node.Requirements)
+// Bind and revalidate with the same host constraints. An ARC deadline must
+// not select the first class lexically when the disk runs on another arch.
+func matchBuildExecution(node ir.Node, env definition.Environment) (*execution.Binding, error) {
+	options := matchOptionsForVM(node.BuilderType, node.Platform, node.Requirements)
+	if env.GitHubARC == "native-kvm-v1" && node.BuilderType != ir.BuilderVMImage && producerTimeoutOnly(node.Requirements) {
+		options.RequiredHostPlatform = execution.HostPlatform(node.Platform)
+	}
+	return execution.Match(node.Requirements, env.ExecutionClasses, options)
 }
 
 func matchOptionsForVM(builderType, guestPlatform string, requirements *execution.Requirements) execution.MatchOptions {
@@ -62,34 +65,20 @@ func selectVMHostPlatforms(components []catalog.NamedComponent, guestPlatform st
 }
 
 // bindBuildExecution deterministically selects an Environment execution class
-// for every selected build that declares requirements. Ordinary builders do not
-// infer a host platform from their target/toolchain platform; VM-specific hard
-// constraints are derived by matchOptionsForBuildNode. Native disk and local timeout-only
-// declarations retain their requirement without selecting a class.
-func bindBuildExecution(graph *ir.Graph, selected map[string]bool, environment authored.Environment) error {
+// for every selected build that declares requirements.
+func bindBuildExecution(graph *ir.Graph, selected map[string]bool, env definition.Environment) error {
 	for index := range graph.Nodes {
 		node := &graph.Nodes[index]
 		if node.Kind != ir.KindBuild || !selected[node.Component] {
 			continue
 		}
-		binding, err := buildExecutionBinding(*node, environment)
+		binding, err := matchBuildExecution(*node, env)
 		if err != nil {
 			return err
 		}
 		node.ExecutionBinding = binding
 	}
 	return nil
-}
-
-// Native disk and local timeout declarations do not select an execution class.
-// Complete adapter admission separately checks the selected producer route.
-func buildExecutionBinding(node ir.Node, environment authored.Environment) (*execution.Binding, error) {
-	local := environment.GitHubARC == "" && len(environment.GitHubRunners) == 0 &&
-		environment.RunsOn == "" && environment.Tekton == nil && environment.GitLab == nil
-	if (local || environment.GitHubARC == "native-kvm-v1") && node.BuilderType != ir.BuilderVMImage && producerTimeoutOnly(node.Requirements) {
-		return nil, nil
-	}
-	return execution.Match(node.Requirements, environment.ExecutionClasses, matchOptionsForBuildNode(node))
 }
 
 // validateExecutionBindings recomputes selection from exact catalog requirements
@@ -133,7 +122,7 @@ func (plan Plan) validateExecutionBindings() (map[string]ir.Node, error) {
 					return nil, e.New(e.CodePipelineDrift,
 						"build %q build node %q changes its catalog execution requirements", build.Name, node.ID)
 				}
-				expectedBinding, matchErr := buildExecutionBinding(node, plan.Environment)
+				expectedBinding, matchErr := matchBuildExecution(node, plan.Environment)
 				if matchErr != nil {
 					return nil, e.Wrap(e.CodeEngineCapability, matchErr,
 						"build %q build node %q has no admitted execution class", build.Name, node.ID)

@@ -1029,7 +1029,14 @@ Plan's runtime producer and native platform, then checks the recorded Docker loc
 which must equal the authenticated config or manifest digest. This readback
 cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
-root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
+root producer. On `native-kvm-v1`, a non-VM build in the disk job may declare
+`buildRequirements.timeoutSeconds` (1 to 3,600 seconds) and no other execution requirement.
+The timeout must fit the native runner's class. Without a declaration the build gets 3,600 seconds,
+as do acquisitions and internal tool SBOMs. The disk helper enforces each producer's budget under
+the shared deadline. The generator sums seconds before rounding the complete job up to minutes.
+The local Run owner enforces the same declared limit so both routes can use one catalog.
+Even in an ARC Environment, separate runtime groups, package scans and other non-disk jobs reject it.
+Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
 share the helper deadline; the hour is not a separate allowance for each operation. Beyond the helper deadline, the job
@@ -1045,48 +1052,26 @@ proof, nor a measurement of remaining provider-job time. Near the ceiling, slow 
 carrier transfers can exhaust the shared reserves; fifteen minutes is an allowance, not evidence that those
 transfers fit. Runner capacity and transfer headroom require separate operational evidence.
 
-On the GitHub `native-kvm-v1` disk route, a selected non-VM build or acquire producer may
-carry only `buildRequirements.timeoutSeconds`, from 1 through 3600 seconds inclusive.
-Existing catalog and builder restrictions still apply: catalog authoring remains limited to
-from-source build producers; this exception does not add a prebuilt/acquire authoring path.
-The helper enforces the bound around the whole producer operation, including retries, and the
-disk stage charges exact seconds before rounding the complete job budget. Omission retains
-the 60-minute charge; a present empty or zero request is rejected. The request must match the
-selected build IR and its disk-group producer reference. It grants no runner, resource,
-device, or execution-class capability and receives no execution binding. Fetches, utility
-operations, unrelated jobs, and independently supplied scheduler requirements remain excluded.
-VM class ceilings, the shared reserve, provider headroom, and the 1440-minute job ceiling
-are unchanged.
-Local Run and execute-node routes also admit selected non-VM build producers with exactly
-these timeout-only requests (1 through 3600 seconds), without an execution binding. The shared
-pipeline executor enforces the deadline before runtime preparation, launch and collection,
-retaining the requirement in the instruction; earlier caller deadlines win. Other non-VM
-requirement shapes, capacity requests and class bindings remain rejected on local routes.
-This exception admits no other hosted provider route.
-
 The maintained NVKE native plain and FDE producers declare a 359-minute (21,540-second) VM deadline,
 instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` contract. This is a
 one-minute producer-deadline contract change, not an adapter budget exception. Boot, identity,
-sysconfig, image inputs and the AMD64 patched installer each declare a timeout-only 1,800-second
-(30-minute) allowance. Sysconfig retains its independently pinned source; its unvendored fetch
-stays outside the disk job. The declarations are supported by non-VM work measured on a successful
-main pipeline run: combined non-VM work took under five minutes in a 38-minute AMD64 FDE disk job
-that included a 33-minute VM build. This measurement supports the allowance choice without proving
-every future build or transfer fits it.
-The AMD64 FDE closure's 18 build/acquire producers total 1,229 minutes
+sysconfig, image inputs and the AMD64 patched installer each declare a 1,800-second (30-minute)
+allowance. These timed ARC builds bind to platform-matched execution classes under the timeout
+contract above. Sysconfig retains its independently pinned source; its unvendored fetch stays
+outside the disk job. An author-reported measurement of under five minutes for combined non-VM
+work supports the allowance choice without proving every future build or transfer fits it.
+The AMD64 plain and FDE closures each have 18 build/acquire producers totaling 1,229 minutes
 (`359 + 5 × 30 + 12 × 60`); the internal runtime SBOM and shared completion hour bring the helper
-to 1,349 minutes. The AMD64 plain selection has the same budget.
-Development destination staging adds its existing one-minute writer preflight and 35-minute push
-allowance to the 25 minutes of provider, cleanup and failure-diagnostic reserves: all 61 minutes
-remain reserved, giving a 1,410-minute job, 30 below the unchanged 1,440-minute ceiling.
-Without destination staging the job is 1,374 minutes. ARM64 retains its patched installer's
-default hour, so its helper is 1,379 minutes and its staged/unstaged jobs are 1,440/1,404 minutes.
-The class ceiling remains 360 minutes; the authored producer deadline wins. These same four native recipes
-feed the Ubuntu 24 variants and local native selections; alternative TCG recipes retain their existing
-deadlines. A build that needs the removed
-minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
-transfers fit these bounds. Timeout-only non-VM admission does not introduce receipt handoff
-between jobs; a different scheduling contract requires its own design and evidence.
+to 1,349 minutes. Development destination staging adds its existing one-minute writer preflight
+and 35-minute push allowance to the 25 minutes of provider, cleanup and failure-diagnostic reserves:
+all 61 minutes remain reserved, giving a 1,410-minute job, 30 below the unchanged 1,440-minute ceiling.
+Without destination staging the job is 1,374 minutes. ARM64 retains its patched installer's default
+hour, so its helper is 1,379 minutes and its staged/unstaged jobs are 1,440/1,404 minutes.
+The class ceiling remains 360 minutes; the authored producer deadline wins. These same four native
+recipes feed the Ubuntu 24 variants and local native selections; alternative TCG recipes retain
+their existing deadlines. A build that needs the removed minute now fails with timeout. No hosted
+execution evidence establishes that representative bakes or transfers fit these bounds. There is
+no receipt handoff between jobs.
 
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads
 only that bounded route, with one-day retention (14 days for the dispatch-frozen multi-source lane)
@@ -1329,13 +1314,17 @@ unrepresentable values fail validation.
 
 Compilation filters by every hard request, prefers classes exposing each `preferred` capability, and breaks equal
 scores by canonical class name. It records the selected class and resolved capability choice once in the full IR embedded in the
-Plan, resolves scheduling through that selected class, and does not infer an ordinary build host from target/toolchain
-architecture. Plan admission recomputes the deterministic selection from the exact Environment inventory and
+Plan and resolves scheduling through that selected class. In a `native-kvm-v1` Environment the compiler
+matches a timeout-only ordinary build to its own platform. ARC admission requires that platform and
+the selected runner to match the disk job. Plan admission recomputes the
+deterministic selection from the exact Environment inventory and
 rejects a substituted class, route, request, or binding. The class inventory affects Environment and Plan identities; the selected binding affects full-IR bytes and Plan identity. Neither
 enters logical build identity.
 
-Execution-class declarations are planning input, not runtime proof. Ordinary adapters reject requirements;
-local direct-Packer execution and the explicit native ARC disk route perform the VM admission described here.
+Execution-class declarations are planning input, not runtime proof. Local execution and the native ARC
+disk job enforce timeout-only non-VM builds under the earlier of the caller's deadline and the declared
+limit. Ordinary GitHub jobs, GitLab (including disks) and Tekton reject these declarations. Local
+direct-Packer execution and the explicit native ARC disk route perform the VM admission described here.
 A runtime adapter must authenticate the realized host platform, capacity, capability exposure, and enforced
 deadline before work; a provider's outer job timeout must permit the authored executor budget.
 
@@ -1694,9 +1683,9 @@ An unqualified local Plan may select both direct-Packer disks and ordinary outpu
 Its offline utility child admits only non-disk observation, SBOM and ordinary packaging;
 the complete Plan is checked and the local launcher binds its child invocation to the
 original Plan digest. This flag is not mandatory on a manually invoked helper.
-It cannot execute a producer,
-consume a held disk, publish or sign. Ordinary requirement-bearing producers and unsupported
-VM drivers remain rejected before work; the original Run owner retains VM admission.
+It cannot execute a producer, consume a held disk, publish or sign. Ordinary builds may request
+only a timeout. The local Run rejects other requirements and unsupported VM drivers before work;
+the original Run owner retains VM admission.
 Local static-unqualified and restored pipeline-attested lifecycle image observation
 relocate the validated Plan and descriptive paths together,
 preserving compiled identity and exact acquired-payload/result comparisons. Other ordinary
