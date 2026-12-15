@@ -92,6 +92,18 @@ The spec names the schema pin; the root Definition selects the spec:
 exports: [{name: nvke-install, spec: {pin: nvke-install-spec}}]
 ```
 
+Export `push` defaults on only for GitHub production publication with cosign keyless signing to
+`ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
+Other execution or registry routes default off and refuse an explicit `push: true` with
+`NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
+The platform-token profile applies
+[destination package admission](generate-pipeline.md#platform-token-destination-setup) to
+`<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
+publishing repositories and job-token private/internal admission (with exact repository linkage verified for public-visibility destinations and public publishing repositories). A publishing Definition cannot
+name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
+path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
+can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
+
 To update the files on their own cadence, declare a separate source for the same repository. Release export
 is proposed under [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-release-export.md) and has not been exercised by a real Run.
 
@@ -200,7 +212,7 @@ records `builds[].selectedCatalog` and the complete `catalogCandidates` snapshot
 the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
-with its native-toolchain overlay, and `tools`. Two explicit `nvkectl` overrides retain the
+and `tools`. Two explicit `nvkectl` overrides retain the
 module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
 and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
 index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
@@ -436,6 +448,18 @@ a separate pinned release executable. Offline `oci-hermetic` source consumers ca
 also select `toolchainTool`, but their runtime must contain the tools their command
 needs, and they cannot declare a vendoring command.
 
+Run-built runtime OCI archives are limited to 64 MiB (67,108,864 bytes) for the
+whole encoded archive, each logical member of the outer OCI tar, and the sum of
+those logical member sizes before layer decompression. Each image layer may expand
+to at most 256 MiB (268,435,456 bytes). The 64 MiB whole-archive limit includes tar
+headers and padding. These limits are fixed;
+oversized runtimes fail verification before consumer execution. Refusals at the
+64 MiB archive, member and decoded-total bounds and the 256 MiB layer bound name
+the applicable limit and observed size; a bounded stream reports the size as
+"at least" when reading stops before its end. The outer OCI tar reader may return
+at most 1,024 logical members, including directories. This count does not include
+files inside image layers.
+
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.
 An executable bundle installs it at `/usr/local/bin/<name>` with mode 0644, as it does tarball assets, never as
@@ -515,9 +539,9 @@ A builder type describes production, while an output format describes delivery. 
 still apply; [ADR-10](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0010-pluggable-builder-types.md) records them.
 
 A **toolchain substitution** changes the build container for explicitly named components and an architecture,
-checking the expected old digest. It keeps the existing source and command declarations. The
-[maintained OS overlay](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/node-images/variants/native-toolchains.yaml) shows the exact `from`, `to`, and
-`components` fields. This differs from replacing the complete producer.
+checking the expected old digest. It keeps the existing source and command declarations and uses
+explicit `from`, `to`, and `components` fields. This differs from replacing the complete producer.
+Maintained OS producers instead select a runtime built inside each disk Run through `runtimeTools`.
 
 **Version stamps** render source-pin values into build environment variables. This excerpt from the
 [NVKE CLI producer](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nvke/registry.yaml) embeds its exact commit, release tag and source date:
@@ -529,7 +553,7 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.24.1`,
+These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding

@@ -9,7 +9,7 @@ import (
 )
 
 // sourceSeeds selects same-Run source owners; a nil eligible function admits
-// every fetch that does not require source preparation.
+// every fetch that does not require source preparation or a produced toolchain.
 func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, error), eligible func(ir.Node) bool) (map[string]Node, error) {
 	type pin struct{ repository, commit, tree string }
 	type closure struct {
@@ -28,7 +28,9 @@ func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, err
 		if err != nil {
 			return nil, err
 		}
-		if instruction.SourcePreparation != nil || eligible != nil && !eligible(instruction) {
+		// A produced vendor belongs to its original disk job and runtime
+		// capability; it cannot seed or consume another job's source closure.
+		if instruction.ProducedToolchain != nil || instruction.SourcePreparation != nil || eligible != nil && !eligible(instruction) {
 			continue
 		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)

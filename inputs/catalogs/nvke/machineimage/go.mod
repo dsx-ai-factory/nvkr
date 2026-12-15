@@ -1,6 +1,6 @@
 module github.com/dsx-ai-factory/nvkr/inputs/catalogs/nvke/machineimage
 
-go 1.27.4
+go 1.27.5
 
 require (
 	go.yaml.in/yaml/v2 v2.4.5

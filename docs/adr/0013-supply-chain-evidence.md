@@ -243,333 +243,118 @@ method and selected scanner pin. File payloads cannot substitute archive evidenc
 Non-file bundle materials retain composition-only evidence when no scanner is selected; selecting a scanner
 for those unsupported materials still refuses admission. Without `sbomTool`, ordinary non-bundle
 declaration-only documents provide source metadata; they do not claim dependency inspection.
-The separate full-disk profile pins its own scanner
-and does not require a second catalog scanner selection; when both select the same native platform their
-pins must agree for strict content inspection. Package-only inspection retains the
-complete frozen appliance profile but does not invoke its full-content scanner or
-require that scanner to match the Definition scanner. A catalog scanner for another
-platform does not replace the native inspection-profile pin.
+A file scan's metadata subject is the exact file; discovered dependency components
+remain packages, not a file-content inventory. Neither a subject type nor a method
+string restores a runtime receipt or grants publication authority.
 
-The pipeline-attested NVKE producer-provenance route explicitly selects `Environment.diskEvidence: build-provenance-v1`.
-It retains the original held disk, exact producer results and authenticated transitive material handoffs,
-and publishes source-bound per-component CycloneDX producer documents under the existing signed evidence
-closure. These documents have no inspected dependency inventory and explicitly bind `nvkr:diskEvidence`
-to `build-provenance-v1` and `nvkr:diskInspection` to `not-performed`. The signed release disk binding carries
-the same evidence mode. Producer integrity, provenance, every component slot and release completeness remain
-mandatory. This is pipeline-attested producer evidence, not an inspected inventory or qualified evidence.
-This remains the maintained evidence contract until the appliance refresh below. The plain-disk extension
-adds installed-package inventory; deep content/material reconciliation remains separate.
+Disk publication admits two explicit producer evidence modes. The fallback
+`build-provenance-v1` retains the original held disk, exact producer results and
+authenticated transitive material handoffs. Source-bound per-component CycloneDX
+documents bind `nvkr:diskEvidence=build-provenance-v1` and
+`nvkr:diskInspection=not-performed`. They contain no inspected dependency inventory.
+Producer integrity, every named component slot and release completeness remain mandatory.
 
-The pipeline-attested `installed-packages-v1` mode inventories the package database of
-the exact final, unencrypted QCOW2 through the existing pinned, offline, non-root
-inspection appliance. Factory retains the original live producer and named-output
-binding through inspection and the existing no-replace package/evidence transaction.
-Empty inventories, missing names/versions/architectures, conflicting package identities,
-changed subject/tool bytes and inspection failures fail closed. This mode does not
-require material content scans or acquisition-to-package correspondence.
+`guest-inventory-v1` adds the final Packer guest inventory to that same live producer
+boundary. The Definition selects the already-pinned native Syft executable as an
+explicit material. An NVKR-owned patch to the pinned Packer template uploads that
+executable after package provisioning, checks its exact digest, and scans the guest
+root with networking disabled. Syft writes CycloneDX 1.5; Packer downloads the report
+to its private output and removes both the scanner and report from the guest before
+shutdown. This runs inside the same plain or LUKS2 guest being built. It does not use
+an inventory from a sibling plain image to describe an encrypted image.
 
-Its deterministic CycloneDX root is an `operating-system` bound to the QCOW2 digest,
-Build and source subject. Components carry the observed Debian name, version and
-architecture, with a deb purl and `nvkr:packageArchitecture`/`nvkr:packageFormat`/`nvkr:packageVendor`
-properties. The vendor comes from the inspected OS's distro field, never a catalog or package-version guess.
-Purls use `pkg:deb/<vendor>/<name>@<version>?arch=<arch>`, retaining the epoch colon
-and percent-encoding literal plus signs. Missing vendor fails publication. No distro-release
-qualifier is emitted because this projection does not observe a canonical release identifier.
-The reader's separate epoch/version/release fields are rejoined without
-discarding revision suffixes; epoch zero is implicit. Metadata binds
-`nvkr:diskEvidence=installed-packages-v1`, `nvkr:diskInspection=installed-packages`,
-`nvkr:dependencyInspection=disk-installed-packages/v1`, inspector/codec executable
-digests and the observed appliance image identity. The inspection method's scanner
-pin is the inspector executable. A selected produced helper retains its exact
-component, Build and executable identity. Other material documents retain explicit
-producer-only scope. The existing `attest-sboms` path signs these exact subjects.
-This is package-database inventory, not file coverage, package-file integrity,
-embedded-container coverage, material reconciliation, vulnerability clearance or
-qualified reproduction.
+The Packer owner retains the report from that exact invocation alongside the
+final compressed QCOW2. Guest report transport and readback enforce a hard 32 MiB
+(33,554,432-byte) report cap; oversized reports are refused without truncation.
+This collection cap is separate from the 32 MiB complete SBOM document and
+64 MiB signed SBOM bundle limits; provenance predicates retain their separate
+4 MiB limit. Passing collection does not guarantee that
+normalized or signed evidence fits its publication limit; each owner refuses
+oversize evidence without truncation.
+Factory requires the original open Run, named output, Plan,
+Build and Packer capability before projecting the report onto the final QCOW2 digest.
+A caller-supplied report path or equal-byte disk cannot restore that authority.
+Closing the owner revokes the report. Missing or malformed inventory, changed scanner
+bytes, an inventory containing only OS or file entries, empty package coverage,
+and collection or cleanup failures fail closed; none
+selects the fallback mode automatically.
 
-`Environment.diskEvidence` selects the default; `diskEvidenceOverrides` maps exact
-resolved disk output names to explicit modes. Unknown/non-disk override names fail
-admission. An empty mode retains strict inspection except on the proposed unsigned
-GitLab build-only disk route, which admits no disk evidence mode. Any non-empty
-`diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk output fails
-capability admission with `engine-capability` and no partial output. On that route an empty default
-runs no disk inspector and emits no disk evidence document, SBOM or attestation.
-Maintained NVKE Environments
-retain `build-provenance-v1`: their currently pinned appliances embed a helper that
-does not report the observed distro. Activation requires publishing refreshed AMD64
-and ARM64 appliances through an authorized toolchain route, recording their measured
-pins in development, production and nightly Environments, selecting `installed-packages-v1`,
-and explicitly overriding each LUKS2 output with `build-provenance-v1`. Until then,
-requesting package evidence from an old helper fails closed rather than publishing
-vendor-less purls. Requesting package or strict inspection for LUKS2 fails before
-producer work; inspection failure never downgrades evidence. The current producer
-has no authenticated plaintext-to-final-ciphertext inventory handoff, and a sibling
-plain image cannot establish the FDE image's contents. Pre-encryption inventory
-and decrypted FDE inspection remain unsupported. This extension changes no hosted
-privileges or guest-execution policy.
+The deterministic published CycloneDX root is an `operating-system` whose subject is
+the final QCOW2 digest. Package names, versions, types and purls come from Syft;
+unknown versions remain unknown. File locations, timestamps and scanner-generated IDs
+are excluded from the projection. Metadata binds the exact scanner executable digest,
+`nvkr:diskEvidence=guest-inventory-v1`, `nvkr:diskInspection=producer-guest`,
+`nvkr:diskInventoryScope=before-shutdown` and
+`nvkr:dependencyInspection=guest-syft/v1`. Material documents retain their explicit
+producer-provenance scope. The existing `attest-sboms` operation signs these documents
+and the published OCI wrapper retains the exact final payload and evidence membership.
 
-Under the current scope, embedded-component declarations are optional: omission is not
-applicable, while any authored declaration must match its referenced upstream manifest at the pinned commit. This checks source-metadata consistency only;
-it does not account for effective build customizations or inspect installed disk contents. Source, patch,
-configuration and material bindings remain mandatory in the producer-evidence contract.
-The native ARM64 route and authored outputs are an implementation extension, not a milestone-scope approval.
-Every disk actually selected by a Definition retains exact producer/material, delivery and evidence obligations;
-the AMD64 product floor cannot waive ARM64 completeness. Organizational ratification of the ADR set remains separate.
-Historical signed documents may retain the earlier `deferred-m3` scope token; do not rewrite those bytes or
-interpret that token as inspection evidence. The strict inspected-evidence contract below remains available
-only under its separately admitted capability and evidence policy; M3 success cannot imply it was exercised.
-Unknown modes fail closed; an omitted producer mode retains the strict contract except on the proposed GitLab
-build-only disk route described above. Document validators check the
-declared mode and reject invented inspection claims. Consumer acceptance is separately controlled by
-`VerificationPolicy.minimumDiskEvidence`, included in the policy digest. For `pipeline-attested`, an omitted
-value defaults to `build-provenance-v1`, admitting producer-only evidence and stricter inspected evidence;
-explicit `packages` accepts package-only or strict evidence and rejects producer-only
-members; `strict` accepts only reconciled evidence. A mixed Release with producer-only
-FDE members cannot satisfy the packages floor. Qualified policy defaults to strict and
-rejects weaker minima. Producer metadata cannot lower the consumer's selected minimum.
-Old readers reject the new mode rather than reinterpret it. Mode changes affect
-Environment/Plan, generated bundles, SBOM/index/attestation and enclosing signed
-publication identities; they do not change the logical producer Build or unchanged
-QCOW2/wrapper bytes. Only the explicit native ARC publication route admits these modes; the proposed GitLab
-build-only disk route admits none.
+This evidence reports the guest before shutdown and binds that report to the disk
+produced by the same attempt. It does not independently inspect the final QCOW2,
+prove post-scan filesystem equality, reconcile every file with its material source,
+provide vulnerability clearance, or establish qualified reproduction. LUKS2 supports
+this producer handoff while decrypted out-of-band inspection remains unavailable.
 
-The strict `disk-image` inspection route requires a full CycloneDX inventory whose subject is the
-exact delivered QCOW2 payload digest. It combines an authenticated trace of every fetched or built material with
-read-only inspection of the final disk, then reconciles both views. The material collector, disk codec/inspector,
-and package scanner are pinned tools and explicit Plan inputs. Missing tools or trace members, unreadable
-filesystems, unsupported encryption, scanner failure, or disagreement fails closed at admission or inspection.
-A catalog declaration alone supplies neither inventory nor publication authority; the narrower producer-provenance route above
-requires authenticated live producer evidence instead of an inspected inventory.
-The authoring schema alone grants no disk evidence. The full-content operation selects an explicit
-Environment-native `diskInspectionProfiles` entry frozen in the Plan: the complete OCI image, inspector,
-codec, guestfish, Syft and dpkg-deb executable pins, CPU/RAM ceilings (at least 2 GiB for the appliance), scratch capacity minima,
-filesystem expansion bound and wall-time limit. Changing this observation profile changes Environment/Plan identity rather
-than the logical producer Build. The pinned tools own disk/filesystem, package and OCI grammars;
-NVKR projects their observations and does not execute guest programs or package installation scripts.
+`Environment.diskEvidence` selects the default; `diskEvidenceOverrides` selects exact
+resolved disk output names. For admitted disk publication, omission selects
+`build-provenance-v1`. Unknown modes and
+unknown/non-disk overrides fail admission. Maintained native disk Environments select
+`guest-inventory-v1` for plain and FDE outputs on both architectures. The old strict
+and `installed-packages-v1` out-of-band modes, inspection appliance, published native
+inspector pins and native-toolchain maintenance workflow are retired. Historical
+signed documents keep their original bytes and scope; new consumers do not silently
+reinterpret their retired modes as producer evidence.
 
-ADR-19's internal-tool contract permits the inspection helper to be an ordinary catalog producer
-required within the Run, without becoming a Release member. Its authenticated result must be joined
-to the exact appliance and inspected subject in the observation receipt. This is an observation-only
-dependency and preserves the logical-Build distinction above. The native hosted disk group retains
-the produced static executable and its completed evidence through inspection. Component SBOMs bind
-the helper's Build, component and exact byte digest; attempt-specific terminal bindings belong only
-to Run evidence. The package transaction records the original tool use beside the SBOM set, and
-Run completion joins it to the exact producer, evidence, appliance and disk subject. This record is
-not a delivered artifact and cannot restore an execution capability. General internal-tool consumers
-and cross-job capability transport remain deferred; extraction or generation tests alone are not
-evidence of a complete native disk Run.
+Only the explicit native ARC publication route admits these evidence modes. The
+unsigned GitLab build-only disk route admits no disk evidence mode. Any
+non-empty `diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk
+output fails capability admission with `engine-capability` and no partial output.
+On that route an empty default runs no disk inspector and emits no disk
+evidence document, SBOM or attestation.
 
-Produced-helper profiles also pin the appliance's Perl interpreter and the exact embedded sealed-exec
-bootstrap program. These pins change Environment/Plan and tool-use evidence identities, not the
-logical helper or disk Build. Before producer work, a confined probe measures the interpreter and
-exercises anonymous executable creation, write/grow/shrink/seal protection and descriptor execution
-in the selected native appliance. Missing interpreter support or syscall availability fails admission.
-The helper's held snapshot is streamed with its exact size and digest, followed by the subject. The
-bootstrap seals the anonymous file, verifies its sealed bytes, then executes the descriptor with the
-subject stream still on stdin. No mutable host executable path is mounted into the container.
-The immutable appliance binds the interpreter's modules and dynamic dependencies. This bootstrap
-does not extend platform support or establish native execution evidence on an emulated host.
+Consumer acceptance is controlled separately by the policy-digested
+`VerificationPolicy.minimumDiskEvidence`. The pipeline-attested default and explicit
+`build-provenance-v1` minimum admit either current mode. The explicit
+`guest-inventory-v1` minimum requires guest inventory for every selected disk,
+including FDE, and rejects producer-only members. Retired `packages` and pipeline
+`strict` minima are refused. Qualified verification remains deferred; this change
+creates no qualified evidence. Producer metadata cannot lower the consumer minimum.
 
-The original held Packer artifact retains its declared acquisition carrier before producer cleanup.
-The runtime owns capacity admission, snapshot creation, bounded offline content scanning, snapshot
-closure and permit release as one registered operation. Factory retains the original Run permit
-through inspection of the disk, base installer, staged material closure and captured guest APT archives.
-Queueing and profile/trace admission remain bounded to ten minutes. The selected authenticated profile's
-wall-time limit multiplied by the exact content-operation count (root, other trace members and the one
-complete acquisition carrier) sets the scan/recheck deadline from the original operation start. An earlier
-caller deadline or Run closure still cancels the entire join; recursive scans do not add allowances.
-Reconciliation rejects absent input classes and installed package identities absent from those inspected
-inputs. The exact captured package bytes are separately read by pinned dpkg-deb before source-reported
-metadata is accepted. Owner-issued content classes distinguish filesystem package databases, container
-inventories and held Debian archives: a container database cannot justify an installed host Debian package.
-The native Syft adapter retains real/access-path coordinates through admission. Its recursive database
-cataloger can find unpacked or containerd snapshot roots; those nested package databases return
-`CodeEngineCapability` with a distinct diagnostic until a separate held root/container observation exists.
-This gate applies to filesystem, archive and container scans through the shared native report decoder. No path-based container
-identity is invented, no package is silently dropped, and this refusal does not establish functional
-nested-storage reconciliation. Scanner locations remain descriptions, not installed-origin authority.
-Correspondence is checked before public document deduplication; those internal classes do not assert
-installed origin or package ownership. Loose-file hashing observes bytes, not their derivation.
-Unknown package versions remain unknown in descriptive inventory. Final material correspondence requires
-an exact observed version: equal names with unknown versions do not prove identical package content.
-Per-material mixed scanner/package-reader/file-walk documents use the descriptive `disk-content/v1`
-inspection method, not `syft-cyclonedx/v1`. Only the final correspondence operation uses
-`disk-reconciled/v1` with an `operating-system` subject. Inventory components of type `file` are admitted only
-for these per-artifact disk methods, the separately scoped `archive-content/v1` method below, and
-ADR-25's `bundle-files/v1` method, not ordinary Helm/Syft dependency documents. A `file` producer output
-may instead use `syft-file-payload/v1`: the metadata subject is the exact file,
-while any discovered dependency components remain packages, not a file-content inventory. This method's
-zero-package result is the explicit exception above. Source declarations cannot relabel the inspected
-disk subject. This is descriptive vocabulary validation: neither a subject
-type nor a method string restores a runtime receipt or grants publication authority.
+Each disk job builds the selected Packer Dockerfile through the existing rootless
+BuildKit producer before running its consumers. The resulting OCI archive, manifest
+and config digests are observed Run identities. A live producer receipt admits the
+complete native closure, loads it into that job's Docker daemon and rechecks its
+immutable local address and daemon before use. Classic stores receive a Docker
+archive and are addressed by the computed config digest. Containerd stores receive
+the original OCI archive and are addressed by its computed manifest digest; that
+authenticated manifest binds the exact config and complete layer closure. The Run
+records the config, manifest and actual local image digest separately. A load
+message or mutable tag cannot select an executable image. The logical consumer Build includes the selected
+runtime Build and exact component; vendoring includes the same runtime dependency
+before source identity is derived. Byte-reproducible runtime images are not required.
+The runtime image is an internal Run dependency, not a delivered output slot.
+Closing the Run revokes its live runtime capability and releases the held archive. The loaded
+content-addressed image remains in the daemon for post-Run diagnostics; a load does not establish
+exclusive deletion ownership. Hosted runners dispose of their job daemon. Operators of persistent
+daemons own removal of unused observed image IDs after Runs and diagnostics finish.
+The runtime image's consumers record source SBOM metadata `nvkr:toolchainBuildDigest` and
+`nvkr:toolchainComponent` from the selected graph binding, plus
+`nvkr:toolchainManifestDigest` and `nvkr:toolchainConfigDigest` from the original
+runtime owner. These replace the prebuilt `nvkr:toolchain` property for in-Run
+runtimes; an empty property or invented registry pin is invalid. Persisted disk
+evidence must match both the selected graph and the consumer's runtime observation.
 
-The implemented QCOW2 reader exports libguestfs's inspected, mounted filesystem tree, not an independently
-enumerated inventory of every filesystem extent. Unmounted or unrecognized content is not proven covered.
-The installer reader supports ISO9660 and its recognized SquashFS payload; a generic raw material is not
-thereby known to be a base installer. The exact authenticated root consumer's declared `installer-iso`
-edge selects that purpose; raw output type alone does not. Transitive and other raw ISO inputs retain
-staged `installer-content` inspection and per-component documents, without satisfying the mandatory
-base or supplying base-filesystem package correspondence. Both operations use the existing ISO/SquashFS
-reader: other raw formats remain unsupported at its format boundary rather than disappearing from the
-trace. Nested image discovery recognizes bounded gzip or plain tar
-contents, not image format from a filename. The pinned Docker decoder requires an unambiguous Docker
-manifest; OCI layouts reuse the existing safe transport extractor and complete offline closure verifier.
-Every accepted image is inspected, while foreign platforms, unsupported descriptors, missing or extra
-blobs and mixed OCI/Docker markers fail closed without partial inventory.
-Top-level `oci-image` disk materials use the same complete-closure owner, but admit only plain,
-uncompressed OCI layouts no larger than the selected filesystem bound. Docker-marked, gzip,
-`./`-prefixed, foreign/unknown-platform attestation and malformed/oversize carriers fail before
-inventory acceptance; mixed Docker/OCI markers return `CodeEngineCapability`, matching nested discovery.
-Each unique image is scanned through a bounded private Docker-archive projection after every
-descriptor/configuration matches the consumer platform, with the observation bound to the original held
-carrier and closure revalidated afterward. Direct OCI copies and sequential per-image projections are
-bounded separately, not charged to cumulative expansion bytes; shared member/image limits still apply.
-The 16,384-component report ceiling applies before downstream public deduplication, so shared-base
-inventories can fail closed even when their unique inventory would fit.
-Real NVKE material complexity, cold-cache timing and full-matrix inspection remain unverified.
-Modern mixed Docker-save
-archives, OCI member names prefixed with `./`, and OCI indexes carrying foreign/unknown-platform
-attestation manifests are unsupported; an attestation descriptor is not silently discarded as image evidence.
-The maintained NVKE preparation at `b30117c25b2dcdf6c16021dae88a2eafdafcae61` uses pinned crane
-Docker-archive pulls followed by GNU-tar/gzip repacking, not modern Docker-save mixed layouts. This
-source inspection does not establish that retained prepared archive bytes were fully scanned. One operation shares its
-filesystem-byte expansion allowance across sibling archives and Debian exports, with 16,384 recursive
-members, a shared 256-image allowance and bounded nesting. Each selected Docker manifest entry charges
-that image allowance before digest deduplication; each unique OCI image digest charges it within its layout.
-Decoded root image markers select that inspection before member/expansion charging; ordinary gzip/tar,
-including empty or corrupt filename candidates without such a marker, retains only its outer file hash.
-The marker probe streams under the operation deadline, without charging the image expansion/member
-allowance or imposing a separate probe byte limit. Repeated OCI image digests are scanned once per layout,
-not across material carriers, but every descriptor/platform is checked; the pinned layout
-accessor still reparses its bounded index for each unique image/child lookup. Ordinary tar contents retain their outer file hash;
-other compressed formats have no nested-image discovery. These adapters are contract-tested with
-controlled archives; complete native Syft discovery remains unexercised. The root file inventory
-retains actual exported paths and the exact outer archive hash;
-files inside cached Debian archives, Docker archives or SquashFS payloads are not presented as
-invented installed paths. Their discovered components carry descriptive `nvkr:containedIn` values
-binding the immediate held carrier path and digest. Repeated public package identities retain a
-sorted canonical string list of those carriers; no recursive ancestry, installed origin or package
-ownership is inferred. A contained payload's file inventory is not an independent root-file inventory.
-Every uncontained non-file component carries `nvkr:observedAtSubjectRoot`, including when its public
-package ref also has contained observations; it is not an installed-origin claim. `nvkr:materialSubjects` matches only
-top-level regular-file hashes in each material observation. Nested Debian/SquashFS/image file digests
-do not currently participate in that file correspondence, and absence of the property is not non-correspondence proof.
-
-The process-local reconciliation receipt binds the original Run, named output, complete Plan, Build,
-QCOW2 digest/size and admitted inspection closure. Export revalidates those owners before copying the
-exact disk and returning its deterministic CycloneDX document. Descriptive documents, decoded receipts,
-equal-byte sibling Runs and shallow copies after owner closure cannot restore authority. The full-content
-helper, semantic reconciliation and private scratch paths are implemented. Contract tests cover modeled
-reconciliation observations, selected admission/decoder failures, private issuer-core success for both
-consumer architectures and export-owner revalidation. The issuer tests keep complete Plan, original Run,
-payload selection and material-trace checks concrete, while modeling stopped scan/profile observations;
-the public wrapper still requires the actual Packer capability and opaque inspection operations. Those
-tests do not establish full helper discovery. A separate opt-in [controlled ELF-protocol test](../../pkg/nvkr/factory/disk_evidence_runtime_linux_test.go)
-targets public producer/inspection owners, receipt issuance, exact export, six negative issuer rows
-and the concrete memory-profile guard; it is not actual Docker/Packer/guestfish/Syft discovery.
-Native AMD64 public positive issuance, complete native NVKE content runs, original live NVKE strict joins,
-strict inventory publication and strict production acceptance remain unexercised.
-Complete inventory documents are bounded to 32 MiB, composition helper reports to 16 MiB,
-and signed SBOM transports to 64 MiB. These document/bundle policies apply to every SBOM subject,
-not only disks; malformed or oversized SBOM evidence returns `CodeVerifyFailed` (exit 22) before
-cosign work. Provenance independently retains its 4 MiB predicate bound and `CodeProvenanceMissing`
-(exit 45). Sigstore upload/service acceptance at the larger inventory sizes is not established by local tests.
-Diagnostics and generic OCI records retain their independent
-8 MiB limits. A controlled 50,000-file projection measures approximately 9.15 MB of report and
-20.20 MB of CycloneDX; this is not Ubuntu discovery or native execution proof. The 200,000-file
-structural ceiling does not guarantee every such inventory fits the byte limits; oversized complete
-evidence still fails without truncation. Full-content admission charges four overlapping report
-copies for the increase over the diagnostic allowance. The conservative
-simultaneous export/RAM budget is an admission condition, not evidence of runner capacity or reservation.
-Disk-backed scratch authenticates an empty attempt-owned daemon volume, its local driver/options and
-observed free space before streaming. It does not observe `nosuid` or `nodev` mount flags on that volume;
-the memory-backed route explicitly requests both. The non-root consumer drops all capabilities and
-requests no-new-privileges, while the fixed ownership preparer has only CHOWN. These controls do not
-justify claiming equivalent mount-flag enforcement or a provider-owned storage quota.
-
-Helper reports use `nvkr:diskContentClass`, `nvkr:packageFormat`,
-`nvkr:packageArchitecture` and `nvkr:containedIn`.
-
-Inspection progress is a separate, non-authoritative channel. The helper emits
-`NVKR_INSPECTION ` records containing only closed phase/event
-names, elapsed milliseconds and bounded numeric counters; stdout remains the complete report. The host rejects
-unknown diagnostics and, for full-content composition inspection, enriches accepted records with its original held subject's digest and content kind.
-Records are bounded to 512 bytes, the sanitized retained log to 32 KiB and forwarded records to 512 per helper
-operation. Parsing has a separate per-helper ceiling of 5,441,310 prefixed candidates, including malformed JSON.
-This conservative emission bound covers the outer filesystem and 32 installer members, each admitted archive's
-16,384 selected-member and 256 image limits, fixed phase pairs, two records for each nested OCI image's scan and
-two for its transport, and the start preceding an excess-member rejection.
-After the ceiling the receiver drains without further framing or JSON parsing, rejects the inspection and retains
-its last accepted phase. This volume ceiling does not truncate or accept a partial report.
-Rate limiting and truncation never hide the last accepted phase. Guest paths, raw tool output,
-arguments and credentials are not retained. A non-timeout terminal error may contain a quoted, 4 KiB-bounded
-copy of unrecognized stderr; this error-only copy never enters the collector or uploaded diagnostic file.
-Sampling, record caps and byte eviction mark the snapshot as truncated. `filesystem-staging` measures the
-private filesystem snapshot copy, `filesystem-probe` the ISO type check and `scanner-transport` the scan-carrier copy.
-`member-walk` measures archive traversal, while `nested-scan` identifies a selected member scan; depth and ordinal
-distinguish installer-member re-entry and nested payloads. Diagnostic depth is bounded to four, including
-the installer filesystem plus the existing recursive-member depth; inspection recursion limits are unchanged.
-`export-startup` covers appliance startup and auto-mount until the
-first exported bytes; it does not separately measure those preceding operations. Timeout diagnostics do not
-issue an inspection receipt or change the primary error. Timing is excluded from content-report and SBOM identity.
-
-The helper checks the actual cgroup-v2 CPU, memory and process-count ceilings before reading the subject.
-The leaf must exactly match the frozen CPU/RAM values and the launcher's 256-process ceiling; unknown,
-unlimited, malformed, changed or tighter visible ancestor limits fail closed. This authenticates kernel
-limits visible through the current cgroup mount, not a reservation, hidden ancestor capacity, provider
-allocation or a hosted identity boundary. The generic APIs do not by themselves connect a production disk
-compiler, packaging consumer or publisher.
-
-The diagnostic guest package capture schemas `nvkr.dev/package-acquisitions/v1` and the original upstream
-NVKE envelope `nkd.dev/package-acquisitions/v1` have scope
-`apt-pre-install-pkgs` and target `amd64` or `arm64`. Its canonical JSON manifest is the first USTAR member,
-followed by nonempty, unique package members in digest order with exact digest-derived paths and sizes.
-Limits are 16,384 packages, 1 GiB per package, 8 MiB manifest, 8 GiB archive, and 1–32 bounded raw repository
-locations per package, each at most 4,096 bytes. The owning held-archive verifier checks member-byte
-correspondence without extraction; package display metadata and locations remain source-reported descriptions.
-The reader preserves the original envelope and digest-bound bytes; accepting either exact schema name does
-not rewrite the producer, permit other versions or change the validation and authority boundaries.
-Header metadata and member padding are opaque digest-bound bytes, not canonical package evidence. Capture
-settings belong to the selected producer configuration. The [capture contract](../nvke-os-acquisition-contract.md)
-describes the unpinned NVKE candidate. The generic collector binds a selected carrier to its original
-Run/QCOW2; native capture coverage and repository-origin authentication remain unverified. Neither this
-diagnostic observation nor its zero-value description authorizes production or substitutes for the full
-exact-QCOW2 inventory required above.
-
-The optional local installed-package diagnostic uses a caller-selected, already-local
-exact image on its native Linux architecture. Its fixed launcher is unprivileged
-(UID/GID 65534), networkless, read-only, drops all capabilities, disallows requested
-mounts/devices/credentials, enables no-new-privileges and init reaping, and bounds
-resources and the operation deadline. Native Podman commands suppress automatic
-`mounts.conf` inputs on create, start and owned cleanup; an unsupported override
-fails closed. The runtime executable, daemon configuration, OCI hooks and host
-kernel remain trusted. Held subjects and tool bytes are rechecked; the returned
-installed-package inventory carries the runtime-reported image identity, not a
-repository-approved runtime pin or provider-isolation receipt. This diagnostic
-does not authorize full-disk SBOM, production publication or qualification.
-
-The exact-QCOW2 reconciliation proves the composition observed in one exact disk; it is not a reproduction comparison.
-Matching dependency digests, installed-package sets, selected file hashes, or SBOM documents across two Runs can
-support content validation and diagnose drift, but cannot mint `Reproduced` when the qualified artifact subject
-differs. Each different QCOW2 digest remains a new Artifact identity with its own SBOM subject and production
-provenance. Independently reproduced or acquired materials keep their own evidence relationships without
-upgrading the disk that consumed them.
-
-A narrower, opt-in local installed-package diagnostic may join the factory's live staged-material trace to
-read-only inspection before the issuing Run closes. Factory accepts only its original held Packer output and
-an admitted concrete inspection runtime. The runtime binds an exact OCI closure and inspector/codec identities;
-capacity admission precedes the additional anonymous disk snapshot. The runtime owns admission, snapshot
-creation, scanning, snapshot closure and permit release as one cancelable, joined operation; no borrowed
-snapshot or capacity reservation escapes to a caller. The package-issued, process-local result
-binds the original Run owner, named output, Plan, Build, QCOW2 digest/size and inspected runtime/tool bytes.
-Equal subject bytes or Build identity cannot authorize reuse by a sibling attempt. Closing the Run cancels
-active inspection, joins cleanup and revokes live use, including shallow receipt copies. Historical installed
-metadata remains inspectable but cannot be serialized and restored as authority. Omitting this opt-in does not
-claim inspection. Opting in makes successful inspection a condition of local Run completion: a failed scan,
-subject check or cleanup fails the Run and discards its uncommitted disk export. A failed Run exposes no
-installed inventories. This prevents a requested inventory from being paired with undelivered or differently
-observed bytes; it does not grant publication or qualification authority. This diagnostic is not the complete acquisition trace, reconciliation, full CycloneDX
-document, disk publication gate or qualification described above.
+Changing the runtime producer's Build digest or component, scanner material,
+template patch or Packer report contract changes logical Build identity. A name-only
+runtime change between equivalent producers changes Definition/Plan identity without
+changing that logical runtime input. Execution still binds the exact named original
+owner; one output cannot select distinct runtime names for the same logical producer,
+because their vendoring nodes would share an identity without sharing authority.
+Evidence-mode selection separately changes the
+Environment, Plan, SBOM/index, attestation and signed publication identities. It does
+not retroactively change a produced QCOW2. External native build and publication
+acceptance requires evidence for the exact outputs and commit; contract tests alone do not
+establish hosted execution on either architecture.
 
 For binaries and OCI image exports, the SBOM owner invokes the pinned scanner as an owned, bounded subprocess
 inside the offline utility container. Inputs are held and checked against producer digests. Syft's file resolver
@@ -589,8 +374,7 @@ unavailable because of the filesystem, ownership or kernel configuration, a subj
 sealed anonymous capability as before, and a larger one fails with `CodeEngineCapability`. Before scanning a
 leased subject the owner admits disk-backed scratch of at least six times the subject size, a heuristic from
 measured scans; a scan that still exhausts scratch fails without an inventory. Darwin keeps its private snapshot
-and grants no authority. Strict disk OCI
-materials instead use the complete-closure/private-projection contract above. Scanner configuration and environment are
+and grants no authority. Scanner configuration and environment are
 isolated. The report is projected into deterministic component names, versions and package URLs. File-location
 records, temporary paths, timestamps and scanner-generated IDs are excluded. Scanner executable identity is
 recorded separately. Unknown versions remain unknown; they are never filled from unrelated module tags.
@@ -608,8 +392,8 @@ the digest after scanning. Its result uses the diagnostic method `syft-debian-ar
 dependency SBOM attachment and serialized BOM validation reject. Package/control metadata cannot become
 payload dependency evidence. The ordinary path-based `InspectDependencies` and held-only
 `InspectHeldDependencies` APIs retain hint-free host-file scanning; OCI scanning is unaffected.
-The Syft discovery premise is version-specific: rerun the opt-in regression when changing either
-the factory catalog Syft pin or the Syft pin in `toolchains/nvkr-disk-inspect`.
+The Syft discovery premise is version-specific: rerun the opt-in regression when changing
+the selected factory catalog Syft pin.
 
 No maintained factory output invokes the separate Debian metadata diagnostic. Original `debian-package`
 outputs preserve the source-created archive and its ordinary authenticated producer/result pair. With
@@ -617,9 +401,12 @@ publication configured, a standard one-layer OCI carrier binds the raw package w
 Without a selected scanner, its existing composition document does not claim dependency inspection.
 
 With `sbomTool`, standalone package inspection reuses the existing held Debian material reader, bounded
-payload export and offline scanner. The Environment's native inspection profile supplies the pinned
-package reader/scanner, container and expansion/time bounds; selecting that profile grants no disk/runtime
-claim. Missing or changed tools/profile fail before work. The live scan receipt binds the exact raw subject,
+payload export and offline scanner through the neutral `packageinspect` owner. The Environment's
+`packageInspectionProfiles` selects an in-Run OCI runtime producer, pinned package reader/scanner and
+expansion/time bounds. Inventory bounds both the physical export and cumulative logical
+member bytes, including sparse holes, and observes cancellation while reading members.
+Runtime production and scanning share the original job owner; no published
+inspection appliance is required. Missing or changed tools/profile fail before work. The live scan receipt binds the exact raw subject,
 platform and tool pins before the `syft-debian-payload/v1` method may be attached. A filename hint, control
 metadata diagnostic, caller-created dependency list or archive member hashes cannot manufacture this receipt.
 Serialized evidence preserves those bindings and the original raw subject. Packages are neither rebuilt nor

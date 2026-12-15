@@ -18,12 +18,13 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"go.yaml.in/yaml/v3"
 )
 
 // AdmitGitLabRoot checks the selected operator-owned CI root without modifying it.
 func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if plan == nil || plan.Environment.GitLab == nil {
@@ -180,7 +181,9 @@ func (source gitlabRootSource) symbol(node *yaml.Node) bool {
 // Reject ambiguous plain YAML 1.1 boolean and null spellings; quoted and
 // explicitly tagged strings retain their string meaning.
 func (source gitlabRootSource) yaml11Scalar(node *yaml.Node) bool {
-	if node == nil || node.Kind != yaml.ScalarNode || !source.plain(node) {
+	// Every supported spelling is at most five bytes. Bound folding before
+	// alias visits can repeatedly scan and allocate for an unrelated long value.
+	if node == nil || node.Kind != yaml.ScalarNode || len(node.Value) > len("false") || !source.plain(node) {
 		return false
 	}
 	switch strings.ToLower(node.Value) {

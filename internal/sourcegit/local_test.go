@@ -506,11 +506,13 @@ func TestLocalGitIndexQueryFailsClosed(t *testing.T) {
 		name  string
 		args  []string
 		limit int
+		want  string
 	}{
-		{"output bound", []string{"ls-files", "--format=%(objectmode)"}, 1},
+		// An overflow is not a Git capability failure; it names its limit.
+		{"output bound", []string{"ls-files", "--format=%(objectmode)"}, 1, "source Git index modes query output exceeds its 1-byte limit"},
 		// Git config's documented no-match exit 1 is tolerated only by the
 		// config adapter, never by the mandatory index-admission query.
-		{"empty nonzero exit", []string{"config", "--get", "nvkr.synthetic-private-absent"}, 64 << 10},
+		{"empty nonzero exit", []string{"config", "--get", "nvkr.synthetic-private-absent"}, 64 << 10, "requires Git 2.38+ with ls-files --format support"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			args := append([]string{"-C", source}, test.args...)
@@ -518,11 +520,51 @@ func TestLocalGitIndexQueryFailsClosed(t *testing.T) {
 			if data != nil || errorCode(err) != e.CodeEngineCapability {
 				t.Fatalf("failed index query admitted: %v", err)
 			}
-			if !strings.Contains(err.Error(), "requires Git 2.38+ with ls-files --format support") {
-				t.Fatal("failed index capability query omits its Git floor")
+			if !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("failed index query = %v, want %q", err, test.want)
 			}
 			if strings.Contains(err.Error(), source) || strings.Contains(err.Error(), "synthetic-private-absent") {
 				t.Fatal("failed query exposed private source identity")
+			}
+		})
+	}
+}
+
+func TestLocalGitPathListBoundNamesItsLimit(t *testing.T) {
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name  string
+		size  int
+		limit int
+		want  string
+	}{
+		{"path list at limit", maxGitPathListBytes, maxGitPathListBytes, ""},
+		{"path list over limit", maxGitPathListBytes + 1, maxGitPathListBytes,
+			"source Git index worktree flags query output exceeds its 16 MiB limit; reduce the number or length of tracked paths in the source"},
+		{"other query over limit", (64 << 10) + 1, 64 << 10, "source Git index worktree flags query output exceeds its 64 KiB limit"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// The child keeps writing after the buffer refuses, so it is stopped
+			// by the closed pipe and exits nonzero, as a large ls-files would.
+			args := []string{"-c", "head -c " + strconv.Itoa(test.size) + " /dev/zero; head -c 65536 /dev/zero"}
+			if test.want == "" {
+				args = []string{"-c", "head -c " + strconv.Itoa(test.size) + " /dev/zero"}
+			}
+			data, err := localGitQuery(t.Context(), "/bin/sh", baseline, args, "index worktree flags", test.limit, false)
+			if test.want == "" {
+				if err != nil || len(data) != test.size {
+					t.Fatalf("query at its limit = %d bytes, %v", len(data), err)
+				}
+				return
+			}
+			if data != nil || errorCode(err) != e.CodeEngineCapability {
+				t.Fatalf("overflowing query admitted: %v", err)
+			}
+			if got := err.Error(); !strings.Contains(got, test.want) || (test.limit != maxGitPathListBytes && strings.Contains(got, "tracked paths")) {
+				t.Fatalf("overflow = %q, want %q", got, test.want)
 			}
 		})
 	}

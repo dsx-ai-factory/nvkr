@@ -23,12 +23,12 @@ func (owner *LocalRunResult) retainInternalRuntime(ctx context.Context, plan *Pl
 	if err != nil {
 		return err
 	}
-	if selected.Format != "oci" || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
+	if selected.Format != "oci" || plan.usesProducedImage(selected.Name) || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
 		return e.New(e.CodeVerifyFailed, "runtime differs from its selected producer")
 	}
 	owner.diskMu.Lock()
 	defer owner.diskMu.Unlock()
-	if owner.diskClosed || owner.diskClosing || owner.internalRuntimes[selected.Name] != nil {
+	if owner.diskClosed || owner.diskClosing || owner.internalRuntimes[selected.Name] != nil || owner.internalImages[selected.Name] != nil || owner.internalExecutables[selected.Name] != nil {
 		return e.New(e.CodeGateUnmet, "runtime production owner is closed or already populated")
 	}
 	if owner.internalRuntimes == nil {
@@ -125,7 +125,7 @@ func runtimeProducerSelections(definition definition.Definition, builds []BuildP
 			return nil, err
 		}
 		for _, node := range selected.Graph.Nodes {
-			if node.ToolchainProducer != nil {
+			if node.ToolchainProducer != nil || node.ProducedToolchain != nil {
 				return nil, e.New(e.CodeEngineCapability, "runtime construction cannot consume another Run-built runtime")
 			}
 		}
@@ -134,12 +134,12 @@ func runtimeProducerSelections(definition definition.Definition, builds []BuildP
 	return result, nil
 }
 
-// Runtime groups retain every producer and consumer on one native host. Fetch
-// and tool acquisition remain independent inputs; no receipt crosses a job.
+// Each runtime stays on one native host with all its consumers. Fetch and
+// tool acquisition remain independent inputs; no receipt crosses a job.
 func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 	targets := map[string]string{}
 	for _, tool := range plan.InternalTools {
-		if tool.Format != "oci" {
+		if tool.Format != "oci" || plan.usesProducedImage(tool.Name) {
 			continue
 		}
 		if plan.Environment.Tekton != nil {
@@ -168,23 +168,40 @@ func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 	return targets, nil
 }
 
-func runtimeGroupFor(node Node, targets map[string]string) string {
-	if node.Kind == NodeFetch || node.BuildTarget == "" {
-		return ""
+// Runtime consumers select their exact producer by name. Only internal/name
+// denotes a tool producer; internal/linux/arch is an aggregate output child.
+func runtimeOwnerName(node Node, targets map[string]string) (string, error) {
+	platform := targets[node.BuildTarget]
+	if node.Kind == NodeFetch || platform == "" {
+		return "", nil
 	}
-	if strings.HasPrefix(node.BuildTarget, "internal/") || len(node.InternalTools) > 0 {
-		return targets[node.BuildTarget]
+	if len(node.InternalTools) != 0 {
+		name := node.InternalTools[0]
+		if len(node.InternalTools) != 1 || name == "" || strings.Contains(name, "/") || targets["internal/"+name] != platform {
+			return "", e.New(e.CodeEngineCapability, "runtime consumer %q requires one exact native owner", node.ID)
+		}
+		return name, nil
 	}
-	return ""
+	if name, internal := strings.CutPrefix(node.BuildTarget, "internal/"); internal && !strings.Contains(name, "/") {
+		return name, nil
+	}
+	return "", nil
 }
 
-// Keep every operation between runtime users in the same process. Otherwise a
-// chart package or inventory step can leave and reenter the group, creating a
-// scheduling cycle and forcing a serialized receipt handoff.
-func runtimeGroupClosure(ordered []Node, targets map[string]string) (map[string]string, error) {
+// The platform closure includes intervening operations so no dependency
+// leaves and reenters a job. Keep the exact owner of each receipt-bound
+// operation separately in case the platform needs more than one job.
+func runtimeGroupClosure(ordered []Node, targets map[string]string) (map[string]string, map[string]string, error) {
 	groups, platforms, producers := map[string]string{}, map[string]bool{}, map[string]string{}
+	owners := map[string]string{}
 	for _, node := range ordered {
-		if group := runtimeGroupFor(node, targets); group != "" {
+		owner, err := runtimeOwnerName(node, targets)
+		if err != nil {
+			return nil, nil, err
+		}
+		if owner != "" {
+			owners[node.ID] = owner
+			group := targets[node.BuildTarget]
 			groups[node.ID], platforms[group] = group, true
 		}
 		for _, output := range node.Outputs {
@@ -213,10 +230,10 @@ func runtimeGroupClosure(ordered []Node, targets map[string]string) (map[string]
 				continue
 			}
 			if previous := groups[node.ID]; previous != "" && previous != platform {
-				return nil, e.New(e.CodeEngineCapability, "runtime groups require incompatible native owners")
+				return nil, nil, e.New(e.CodeEngineCapability, "runtime groups require incompatible native owners")
 			}
 			groups[node.ID] = platform
 		}
 	}
-	return groups, nil
+	return groups, owners, nil
 }

@@ -7,7 +7,7 @@ metadata:
   name: nvsentinel-os-arm64-local
   description: Native Linux ARM64 Docker developer execution; TCG disk, no publication
     or signing. Docker daemon is operator-trusted.
-utilityContainer: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+utilityContainer: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 utilityPlatform: linux/arm64
 executionClasses:
 - name: linux-arm64-tcg-local-docker

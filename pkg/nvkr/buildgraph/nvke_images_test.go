@@ -33,8 +33,8 @@ func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 	if environment.GitHubARC != "native-kvm-v1" || len(environment.ExecutionClasses) != 2 {
 		t.Fatal("explicit native ARC routes must be selected")
 	}
-	if len(environment.DiskInspectionProfiles) != 2 {
-		t.Fatal("both measured native inspector profiles must be selected")
+	if environment.DiskEvidence != "guest-inventory-v1" {
+		t.Fatal("maintained disks must select guest inventory evidence")
 	}
 }
 

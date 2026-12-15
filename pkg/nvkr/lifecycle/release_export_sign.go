@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
+	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func signReleaseExport(ctx context.Context, cosign, cosignDigest, identity, issuer string, statement sign.ReleaseExportStatement, file []byte, workspace string) ([]byte, error) {
@@ -46,6 +47,14 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	if err != nil {
 		return nil, err
 	}
+	// Even without certificate or signature metadata the base64 payload must
+	// fit. Refuse impossible statements before any workspace or signing work.
+	if base64.StdEncoding.EncodedLen(len(exact)) > maxReleaseExportBundleBytes {
+		return nil, e.New(e.CodeVerifyFailed, "release export statement cannot fit in a bounded bundle")
+	}
+	if err := signer.AdmitStatementBundle(); err != nil {
+		return nil, err
+	}
 	private, err := os.MkdirTemp(workspace, "nvkr-release-export-sign-*")
 	if err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "creating private release export workspace")
@@ -55,7 +64,7 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	if err := writeReleaseExportStatement(ctx, input, exact); err != nil {
 		return nil, err
 	}
-	output, err := signer.CreateStatementBundle(ctx, input, statement.Subject[0].Digest.SHA256, private, func() error {
+	output, err := signer.CreateStatementBundle(ctx, input, statement.Subject[0].Digest.SHA256, private, func(ctx context.Context) error {
 		got, err := readReleaseExportFile(ctx, input, int64(len(exact)), e.CodeSignatureInvalid)
 		if err != nil {
 			return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private release export statement")
@@ -77,21 +86,14 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	}
 	// Decode only the transport envelope here. The signer owns complete bundle,
 	// statement, signer and subject authentication after the exact-byte check.
-	var envelope struct {
-		DSSE struct {
-			Payload string `json:"payload"`
-		} `json:"dsseEnvelope"`
-	}
+	var envelope protobundle.Bundle
 	if err := canonical.ValidateJSONDocument(bundle); err != nil {
 		return nil, e.Wrap(e.CodeSignatureInvalid, err, "invalid release export bundle")
 	}
-	if err := json.Unmarshal(bundle, &envelope); err != nil {
+	if err := protojson.Unmarshal(bundle, &envelope); err != nil {
 		return nil, e.Wrap(e.CodeSignatureInvalid, err, "decoding release export bundle")
 	}
-	payload, err := base64.StdEncoding.DecodeString(envelope.DSSE.Payload)
-	if err != nil {
-		return nil, e.Wrap(e.CodeSignatureInvalid, err, "decoding release export bundle payload")
-	}
+	payload := envelope.GetDsseEnvelope().GetPayload()
 	if !bytes.Equal(payload, exact) {
 		return nil, e.New(e.CodeVerifyFailed, "attestation substituted release export statement")
 	}

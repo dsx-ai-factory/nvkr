@@ -336,7 +336,7 @@ func OpenContext(ctx context.Context, path string, options Options) (*File, erro
 		return nil, fmt.Errorf("held executable %q has no execute bit", path)
 	}
 	if info.Size() < 0 || info.Size() > options.MaxBytes {
-		return nil, fmt.Errorf("held input %q exceeds its %d-byte bound: %w", path, options.MaxBytes, ErrTooLarge)
+		return nil, fmt.Errorf("held input %q size %d bytes exceeds its %d-byte bound: %w", path, info.Size(), options.MaxBytes, ErrTooLarge)
 	}
 	return fromReader(ctx, source, options)
 }
@@ -1051,7 +1051,7 @@ func copySparseHash(ctx context.Context, destination *os.File, source io.Reader,
 		if n > 0 {
 			total += int64(n)
 			if total > maxBytes {
-				return 0, "", fmt.Errorf("input exceeds %d-byte bound: %w", maxBytes, ErrTooLarge)
+				return 0, "", fmt.Errorf("input size is at least %d bytes, exceeds %d-byte bound: %w", total, maxBytes, ErrTooLarge)
 			}
 			chunk := buffer[:n]
 			if _, err := hash.Write(chunk); err != nil {

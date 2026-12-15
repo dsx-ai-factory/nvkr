@@ -325,11 +325,11 @@ func TestDevelopmentPreservesProducerGraphAndPrivateToolchainReads(t *testing.T)
 		inputs.environment.Publication.Mode = "per-output-v1"
 		inputs.environment.Publication.RepositoryPrefix = "ghcr.io/dsx-ai-factory/nvkr/candidate"
 		// Published private toolchains keep their independently approved root; changing
-		// product publication does not relocate them. See docs/toolchain-maintenance.md.
-		inputs.environment.ToolchainAccess.PrivateRoots = []string{"ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains"}
+		// product publication does not relocate them. The fixture owns this reader independently.
+		inputs.environment.ToolchainAccess.PrivateRoots = []string{"ghcr.io/example/runtime-tools"}
 		root := inputs.catalog.Components["image"]
 		for arch, image := range root.ToolchainImages {
-			root.ToolchainImages[arch] = "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-" + arch + image[strings.Index(image, "@sha256:"):]
+			root.ToolchainImages[arch] = "ghcr.io/example/runtime-tools/packer-" + arch + image[strings.Index(image, "@sha256:"):]
 		}
 		inputs.catalog.Components["image"] = root
 	})

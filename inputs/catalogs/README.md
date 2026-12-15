@@ -16,7 +16,7 @@ consumers move together. Producer keys and pins keep their existing contracts.
 | [`capnico`](capnico/registry.yaml) | Cluster API provider for NICo; its own upstream repository and release selection |
 | [`kubernetes-conformance`](kubernetes-conformance/registry.yaml) | Kubernetes test-version cohorts and Hydrophone; selected independently of the NVKE controller release |
 | [`local-path-provisioner`](local-path-provisioner/registry.yaml) | Rancher provisioner release, chart and helper-image pins |
-| [`management-clusters`](management-clusters/README.md) | Shared management recipe tree, `site-capnico` config and native AICR v1.4.0 producers; Definition wiring and the seed config are pending |
+| [`management-clusters`](management-clusters/README.md) | Shared management recipe tree, `site-capnico` config and native AICR v1.5.0 producers; Definition wiring and the seed config are pending |
 | [`nico`](nico/registry.yaml) | Infra-controller release with NICo/Core/Flow products; independent of NVKE |
 | [`nvidia-workload-identity`](nvidia-workload-identity/registry.yaml) | DSX IMDS NodeAttestor agent executable; independently pinned WLI source and builders, shared action declarations; independent build-only bundle outside NVKE composite membership |
 | [`node-images`](node-images/registry.yaml) | OS-image material and builder cohorts, with release and diagnostic variants and ordered overlays |
@@ -47,8 +47,8 @@ explicit names and pins. Renaming a producer changes its Build Digest; it does n
 source revision, build command, native toolchain or acquired bytes.
 
 [`node-images/variants/`](node-images/variants/) contains predecessor-bound producer replacements and
-toolchain substitutions, not catalog entrypoints. The Ubuntu 24 overlay applies after the native-toolchain
-overlay. NVIDIA OVN producer copies are generated through `inputs/policies/ovn-producer-overlays.json`;
+runtime selections, not catalog entrypoints. The Ubuntu 24 overlay applies directly to the node-images
+catalog. NVIDIA OVN producer copies are generated through `inputs/policies/ovn-producer-overlays.json`;
 regenerate those copies and their predecessor bindings after editing their owner.
 
 ## Management-cluster ownership

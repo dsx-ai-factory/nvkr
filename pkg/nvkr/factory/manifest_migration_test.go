@@ -41,7 +41,7 @@ func legacyManifestFixture(t *testing.T, bundle *GeneratedBundle) []byte {
 	return append(mustCanonical(t, manifest), '\n')
 }
 
-// Mutations start from the actual v4 writer, preserving its other members.
+// Mutations start from the actual v5 writer, preserving its other members.
 func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
 	t.Helper()
 	next := *bundle
@@ -50,8 +50,8 @@ func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
 	if err := json.Unmarshal(next.Files[next.PlanPath], &root); err != nil {
 		t.Fatal(err)
 	}
-	if string(root["storage"]) != `"nvkr-plan-tree-v4"` || root["graphDigest"] != nil {
-		t.Fatal("writer did not emit the literal v4 format")
+	if string(root["storage"]) != `"nvkr-plan-tree-v5"` || root["graphDigest"] != nil {
+		t.Fatal("writer did not emit the literal v5 format")
 	}
 	return &next
 }
@@ -137,8 +137,8 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 	var root struct {
 		Storage string `json:"storage"`
 	}
-	if err := json.Unmarshal(bundle.Files[bundle.PlanPath], &root); err != nil || root.Storage != "nvkr-plan-tree-v4" {
-		t.Fatal("writer did not emit Plan tree v4", err)
+	if err := json.Unmarshal(bundle.Files[bundle.PlanPath], &root); err != nil || root.Storage != "nvkr-plan-tree-v5" {
+		t.Fatal("writer did not emit Plan tree v5", err)
 	}
 	legacy := *bundle
 	legacy.Files = maps.Clone(bundle.Files)
@@ -167,11 +167,18 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 			}
 		})
 	}
-	for _, storage := range []string{"v3", "v4"} {
+	for _, storage := range []string{"v3", "v4", "v5"} {
 		t.Run(storage, func(t *testing.T) {
 			selected := bundle
-			if storage == "v3" {
-				selected = &legacy
+			if storage != "v5" {
+				previous := *bundle
+				previous.Files = maps.Clone(bundle.Files)
+				tree, err := renderPlanTreeFormat(t.Context(), plan, bundle.PlanPath, "nvkr-plan-tree-"+storage)
+				if err != nil {
+					t.Fatal(err)
+				}
+				maps.Copy(previous.Files, tree)
+				selected = &previous
 			}
 			root := t.TempDir()
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
@@ -212,14 +219,14 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 				t.Fatalf("navigation has %d variants for exact step %s, want one", matches, step)
 			}
 			checkErr := CheckGeneratedBundle(t.Context(), root, bundle)
-			if storage == "v3" {
+			if storage != "v5" {
 				assertFactoryErrorCode(t, checkErr, e.CodePipelineDrift)
-				want := "generated Run member " + bundle.PlanPath + " differs"
+				want := "shared Plan member " + `"` + step + `"` + " differs from its owning manifest"
 				if !strings.Contains(checkErr.Error(), want) {
 					t.Fatalf("wrong writer refusal: %v, want %q", checkErr, want)
 				}
 			} else if checkErr != nil {
-				t.Fatal("production v2/v4 tree failed exact regeneration", checkErr)
+				t.Fatal("production v2/v5 tree failed exact regeneration", checkErr)
 			}
 		})
 	}
@@ -270,7 +277,7 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 			step := treeStepPath(t, next.PlanPath, next.Files, 0)
 			switch mutation {
 			case "unknown storage":
-				document["storage"] = mustCanonical(t, "nvkr-plan-tree-v5")
+				document["storage"] = mustCanonical(t, "nvkr-plan-tree-v6")
 			case "graph":
 				document["graph"] = mustCanonical(t, plan.Graph)
 			case "graph digest":
@@ -316,7 +323,7 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 			}
 			_, err := LoadPlanContext(t.Context(), filepath.Join(root, next.PlanPath))
 			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-			want := map[string]string{"unknown storage": "unknown Plan storage format", "graph digest": "Plan tree v4 cannot store graphDigest"}[mutation]
+			want := map[string]string{"unknown storage": "unknown Plan storage format", "graph digest": "Plan storage nvkr-plan-tree-v5 cannot store graphDigest"}[mutation]
 			if want != "" && !strings.Contains(err.Error(), want) {
 				t.Fatalf("wrong refusal: %v, want %q", err, want)
 			}

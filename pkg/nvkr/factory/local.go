@@ -55,6 +55,7 @@ type LocalRunOptions struct {
 	Go            string
 	Publish       bool
 	DryRun        bool
+	NativeOnly    bool // Execute only the host-native selection of the full Plan.
 	Verbose       bool // Include exact node IDs in human-readable output.
 	Stdout        io.Writer
 	Stderr        io.Writer
@@ -72,30 +73,40 @@ type LocalRunOptions struct {
 	vmAdmissions      map[string]vmAdmission
 	materialOwner     *LocalRunResult
 	nativeGo          map[string]*pipeline.NativeGoToolchain
+	nativeSelection   *localNativeSelection
 }
 
 // LocalNodeResult is a deterministic, unqualified execution observation.
 type LocalNodeResult struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"` // ok | cached | skipped | dry-run
+	ID     string               `json:"id"`
+	Kind   string               `json:"kind"`
+	Status string               `json:"status"` // ok | cached | skipped | dry-run
+	Class  NativeOperationClass `json:"class,omitempty"`
+	Reason string               `json:"reason,omitempty"`
 }
 
 // LocalRunResult records what this process completed. It is deliberately not a
 // producer, validation-vector, release, or clearance receipt. Callers must Close
 // it after consuming any held disk observation.
 type LocalRunResult struct {
-	SchemaVersion string            `json:"schemaVersion"`
-	Qualification EvidenceTier      `json:"qualification"`
-	PlanDigest    string            `json:"planDigest"`
-	Workspace     string            `json:"workspace"`
-	Nodes         []LocalNodeResult `json:"nodes"`
+	SchemaVersion string                      `json:"schemaVersion"`
+	Qualification EvidenceTier                `json:"qualification"`
+	PlanDigest    string                      `json:"planDigest"`
+	Workspace     string                      `json:"workspace"`
+	Nodes         []LocalNodeResult           `json:"nodes"`
+	Selection     *NativeSelectionDescription `json:"selection,omitempty"`
+	// DiskRuntimeImages is diagnostic readback of live producer observations,
+	// keyed by exact output name. Deserialization cannot restore execution owners.
+	DiskRuntimeImages map[string]pipeline.ProducedImageBinding `json:"diskRuntimeImages,omitempty"`
+
+	nativeSelection *localNativeSelection
+	nativeCompleted bool
+	nativeOwner     *LocalRunResult
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
 	diskClosed             bool
 	diskClosing            bool
-	diskInspectionCancel   context.CancelFunc
 	diskPublicationPending map[string]bool
 	diskPublicationWait    sync.WaitGroup
 	diskCompletions        []diskProducerCompletion
@@ -103,6 +114,7 @@ type LocalRunResult struct {
 	// runPlan is the executed Plan, which carries a profile Run's invocation.
 	runPlan              *Plan
 	internalExecutables  map[string]*pipeline.ProducedExecutable
+	internalImages       map[string]*pipeline.ProducedImage
 	internalRuntimes     map[string]*pipeline.ProducedRuntime
 	internalToolEvidence map[string]map[string]string
 }
@@ -153,7 +165,20 @@ func RunLocal(ctx context.Context, plan *Plan, options LocalRunOptions) (*LocalR
 // filesystem mutation and does not build a runner.
 func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error {
 	options = withLocalDefaults(options)
+	if err := AdmitLocalSelection(options); err != nil {
+		return err
+	}
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
+		return err
+	}
+	if options.NativeOnly {
+		var err error
+		options.nativeSelection, err = selectLocalNative(plan, runtime.GOOS+"/"+runtime.GOARCH)
+		if err != nil {
+			return err
+		}
+	}
+	if err := admitLocalInternalToolsFor(plan, options.nativeSelection); err != nil {
 		return err
 	}
 	var runtimeErr error
@@ -176,10 +201,10 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 	if err := admitLocalDiskPublication(plan); err != nil {
 		return err
 	}
-	if err := admitLocalPinnedTools(plan); err != nil {
+	if err := admitLocalPinnedToolsFor(plan, options.nativeSelection); err != nil {
 		return err
 	}
-	toolchains, err := admitLocalNativeGo(ctx, plan)
+	toolchains, err := admitLocalNativeGoFor(ctx, plan, options.nativeSelection)
 	if err != nil {
 		return err
 	}
@@ -203,9 +228,31 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 			}
 		}
 	}
-	platforms := localRunnerPlatforms(topologicalFactoryNodes(plan.Graph))
-	if vmBuild && len(platforms) == 0 {
-		return admitLocalRuntime(ctx, options)
+	selected := options.nativeSelection.nodes(topologicalFactoryNodes(plan.Graph))
+	platforms := localRunnerPlatforms(selected)
+	if len(platforms) == 0 {
+		needsRuntime := vmBuild
+		if options.NativeOnly {
+			for _, node := range selected {
+				execution, err := plan.ExecutionFor(node)
+				if err != nil {
+					return err
+				}
+				if node.IRNode != "" {
+					_, instruction, err := plan.producerInstruction(node)
+					if err != nil {
+						return err
+					}
+					if instruction.BuilderType == ir.BuilderNativeGo {
+						continue
+					}
+				}
+				needsRuntime = needsRuntime || execution.Container != ""
+			}
+		}
+		if needsRuntime {
+			return admitLocalRuntime(ctx, options)
+		}
 	}
 	return admitLocalRunners(ctx, plan, options, platforms)
 }
@@ -249,7 +296,20 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	result *LocalRunResult,
 	returnErr error,
 ) {
+	if err := AdmitLocalSelection(options); err != nil {
+		return nil, err
+	}
 	if err := admitLocalPlanBase(ctx, plan); err != nil {
+		return nil, err
+	}
+	if options.NativeOnly {
+		var err error
+		options.nativeSelection, err = selectLocalNative(plan, runtime.GOOS+"/"+runtime.GOARCH)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := admitLocalInternalToolsFor(plan, options.nativeSelection); err != nil {
 		return nil, err
 	}
 	var runtimeErr error
@@ -274,7 +334,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 	if !options.DryRun {
 		var err error
-		options.nativeGo, err = admitLocalNativeGo(ctx, plan)
+		options.nativeGo, err = admitLocalNativeGoFor(ctx, plan, options.nativeSelection)
 		if err != nil {
 			return nil, err
 		}
@@ -286,7 +346,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		}
 		// A VM Plan reaches runLocal without AdmitLocal, and a pinned-tool file can
 		// be a material of its disk root.
-		if err := admitLocalPinnedTools(plan); err != nil {
+		if err := admitLocalPinnedToolsFor(plan, options.nativeSelection); err != nil {
 			return nil, err
 		}
 	}
@@ -318,6 +378,11 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	result = &LocalRunResult{SchemaVersion: LocalRunSchemaVersion,
 		Qualification: TierLocalExecution, PlanDigest: planDigest,
 		Workspace: filepath.ToSlash(options.Workspace), runPlan: plan}
+	result.nativeSelection = options.nativeSelection
+	if options.nativeSelection != nil {
+		result.nativeOwner = result
+	}
+	result.Selection = result.NativeSelection()
 	owner := result
 	if hasLocalVMBuild(plan) || len(plan.InternalTools) != 0 {
 		options.materialOwner = owner
@@ -330,6 +395,21 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		}
 	}()
 	if options.DryRun {
+		if options.NativeOnly {
+			for _, operation := range options.nativeSelection.ordered {
+				status, action := "dry-run", "run"
+				if operation.Class != OperationNative {
+					status, action = "skipped", "skipped"
+					options.Progress.SetOperation(operation.ID, status, "")
+				}
+				result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: status, Class: operation.Class, Reason: operation.Reason})
+				if _, err := fmt.Fprintf(options.Stdout, "[%s] %s (%s): %s — %s\n", action, operation.ID, operation.Kind, operation.Class, operation.Reason); err != nil {
+					return nil, e.Wrap(e.CodeInternal, err, "writing native-only dry-run")
+				}
+			}
+			completed = true
+			return result, nil
+		}
 		for _, node := range ordered {
 			status := "dry-run"
 			if requiresPublication(node.Kind) && !options.Publish {
@@ -366,6 +446,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, relocateErr
 		}
 		options.vmDrivers, err = options.vmResolver.Admit(ctx, relocated, options.producers, vmDriverRunConfig{
+			Owner: owner, DeferProduced: true,
 			Runtime: options.Runtime, Workspace: options.Workspace, Stdout: options.Stdout, Stderr: options.Stderr,
 			Diagnostics: options.Diagnostics, Activity: options.Activity,
 		})
@@ -389,7 +470,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	if err := retainLocalCompileInputs(ctx, options.Workspace, options.CompileInputs); err != nil {
 		return nil, err
 	}
-	platforms := localRunnerPlatforms(ordered)
+	platforms := localRunnerPlatforms(options.nativeSelection.nodes(ordered))
 	if hasLocalVMBuild(plan) {
 		if deps.admitVMBuilds == nil || deps.admitRunners == nil {
 			return nil, e.New(e.CodeInternal, "factory local VM admission is incomplete")
@@ -432,6 +513,19 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	producerByArtifact := artifactProducers(plan.Graph.Artifacts)
 	status := make(map[string]string, len(ordered))
 	options.Progress.SetPhase("execution")
+	if options.nativeSelection != nil {
+		nodes, _ := planIndex(plan)
+		for _, operation := range options.nativeSelection.description.Skipped {
+			status[operation.ID] = "skipped"
+			options.Progress.SetOperation(operation.ID, "skipped", "")
+			result.Nodes = append(result.Nodes, LocalNodeResult{ID: operation.ID, Kind: operation.Kind, Status: "skipped", Class: operation.Class, Reason: operation.Reason})
+			if options.Verbose {
+				fmt.Fprintf(options.Stdout, "[skipped] %s (%s): %s — %s\n", operation.ID, operation.Kind, operation.Class, operation.Reason)
+			} else {
+				fmt.Fprintf(options.Stdout, "[skipped] %s: %s\n", localNodeLabel(plan, nodes[operation.ID], false), operation.Class)
+			}
+		}
+	}
 	for len(status) < len(ordered) {
 		var ready []Node
 		for _, node := range ordered {
@@ -486,12 +580,22 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, firstError
 		}
 		for _, completed := range results {
+			if options.nativeSelection != nil {
+				operation := options.nativeSelection.operations[completed.ID]
+				completed.Class, completed.Reason = operation.Class, operation.Reason
+			}
 			status[completed.ID] = completed.Status
 			result.Nodes = append(result.Nodes, completed)
 		}
 	}
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].ID < result.Nodes[j].ID })
+	if !options.DryRun {
+		result.DiskRuntimeImages, err = result.diskRuntimeObservations(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	raw, err := canonical.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -499,6 +603,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	if err := writeFactoryFile(ctx, filepath.Join(options.Workspace, "run.json"), raw, 0o644); err != nil {
 		return nil, err
 	}
+	result.nativeCompleted = options.nativeSelection != nil
 	completed = true
 	return result, nil
 }
@@ -781,9 +886,6 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
-	if err := admitInternalToolExecution(plan); err != nil {
-		return err
-	}
 	if len(plan.Environment.GitHubRuntimeSources) != 0 {
 		return e.New(e.CodeEngineCapability, "dispatch-frozen sources require GitHub execution")
 	}
@@ -812,6 +914,9 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	}
 	if plan.Environment.GitHubDevelopment {
 		return e.New(e.CodeEngineCapability, "local execution does not support Environment.githubDevelopment")
+	}
+	if err := plan.Environment.ValidateGitHubCarrier("local"); err != nil {
+		return err
 	}
 	if len(plan.Environment.GitHubDispatchBranches) > 0 {
 		return e.New(e.CodeEngineCapability, "local execution does not support Environment.githubDispatchBranches")
@@ -1009,7 +1114,7 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error),
 ) *operationSession {
 	return newOperationSession(plan, operationPlacement{
-		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner,
+		workspace: options.Workspace, runtime: options.Runtime, jobs: options.Jobs, owner: options.materialOwner, local: true,
 		producer: func(instruction ir.Node, settings pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 			if instruction.BuilderType == ir.BuilderNativeGo {
 				settings.NativeGo = options.nativeGo[instruction.Toolchain]
@@ -1029,9 +1134,29 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
 				return true
 			}
+			if localInternalToolScanner(plan, node) {
+				return true // The Run admitted its in-Run tools and their scanner pins.
+			}
 			return node.IRNode != "" || (localRawPackage(plan, node) && node.Kind == NodeVerify) || localRawComposition(plan, node)
 		},
 	}, options.Stdout, options.Stderr)
+}
+
+// localInternalToolScanner reports the pinned scanner acquisition an in-Run
+// tool's SBOM consumes. The execute-node gate admits only offline utilities of
+// a local VM Plan, so its Run acquires the scanner itself, as hosted groups do
+// before their native owner.
+func localInternalToolScanner(plan *Plan, node Node) bool {
+	if plan == nil || node.Kind != NodeAcquire || node.IRNode != "" || len(node.Outputs) != 1 {
+		return false
+	}
+	for _, consumer := range plan.Graph.Nodes {
+		if _, internal := plan.internalToolForTarget(consumer.BuildTarget); internal && consumer.Kind == NodeSBOM &&
+			containsString(consumer.Inputs, node.Outputs[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Terminal observation reopens local producer bytes. A raw package's
@@ -1078,7 +1203,7 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 	return executeUtilityNode(ctx, node, utilityRunnerLocation{
 		runtime: options.Runtime, imageAccess: access, mountSource: workspace, mountTarget: "/workspace/.nvkr/factory",
 		helper: containerRunner, plan: "/workspace/.nvkr/factory/" + localPlanPath, planDigest: planDigest,
-		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM,
+		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM, local: true,
 		localRun: plan.localRun,
 	}, options.Stdout, options.Stderr)
 }

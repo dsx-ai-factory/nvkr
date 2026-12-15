@@ -105,6 +105,7 @@ func TestLifecycleReleaseExportVerification(t *testing.T) {
 		calls int
 	}{
 		{"good", "", 1},
+		{"empty local file", "", 1},
 		{"offline trust", "", 1},
 		{"wrong root pin", e.CodeUnpinnedInput, 0},
 		{"wrong signer", e.CodeUntrustedSigner, 1},
@@ -123,6 +124,9 @@ func TestLifecycleReleaseExportVerification(t *testing.T) {
 		for _, files := range []bool{false, true} {
 			t.Run(fmtExportTestName(tc.name, files), func(t *testing.T) {
 				file := []byte("release: example\n")
+				if tc.name == "empty local file" {
+					file = []byte{}
+				}
 				statement := exportTestStatement(file)
 				reference, identity, issuer := statement.Predicate.Release, exportTestIdentity, exportTestIssuer
 				options := ReleaseExportVerificationOptions{}

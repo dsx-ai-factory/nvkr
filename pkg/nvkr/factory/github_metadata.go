@@ -50,6 +50,9 @@ func UploadGitHubCarrier(ctx context.Context, plan *Plan, input cistore.GitHubUp
 	if err != nil {
 		return "", err
 	}
+	if input.Options.PlatformTokenCarrier != (plan.Environment.GitHubCarrier != "") {
+		return "", e.New(e.CodeEngineCapability, "CI carrier credential profile does not match the Plan")
+	}
 	for _, id := range sortedKeys(artifacts) {
 		artifact := artifacts[id]
 		if githubArtifactName(id) != input.Request.Name {
@@ -138,10 +141,10 @@ func snapshotGitHubMetadata(ctx context.Context, artifact Artifact, carrier stri
 			}
 			entry.Directory = true
 		case tar.TypeReg:
-			total += header.Size
-			if header.Size <= 0 || header.Size > 8<<20 || total > cistore.MaxMetadataTextBytes || (header.Mode != 0o644 && header.Mode != 0o600) {
-				return content, e.New(e.CodeVerifyFailed, "metadata file exceeds its bound or has executable permissions")
+			if err := validateGitHubMetadataFile(header, total); err != nil {
+				return content, err
 			}
+			total += header.Size
 			text, err := io.ReadAll(reader)
 			if err != nil {
 				return content, e.Wrap(e.CodeVerifyFailed, err, "read metadata document")
@@ -201,6 +204,20 @@ func snapshotGitHubMetadata(ctx context.Context, artifact Artifact, carrier stri
 		}
 	}
 	return content, validateGitHubMetadata(ctx, artifact, temporary, content)
+}
+
+func validateGitHubMetadataFile(header *tar.Header, total int64) error {
+	switch {
+	case header.Size <= 0:
+		return e.New(e.CodeVerifyFailed, "metadata file must have a positive size")
+	case header.Size > cistore.MaxMetadataFileBytes:
+		return e.New(e.CodeVerifyFailed, "metadata file exceeds the %d MiB per-file limit", cistore.MaxMetadataFileBytes>>20)
+	case total+header.Size > cistore.MaxMetadataTextBytes:
+		return e.New(e.CodeVerifyFailed, "metadata carrier exceeds the %d MiB total text limit", cistore.MaxMetadataTextBytes>>20)
+	case header.Mode != 0o644 && header.Mode != 0o600:
+		return e.New(e.CodeVerifyFailed, "metadata file mode must be 0644 or 0600")
+	}
+	return nil
 }
 
 func metadataJSON(text string, target any) error {
@@ -310,7 +327,7 @@ func validateGitHubSBOMMetadata(content cistore.MetadataContent) error {
 	}
 	expectedFiles := len(index.Entries) + 1
 	if raw, ok := files[internalToolUseFile]; ok {
-		var record internalToolUseRecord
+		var record packageRuntimeUse
 		if err := metadataJSON(raw, &record); err != nil {
 			return err
 		}

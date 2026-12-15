@@ -26,6 +26,9 @@ func RestoreGitHubPrivateInputs(ctx context.Context, plan *Plan, stageID string,
 	if err != nil {
 		return err
 	}
+	if storage.PlatformTokenCarrier != (plan.Environment.GitHubCarrier != "") {
+		return e.New(e.CodeEngineCapability, "CI carrier credential profile does not match the Plan")
+	}
 	var selected *githubStage
 	for i := range stages {
 		if stages[i].ID == stageID {

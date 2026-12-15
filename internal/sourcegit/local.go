@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -36,7 +37,7 @@ func CheckWorktreeIndex(ctx context.Context, environment []string, dir string, m
 	}
 	// Reuse the existing bounded, owned Git-query runner rather than capturing
 	// unbounded output. Large path inventories fail closed at this byte budget.
-	data, err := localGitQuery(ctx, command.Path, command.Env, command.Args[1:], "index worktree flags", 16<<20, false)
+	data, err := localGitQuery(ctx, command.Path, command.Env, command.Args[1:], "index worktree flags", maxGitPathListBytes, false)
 	if err != nil {
 		return err
 	}
@@ -333,16 +334,43 @@ func localEnvironmentValue(environment []string, selected string) string {
 	return ""
 }
 
+// maxGitPathListBytes bounds Git output holding one NUL-framed record per
+// tracked path or tree entry. About 100000 entries with 160-byte paths reach
+// it, so it rarely binds before the separate entry-count bounds.
+const maxGitPathListBytes = 16 << 20
+
 type localQueryBuffer struct {
-	data  bytes.Buffer
-	limit int
+	data     bytes.Buffer
+	limit    int
+	exceeded bool
 }
 
 func (buffer *localQueryBuffer) Write(data []byte) (int, error) {
 	if len(data) > buffer.limit-buffer.Len() {
+		buffer.exceeded = true
 		return 0, e.New(e.CodeEngineCapability, "source Git query exceeds its bound")
 	}
 	return buffer.data.Write(data)
+}
+
+// exceededMessage names the byte limit an overflowing query hit. The Git exit
+// status after a closed pipe says nothing about the cause.
+func (buffer *localQueryBuffer) exceededMessage(subject string) string {
+	message := fmt.Sprintf("%s output exceeds its %s limit", subject, byteLimit(buffer.limit))
+	if buffer.limit == maxGitPathListBytes {
+		message += "; reduce the number or length of tracked paths in the source"
+	}
+	return message
+}
+
+func byteLimit(limit int) string {
+	switch {
+	case limit >= 1<<20 && limit%(1<<20) == 0:
+		return fmt.Sprintf("%d MiB", limit>>20)
+	case limit >= 1<<10 && limit%(1<<10) == 0:
+		return fmt.Sprintf("%d KiB", limit>>10)
+	}
+	return fmt.Sprintf("%d-byte", limit)
 }
 
 func (buffer *localQueryBuffer) Len() int      { return buffer.data.Len() }
@@ -368,6 +396,11 @@ func localGitInputQuery(ctx context.Context, executable string, environment, arg
 	err := ownedcmd.Run(ctx, cmd)
 	if ctx.Err() != nil {
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source Git %s query canceled", description)
+	}
+	// A configuration overflow comes from the developer's own Git
+	// configuration, so it keeps the credential-policy guidance below.
+	if stdout.exceeded && description != "configuration" {
+		return nil, e.New(e.CodeEngineCapability, "%s", stdout.exceededMessage("source Git "+description+" query"))
 	}
 	var exit *exec.ExitError
 	if allowNoMatch && errors.As(err, &exit) && exit.ExitCode() == 1 && stdout.Len() == 0 && stderr.Len() == 0 {

@@ -43,6 +43,8 @@ func TestRekorEntryConflict(t *testing.T) {
 		{name: "Error prefix", stderr: "Error: " + conflictDiagnostic, want: true},
 		{name: "execution prefix", stderr: "error during command execution: " + conflictDiagnostic, want: true},
 		{name: "both prefixes and other lines", stderr: "notice\n Error: error during command execution: " + conflictDiagnostic + "\n", want: true},
+		{name: "conflicting entry fetch", stderr: "Error: creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: [GET /api/v1/log/entries/{entryUUID}][503] getLogEntryByUUIDServiceUnavailable", want: true},
+		{name: "unrelated fetch", stderr: "failed to fetch entry: unavailable"},
 		{name: "different 409", stderr: "[POST /v2/example/manifests/latest][409] createLogEntryConflict {}"},
 		{name: "empty"},
 	} {
@@ -71,6 +73,7 @@ func TestCreateBundle(t *testing.T) {
 	}{
 		{name: "first success", wantRuns: 1, wantArguments: 1},
 		{name: "conflict then success", failures: 1, diagnostic: conflictDiagnostic, wantRuns: 2, wantArguments: 2, wantElapsed: time.Second},
+		{name: "conflict fetch then success", failures: 1, diagnostic: "creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: temporary lookup failure", wantRuns: 2, wantArguments: 2, wantElapsed: time.Second},
 		{name: "third success", failures: 2, diagnostic: conflictDiagnostic, wantRuns: 3, wantArguments: 3, wantElapsed: 3 * time.Second},
 		{name: "three conflicts", failures: 3, diagnostic: conflictDiagnostic, wantRuns: 3, wantArguments: 3, wantElapsed: 3 * time.Second, code: e.CodeSignatureInvalid,
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob failed after 3 attempt(s): " + conflictDiagnostic + ": unexpected EOF"},
@@ -145,7 +148,10 @@ func TestCreateBundle(t *testing.T) {
 						}
 						return nil
 					},
-					Unchanged: func() error {
+					Unchanged: func(gotCtx context.Context) error {
+						if gotCtx != ctx {
+							t.Fatal("recheck context changed")
+						}
 						rechecks++
 						if rechecks != runs {
 							t.Fatal("input not rechecked immediately after run")
@@ -165,7 +171,7 @@ func TestCreateBundle(t *testing.T) {
 				if tc.arguments && err != argumentsErr || tc.unchanged && !tc.cancelAfterRun && err != unchangedErr {
 					t.Fatal("callback error identity changed")
 				}
-				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs || time.Since(started) != tc.wantElapsed {
+				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs-boolInt(tc.cancelAfterRun) || time.Since(started) != tc.wantElapsed {
 					t.Fatalf("runs=%d arguments=%d rechecks=%d elapsed=%v; want runs=%d arguments=%d elapsed=%v", runs, arguments, rechecks, time.Since(started), tc.wantRuns, tc.wantArguments, tc.wantElapsed)
 				}
 				if err != nil && path != "" || err == nil && path != fmt.Sprintf("bundle-%d.json", runs) {
@@ -217,10 +223,17 @@ func TestCreateBundlePreserveToolCodes(t *testing.T) {
 			_, err := CreateBundle(t.Context(), BundleOptions{
 				Run:               func(context.Context, []string, []string, io.Writer, io.Writer) error { return tc.runErr },
 				Arguments:         func(int) ([]string, string, error) { return []string{"attest-blob"}, "out.json", nil },
-				Unchanged:         func() error { return nil },
+				Unchanged:         func(context.Context) error { return nil },
 				PreserveToolCodes: tc.preserve,
 			})
 			requireCode(t, err, tc.want)
 		})
 	}
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }

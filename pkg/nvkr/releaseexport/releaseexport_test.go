@@ -154,6 +154,14 @@ func TestDecodeSpecHeaderAndOutputs(t *testing.T) {
 	if got := strings.Join(multi.Outputs(), ","); got != "alpha,zeta" {
 		t.Fatalf("outputs = %q", got)
 	}
+	if got := strings.Join(multi.OCIOutputs(), ","); got != "alpha,zeta" {
+		t.Fatalf("OCI outputs = %q", got)
+	}
+	selected := multi.OCIOutputs()
+	selected[0] = "mutated"
+	if multi.OCIOutputs()[0] != "alpha" {
+		t.Fatal("OCI output projection aliases private state")
+	}
 	file, err := DecodeSpec([]byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: t\nschema: {file: s.json, sha256: " + digestOf("a") + "}\noutput: {format: yaml}\ntemplate: {a: b}\n"))
 	if err != nil || file.Schema != (SchemaRef{File: "s.json", SHA256: digestOf("a")}) {
 		t.Fatalf("file form: %+v %v", file, err)

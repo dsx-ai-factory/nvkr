@@ -54,7 +54,7 @@ type BundleOptions struct {
 	// Arguments rebuilds the argv and fresh bundle path for the one-based attempt.
 	Arguments func(attempt int) (args []string, bundlePath string, err error)
 	// Unchanged rechecks the private input immediately after each invocation.
-	Unchanged func() error
+	Unchanged func(context.Context) error
 	// Keyed disables retries and suppresses subprocess diagnostics in the message.
 	Keyed bool
 	// KeyedFailure is the failure message used for an explicit-key invocation.
@@ -78,7 +78,10 @@ func CreateBundle(ctx context.Context, options BundleOptions) (string, error) {
 		}
 		var stdout, stderr OutputBuffer
 		runErr := options.Run(ctx, args, options.Environment, &stdout, &stderr)
-		predicateErr := options.Unchanged()
+		if err := contextError(ctx); err != nil {
+			return "", err
+		}
+		predicateErr := options.Unchanged(ctx)
 		if err := contextError(ctx); err != nil {
 			return "", err
 		}
@@ -123,7 +126,7 @@ func RekorEntryConflict(stderr string) bool {
 		line = strings.TrimSpace(line)
 		line = strings.TrimPrefix(line, "Error: ")
 		line = strings.TrimPrefix(line, "error during command execution: ")
-		if strings.HasPrefix(line, prefix) {
+		if strings.HasPrefix(line, prefix) || strings.HasPrefix(line, "creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: ") {
 			return true
 		}
 	}

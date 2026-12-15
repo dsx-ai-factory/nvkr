@@ -3,24 +3,24 @@ apiVersion: nvkr.dev/lock/v1
 kind: PinLock
 pins:
   management-aicr:
-    commit: 6760b116fb73b2f09c283179dbbcefd032d26949
-    goVersion: 1.27.4
-    sourceDateEpoch: 1796081882
-    tag: v1.4.0
+    commit: aefcc3d2fd72a6d5b64dae35682c8f12be917a7e
+    goVersion: 1.27.5
+    sourceDateEpoch: 1797280417
+    tag: v1.5.0
     tools:
-    - archiveDigest: sha256:b427d9054733b36bb077f66475189e2a3e94a9fcb58adac1d06041ae06fe1792
-      executableDigest: sha256:240affa338f5b6db256c84139eb0f56fc943ec669b61aa00b75eb0008d3da073
+    - archiveDigest: sha256:df25c148e8d175e83cde3b8cc406881033837a718264d3d7d6e3a2c8b2582188
+      executableDigest: sha256:b81d47956fef48e81a91a0be0ef2335a1b2c382b39caa2fd77f1a25f9c73ba30
       executablePath: aicr
       format: tar-gzip
       platform: linux/amd64
-      url: https://github.com/NVIDIA/aicr/releases/download/v1.4.0/aicr_1.4.0_linux_amd64.tar.gz
-    - archiveDigest: sha256:3f0ac0bdefbab0b97eba2e66ed5a121f7d1c57dafac69e5cf9abbf3cf1b3be9e
-      executableDigest: sha256:02796e6102920903379b1b192471baed7827aa82283112f0dadbb46e16348033
+      url: https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_amd64.tar.gz
+    - archiveDigest: sha256:5aebe1193c0b0d85daa3466d46e48e62c2638751e335b0045ed8cbbd0a9b0e86
+      executableDigest: sha256:24c741788402e093e4b2db1f00e21b00ac224f87eda6f5578385802390a276b4
       executablePath: aicr
       format: tar-gzip
       platform: linux/arm64
-      url: https://github.com/NVIDIA/aicr/releases/download/v1.4.0/aicr_1.4.0_linux_arm64.tar.gz
-    treeHash: 17f209a57710798cac7e6fd838a47b07fba8719b
+      url: https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_arm64.tar.gz
+    treeHash: 5c3aa291dec06c63bea5c99349b39de6ca38e37c
   management-runtime:
     commit: 1fba934ac66427dcb4839d828bcc75173b8c9c82
     goVersion: 1.27.4

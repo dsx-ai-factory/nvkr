@@ -108,7 +108,7 @@ if [[ "${need_sdk}" == 1 ]]; then
   [[ ! -e "${sdk}" ]] || { echo 'An incomplete local SDK exists; retain it and use a fresh checkout.' >&2; exit 1; }
   mkdir -p "${repo_root}/.nvkr/quickstart-sdk"
   stage="$(mktemp -d "${repo_root}/.nvkr/quickstart-sdk/install.XXXXXX")"
-  utility='golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5'
+  utility='golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4'
   docker run --rm --init --platform "linux/${arch}" \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev \

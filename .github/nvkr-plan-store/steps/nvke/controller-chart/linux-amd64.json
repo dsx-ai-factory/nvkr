@@ -1,19 +1,18 @@
 {
-  "buildDigest": "sha256:dc705450b42dda2570104ee93b46b5d792078642d6db42fe9ebabc0ee0a43be8",
-  "catalogDigest": "sha256:6e95aacf633595e4e88ff18f99b6c017744cad2de4f0d22b33c12ad6d246258c",
+  "buildDigest": "sha256:801d78139c1c794b251b445ad38cf33d52c1faeafa46ebdca09bed49ecbc86e5",
   "components": [
     "nvke-controller-chart"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifactPath": "charts/nvke-controller-0.24.1.tgz",
+        "artifactPath": "charts/nvke-controller-0.25.0-rc.5.tgz",
         "builderType": "oci-hermetic",
         "command": [
           "package",
           "controller/deploy/charts/controller",
-          "--version=0.24.1",
-          "--app-version=v0.24.1",
+          "--version=0.25.0-rc.5",
+          "--app-version=v0.25.0-rc.5",
           "--destination=charts/"
         ],
         "component": "nvke-controller-chart",
@@ -48,7 +47,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796408111"
+            "value": "1797293434"
           },
           {
             "name": "TZ",
@@ -58,7 +57,7 @@
         "id": "build-nvke-controller-chart",
         "kind": "build",
         "needs": [
-          "fetch-source-11c750978f23a21ecf4dd30073bbd579a37cf67cbb1f56a05dcb1d301d8dc669"
+          "fetch-source-46905b02b8b0db5aed53d6dceaa1ba81fe5e1a874f4ef55bdc4577011fbc4c58"
         ],
         "network": "none",
         "outputType": "tarball",
@@ -70,24 +69,24 @@
           }
         ],
         "platform": "linux/amd64",
-        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "sourceDest": "source-11c750978f23a21ecf4dd30073bbd579a37cf67cbb1f56a05dcb1d301d8dc669",
+        "sourceCommit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "sourceDest": "source-46905b02b8b0db5aed53d6dceaa1ba81fe5e1a874f4ef55bdc4577011fbc4c58",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "sourceTreeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "toolchain": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
         "vendorSpecDigest": "sha256:6396eeb716af769bfa2f63b38b8c78299f8e98f1b605f79b06343e8bdca942a6",
-        "version": "0.24.1",
+        "version": "0.25.0-rc.5",
         "workdir": "/src",
         "writeDir": "charts"
       },
       {
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "dest": "source-11c750978f23a21ecf4dd30073bbd579a37cf67cbb1f56a05dcb1d301d8dc669",
-        "id": "fetch-source-11c750978f23a21ecf4dd30073bbd579a37cf67cbb1f56a05dcb1d301d8dc669",
+        "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "dest": "source-46905b02b8b0db5aed53d6dceaa1ba81fe5e1a874f4ef55bdc4577011fbc4c58",
+        "id": "fetch-source-46905b02b8b0db5aed53d6dceaa1ba81fe5e1a874f4ef55bdc4577011fbc4c58",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "vendorCmd": [
           "dependency",
           "build",
@@ -112,16 +111,16 @@
   "resolvedComponents": [
     {
       "Name": "nvke-controller-chart",
-      "artifactPath": "charts/nvke-controller-0.24.1.tgz",
+      "artifactPath": "charts/nvke-controller-0.25.0-rc.5.tgz",
       "buildCommand": [
         "package",
         "controller/deploy/charts/controller",
-        "--version=0.24.1",
-        "--app-version=v0.24.1",
+        "--version=0.25.0-rc.5",
+        "--app-version=v0.25.0-rc.5",
         "--destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -146,7 +145,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796408111,
+      "sourceDateEpoch": 1797293434,
       "sourceRecipe": {
         "artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -158,9 +157,9 @@
         ],
         "commitVersion": "0.24.1"
       },
-      "tag": "v0.24.1",
+      "tag": "v0.25.0-rc.5",
       "toolchainImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
-      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
       "vendorCommand": [
         "dependency",
         "build",

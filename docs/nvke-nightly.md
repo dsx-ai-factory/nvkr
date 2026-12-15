@@ -14,8 +14,38 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.1
-catalogs, preserving their producer commands, material graph and toolchains. It leaves
+After those site/tenant checks, before cleanup, `observe-site` and `observe-tenant`
+invoke `observe` with the same NVKR executable used to build the Runs. Each uses
+a fresh owner-only kubeconfig copy pinned by its exact SHA-256, an explicit context,
+the live kube-system UID, and all existing namespaces, including NVKE's namespaces.
+The CLI accepts at most
+64 namespaces; a larger inventory fails admission without narrowing the scope.
+The request budget is 256, allowing pagination beyond one request per list,
+with collection still bounded to one minute and by the collector's byte/page limits.
+The assertions require complete capture, both completed Node lists (initial and
+identity recheck), and one completed Pod list per namespace. They freeze deployed
+container placements before collection and require each inventoried container
+using a selected Run image to appear with the manifest digest verified during
+that Run's native image handoff.
+Digest assertions cover only Pods present in that inventory. Pods first appearing
+during collection are outside those assertions, even if they use a Run image at
+a different digest. A correctly imaged additional Pod is allowed; a replacement
+cannot satisfy a missing inventoried Pod UID, so either correctly or incorrectly
+imaged replacements fail when the original is absent.
+The site must include the NVKE controller, CAPNICo and OVN;
+the tenant must include OVN and the workload/DNS Job. Missing identities, changed
+placements or digest differences fail the E2E with a coded verification error.
+
+These are local Run assertions, not authenticated Release comparison. This nightly
+does not produce a signed published Release root, so `--release`/`--profile` remain
+uncovered. Image-volume contents, host binaries and chart identity are also outside
+these runtime container assertions. The temporary bootstrap cluster and its
+provisioned provider have already stopped before these subtests. Adding these tests
+does not establish a live acceptance result; that requires a successful workflow
+run at the candidate commit.
+
+Source preparation reuses the existing AMD64 NVIDIA Definition and the maintained
+NVKE catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
@@ -155,12 +185,12 @@ releases already published remain unchanged.
 
 The retained [site Go overlay](../inputs/catalogs/nvke/variants/nightly-go.json)
 and [tools Go overlay](../inputs/catalogs/tools/variants/nightly-go.json) select
-the earlier Go 1.27.4 image at `sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c`
-for their named components. The base catalogs now select a different Go 1.27.4
-index at `sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5`.
-The security refresh retains those explicit nightly selections; equal compiler
-versions do not make their image bytes or build identities equal. A passing
-nightly for an overlaid component does not validate the refreshed base image.
+the Go 1.27.5 multi-architecture index at
+`sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4`
+for their named components, matching the base catalogs (except
+`nvkr-site-identity`, which retains Go 1.27.4 until its source pin advances).
+The overlays remain in place to carry the source-version stamp templates used
+when the nightly freezes NVKE `main`.
 
 After maintainer configuration and merge to main, dispatch the generated producer:
 

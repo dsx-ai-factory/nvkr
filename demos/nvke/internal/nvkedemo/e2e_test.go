@@ -89,7 +89,9 @@ func TestEndToEnd(t *testing.T) {
 			return err
 		}
 		if !tenantChecks {
-			return nil
+			return run("observe-site", func(ctx context.Context) error {
+				return nativeE2EObserve(ctx, site, nil, built.NVKR)
+			})
 		}
 		var tenant *NativeTenant
 		if err := run("tenant", func(ctx context.Context) error {
@@ -100,7 +102,7 @@ func TestEndToEnd(t *testing.T) {
 			return err
 		}
 		if cfg.Conformance {
-			return run("conformance", func(ctx context.Context) error {
+			if err := run("conformance", func(ctx context.Context) error {
 				// A Go subtest filter may omit the tenant subtest. Conformance
 				// still requires its real tenant rather than silently succeeding.
 				if tenant == nil {
@@ -111,9 +113,27 @@ func TestEndToEnd(t *testing.T) {
 					}
 				}
 				return tenant.RunConformance(ctx, filepath.Join(cfg.Out, "conformance"))
-			})
+			}); err != nil {
+				return err
+			}
 		}
-		return nil
+		if err := run("observe-site", func(ctx context.Context) error {
+			return nativeE2EObserve(ctx, site, nil, built.NVKR)
+		}); err != nil {
+			return err
+		}
+		return run("observe-tenant", func(ctx context.Context) error {
+			// Keep observation mandatory even when a subtest filter omitted
+			// creation; never silently pass without a real tenant.
+			if tenant == nil {
+				var err error
+				tenant, err = site.CreateTenant(ctx, "native-e2e-tenant")
+				if err != nil {
+					return err
+				}
+			}
+			return nativeE2EObserve(ctx, site, tenant, built.NVKR)
+		})
 	})
 	if err != nil {
 		t.Fatal(err)

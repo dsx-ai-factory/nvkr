@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
@@ -61,7 +62,7 @@ func TestRealDebianArtifactDependencies(t *testing.T) {
 				t.Fatal(err)
 			}
 			filename := filepath.Join(t.TempDir(), "package.deb")
-			var output, diagnostic boundedScanBuffer
+			var output, diagnostic cyclonedx.ScanBuffer
 			if err := heldfile.RunContext(ctx, reader, []string{"--root-owner-group", "--uniform-compression", "-Z" + compression, "--build", root, filename}, heldfile.RunOptions{
 				Stdout: &output, Stderr: &diagnostic, TerminationGrace: time.Second,
 				Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "SOURCE_DATE_EPOCH=1733939955"},

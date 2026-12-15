@@ -30,6 +30,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	provider "github.com/dsx-ai-factory/nvkr/pkg/nvkr/gitlab"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/google/go-containerregistry/pkg/name"
 )
@@ -1042,7 +1043,7 @@ func gitlabTransportError(ctx context.Context, cause error, message string, seed
 // VerifyGitLabCompileSnapshot compares the complete captured input closure with
 // the selected runner clone through the existing Git checkout owner.
 func VerifyGitLabCompileSnapshot(ctx context.Context, commit string, snapshot InputSnapshot) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if err := validateInputSnapshot(snapshot); err != nil {

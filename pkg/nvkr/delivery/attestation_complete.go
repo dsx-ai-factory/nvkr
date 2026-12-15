@@ -161,7 +161,7 @@ func prepareAttestedCompletion(ctx context.Context, writer layoutWriter, source,
 			continue
 		}
 		descriptor := Descriptor{MediaType: publishedManifestMediaType(object), Digest: object.DescriptorDigest, Size: object.Size, ArtifactType: object.ArtifactType}
-		if err := verifyDescriptor(ctx, source, descriptor, unchanged); err != nil {
+		if err := verifyOutputDescriptor(ctx, source, object, descriptor, unchanged, nil); err != nil {
 			return nil, err
 		}
 	}

@@ -30,7 +30,7 @@ func TestARCCompletesPreparedDiskPublication(t *testing.T) {
 				if err := executeHeldDiskObservation(t.Context(), plan, nodes["node-image/terminal-observe"], artifacts, owner); err != nil {
 					t.Fatal(err)
 				}
-				if err := completeGitHubDiskPublication(t.Context(), plan, plan.LifecycleOutputs[0], owner, nil, nil, GitHubStepOptions{Stdout: io.Discard, Stderr: io.Discard}); err != nil {
+				if err := completeGitHubDiskPublication(t.Context(), plan, plan.LifecycleOutputs[0], owner, GitHubStepOptions{Stdout: io.Discard, Stderr: io.Discard}); err != nil {
 					t.Fatal(err)
 				}
 				node := nodes["package/"+outputPublicationPackage("node-image")]
@@ -78,7 +78,7 @@ func TestDiskBuildProvenancePublication(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					err := CompleteHostedDiskPublication(t.Context(), plan, expected, owner, nil)
+					err := CompleteHostedDiskPublication(t.Context(), plan, expected, owner)
 					if failure == "" && runtime.GOOS != "linux" {
 						assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 						return
@@ -123,7 +123,7 @@ func TestDiskBuildProvenancePublication(t *testing.T) {
 							t.Fatal("dishonest scope")
 						}
 					}
-					assertFactoryErrorCode(t, CompleteHostedDiskPublication(t.Context(), plan, expected, owner, nil), e.CodeImmutableViolation)
+					assertFactoryErrorCode(t, CompleteHostedDiskPublication(t.Context(), plan, expected, owner), e.CodeImmutableViolation)
 				})
 			}
 		}
@@ -136,7 +136,7 @@ func TestARCBuildProvenanceNeedsNoInspector(t *testing.T) {
 			base := arcTestPlan(t, platform)
 			environment := base.Environment.Clone()
 			environment.DiskEvidence = sbom.DiskBuildProvenance
-			environment.DiskInspectionProfiles = nil
+
 			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 			if err != nil {
 				t.Fatal(err)

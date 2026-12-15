@@ -304,14 +304,15 @@ jobs:
           }
           catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .candidate-inputs)"
           pin="$(bin/nvkr catalog inspect --format json --catalog "${catalog_dir}" --source nvke-os)"
-          # Non-exempt producers must retain the trusted workflow's release pin.
+          # All NVKE producers must retain the trusted workflow's release pin.
           trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
           release_pin="$(bin/nvkr catalog inspect --format json \
             --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
-          # Remove this exact source-name exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # `exceptions` retains the source-role membership map for OS, SPIRE and
+          # OS-config producers. All three entries must match the trusted release
+          # commit and tree; membership grants no alternate revision.
           exceptions='{}'
-          for source in nvke-os nvke-spire-agent-source; do
+          for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
             source_pin="$(bin/nvkr catalog inspect --format json --components \
               --catalog "${catalog_dir}" --source "$source")"
             exceptions="$(jq -cn --arg source "$source" \
@@ -518,10 +519,10 @@ jobs:
           test -n "$source_rows"
           git init .trusted/nvke
           selected_ref="$NVKE_REF"
-          # The checked closure contains the release and the temporary IMDS pin.
-          # Keep each exact commit reachable through the credential-free clone.
-          # Remove this exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Keep each distinct admitted source commit reachable through the
+          # credential-free clone: the release, the sysconfig pin and, when it
+          # differs, the IMDS exception pair. Remove the IMDS exception;
+          # tracked in https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r NVKE_REF tree; do
             [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
             timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
@@ -553,8 +554,8 @@ jobs:
           git -C .handoff/nvke remote remove origin
           test "$(git -C .handoff/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .handoff/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Remove the multi-pin exception; tracked in
+          # https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .handoff/nvke rev-parse "$commit^{tree}")" = "$tree"
             git -C .handoff/nvke update-ref "refs/heads/nvkr-$commit" "$commit"
@@ -641,8 +642,8 @@ jobs:
           tar -xf .trusted-transfer/nvke-source.tar -C .trusted
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Remove the multi-pin exception; tracked in
+          # https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
           done <<<"$source_rows"
@@ -780,21 +781,55 @@ jobs:
             echo "::notice::No executable Plan was recorded before lifecycle failure; no toolchain observation is available"
             exit 0
           fi
-          if ! image="$(jq -er '
-            [.builds[].executionGraph.nodes[] |
-              select(.kind == "build" and .builderType == "vm-image") | .toolchain] |
-            if length == 1 then .[0] else error("expected exactly one disk toolchain") end
+          if ! selection="$(jq -ce --arg platform "linux/${ARCH}" '
+            [.builds[] | .name as $build | .executionGraph.nodes[] |
+              select(.kind == "build" and .builderType == "vm-image") |
+              {build:$build, node:.}] |
+            if length == 1 then .[0] else error("expected exactly one disk producer") end |
+            if .node.producedToolchain == null or .node.toolchainPlatform != $platform
+              then error("disk must select its native in-Run runtime") else . end |
+            {output:.build, runtime:.node.producedToolchain, platform:$platform}
           ' "${plan}")"; then
-            echo "::error::Executable Plan must identify exactly one vm-image toolchain"
+            echo "::error::Executable Plan must identify exactly one native disk runtime result"
             exit 1
           fi
-          # Select the smoke image from the Plan, not a mutable development tag.
+          workspace=".nvkr/runs/${attempt}"
+          result="${workspace}/run.json"
+          if [[ ! -f "${result}" || -L "${result}" ]]; then
+            if [[ "${LIFECYCLE_OUTCOME}" == success ]]; then
+              echo "::error::Successful lifecycle did not retain its disk runtime observation"
+              exit 1
+            fi
+            echo "::notice::No disk runtime observation was recorded before lifecycle failure"
+            exit 0
+          fi
+          plan_digest="$(".nvkr/bootstrap/${attempt}/nvkr" factory plan-digest --plan "${plan}")"
+          if ! image="$(jq -er --argjson selection "${selection}" --arg workspace "${workspace}" --arg plan_digest "${plan_digest}" '
+            def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+            .diskRuntimeImages[$selection.output] as $runtime |
+            if .schemaVersion == "nvkr.dev/factory-local-run/v1" and .workspace == $workspace and
+              .planDigest == $plan_digest and ($plan_digest | digest) and
+              $runtime.buildDigest == $selection.runtime.buildDigest and
+              $runtime.component == $selection.runtime.component and
+              $runtime.platform == $selection.platform and
+              ([$runtime.buildDigest, $runtime.archiveDigest, $runtime.manifestDigest,
+                $runtime.configDigest, $runtime.localImageDigest] | all(digest)) and
+              ($runtime.localImageDigest == $runtime.configDigest or
+               $runtime.localImageDigest == $runtime.manifestDigest)
+            then $runtime.localImageDigest
+            else error("disk runtime observation differs from its Plan") end
+          ' "${result}")"; then
+            echo "::error::Disk runtime observation must match the exact Plan selection"
+            exit 1
+          fi
+          # This is diagnostic readback of the original producer observation;
+          # it does not restore a runtime capability or authorize publication.
           if ! observed="$(docker image inspect --format '{{.Id}}' "${image}")"; then
-            echo "::error::Executable Plan toolchain image is not available locally"
+            echo "::error::Observed disk runtime image is not available locally"
             exit 1
           fi
           test "${observed}" = "${image}" || {
-            echo "::error::Observed toolchain image does not match the executable Plan"
+            echo "::error::Docker image does not match the disk runtime observation"
             exit 1
           }
           printf '%s\n' "${image}" | tee ".nvkr/evidence/toolchain-${ARCH}.image-id"
@@ -851,6 +886,7 @@ jobs:
           path: |
             .candidate/.nvkr/evidence
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/.runner/plan.json
+            .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/run.json
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/diagnostics/packer
             .candidate/.nvkr/runs/gha-${{ matrix.arch }}-${{ needs.select.outputs.commit }}/lifecycle.json
 

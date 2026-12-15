@@ -70,16 +70,16 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if !reflect.DeepEqual(pin, want) {
 		t.Fatalf("agent source pin = %+v, want %+v", pin, want)
 	}
-	if len(cat.Sources) != 5 {
-		t.Fatalf("catalog declares %d sources, want the agent source plus four admitted actions", len(cat.Sources))
+	if len(cat.Sources) != 6 {
+		t.Fatalf("catalog declares %d sources, want the agent source plus five admitted actions", len(cat.Sources))
 	}
 	source := cat.Sources["nvidia-workload-identity"]
 	if source.Repo != "https://github.com/dsx-ai-factory/nvidia-workload-identity" || source.ToolchainBaseImage != "" || source.Kind != "" {
 		t.Fatalf("unexpected source declaration: %+v", source)
 	}
 	wantImages := map[string]string{
-		"amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-		"arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+		"amd64": "docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+		"arm64": "docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
 	}
 	if !reflect.DeepEqual(source.ToolchainImagesByArch, wantImages) {
 		t.Fatalf("toolchain images = %v, want %v", source.ToolchainImagesByArch, wantImages)
@@ -91,7 +91,7 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"checkout", "download-artifact", "setup-go", "upload-artifact"} {
+	for _, name := range []string{"checkout", "download-artifact", "google-auth", "setup-go", "upload-artifact"} {
 		selected, selectedOK := lock.Pins[name]
 		maintained, maintainedOK := cohort.Pins[name]
 		if !selectedOK || !maintainedOK {

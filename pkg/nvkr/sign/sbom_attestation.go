@@ -97,7 +97,7 @@ func (s *CosignOCISigner) createSBOMBundle(ctx context.Context, digest string, p
 			args, err := s.keySigningArguments(ctx, args, workspace)
 			return args, output, err
 		},
-		Unchanged:    func() error { return assertPrivateFileUnchanged(input, predicate) },
+		Unchanged:    func(ctx context.Context) error { return recheckSBOMPredicate(ctx, input, predicate) },
 		Keyed:        s.keyTrust != nil,
 		KeyedFailure: "explicit-key SBOM signing failed",
 	})
@@ -172,6 +172,22 @@ func (s *CosignOCISigner) admitSBOM(ctx context.Context, digest string) error {
 	}
 	if !canonical.IsDigest(digest) {
 		return e.New(e.CodeUnpinnedSource, "SBOM attestation requires an exact subject digest")
+	}
+	return nil
+}
+
+func recheckSBOMPredicate(ctx context.Context, input string, predicate []byte) error {
+	held, err := heldfile.OpenContext(ctx, input, heldfile.Options{Label: "SBOM predicate recheck", MaxBytes: int64(len(predicate))})
+	if err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "opening private SBOM predicate recheck")
+	}
+	defer func() { _ = held.Close() }()
+	got, err := held.ReadAllContext(ctx, int64(len(predicate)))
+	if err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private SBOM predicate")
+	}
+	if !bytes.Equal(got, predicate) {
+		return e.New(e.CodeSignatureInvalid, "private SBOM predicate changed while cosign was running")
 	}
 	return nil
 }

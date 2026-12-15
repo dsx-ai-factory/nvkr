@@ -95,7 +95,7 @@ func TestImageUsesLocalHelperKeepsLocalIDsAndRequiresRegistryRoutes(t *testing.T
 			if !declared {
 				plan = recompileGitHubStabilityPlan(t, base, func(in *githubStabilityInputs) { in.environment.ToolchainAccess = nil })
 			}
-			_, err := admitOperation(t.Context(), plan, "renamed-cli/build-nvkectl")
+			_, err := admitOperation(t.Context(), plan, "renamed-cli/build-nvkectl", false)
 			if !declared {
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 			} else if err != nil {

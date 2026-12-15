@@ -64,14 +64,14 @@ func TestGitHubFactoryCommandsRejectUnboundWorkBeforeOutputs(t *testing.T) {
 	}
 	var sbomNode, otherNode string
 	for _, node := range plan.Graph.Nodes {
-		if node.Kind == factory.NodeSBOM && sbomNode == "" {
+		if node.Kind == factory.NodeSBOM && !strings.HasPrefix(node.BuildTarget, "internal/") && sbomNode == "" {
 			sbomNode = node.ID
 		}
 		if node.Kind == factory.NodeVerify && otherNode == "" {
 			otherNode = node.ID
 		}
 	}
-	if len(plan.InternalTools) != 0 || sbomNode == "" || otherNode == "" {
+	if sbomNode == "" || otherNode == "" {
 		t.Fatal("refusal fixture requires ordinary SBOM and non-SBOM nodes")
 	}
 	for _, test := range []struct {

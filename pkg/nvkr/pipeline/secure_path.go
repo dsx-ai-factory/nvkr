@@ -71,6 +71,10 @@ func hashOpenRegularContext(ctx context.Context, f *os.File, before os.FileInfo)
 }
 
 func hashRegularBeneathContext(ctx context.Context, root, relative string) (string, int64, os.FileInfo, error) {
+	return hashRegularBeneathLimitContext(ctx, root, relative, 0)
+}
+
+func hashRegularBeneathLimitContext(ctx context.Context, root, relative string, maxBytes int64) (string, int64, os.FileInfo, error) {
 	if ctx == nil {
 		return "", 0, nil, fmt.Errorf("hashing an artifact requires a non-nil context")
 	}
@@ -81,7 +85,7 @@ func hashRegularBeneathContext(ctx context.Context, root, relative string) (stri
 	if err != nil {
 		return "", 0, nil, err
 	}
-	digest, size, after, hashErr := hashOpenRegularContext(ctx, f, before)
+	digest, size, after, hashErr := ociclosure.HashOpenRegularLimitContext(ctx, f, before, maxBytes)
 	closeErr := f.Close()
 	if hashErr != nil {
 		return "", 0, nil, hashErr

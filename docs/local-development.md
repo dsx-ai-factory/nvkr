@@ -10,6 +10,10 @@ Environment. A local Run is unqualified; it does not publish/sign a Release or
 install a cluster. The historical launcher's `full` name does not establish a
 complete source-built distribution. See [remaining source gaps](full-nvke-source-build.md).
 
+For a multi-platform Definition, follow the [native-only local Run guide](lifecycle.md#run-this-hosts-native-operations)
+to check one Linux host's operations. Its partial Run cannot feed the complete-Run flow below, and the flag
+is not an option of the legacy launcher.
+
 ## Start from a clean machine
 
 Use Ubuntu ARM64 with Git, Bash, jq, GNU timeout and Docker. Follow the
@@ -74,7 +78,7 @@ parallel producer jobs, and selection:
 | `components` | 22 outputs: CLI/controller/chart, providers and acquired dependencies/tools; no disk |
 | `os` | Plain ARM64 QCOW2 and its material closure |
 | `all` | Combined demo artifact set: OS, components, site, tools, profiles and simulator |
-| `site` | Installer-aligned CLI, controller image/chart and NKTP chart |
+| `site` | Installer-aligned CLI, controller image, controller chart and diagnostic profiles image, plus the acquired NGC NKTP chart |
 | `tools` | Source-built native installer-tools bundle |
 | `profiles` | Native OCI controller profiles image with configuration and runbooks |
 | `simulator` | NICoSim server, CLI and runtime-assets bundle |

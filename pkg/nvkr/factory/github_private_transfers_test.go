@@ -555,7 +555,7 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !maps.Equal(job.Permissions, githubCITransferPermissions(basePermissions[id], transfer)) {
+				if !maps.Equal(job.Permissions, githubCITransferPermissions(plan, basePermissions[id], transfer)) {
 					t.Fatalf("job %s elevated repository token permissions for transport", id)
 				}
 			}

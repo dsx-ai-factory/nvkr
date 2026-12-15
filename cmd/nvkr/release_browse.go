@@ -108,17 +108,21 @@ func releaseArtifactsDisplay(title, note string, artifacts []lifecycle.Artifact)
 				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
 			}
 		}
+		if artifact.ExecutableIndex != nil {
+			for _, platform := range artifact.ExecutableIndex.Description.RequiredPlatforms {
+				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
+			}
+		}
 		display.Items = append(display.Items, item)
 	}
 	return display
 }
 
-// Delivery defines an omitted disk evidence mode as the inspected contract.
-// This label describes that declaration; it neither changes signed metadata nor
-// establishes that this presentation performed inspection or verification.
+// An omitted declaration grants no evidence claim. This presentation neither
+// changes signed metadata nor performs inspection or verification.
 func declaredDiskEvidenceMode(mode string) string {
 	if mode == "" {
-		return "inspected"
+		return "unspecified"
 	}
 	return mode
 }
@@ -260,6 +264,22 @@ func releaseDescriptionDisplay(description releaseview.Description) commandDispl
 					progress.Field{Label: child.Platform + " manifest digest", Value: child.ManifestDigest},
 					progress.Field{Label: child.Platform + " build identity", Value: child.BuildDigest},
 					progress.Field{Label: child.Platform + " build subject", Value: child.BuildSubject})
+			}
+		}
+		if output.ExecutableIndex != nil {
+			item.Summary += " · " + strings.Join(output.ExecutableIndex.RequiredPlatforms, ", ")
+			for _, platform := range output.ExecutableIndex.RequiredPlatforms {
+				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
+			}
+			for _, child := range output.ExecutableIndex.Children {
+				item.Fields = append(item.Fields, commandFields("Child platform", child.Platform,
+					child.Platform+" manifest digest", child.ManifestDigest, child.Platform+" build identity", child.BuildDigest)...)
+				for _, member := range child.Executables {
+					item.Fields = append(item.Fields, progress.Field{Label: child.Platform + " executable", Value: member})
+				}
+				for _, subject := range child.BuildSubjects {
+					item.Fields = append(item.Fields, progress.Field{Label: child.Platform + " " + subject.Component + " build subject", Value: subject.Digest})
+				}
 			}
 		}
 		display.Items = append(display.Items, item)

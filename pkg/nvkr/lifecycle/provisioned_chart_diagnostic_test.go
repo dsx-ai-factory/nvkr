@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package lifecycle
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestProvisionedChartDiagnosticCompiles(t *testing.T) {
+	t.Chdir("../../..")
+	const path = "testdata/provisioned-provider-chart/definition.yaml"
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			def, err := LoadDefinition(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if arch == "arm64" {
+				for i := range def.InternalTools {
+					def.InternalTools[i].Platform = "linux/arm64"
+				}
+				for i := range def.Outputs {
+					def.Outputs[i].Platform = "linux/arm64"
+				}
+			}
+			envPath := "docs/examples/nvke-tutorial/environment-local-" + arch + ".yaml"
+			env, err := LoadEnvironment(t.Context(), envPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), path, def, envPath, env, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			outputs := plan.LifecycleOutputs
+			if len(outputs) != 2 || outputs[0].Name != "cluster-api-provider-provisioned" ||
+				outputs[1].Name != "provisioned-provider-chart" ||
+				!slices.Equal(outputs[1].Components, []string{"cluster-api-provider-provisioned-chart"}) {
+				t.Fatalf("unexpected provider selection: %+v", outputs)
+			}
+			for _, node := range plan.Graph.Nodes {
+				if node.HelmImage == nil || node.HelmImage.Chart != "." {
+					continue
+				}
+				manager := node.HelmImage.Images["manager"]
+				if len(node.HelmImage.Images) != 1 ||
+					manager.From != "package/cluster-api-provider-provisioned" ||
+					manager.Values.Digest != "manager.image.digest" {
+					t.Fatalf("unexpected manager image binding: %+v", node.HelmImage)
+				}
+				return
+			}
+			t.Fatal("no chart image binding in the diagnostic Plan")
+		})
+	}
+}

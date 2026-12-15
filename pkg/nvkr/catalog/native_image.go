@@ -8,10 +8,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -66,14 +66,18 @@ func withNativeImage(ctx context.Context, parentRef, child, platform string, rea
 	if !ok || !canonical.IsDigest(parent.DigestStr()) {
 		return e.New(e.CodeUnverifiedRef, "native image acquisition requires an exact parent reference")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, registryread.NativeAcquisitionTimeout)
 	defer cancel()
 	var observed pinImageSelection
 	pins, err := selectPinImageDigestsAndParent(ctx, parent.String(), []string{arch}, read, &observed)
+	defer observed.transport.closeIdleConnections()
 	if ctx.Err() != nil {
 		return e.Wrap(e.CodeTimeout, ctx.Err(), "native image membership authentication canceled")
 	}
 	if err != nil {
+		if code, transient := registryread.Transient(err); transient {
+			return e.Wrap(code, err, "authenticate native image parent membership")
+		}
 		return e.Wrap(e.CodeVerifyFailed, err, "authenticate native image parent membership")
 	}
 	if observed.parent.String() != parent.DigestStr() || pins[arch] != child || observed.images[arch] == nil {

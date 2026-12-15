@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
@@ -30,14 +31,16 @@ func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *c
 
 func releaseExportVerifyCmdWithOutput(verify releaseExportVerifyOperation, writeOutput func(context.Context, string, []byte, os.FileMode) error) *cli.Command {
 	return &cli.Command{
-		Name: "verify", Usage: "verify a local signed export file without granting Release authority",
-		Description: "This command grants no Release authority. First run nvkr release verify for the same reference under the operator's own trust and policy. It reads no registry; --file and --bundle must be local files.",
+		Name: "verify", Usage: "verify a signed export file without granting Release authority",
+		Description: "This command grants no Release authority. First run nvkr release verify for the same reference under the operator's own trust and policy. --file and --bundle accept local paths or digest-pinned oci:// references. An OCI file can discover its bundle.",
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "reference", Required: true, Usage: "signed Release repository@sha256:digest"},
 			&cli.StringFlag{Name: "identity", Required: true, Usage: "regular expression matching the accepted signing identity"},
 			&cli.StringFlag{Name: "issuer", Required: true, Usage: "accepted signing certificate OIDC issuer"},
-			&cli.StringFlag{Name: "file", Required: true, Usage: "local export file"},
-			&cli.StringFlag{Name: "bundle", Required: true, Usage: "local Sigstore bundle"},
+			&cli.StringFlag{Name: "file", Required: true, Usage: "local export file or oci://repository@sha256:digest"},
+			&cli.StringFlag{Name: "bundle", Usage: "local Sigstore bundle or OCI digest reference; optional for an OCI file"},
+			&cli.BoolFlag{Name: "anonymous", Usage: "read registry documents anonymously"},
+			&cli.BoolFlag{Name: "plain-http", Usage: "use HTTP for an explicit development registry"},
 			&cli.StringFlag{Name: "out", Usage: "write verified file bytes atomically to this path instead of stdout"},
 			&cli.StringFlag{Name: "trusted-root", Usage: "independently trusted local Sigstore root for offline verification (requires --trusted-root-digest)"},
 			&cli.StringFlag{Name: "trusted-root-digest", Usage: "independently accepted SHA-256 pin of the local Sigstore root"},
@@ -55,10 +58,13 @@ func releaseExportVerifyCmdWithOutput(verify releaseExportVerifyOperation, write
 				}
 			}
 			var missing []string
-			for _, name := range []string{"reference", "identity", "issuer", "file", "bundle"} {
+			for _, name := range []string{"reference", "identity", "issuer", "file"} {
 				if strings.TrimSpace(c.String(name)) == "" {
 					missing = append(missing, "--"+name)
 				}
+			}
+			if strings.TrimSpace(c.String("bundle")) == "" && (!strings.HasPrefix(c.String("file"), "oci://") || c.IsSet("bundle")) {
+				missing = append(missing, "--bundle")
 			}
 			if len(missing) != 0 {
 				return e.New(e.CodeUsage, "required flags missing: %s", strings.Join(missing, ", "))
@@ -80,7 +86,7 @@ func releaseExportVerifyCmdWithOutput(verify releaseExportVerifyOperation, write
 			ctx, cancel := context.WithTimeout(c.Context, c.Duration("timeout"))
 			defer cancel()
 			result, err := verify(ctx, c.String("reference"), c.String("identity"), c.String("issuer"), c.String("file"), c.String("bundle"), lifecycle.ReleaseExportVerificationOptions{
-				ConsumerOptions: lifecycle.ConsumerOptions{CosignBinary: c.String("cosign"), CosignDigest: c.String("cosign-digest"), Timeout: c.Duration("timeout")},
+				ConsumerOptions: lifecycle.ConsumerOptions{CosignBinary: c.String("cosign"), CosignDigest: c.String("cosign-digest"), Timeout: c.Duration("timeout"), Registry: delivery.RegistryOptions{Anonymous: c.Bool("anonymous"), PlainHTTP: c.Bool("plain-http")}},
 				Trust:           sign.ReleaseExportVerificationTrust{TrustedRootPath: c.String("trusted-root"), TrustedRootDigest: c.String("trusted-root-digest")},
 			})
 			if err != nil {
@@ -104,7 +110,11 @@ func releaseExportVerifyCmdWithOutput(verify releaseExportVerifyOperation, write
 					return e.Wrap(e.CodeUnavailable, err, "writing verified release export")
 				}
 			}
-			_, err = fmt.Fprintf(c.App.ErrWriter, "Run: %s\nAttempt: %s\n", result.Predicate.Run, result.Predicate.Attempt)
+			provenance := fmt.Sprintf("Run: %s\nAttempt: %s\n", result.Predicate.Run, result.Predicate.Attempt)
+			if result.BundleReference != "" {
+				provenance += "Bundle: " + result.BundleReference + "\n"
+			}
+			_, err = fmt.Fprint(c.App.ErrWriter, provenance)
 			if err != nil && !c.IsSet("out") {
 				return e.Wrap(e.CodeUnavailable, err, "writing release export provenance")
 			}

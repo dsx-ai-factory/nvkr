@@ -104,16 +104,31 @@ func (l Local) ExecuteProducedRuntime(graph *ir.Graph, buildDigest, component st
 }
 
 func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir.Node, result ArtifactResult, opts RunOptions) (*ProducedRuntime, error) {
+	if err := requireRunContext(ctx, "runtime capture"); err != nil {
+		return nil, err
+	}
 	if _, err := authenticateConsumedResultMetadata(producer, result); err != nil {
 		return nil, err
 	}
-	receipt, err := captureProducedExecutableReceipt(ctx, buildDigest, producer, result, opts)
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "holding produced runtime")
+	}
+	root, relative, err := producedExecutableLocation(producer, result, opts)
 	if err != nil {
 		return nil, err
 	}
-	archive, err := heldfile.OpenContext(ctx, result.AbsPath, heldfile.Options{Label: "produced runtime", MaxBytes: 512 << 20, ExpectedDigest: result.SHA256})
+	source, info, err := openRegularBeneath(root, relative)
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime")
+		return nil, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "opening produced runtime"), "opening produced runtime")
+	}
+	defer source.Close()
+	// Enforce the archive bound before receipt capture hashes the producer file.
+	if info.Size() < 0 || info.Size() > ociclosure.MaxRuntimeArchiveBytes {
+		return nil, e.Wrap(e.CodeVerifyFailed, heldfile.ErrTooLarge, "produced runtime size %d bytes exceeds its %d-byte bound", info.Size(), ociclosure.MaxRuntimeArchiveBytes)
+	}
+	archive, err := heldfile.FromReaderContext(ctx, source, heldfile.Options{Label: "produced runtime", MaxBytes: ociclosure.MaxRuntimeArchiveBytes, ExpectedDigest: result.SHA256})
+	if err != nil {
+		return nil, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "holding produced runtime"), "holding produced runtime")
 	}
 	accepted := false
 	defer func() {
@@ -121,6 +136,10 @@ func captureProducedRuntime(ctx context.Context, buildDigest string, producer ir
 			_ = archive.Close()
 		}
 	}()
+	receipt, err := captureBoundedProducedExecutableReceipt(ctx, buildDigest, producer, result, opts, ociclosure.MaxRuntimeArchiveBytes)
+	if err != nil {
+		return nil, err
+	}
 	image, err := ociclosure.InspectRuntimeArchive(ctx, io.NewSectionReader(archive, 0, archive.Size()), producer.Platform)
 	if err != nil {
 		return nil, err
@@ -141,7 +160,7 @@ func (produced *ProducedRuntime) BindingContext(ctx context.Context) (ProducedRu
 		return ProducedRuntimeBinding{}, e.New(e.CodeVerifyFailed, "produced runtime receipt is absent")
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedRuntimeBinding{}, err
 	}
 	defer s.mu.Unlock()
@@ -181,7 +200,7 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
@@ -293,7 +312,7 @@ func (produced *ProducedRuntime) AuthenticateResultContext(ctx context.Context, 
 		return err
 	}
 	s := produced.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()

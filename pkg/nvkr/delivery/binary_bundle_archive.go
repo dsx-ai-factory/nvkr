@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,15 +33,12 @@ func (writer layoutWriter) addBundleLayer(ctx context.Context, captures []captur
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
 	hash := sha256.New()
-	gzipWriter, err := gzip.NewWriterLevel(io.MultiWriter(tmp, hash), gzip.BestCompression)
+	gzipWriter, err := newBinaryLayerCompressor(io.MultiWriter(tmp, hash))
 	if err != nil {
 		_ = tmp.Close()
 		return Descriptor{}, err
 	}
-	gzipWriter.ModTime = time.Time{}
-	gzipWriter.OS = 255
 	tarWriter := tar.NewWriter(gzipWriter)
-	mtime := time.Unix(epoch, 0).UTC()
 	for _, capture := range captures {
 		if err := deliveryContext(ctx); err != nil {
 			_ = tarWriter.Close()
@@ -48,9 +46,7 @@ func (writer layoutWriter) addBundleLayer(ctx context.Context, captures []captur
 			_ = tmp.Close()
 			return Descriptor{}, err
 		}
-		header := &tar.Header{Name: "files/" + capture.input.Name, Mode: int64(capture.input.Mode),
-			Size: capture.file.Size(), ModTime: mtime, Uid: 0, Gid: 0,
-			Uname: "", Gname: "", Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+		header := binaryLayerHeader(capture, "files/", epoch)
 		if err := tarWriter.WriteHeader(header); err != nil {
 			_ = gzipWriter.Close()
 			_ = tmp.Close()
@@ -110,7 +106,11 @@ func extractBundleLayer(ctx context.Context, held *heldfile.File, out string, bu
 // The caller owns a private destination and its atomic commit. A held-directory
 // creator shares the archive walker without reopening caller-replaceable paths.
 func extractBundleLayerWith(ctx context.Context, held *heldfile.File, bundle BinaryBundle, create func(BinaryEntry) (*os.File, error)) error {
-	return walkBundleLayer(ctx, held, bundle, func(entry BinaryEntry, payload io.Reader) error {
+	return extractBinaryLayerWith(ctx, held, bundle, "files/", create)
+}
+
+func extractBinaryLayerWith(ctx context.Context, held *heldfile.File, bundle BinaryBundle, prefix string, create func(BinaryEntry) (*os.File, error)) error {
+	return walkBinaryLayer(ctx, held, bundle, prefix, func(entry BinaryEntry, payload io.Reader) error {
 		file, err := create(entry)
 		if err != nil {
 			return e.Wrap(e.CodeInternal, err, "creating extracted binary %q", entry.Name)
@@ -133,6 +133,12 @@ func extractBundleLayerWith(ctx context.Context, held *heldfile.File, bundle Bin
 // member streaming. A visitor must consume its bounded member synchronously;
 // neither the reader nor a partial write establishes a successful check.
 func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBundle, visit func(BinaryEntry, io.Reader) error) error {
+	return walkBinaryLayer(ctx, held, bundle, "files/", visit)
+}
+
+// Prefix is selected only by the format owner: legacy bundles use files/ and
+// executable image layers use the root. Both share the exact-file grammar.
+func walkBinaryLayer(ctx context.Context, held *heldfile.File, bundle BinaryBundle, prefix string, visit func(BinaryEntry, io.Reader) error) error {
 	if err := deliveryContext(ctx); err != nil {
 		return err
 	}
@@ -142,25 +148,17 @@ func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 	if len(bundle.Entries) > maxDeliveryObjects {
 		return e.New(e.CodeEngineCapability, "binary-bundle entry count exceeds its bound")
 	}
-	// Bound expanded tar bytes, including extension headers that archive/tar can
-	// consume internally before returning Next. The metadata allowance covers
-	// generated PAX names and framing without allowing unbounded gzip expansion.
-	const metadataAllowance int64 = 8 << 20
-	expandedBound := metadataAllowance
+	expandedBound, err := binaryLayerExpandedBound(bundle.Entries)
+	if err != nil {
+		return err
+	}
 	want := make(map[string]BinaryEntry, len(bundle.Entries))
 	for _, entry := range bundle.Entries {
 		if !canonicalToken(entry.Name) || strings.ContainsAny(entry.Name, "/\\") || entry.Name == "." || entry.Name == ".." ||
 			entry.Size < 0 || entry.Mode == 0 || entry.Mode > 0o777 || !isDigest(entry.SHA256) {
 			return e.New(e.CodeVerifyFailed, "binary-bundle entry is not an exact regular-file binding")
 		}
-		if entry.Size > maxDeliveryFileBytes {
-			return e.New(e.CodeEngineCapability, "binary-bundle member %q exceeds its byte bound", entry.Name)
-		}
-		if expandedBound > maxDeliveryFileBytes+metadataAllowance-entry.Size {
-			return e.New(e.CodeVerifyFailed, "binary-bundle archive exceeds its expanded byte bound")
-		}
-		expandedBound += entry.Size
-		name := "files/" + entry.Name
+		name := prefix + entry.Name
 		if _, exists := want[name]; exists {
 			return e.New(e.CodeVerifyFailed, "binary-bundle config repeats member %q", entry.Name)
 		}
@@ -188,7 +186,7 @@ func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading binary-bundle tar layer"))
 		}
 		entry, ok := want[header.Name]
-		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size != entry.Size || header.Mode != int64(entry.Mode) {
+		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size != entry.Size || header.Mode != int64(entry.Mode) || (prefix == "" && !plainImageHeader(header)) {
 			return e.New(e.CodeVerifyFailed, "binary-bundle tar contains an undeclared or mismatched entry %q", header.Name)
 		}
 		seen[header.Name] = true
@@ -231,4 +229,57 @@ func walkBundleLayer(ctx context.Context, held *heldfile.File, bundle BinaryBund
 		return classifyContext(ctx, e.New(e.CodeVerifyFailed, "binary-bundle layer contains trailing compressed data"))
 	}
 	return deliveryContext(ctx)
+}
+
+// The file-byte limit excludes tar framing. Both the member walk and the
+// executable DiffID pass admit the same bounded metadata allowance.
+func binaryLayerExpandedBound(entries []BinaryEntry) (int64, error) {
+	const metadataAllowance int64 = 8 << 20
+	var payloadBytes int64
+	for _, entry := range entries {
+		if entry.Size < 0 {
+			return 0, e.New(e.CodeVerifyFailed, "binary-bundle member %q has a negative size", entry.Name)
+		}
+		if entry.Size > maxDeliveryFileBytes {
+			return 0, e.New(e.CodeEngineCapability, "binary-bundle member %q exceeds its byte bound", entry.Name)
+		}
+		if payloadBytes > maxDeliveryFileBytes-entry.Size {
+			return 0, e.New(e.CodeVerifyFailed, "binary-bundle archive exceeds its expanded byte bound")
+		}
+		payloadBytes += entry.Size
+	}
+	return payloadBytes + metadataAllowance, nil
+}
+
+// Both binary formats use the same compression and regular-file metadata.
+// The format owner supplies the member prefix and output sink.
+func newBinaryLayerCompressor(out io.Writer) (*gzip.Writer, error) {
+	writer, err := gzip.NewWriterLevel(out, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	writer.ModTime = time.Time{}
+	writer.OS = 255
+	return writer, nil
+}
+
+func binaryLayerHeader(capture capturedBinary, prefix string, epoch int64) *tar.Header {
+	return &tar.Header{Name: prefix + capture.input.Name, Mode: int64(capture.input.Mode),
+		Size: capture.file.Size(), ModTime: time.Unix(epoch, 0).UTC(),
+		Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+}
+
+// Executable images admit only root ownership and path, large-size or large-time extensions
+// emitted by their encoder. Legacy bundles retain their existing grammar.
+func plainImageHeader(header *tar.Header) bool {
+	if header.Format == tar.FormatGNU {
+		return false
+	}
+	for key := range header.PAXRecords {
+		if key != "path" && !(key == "size" && header.Size > 8589934591 && header.PAXRecords[key] == strconv.FormatInt(header.Size, 10)) &&
+			!(key == "mtime" && header.ModTime.Unix() > 8589934591 && header.ModTime.Unix() <= 253402300799 && header.ModTime.Nanosecond() == 0) {
+			return false
+		}
+	}
+	return header.Uid == 0 && header.Gid == 0 && header.Uname == "" && header.Gname == ""
 }

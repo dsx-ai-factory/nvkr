@@ -204,6 +204,7 @@ func TestGitLabEnvironmentAdmission(t *testing.T) {
 			r := e.GitLab.Runners["linux/amd64"]
 			e.GitLab.Runners["linux/arm64"], e.GitLab.Runners["linux/ppc64le"] = r, r
 		}, code: e.CodeInvalidCatalog},
+		{name: "GitHub results credentials", change: func(e *Environment) { e.QualificationResults = validQualificationResults() }, code: e.CodeEngineCapability},
 		{name: "mixed provider", change: func(e *Environment) { e.GitHubBundle = "other" }, code: e.CodeEngineCapability},
 		{name: "legacy runner", change: func(e *Environment) { e.RunsOn = "ubuntu-latest" }, code: e.CodeEngineCapability},
 		{name: "empty tags", change: func(e *Environment) {
@@ -475,25 +476,5 @@ func TestGitLabDiskTagRouteSeparation(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestGitLabDiskInspectionProfilesRefusedForDiskOutputs(t *testing.T) {
-	for _, format := range []string{"disk-image", "binary"} {
-		t.Run(format, func(t *testing.T) {
-			env := gitlabTestEnvironment()
-			env.DiskInspectionProfiles = map[string]DiskInspectionProfile{"linux/amd64": {}}
-			err := env.ValidateDiskEvidenceOutputs(Definition{Outputs: []DefinitionOutput{{Name: "image", Format: format}}})
-			if format != "disk-image" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), "diskInspectionProfiles") {
-				t.Fatalf("expected inspection-profile capability refusal: %v", err)
-			}
-		})
 	}
 }

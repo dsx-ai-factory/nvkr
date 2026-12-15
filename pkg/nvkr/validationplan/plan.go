@@ -119,6 +119,12 @@ type TestOrigin struct {
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// remoteHelperPattern matches a Git remote-helper address, "<transport>::<address>",
+// whose address is read by the helper and not by this package. Git takes the
+// transport as it takes a URL scheme, with an alphanumeric first character,
+// so a helper named with a leading digit is one too.
+var remoteHelperPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+.-]*::`)
+
 // plannerNamePattern is a name safe to use as a single path segment on any
 // filesystem, because a planner's plan is written to a file named after it.
 var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -126,12 +132,75 @@ var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 // validPlannerName reports whether name can name a planner and its plan file.
 func validPlannerName(name string) bool { return plannerNamePattern.MatchString(name) }
 
+// repoCredentialProblem reports why a test origin repository can carry a
+// credential, and is empty when it cannot. The reason is a requirement the
+// value fails. A Git remote-helper address, "<transport>::<address>", is
+// refused whatever its address holds, because the helper and not this package
+// reads the address. A URL, or a network-path reference that starts with two
+// slashes, must parse and be hierarchical, because a value that does not parse,
+// or whose remainder is opaque, cannot be shown to hold no credential. It must
+// have no userinfo, query or fragment, which are where a token travels, and
+// name a host, where a port alone is not one, unless it is a file URL, because
+// Git reads the path of an empty-host URL such as "http:///user:secret@host/x" as
+// userinfo. A value that starts with three slashes is a local path and is not
+// read as a URL, so a "?" or "#" in it is part of the path, as in "/tmp/repo?v".
+// A scheme-less value is a local path unless a colon appears in its first
+// slash-delimited segment, which makes it an scp-style address, "[user@]host:path".
+// The text before the first colon is the authority and the rest is the
+// pathname, so an "@" in the pathname is not a user. A user, when the authority
+// names one, may only be the conventional "git", and the address has no query or
+// fragment. The reason never repeats the value.
+func repoCredentialProblem(repo string) string {
+	if remoteHelperPattern.MatchString(repo) {
+		return "must not be a Git remote-helper address, because the helper reads the address and it can carry a credential in a form this check cannot read"
+	}
+	if strings.HasPrefix(repo, "///") {
+		return ""
+	}
+	if strings.Contains(repo, "://") || strings.HasPrefix(repo, "//") {
+		u, err := url.Parse(repo)
+		switch {
+		case err != nil:
+			return "must be a URL that parses, so that it can be shown to carry no credentials"
+		case u.Opaque != "":
+			return "must be a hierarchical URL, because an opaque one such as a Git remote-helper address cannot be shown to carry no credentials"
+		case u.User != nil:
+			return "must not carry userinfo"
+		case u.Hostname() == "" && (strings.HasPrefix(repo, "//") || (u.Scheme != "" && !strings.EqualFold(u.Scheme, "file"))):
+			return "must name a host unless it is a file URL, because Git can read the path of an empty-host URL as userinfo"
+		case u.RawQuery != "" || u.ForceQuery:
+			return "must not carry a query, because a token can travel in one"
+		case u.Fragment != "" || strings.Contains(repo, "#"):
+			return "must not carry a fragment, because a token can travel in one"
+		}
+		return ""
+	}
+	segment, _, _ := strings.Cut(repo, "/")
+	authority, pathname, scpStyle := strings.Cut(segment, ":")
+	if !scpStyle {
+		return ""
+	}
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		if authority[:at] != "git" {
+			return "must not carry credentials in the user of an scp-style address, and only the user git is accepted"
+		}
+	} else if strings.Contains(pathname, "@") && strings.Contains(pathname, ":") {
+		// "user:secret@host:path" reads as a host and a pathname, and it is shaped
+		// like userinfo with a password, so it is refused as one.
+		return "must not carry credentials in the user of an scp-style address, and only the user git is accepted"
+	}
+	if strings.ContainsAny(repo, "?#") {
+		return "must not carry a query or fragment in an scp-style address, because a token can travel in one"
+	}
+	return ""
+}
+
 func (o TestOrigin) validate() error {
 	if o.Repo == "" || o.Commit == "" {
 		return fmt.Errorf("a test origin needs a repository and a commit")
 	}
-	if u, err := url.Parse(o.Repo); err == nil && u.User != nil {
-		return fmt.Errorf("a test origin repository carries no credentials")
+	if reason := repoCredentialProblem(o.Repo); reason != "" {
+		return fmt.Errorf("a test origin repository %s", reason)
 	}
 	if !commitPattern.MatchString(o.Commit) {
 		return fmt.Errorf("test origin commit %q is not a full lowercase 40-hex commit, and a branch or tag does not pin", o.Commit)

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 )
 
 const (
@@ -113,7 +114,7 @@ func inspectArchiveContents(ctx context.Context, source io.Reader) ([]Component,
 
 func archiveMemberPath(name string) bool {
 	return name != "." && len(name) <= 4096 && fs.ValidPath(name) && path.Clean(name) == name &&
-		canonicalText(name) && !strings.ContainsAny(name, "\\\x00\r\n\t")
+		cyclonedx.CanonicalText(name) && !strings.ContainsAny(name, "\\\x00\r\n\t")
 }
 
 func archivePathConflict(paths map[string]byte) bool {

@@ -370,7 +370,7 @@ func inspectOutputs(ctx context.Context, layout string, inspection Inspection, s
 		if binding == nil {
 			continue
 		} // Inspect already requires exact evidence membership for every other object.
-		output := Output{Name: object.Name, Kind: binding.Format, Digest: object.DescriptorDigest, BuildDigest: binding.BuildDigest, Components: append([]string(nil), binding.Components...), Disk: cloneDiskOutput(binding.Disk), ImageIndex: binding.ImageIndex.Clone()}
+		output := Output{Name: object.Name, Kind: binding.Format, Digest: object.DescriptorDigest, BuildDigest: binding.BuildDigest, Components: append([]string(nil), binding.Components...), Disk: cloneDiskOutput(binding.Disk), ImageIndex: binding.ImageIndex.Clone(), ExecutableIndex: binding.ExecutableIndex.Clone()}
 		output.Derived = binding.Derived.Clone()
 		if binding.Format == "apt-repository" || binding.Format == outputFormatDebian {
 			output.Digest = object.SemanticDigest
@@ -425,6 +425,16 @@ func inspectOutputs(ctx context.Context, layout string, inspection Inspection, s
 			}
 			platforms[output.Name] = publicationPlatform{OS: image.OS, Arch: image.Arch}
 		case "executable":
+			if output.ExecutableIndex != nil {
+				index, err := openPublishedImageIndex(ctx, layout, object)
+				if err != nil {
+					return nil, err
+				}
+				if err := index.Close(); err != nil {
+					return nil, err
+				}
+				break
+			}
 			bundle, err := extractBinaryBundle(ctx, layout, inspection, output.Name, filepath.Join(stage, output.Name+"-bundle"))
 			if err != nil {
 				return nil, err

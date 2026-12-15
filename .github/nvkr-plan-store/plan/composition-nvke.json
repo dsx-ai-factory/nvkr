@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:edc3900c468a29b12993333171f569c8850f9e061f93c8f3f720a2fe4d9712b1",
+  "effectiveDefinitionDigest": "sha256:ba78974180844c6e2b6efc6a86681c66ff35d0dd32a931a001fac2dbc33cfb74",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -19,11 +19,20 @@
           "name": "capnico-chart-runtime",
           "platform": "linux/amd64",
           "result": "capnico-chart-runtime"
+        },
+        {
+          "components": [
+            "provisioned-provider-chart-runtime"
+          ],
+          "format": "oci",
+          "name": "provisioned-provider-chart-runtime",
+          "platform": "linux/amd64",
+          "result": "provisioned-provider-chart-runtime"
         }
       ],
       "kind": "Definition",
       "metadata": {
-        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with their image-bound controller chart and the reference-profile fixture as controller-profiles, and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.",
+        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with the image-bound controller and provisioned-provider charts, the controller-profiles fixture, and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.",
         "name": "nvke-core"
       },
       "outputs": [
@@ -357,6 +366,488 @@
           "format": "executable",
           "name": "operator-tools-linux-arm64",
           "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cluster-api-provider-provisioned-chart"
+          ],
+          "format": "helm-oci",
+          "helm": {
+            "images": {
+              "manager": "cluster-api-provider-provisioned"
+            }
+          },
+          "name": "provisioned-provider-chart",
+          "platform": "linux/amd64"
+        }
+      ],
+      "sbomTool": "syft-module-tags"
+    },
+    {
+      "apiVersion": "nvkr.dev/definition/v5",
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "cosignTool": "cosign-module-tags",
+      "internalTools": [
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-fde-amd64-runtime",
+          "platform": "linux/amd64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-fde-arm64-runtime",
+          "platform": "linux/arm64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-image-amd64-runtime",
+          "platform": "linux/amd64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-image-arm64-runtime",
+          "platform": "linux/arm64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-arm64"
+        }
+      ],
+      "kind": "Definition",
+      "metadata": {
+        "description": "Build the maintained native AMD64 and ARM64 plain and public-bootstrap FDE node disks, preserving each complete material closure.",
+        "name": "nvke-disks"
+      },
+      "outputs": [
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images"
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-fde-amd64",
+            "nvke-node-identity",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso-amd64"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-fde-amd64",
+          "platform": "linux/amd64",
+          "runtimeTools": {
+            "nvke-agent": "nvke-node-fde-amd64-runtime",
+            "nvke-cni-calico": "nvke-node-fde-amd64-runtime",
+            "nvke-doca-ovs": "nvke-node-fde-amd64-runtime",
+            "nvke-image-inputs": "nvke-node-fde-amd64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-fde-amd64-runtime",
+            "nvke-node-boot": "nvke-node-fde-amd64-runtime",
+            "nvke-node-fde-amd64": "nvke-node-fde-amd64-runtime",
+            "nvke-node-identity": "nvke-node-fde-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-amd64-runtime",
+            "nvke-patched-installer-iso-amd64": "nvke-node-fde-amd64-runtime",
+            "nvke-spire-agent": "nvke-node-fde-amd64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images"
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-fde-arm64",
+            "nvke-node-identity",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-fde-arm64",
+          "platform": "linux/arm64",
+          "runtimeTools": {
+            "nvke-agent": "nvke-node-fde-arm64-runtime",
+            "nvke-cni-calico": "nvke-node-fde-arm64-runtime",
+            "nvke-doca-ovs": "nvke-node-fde-arm64-runtime",
+            "nvke-image-inputs": "nvke-node-fde-arm64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-fde-arm64-runtime",
+            "nvke-node-boot": "nvke-node-fde-arm64-runtime",
+            "nvke-node-fde-arm64": "nvke-node-fde-arm64-runtime",
+            "nvke-node-identity": "nvke-node-fde-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-arm64-runtime",
+            "nvke-patched-installer-iso": "nvke-node-fde-arm64-runtime",
+            "nvke-spire-agent": "nvke-node-fde-arm64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images"
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-identity",
+            "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso-amd64"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-image-amd64",
+          "platform": "linux/amd64",
+          "runtimeTools": {
+            "nvke-agent": "nvke-node-image-amd64-runtime",
+            "nvke-cni-calico": "nvke-node-image-amd64-runtime",
+            "nvke-doca-ovs": "nvke-node-image-amd64-runtime",
+            "nvke-image-inputs": "nvke-node-image-amd64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-image-amd64-runtime",
+            "nvke-node-boot": "nvke-node-image-amd64-runtime",
+            "nvke-node-identity": "nvke-node-image-amd64-runtime",
+            "nvke-node-image-amd64": "nvke-node-image-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-amd64-runtime",
+            "nvke-patched-installer-iso-amd64": "nvke-node-image-amd64-runtime",
+            "nvke-spire-agent": "nvke-node-image-amd64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images"
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-identity",
+            "nvke-node-image",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-image-arm64",
+          "platform": "linux/arm64",
+          "runtimeTools": {
+            "nvke-agent": "nvke-node-image-arm64-runtime",
+            "nvke-cni-calico": "nvke-node-image-arm64-runtime",
+            "nvke-doca-ovs": "nvke-node-image-arm64-runtime",
+            "nvke-image-inputs": "nvke-node-image-arm64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-image-arm64-runtime",
+            "nvke-node-boot": "nvke-node-image-arm64-runtime",
+            "nvke-node-identity": "nvke-node-image-arm64-runtime",
+            "nvke-node-image": "nvke-node-image-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-arm64-runtime",
+            "nvke-patched-installer-iso": "nvke-node-image-arm64-runtime",
+            "nvke-spire-agent": "nvke-node-image-arm64-runtime"
+          }
+        }
+      ],
+      "sbomTool": "syft-module-tags"
+    },
+    {
+      "apiVersion": "nvkr.dev/definition/v5",
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "cosignTool": "cosign-module-tags",
+      "internalTools": [
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-fde-ubuntu24-amd64-runtime",
+          "platform": "linux/amd64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-fde-ubuntu24-arm64-runtime",
+          "platform": "linux/arm64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-image-ubuntu24-amd64-runtime",
+          "platform": "linux/amd64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools/packer-runtime"
+          },
+          "components": [
+            "nvkr-packer-runtime"
+          ],
+          "format": "oci",
+          "name": "nvke-node-image-ubuntu24-arm64-runtime",
+          "platform": "linux/arm64",
+          "result": "nvkr-packer-runtime",
+          "sbomTool": "syft-arm64"
+        }
+      ],
+      "kind": "Definition",
+      "metadata": {
+        "description": "Build the maintained native AMD64 and ARM64 Ubuntu 24.04 plain and public-bootstrap FDE node disks, preserving each complete material closure.",
+        "name": "nvke-disks-ubuntu24"
+      },
+      "outputs": [
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images",
+            "overlays": [
+              "../../catalogs/node-images/variants/ubuntu24.json"
+            ]
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-fde-amd64",
+            "nvke-node-identity",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso-amd64"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-fde-ubuntu24-amd64",
+          "platform": "linux/amd64",
+          "runtimeTools": {
+            "nvke-cni-calico": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-doca-ovs": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-image-inputs": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-node-boot": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-node-fde-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-node-identity": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-patched-installer-iso-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+            "nvke-spire-agent": "nvke-node-fde-ubuntu24-amd64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images",
+            "overlays": [
+              "../../catalogs/node-images/variants/ubuntu24.json"
+            ]
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-fde-arm64",
+            "nvke-node-identity",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-fde-ubuntu24-arm64",
+          "platform": "linux/arm64",
+          "runtimeTools": {
+            "nvke-cni-calico": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-doca-ovs": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-image-inputs": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-node-boot": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-node-fde-arm64": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-node-identity": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-patched-installer-iso": "nvke-node-fde-ubuntu24-arm64-runtime",
+            "nvke-spire-agent": "nvke-node-fde-ubuntu24-arm64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images",
+            "overlays": [
+              "../../catalogs/node-images/variants/ubuntu24.json"
+            ]
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-identity",
+            "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso-amd64",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso-amd64"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-image-ubuntu24-amd64",
+          "platform": "linux/amd64",
+          "runtimeTools": {
+            "nvke-cni-calico": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-doca-ovs": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-image-inputs": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-node-boot": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-node-identity": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-node-image-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-patched-installer-iso-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
+            "nvke-spire-agent": "nvke-node-image-ubuntu24-amd64-runtime"
+          }
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/node-images",
+            "overlays": [
+              "../../catalogs/node-images/variants/ubuntu24.json"
+            ]
+          },
+          "components": [
+            "dsx-imds-node-attestor-agent",
+            "guest-syft",
+            "nvke-agent",
+            "nvke-cni-calico",
+            "nvke-cni-ovn",
+            "nvke-doca-ovs",
+            "nvke-image-inputs",
+            "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-identity",
+            "nvke-node-image",
+            "nvke-node-sysconfig",
+            "nvke-patched-installer-iso",
+            "nvke-spire-agent",
+            "ovn-kube-ubuntu",
+            "ovn-kubernetes-chart",
+            "ubuntu-installer-iso"
+          ],
+          "format": "disk-image",
+          "name": "nvke-node-image-ubuntu24-arm64",
+          "platform": "linux/arm64",
+          "runtimeTools": {
+            "nvke-cni-calico": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-doca-ovs": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-image-inputs": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-node-boot": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-node-identity": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-node-image": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-node-sysconfig": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-patched-installer-iso": "nvke-node-image-ubuntu24-arm64-runtime",
+            "nvke-spire-agent": "nvke-node-image-ubuntu24-arm64-runtime"
+          }
         }
       ],
       "sbomTool": "syft-module-tags"
@@ -366,6 +857,42 @@
     {
       "member": "nvke-core",
       "tool": "capnico-chart-runtime"
+    },
+    {
+      "member": "nvke-disks",
+      "tool": "nvke-node-fde-amd64-runtime"
+    },
+    {
+      "member": "nvke-disks",
+      "tool": "nvke-node-fde-arm64-runtime"
+    },
+    {
+      "member": "nvke-disks-ubuntu24",
+      "tool": "nvke-node-fde-ubuntu24-amd64-runtime"
+    },
+    {
+      "member": "nvke-disks-ubuntu24",
+      "tool": "nvke-node-fde-ubuntu24-arm64-runtime"
+    },
+    {
+      "member": "nvke-disks",
+      "tool": "nvke-node-image-amd64-runtime"
+    },
+    {
+      "member": "nvke-disks",
+      "tool": "nvke-node-image-arm64-runtime"
+    },
+    {
+      "member": "nvke-disks-ubuntu24",
+      "tool": "nvke-node-image-ubuntu24-amd64-runtime"
+    },
+    {
+      "member": "nvke-disks-ubuntu24",
+      "tool": "nvke-node-image-ubuntu24-arm64-runtime"
+    },
+    {
+      "member": "nvke-core",
+      "tool": "provisioned-provider-chart-runtime"
     }
   ],
   "kind": "CompositeDefinition",
@@ -375,15 +902,15 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:c0d39648a1a1c704b25ddd32d5baafde1c2daa896cd225aa385ac75b4bf956ee",
+      "digest": "sha256:c2685e3466269c5756ea0df496ad59aa94f3ece82c57ef29dfdb0d5e63b61700",
       "name": "nvke-core"
     },
     {
-      "digest": "sha256:37e4ee792ec089a1169236403426dd7545984cc9f3cb165abc8b68d599d4f9d6",
+      "digest": "sha256:8a6ebb02faf248d1eebcfdb8c77ee4ba8d3fc5acc213e45d62137d3673310259",
       "name": "nvke-disks"
     },
     {
-      "digest": "sha256:43a9346ec46910091a6545fecdb45ceb0cb0f01b6c50bf0f4565b9926bcfe462",
+      "digest": "sha256:3a27bbba8245e5b899b22ca522c4d08574b1317ec0d0024c70dca87e75900767",
       "name": "nvke-disks-ubuntu24"
     },
     {
@@ -583,6 +1110,10 @@
     {
       "member": "nvke-services",
       "output": "postgresql-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "provisioned-provider-chart"
     },
     {
       "member": "nvke-services",

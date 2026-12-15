@@ -12,83 +12,12 @@ import (
 	"testing"
 )
 
-func TestNativeNKTPDependencyArchiveChecks(t *testing.T) {
-	cat, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const marker = "set -- nktp/charts/*.tgz"
-	_, checks, found := strings.Cut(cat.Components["nktp-chart-native-site"].VendorCommand[2], marker)
-	if !found {
-		t.Fatal("native chart source omits its archive admission checks")
-	}
-	for _, tc := range []struct {
-		name, version, digest         string
-		extra, badChecksum, wantError bool
-	}{
-		{name: "reviewed release", version: "0.25.1", digest: "e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda"},
-		{name: "retired release", version: "0.22.0", wantError: true},
-		{name: "unknown version", version: "0.25.2", wantError: true},
-		{name: "extra archive", version: "0.25.1", extra: true, wantError: true},
-		{name: "checksum failure", version: "0.25.1", badChecksum: true, wantError: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			const charts = "nktp/charts/"
-			if err := os.MkdirAll(filepath.Join(root, charts), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			archives := []string{"metrics-server-3.13.1.tgz", "prometheus-node-exporter-4.56.1.tgz", "opentelemetry-kube-stack-" + tc.version + ".tgz"}
-			if tc.extra {
-				archives = append(archives, "unreviewed.tgz")
-			}
-			for _, archive := range archives {
-				if err := os.WriteFile(filepath.Join(root, charts, archive), []byte("synthetic archive"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			bin := filepath.Join(root, "bin")
-			if err := os.Mkdir(bin, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			// Capture the actual checksum-owner request; synthetic archives do not
-			// establish upstream artifact integrity. A checksum failure must propagate.
-			stub := "#!/bin/sh\nwhile read -r digest file; do\n [ -f \"$file\" ] || exit 1\n printf '%s  %s\\n' \"$digest\" \"$file\" >> \"$NVKR_CHECK_REQUEST\"\ndone\n[ \"$NVKR_BAD_CHECKSUM\" != true ]\n"
-			if err := os.WriteFile(filepath.Join(bin, "sha256sum"), []byte(stub), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			request := filepath.Join(root, "checksums")
-			command := exec.CommandContext(t.Context(), "sh", "-euc", marker+checks)
-			command.Dir = root
-			command.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "NVKR_CHECK_REQUEST="+request)
-			if tc.badChecksum {
-				command.Env = append(command.Env, "NVKR_BAD_CHECKSUM=true")
-			}
-			output, err := command.CombinedOutput()
-			if (err != nil) != tc.wantError {
-				t.Fatalf("archive checks: %v: %s", err, output)
-			}
-			if tc.wantError {
-				return
-			}
-			raw, err := os.ReadFile(request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := "084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  " + charts + archives[0] + "\n" + tc.digest + "  " + charts + archives[2] + "\n" + "70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  " + charts + archives[1] + "\n"
-			if string(raw) != want {
-				t.Fatalf("checksum requests = %q, want %q", raw, want)
-			}
-		})
-	}
-}
-
 func TestNativeCatalogsShareLinuxArchitectures(t *testing.T) {
 	for _, tc := range []struct {
 		directory  string
 		components []string
 	}{
-		{"nvke", []string{"nvkectl-native-site", "nvke-controller-native-site", "cluster-api-provider-provisioned-native-site", "nvke-controller-chart-native-site", "nktp-chart-native-site"}},
+		{"nvke", []string{"nvkectl-native-site", "nvke-controller-native-site", "cluster-api-provider-provisioned-native-site", "nvke-controller-chart-native-site"}},
 		{"capnico", []string{"capnico-controller"}},
 		{"nvke", []string{"nvke-local-profiles"}},
 		{"tools", []string{"nerdctl", "nico-sim", "nico-simctl", "nvke-installer-sources", "nvkectl", "nvkr-site-identity-helper", "native-capi-exec-init-image", "native-capi-exec-init-image-main", "native-capi-exec-plugin-image", "native-workload-image"}},
@@ -161,7 +90,7 @@ func TestNativeHelmVendorPinsMatchTheSharedTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, component := range []string{"nvke-controller-chart-native-site", "nktp-chart-native-site"} {
+	for _, component := range []string{"nvke-controller-chart-native-site"} {
 		t.Run(component, func(t *testing.T) {
 			command := site.Components[component].VendorCommand
 			if len(command) != 3 {
@@ -204,7 +133,7 @@ func TestNativeHelmVendorsExecuteHostFromWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, component := range []string{"nvke-controller-chart-native-site", "nktp-chart-native-site"} {
+	for _, component := range []string{"nvke-controller-chart-native-site"} {
 		for _, tc := range []struct{ name, host, target, failure string }{
 			{"native amd64", "amd64", "amd64", ""},
 			{"native arm64", "arm64", "arm64", ""},
@@ -226,7 +155,7 @@ func TestNativeHelmVendorsExecuteHostFromWorkspace(t *testing.T) {
 					}
 				}
 				const chart = "synthetic owning chart\n"
-				for _, name := range []string{"controller/deploy/charts/controller/Chart.yaml", "nktp/Chart.yaml", "nktp/Chart.lock"} {
+				for _, name := range []string{"controller/deploy/charts/controller/Chart.yaml"} {
 					write(filepath.Join(root, name), chart, 0o600)
 				}
 				for _, arch := range []string{"amd64", "arm64"} {
@@ -239,12 +168,6 @@ case "$0" in .nvkr-helm-host.*/helm|"$workspace"/.nvkr-helm-host.*/helm) ;; *) e
 [ "$NVKR_HOST_ARCH" = @ARCH@ ] || exit 45
 printf '%s %s\n' "$0" "$*" >> "$NVKR_HELM_CALLS"
 [ "$NVKR_FAILURE" != helm ] || exit 42
-if [ "$1" = dependency ] && [ "$3" = nktp ]; then
-  mkdir -p nktp/charts
-  for archive in metrics-server-3.13.1 prometheus-node-exporter-4.56.1 opentelemetry-kube-stack-0.25.1; do
-    printf 'synthetic chart\n' > "nktp/charts/$archive.tgz"
-  done
-fi
 `
 					write(filepath.Join(fixtures, "linux-"+arch, "helm"), strings.ReplaceAll(helper, "@ARCH@", arch), 0o700)
 				}

@@ -258,7 +258,16 @@ parent acquire that exact immutable parent, not a possibly moved tag. Native man
 including Docker schema-2 media, and complete native closures are verified before atomic publication.
 
 Metadata responses remain bounded to 8 MiB and acquisition to five minutes, including membership,
-config and complete layer materialization within the callback. Large images that cannot finish within
+config and complete layer materialization within the callback. Native pipeline acquisition permits at
+most three attempts, separated by cancellable five- and twenty-second waits, all within that same
+five-minute budget (or the caller's earlier deadline). Only transient network reads and HTTP 429/5xx
+responses are retried; the owner's own expiry, verification, policy, authentication and local I/O
+failures are final. Each attempt uses fresh connections, with a one-minute response-header timeout
+per request; idle connections close after metadata resolution or the lazy native consumer finishes.
+Image pin maintenance and source-image resolution use the same fresh, header-bounded transport
+but do not retry the complete resolution; their five-minute metadata-resolution budget is unchanged.
+The pinned OCI library's bounded request retries remain within these owner deadlines.
+Large images that cannot finish within
 this fixed acquisition budget fail closed; extending it requires an owning capability change, not a
 caller bypass. Only authenticated native
 layer descriptors widen a compressed blob response; HTTPS redirect continuations retain that exact bound.
@@ -266,6 +275,13 @@ The existing OCI library additionally limits and hashes each layer stream agains
 No second fetch by a caller-supplied child, standalone unbounded layer client, or ambient credential
 store substitutes for the parent's selected image. This is pipeline-attested acquisition-origin evidence,
 not an upstream signature, build reproduction, source approval or production delivery claim.
+
+Pin-tree acquisition retries only transient fetch failures, at most three attempts with five- and
+twenty-second waits. Each private-tree attempt has a two-minute bound. Export-file reads and export
+resolution during pin updates additionally share an outer two-minute budget, so their own expiry is
+final and only early network failures can benefit from a retry. Catalog pin-set derivation and source
+revision tree reads have no such outer wrapper; caller cancellation always stops retries. Git diagnostics
+are forced to the C locale for deterministic classification.
 
 - `catalog pin --catalog <catalog> --tag vX.Y.Z <source>` — resolve that tag to
   `{tag, commit, treeHash, sourceDateEpoch}` and update the lock.
@@ -280,7 +296,10 @@ not an upstream signature, build reproduction, source approval or production del
   moving one requires explicit `pin --commit` or `pin --tag` intent, not a routine
   automatic conversion to the newest release tag.
 - `catalog bump --catalog <catalog> [--all] [source...]` — resolve the newest tag matching each selected source's
-  `constraint` (e.g. `1.32.x`). `--all` selects independent roots and visits each explicitly nested set once.
+  `constraint` (e.g. `1.32.x`). A range or a stable constraint resolves only stable tags. A constraint that names
+  exactly one pre-release version (e.g. `v0.25.0-rc.4`) selects that tag and no other, so a source reviewed onto a
+  release candidate resolves to it again on every bump and refresh instead of failing. `--all` selects independent
+  roots and visits each explicitly nested set once.
 - `catalog pin-artifacts --catalog <catalog> [--all] [component...]` — resolve the complete declared architecture
   set of prebuilt digests through the existing URL or image acquisition path.
 

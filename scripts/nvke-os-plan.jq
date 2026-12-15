@@ -18,11 +18,6 @@ def disk_root:
     select(.kind == "build" and .builderType == "vm-image") | .component] |
   if length == 1 then .[0] else error("expected exactly one disk root") end;
 
-def toolchain_overlay($arch; $from; $to; $digest; $components):
-  {apiVersion:"nvkr.dev/catalog-overlay/v3", kind:"CatalogOverlay",
-   name:("nvke-os-local-toolchain-" + $arch), requiresCatalogDigest:$digest,
-   toolchainSubstitutions:[{arch:$arch, from:$from, to:$to, components:$components}]};
-
 # Relocate authored references and attach factory-compiled, predecessor-bound overlays.
 def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
   def relocate: if startswith("/") then error("local demo catalog references must be repository-relative")
@@ -30,11 +25,21 @@ def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
   def locate: .base |= relocate | if .overlays then .overlays |= map(relocate) else . end;
   .catalog |= locate |
   .catalog as $default |
+  [.outputs[].runtimeTools // {} | .[]] as $previous_tools |
   .outputs |= map(.name as $name |
     if .catalog then .catalog |= locate else .catalog = $default end |
+    [$scopes[] | select(.outputs | index($name)) | .overlay.components // {} | keys[]] as $replaced |
+    if .runtimeTools then .runtimeTools |= with_entries(select(.key as $key | $replaced | index($key) | not)) else . end |
+    if .runtimeTools == {} then del(.runtimeTools) else . end |
     .catalog.overlays = ((.catalog.overlays // []) +
       [$scopes | to_entries[] | select(.value.outputs | index($name)) |
-        "./toolchain-attempt" + (if .key == 0 then "" else "-" + (.key | tostring) end) + ".json"]));
+        "./toolchain-attempt" + (if .key == 0 then "" else "-" + (.key | tostring) end) + ".json"])) |
+  [.outputs[].runtimeTools // {} | .[]] as $current_tools |
+  if .internalTools then
+    .internalTools |= map(select(.name as $name | (($previous_tools | index($name) | not) or ($current_tools | index($name)))) |
+      if .catalog then .catalog |= locate else . end) |
+    if .internalTools == [] then del(.internalTools) else . end
+  else . end;
 
 # Conservatively recognize the NVKE project path before enforcing the one exact
 # transport URL served by the private-source handoff. This lexical diagnostic
@@ -45,15 +50,15 @@ def nvke_source_closure($pins):
     ascii_downcase | split("?")[0] | split("#")[0] |
     split(":") | join("/") | split("/") | map(select(length > 0)) |
     .[-2:] | . == ["dsx-ai-factory", "nvke"] or . == ["dsx-ai-factory", "nvke.git"];
-  # Remove this exact source-name exception once an NVKE rc includes
-  # https://github.com/dsx-ai-factory/nvke/pull/2419.
+  # All OS, SPIRE and OS-config roles now follow the same release identity.
+  # Retain the handoff's source-role membership map, admitting no alternate pin.
   # Membership comes from the candidate's loaded base catalog declarations.
   # Rebinding a fetch consumer to an admitted source intentionally changes its
   # membership; this is not a fixed component allowlist from the trusted checkout.
-  ["nvke-os", "nvke-spire-agent-source"] as $exceptions |
+  ["nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"] as $exceptions |
   ($pins.exceptions | keys) == $exceptions and
-  ($pins.exceptions["nvke-os"] | {commit, treeHash}) ==
-    ($pins.exceptions["nvke-spire-agent-source"] | {commit, treeHash}) and
+  all($exceptions[]; ($pins.exceptions[.] | {commit, treeHash}) ==
+    ($pins.release | {commit, treeHash})) and
   all($exceptions[]; ($pins.exceptions[.].components | type) == "array" and
     ($pins.exceptions[.].components | length) > 0) and
   ([.builds[].executionGraph.nodes[] |

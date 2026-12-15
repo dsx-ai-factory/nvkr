@@ -148,7 +148,7 @@ func TestReleaseExportPreviewCLIWiring(t *testing.T) {
 			identity, issuer := "^distinct-builder$", "https://issuer.example.test"
 			reference, cosign := "registry.example.test/release@sha256:"+strings.Repeat("a", 64), "/tools/custom-cosign"
 			cosignDigest := "sha256:" + strings.Repeat("b", 64)
-			minimum := lifecycle.DiskEvidencePackages
+			minimum := lifecycle.DiskEvidenceGuestInventory
 			live := func(_ context.Context, options lifecycle.ExportPreviewOptions) ([]byte, error) {
 				calls++
 				if options.SpecPath != "spec" || options.Reference != reference ||

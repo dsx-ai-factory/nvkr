@@ -93,7 +93,7 @@ Docker errors other than an already absent container; `test` keeps its temporary
 Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
 signing or a produced disk.
 
-`go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's nineteen
+`go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's twenty-three
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix
 entry; `make test` still runs the full suite. Each child command may retain at most 32 MiB of stdout;
@@ -438,15 +438,6 @@ Signer-policy rejection is covered by the owning consumer contract tests.
 
 ## Focused supporting contracts
 
-`prepare-native-toolchains.sh` retains native Packer/inspector archives and measurements;
-`verify-native-toolchains.sh` shares the committed-pin and candidate native checks.
-The [toolchain maintenance workflow](../docs/toolchain-maintenance.md) delegates subject admission,
-publication, read-back and authored pin changes to `pkg/nvkr/toolchainmaintenance`, then regenerates
-through the existing owners. Its internal Go adapter publishes only the checked review diff with
-the repository App, compares measured manifests with committed pins, and routes actionable reports
-to one labeled tracking issue. The ordinary Go suite covers these comparison, routing, and proposal
-contracts without live GitHub writes.
-
 The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` remains as
 uninvoked legacy code pending removal; no maintained nightly supplies its dispatch inputs.
 The current
@@ -457,7 +448,6 @@ The current
 - `demo-tamper-detection.sh` demonstrates rejection of changed OCI payload bytes before
   extraction, corrupt transport rejection, and path-containment failures.
 
-Package representation details remain covered
-by contract tests rather than parallel public workflows. Workspaces live below
-`.nvkr/`; scripts either create immutable attempts or require their own workspace
+Package representation details remain covered by contract tests rather than parallel public workflows.
+Workspaces live below `.nvkr/`; scripts either create immutable attempts or require their own workspace
 marker before resetting derived output.

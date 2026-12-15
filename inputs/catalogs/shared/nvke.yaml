@@ -7,15 +7,27 @@ kind: CatalogFragment
 sources:
   nvke-cli:
     repo: https://github.com/dsx-ai-factory/nvke
-    constraint: v0.24.1
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    constraint: v0.25.0-rc.5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - "-euc"
     - |
       export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
       test ! -e controller/deploy/charts/go.sum
-      pins="$(sha256sum cli/go.mod cli/go.sum controller/api/go.mod controller/api/go.sum controller/deploy/charts/go.mod management-engine/go.mod management-engine/go.sum)"
+      # Follow the CLI's local replace lines; Go validates the module file during download.
+      local_modules="$(awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^\/\//) break; if ($i == "=>") { if (i == NF || $(i+1) !~ /^\.\.\/[A-Za-z0-9._\/-]+$/) { print "unsupported CLI replace target at " FILENAME ":" NR > "/dev/stderr"; exit 1 } print $(i+1) } } }' cli/go.mod)"
+      test -n "$local_modules" || { echo 'CLI has no local replace targets' >&2; exit 1; }
+      set -- cli/go.mod cli/go.sum
+      while IFS= read -r module; do
+        set -- "$@" "${module#../}/go.mod"
+        if test -e "${module#../}/go.sum"; then
+          set -- "$@" "${module#../}/go.sum"
+        fi
+      done <<EOF
+      $local_modules
+      EOF
+      pins="$(sha256sum "$@")"
       cd cli
       timeout --kill-after=10s 540s go mod download
       GOPROXY=off timeout --kill-after=10s 60s go mod verify
@@ -25,8 +37,8 @@ sources:
       test ! -e controller/deploy/charts/go.sum
   nvke-cli-local-site-arm64:
     repo: https://github.com/dsx-ai-factory/nvke.git
-    constraint: v0.24.1
-    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    constraint: v0.25.0-rc.5
+    toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
     vendorCommand:
     - bash
     - "-euc"
@@ -34,7 +46,19 @@ sources:
       export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
       # The source-owned charts module has no dependencies or go.sum.
       test ! -e controller/deploy/charts/go.sum
-      pins="$(sha256sum cli/go.mod cli/go.sum controller/api/go.mod controller/api/go.sum controller/deploy/charts/go.mod management-engine/go.mod management-engine/go.sum)"
+      # Follow the CLI's local replace lines; Go validates the module file during download.
+      local_modules="$(awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^\/\//) break; if ($i == "=>") { if (i == NF || $(i+1) !~ /^\.\.\/[A-Za-z0-9._\/-]+$/) { print "unsupported CLI replace target at " FILENAME ":" NR > "/dev/stderr"; exit 1 } print $(i+1) } } }' cli/go.mod)"
+      test -n "$local_modules" || { echo 'CLI has no local replace targets' >&2; exit 1; }
+      set -- cli/go.mod cli/go.sum
+      while IFS= read -r module; do
+        set -- "$@" "${module#../}/go.mod"
+        if test -e "${module#../}/go.sum"; then
+          set -- "$@" "${module#../}/go.sum"
+        fi
+      done <<EOF
+      $local_modules
+      EOF
+      pins="$(sha256sum "$@")"
       cd cli
       timeout --kill-after=10s 540s go mod download
       GOPROXY=off timeout --kill-after=10s 60s go mod verify
@@ -44,7 +68,7 @@ sources:
       test ! -e controller/deploy/charts/go.sum
   nvke-controller:
     repo: https://github.com/dsx-ai-factory/nvke.git
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 components:
   nvke-controller:
@@ -64,7 +88,7 @@ components:
     - sh
     - "-ec"
     - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
-      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
       --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --opt "build-arg:GIT_VERSION=$GIT_VERSION"
       --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
   nvkectl:

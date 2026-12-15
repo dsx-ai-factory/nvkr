@@ -885,25 +885,40 @@ func certificateIdentities(cert *x509.Certificate) []string {
 	return dedupeSorted(ids)
 }
 
-// Fulcio encodes the OIDC issuer in this certificate extension.
-var fulcioOIDCIssuer = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 1}
+// Fulcio's legacy issuer is raw text; V2 is a DER UTF8String.
+var (
+	fulcioOIDCIssuer   = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 1}
+	fulcioOIDCIssuerV2 = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 8}
+)
 
 func certificateOIDCIssuer(cert *x509.Certificate) (string, error) {
+	issuer := ""
+	seen := map[string]bool{}
 	for _, extension := range cert.Extensions {
-		if !extension.Id.Equal(fulcioOIDCIssuer) {
+		v2 := extension.Id.Equal(fulcioOIDCIssuerV2)
+		if !v2 && !extension.Id.Equal(fulcioOIDCIssuer) {
 			continue
 		}
-		var issuer string
-		rest, err := asn1.Unmarshal(extension.Value, &issuer)
-		if err == nil && len(rest) == 0 && issuer != "" {
-			return issuer, nil
+		var value string
+		rest, err := asn1.Unmarshal(extension.Value, &value)
+		if v2 {
+			if err != nil || len(rest) != 0 || len(extension.Value) == 0 || extension.Value[0] != 0x0c {
+				return "", e.New(e.CodeSignatureInvalid, "invalid Fulcio V2 issuer extension")
+			}
+		} else if err != nil || len(rest) != 0 {
+			// Preserve legacy raw-string certificates and historical DER fixtures.
+			value = strings.TrimSpace(string(extension.Value))
 		}
-		if raw := strings.TrimSpace(string(extension.Value)); raw != "" {
-			return raw, nil
+		if value == "" || seen[extension.Id.String()] || (issuer != "" && issuer != value) {
+			return "", e.New(e.CodeSignatureInvalid, "empty, duplicate or conflicting Fulcio issuer extensions")
 		}
+		seen[extension.Id.String()] = true
+		issuer = value
 	}
-	return "", e.New(e.CodeSignatureInvalid,
-		"verified signing certificate has no Fulcio OIDC issuer extension")
+	if issuer == "" {
+		return "", e.New(e.CodeSignatureInvalid, "verified signing certificate has no Fulcio OIDC issuer extension")
+	}
+	return issuer, nil
 }
 
 func containsAny(actual, allowed []string) bool {

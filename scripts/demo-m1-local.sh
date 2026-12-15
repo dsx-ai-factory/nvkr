@@ -36,7 +36,7 @@ KEEP_REGISTRY=1
 # The same pinned toolchain image the catalog builds nvkectl with, reused here as the
 # amd64 execution environment for the recovered binary. Reusing it keeps this script from
 # introducing another execution image. The loopback registry service uses registry:3.
-RUN_IMAGE=golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+RUN_IMAGE=golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 # The version string the catalog passes to upstream's cli/Makefile for the shared release.
 EXPECT_VERSION=${EXPECT_VERSION:-v0.22.0-beta.6}
 

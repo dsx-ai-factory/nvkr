@@ -28,7 +28,6 @@ func TestGitLabDiskRunObservationRehashesRawPayload(t *testing.T) {
 	environment.Signing, environment.Publication = nil, nil
 	environment.DiskEvidence = ""
 	environment.DiskEvidenceOverrides = nil
-	environment.DiskInspectionProfiles = nil
 	environment.ExecutionClasses[0].RunsOn = ""
 	environment.GitLab = &definitionpkg.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]definitionpkg.GitLabRunner{"linux/amd64": {Tags: []string{"native"}, Disk: &definitionpkg.GitLabDiskRunner{Tags: []string{"disk"}}, BootstrapImage: "example.test/go@sha256:" + strings.Repeat("a", 64)}}}
 	snapshot := prepared.plan.CatalogSnapshot

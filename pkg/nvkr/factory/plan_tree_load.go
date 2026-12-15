@@ -28,11 +28,11 @@ func joinPlanTree(ctx context.Context, planPath string, files map[string][]byte)
 	}
 	var storage string
 	if json.Unmarshal(root["storage"], &storage) != nil ||
-		(storage != legacyPlanTreeStorage && storage != storedGraphPlanTreeStorage && storage != planTreeStorage && storage != pathListPlanTreeStorage) {
+		(storage != legacyPlanTreeStorage && storage != storedGraphPlanTreeStorage && storage != planTreeStorage && storage != pathListPlanTreeStorage && storage != rootCatalogPlanTreeStorage) {
 		return nil, nil, e.New(e.CodePipelineDrift, "unknown Plan storage format")
 	}
 	delete(root, "storage")
-	derived := storage == planTreeStorage || storage == pathListPlanTreeStorage
+	derived := storage == planTreeStorage || storage == pathListPlanTreeStorage || storage == rootCatalogPlanTreeStorage
 	var graphDigest string
 	if derived {
 		if _, stored := root["graph"]; stored {
@@ -44,7 +44,7 @@ func joinPlanTree(ctx context.Context, planPath string, files map[string][]byte)
 			}
 			delete(root, "graphDigest")
 		} else if _, stored := root["graphDigest"]; stored {
-			return nil, nil, e.New(e.CodePipelineDrift, "Plan tree v4 cannot store graphDigest")
+			return nil, nil, e.New(e.CodePipelineDrift, "Plan storage %s cannot store graphDigest", storage)
 		}
 	}
 	catalogs, err := joinTreeCatalogs(ctx, root["catalogSnapshots"], files, storage)

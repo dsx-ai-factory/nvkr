@@ -24,6 +24,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 type nativeSmokeFixture struct {
@@ -574,7 +575,7 @@ func TestNativeSmokeArchiveMetadataBudgetAndCancellation(t *testing.T) {
 	counted := &handoffCountedReaderAt{reader: bytes.NewReader(archive)}
 	_, err := readNativeSmokeArchive(t.Context(), counted, int64(len(archive)))
 	assertCode(t, err, e.CodeVerifyFailed)
-	if counted.bytes > maxQualificationZIPMetadataBytes || !strings.Contains(err.Error(), "metadata exceeds") {
+	if counted.bytes > boundedzip.MaxDirectoryReadBytes || !strings.Contains(err.Error(), "metadata exceeds") {
 		t.Fatalf("unbounded metadata: %d %v", counted.bytes, err)
 	}
 	for _, phase := range []string{"before", "metadata", "opening"} {

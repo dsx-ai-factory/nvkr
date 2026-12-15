@@ -229,6 +229,17 @@ A pinned compiler or build-service image may be an explicit construction input. 
 consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
 its native image closure to the producer and Build Digest. Hosted production and consumption share one
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+Run-built runtime admission limits the encoded OCI archive, each logical member of its outer
+tar and the sum of those logical member sizes before layer decompression to 64 MiB
+(67,108,864 bytes) each. The 64 MiB whole-archive limit includes tar headers and padding.
+Each image layer is limited to 256 MiB (268,435,456 bytes) after
+decompression. The held-file input bound and archive reader share the same 64 MiB limit;
+an oversized file is refused before snapshot hashing. Refusals at the 64 MiB archive,
+member and decoded-total bounds and the 256 MiB layer bound report the applicable byte
+limit and observed size, using "at least" when a bounded read stops early. The outer OCI
+tar reader may return at most 1,024 logical members, including directories. This count
+does not include files inside image layers.
+These are current admission limits, not configurable capacity settings.
 The loader first imports the held OCI archive and accepts its exact config or original manifest ID,
 which binds the authenticated config and layers, on the native platform. If the OCI `load` command
 exits non-zero, the loader derives a Docker-compatible archive, preserving config and layer bytes.

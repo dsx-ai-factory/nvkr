@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 // partitionedRun is one complete partitioned Plan with its admitted execution
@@ -23,8 +24,9 @@ type partitionedRun struct {
 	plan       *Plan
 	projection *githubNeedsProjection
 	nodeJobs   map[string]string
-	model      *executionGraph
-	partitions []executionPartition
+	model      *runir.DAG
+	operations map[string]runir.Job
+	partitions []runir.Partition
 	jobs       []string
 }
 
@@ -65,13 +67,13 @@ func partitionedRecoveryRun(t *testing.T) partitionedRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dependencies, err := model.dependencies(t.Context())
+	dependencies, err := model.Dependencies(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Inline placement is outside this contract, so every operation stays a member.
 	layout.Pinned = nil
-	partitions, err := partitionGitHubJobs(t.Context(), dependencies, layout)
+	partitions, err := runir.PartitionJobs(t.Context(), dependencies, layout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,17 +85,17 @@ func partitionedRecoveryRun(t *testing.T) partitionedRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return partitionedRun{plan, projection, nodeJobs, model, partitions, jobs}
+	return partitionedRun{plan, projection, nodeJobs, model, snapshotJobs(t, model), partitions, jobs}
 }
 
 // flat applies provider semantics over the complete original ancestry: an
 // ordinary operation runs only when every transitive ancestor succeeded.
-func (run partitionedRun) flat(injected map[string]executionOutcome, canceled map[string]bool) map[string]executionOutcome {
-	outcomes := map[string]executionOutcome{}
+func (run partitionedRun) flat(injected map[string]runir.Outcome, canceled map[string]bool) map[string]runir.Outcome {
+	outcomes := map[string]runir.Outcome{}
 	var ancestorsSucceeded func(string) bool
 	ancestorsSucceeded = func(id string) bool {
-		for _, parent := range run.model.operations[id].Needs {
-			if outcomes[parent] != executionSucceeded || !ancestorsSucceeded(parent) {
+		for _, parent := range run.operations[id].Needs {
+			if outcomes[parent] != runir.Succeeded || !ancestorsSucceeded(parent) {
 				return false
 			}
 		}
@@ -103,13 +105,13 @@ func (run partitionedRun) flat(injected map[string]executionOutcome, canceled ma
 		for _, id := range partition.Jobs {
 			outcome := injected[id]
 			if outcome == 0 {
-				outcome = executionSucceeded
+				outcome = runir.Succeeded
 			}
-			if run.model.operations[id].Condition == executionAfterSuccess {
+			if run.operations[id].Condition == runir.AfterSuccess {
 				if canceled[id] {
-					outcome = executionCanceled
+					outcome = runir.Canceled
 				} else if !ancestorsSucceeded(id) {
-					outcome = executionSkipped
+					outcome = runir.Skipped
 				}
 			}
 			outcomes[id] = outcome
@@ -120,26 +122,26 @@ func (run partitionedRun) flat(injected map[string]executionOutcome, canceled ma
 
 // partitioned evaluates each operation from transported prerequisite results
 // only, in partition order, as the generated worker guards do.
-func (run partitionedRun) partitioned(t *testing.T, injected map[string]executionOutcome, canceled map[string]bool) map[string]executionOutcome {
+func (run partitionedRun) partitioned(t *testing.T, injected map[string]runir.Outcome, canceled map[string]bool) map[string]runir.Outcome {
 	t.Helper()
-	outcomes := map[string]executionOutcome{}
+	outcomes := map[string]runir.Outcome{}
 	for _, partition := range run.partitions {
 		for _, id := range partition.Jobs {
 			outcome := injected[id]
 			if outcome == 0 {
-				outcome = executionSucceeded
+				outcome = runir.Succeeded
 			}
-			if run.model.operations[id].Condition == executionAfterSuccess {
-				parents, err := run.model.prerequisiteResults(t.Context(), id)
+			if run.operations[id].Condition == runir.AfterSuccess {
+				parents, err := run.model.PrerequisiteResults(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if canceled[id] {
-					outcome = executionCanceled
+					outcome = runir.Canceled
 				}
 				for _, parent := range parents {
-					if outcome != executionCanceled && outcomes[parent] != executionSucceeded {
-						outcome = executionSkipped
+					if outcome != runir.Canceled && outcomes[parent] != runir.Succeeded {
+						outcome = runir.Skipped
 					}
 				}
 			}
@@ -149,14 +151,14 @@ func (run partitionedRun) partitioned(t *testing.T, injected map[string]executio
 	return outcomes
 }
 
-var githubOutcomeNames = map[executionOutcome]string{
-	executionSucceeded: "success", executionFailed: "failure",
-	executionCanceled: "cancelled", executionSkipped: "skipped", //nolint:misspell // GitHub result enum spelling.
+var githubOutcomeNames = map[runir.Outcome]string{
+	runir.Succeeded: "success", runir.Failed: "failure",
+	runir.Canceled: "cancelled", runir.Skipped: "skipped", //nolint:misspell // GitHub result enum spelling.
 }
 
 // providerResults encodes the finalizer's provider description in the exact
 // collector shape the partition caller forwards.
-func (run partitionedRun) providerResults(t *testing.T, outcomes map[string]executionOutcome) string {
+func (run partitionedRun) providerResults(t *testing.T, outcomes map[string]runir.Outcome) string {
 	t.Helper()
 	overrides := map[string]string{}
 	for id, outcome := range outcomes {
@@ -182,9 +184,9 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 			producer = run.nodeJobs[artifact.Producer]
 		}
 	}
-	for _, id := range sortedKeys(run.model.operations) {
-		operation := run.model.operations[id]
-		if operation.Condition == executionAfterCompletion && len(operation.Needs) != 0 && recovery == "" {
+	for _, id := range sortedKeys(run.operations) {
+		operation := run.operations[id]
+		if operation.Condition == runir.AfterCompletion && len(operation.Needs) != 0 && recovery == "" {
 			recovery, recoveredAncestor = id, operation.Needs[0]
 		}
 	}
@@ -214,33 +216,33 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 	}
 	for _, test := range []struct {
 		name     string
-		injected map[string]executionOutcome
+		injected map[string]runir.Outcome
 		canceled map[string]bool
 		verbatim bool
 		failed   string
 	}{
 		{name: "complete success"},
-		{name: "release verification failure", injected: map[string]executionOutcome{producer: executionFailed}, failed: verified},
+		{name: "release verification failure", injected: map[string]runir.Outcome{producer: runir.Failed}, failed: verified},
 		{name: "cancellation during execution", canceled: canceledLater},
-		{name: "recovery succeeds after ancestor failure", injected: map[string]executionOutcome{recoveredAncestor: executionFailed}},
-		{name: "recovery fails after ancestor failure", injected: map[string]executionOutcome{recoveredAncestor: executionFailed, recovery: executionFailed}},
-		{name: "skipped descendants", injected: map[string]executionOutcome{run.partitions[0].Jobs[0]: executionSkipped}},
-		{name: "inconsistent unrestored failure", injected: map[string]executionOutcome{unrestored: executionFailed}, verbatim: true},
+		{name: "recovery succeeds after ancestor failure", injected: map[string]runir.Outcome{recoveredAncestor: runir.Failed}},
+		{name: "recovery fails after ancestor failure", injected: map[string]runir.Outcome{recoveredAncestor: runir.Failed, recovery: runir.Failed}},
+		{name: "skipped descendants", injected: map[string]runir.Outcome{run.partitions[0].Jobs[0]: runir.Skipped}},
+		{name: "inconsistent unrestored failure", injected: map[string]runir.Outcome{unrestored: runir.Failed}, verbatim: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			want := run.flat(test.injected, test.canceled)
 			got := run.partitioned(t, test.injected, test.canceled)
 			for _, id := range run.jobs {
 				if test.verbatim {
-					got[id] = max(executionSucceeded, test.injected[id])
+					got[id] = max(runir.Succeeded, test.injected[id])
 				} else if got[id] == 0 || got[id] != want[id] {
 					t.Fatalf("operation %s: partitioned=%v flat=%v", id, got[id], want[id])
 				}
 			}
 			for id, outcome := range test.injected {
-				if outcome == executionFailed {
+				if outcome == runir.Failed {
 					for descendant, observed := range want {
-						if run.model.operations[descendant].Condition == executionAfterSuccess && run.hasAncestor(descendant, id) && observed != executionSkipped && observed != executionCanceled {
+						if run.operations[descendant].Condition == runir.AfterSuccess && run.hasAncestor(descendant, id) && observed != runir.Skipped && observed != runir.Canceled {
 							t.Fatalf("descendant %s of failed %s did not stop: %v", descendant, id, observed)
 						}
 					}
@@ -254,7 +256,7 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 			}
 			complete := true
 			for _, id := range run.jobs {
-				complete = complete && got[id] == executionSucceeded
+				complete = complete && got[id] == runir.Succeeded
 			}
 			if complete {
 				assertRestoreOutcome(t, "all-provider-jobs", "restored:success")
@@ -266,7 +268,7 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 			}
 			for _, artifact := range run.plan.Graph.Artifacts {
 				if finalizerArtifact(run.plan, artifact) {
-					succeeded := got[run.nodeJobs[artifact.Producer]] == executionSucceeded
+					succeeded := got[run.nodeJobs[artifact.Producer]] == runir.Succeeded
 					assertRestoreOutcome(t, artifact.ID, map[bool]string{true: "restored:success", false: "job-failed"}[succeeded])
 				}
 			}
@@ -286,7 +288,7 @@ func TestGitHubPartitionedRunPreservesOperationOutcomesThroughFinalization(t *te
 }
 
 func (run partitionedRun) hasAncestor(id, ancestor string) bool {
-	for _, parent := range run.model.operations[id].Needs {
+	for _, parent := range run.operations[id].Needs {
 		if parent == ancestor || run.hasAncestor(parent, ancestor) {
 			return true
 		}

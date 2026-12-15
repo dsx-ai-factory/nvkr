@@ -107,3 +107,45 @@ func TestInventoryProducerPrecedesConsumingBuilds(t *testing.T) {
 	_, err = Compile(t.Context(), d, environment, stack, "test")
 	assertFactoryErrorCode(t, err, e.CodeNoMatch)
 }
+
+func TestInventoryProducerWithRunBuiltRuntime(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			d, environment, stack := runBuiltInventoryInputs(t, platform)
+			recipe := stack.Catalog.Components["recipe"]
+			recipe.Materials = map[string]string{"inventory": "inventory"}
+			recipe.ToolArgs = []string{"recipe", "--data", `{{.Material "inventory"}}`, "--output", "{{.Output}}/recipe.yaml"}
+			stack.Catalog.Components["recipe"] = recipe
+			bundle := recipe
+			bundle.OutputType, bundle.ArtifactPath = "oci-layout", ""
+			bundle.Materials = map[string]string{"recipe.yaml": "recipe"}
+			bundle.ToolArgs = []string{"bundle", "--recipe", `{{.Material "recipe.yaml"}}`, "--deployer", "flux", "--output", "oci-layout:{{.Output}}"}
+			stack.Catalog.Components["consumer"] = bundle
+			d.Outputs[1].Components = []string{"consumer", "inventory", "recipe"}
+			environment.RunsOn = ""
+			environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04", "linux/arm64": "ubuntu-24.04-arm"}
+			if environment.ToolchainAccess == nil {
+				environment.ToolchainAccess = &authored.ToolchainAccess{}
+			}
+			environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "example.test/consumer")
+			sort.Strings(environment.ToolchainAccess.PublicRoots)
+			stack, err := catalog.ApplyStack(stack.Catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), d, environment, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := plan.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			consumer := planNode(plan, "inventory/build-recipe")
+			for _, input := range []string{"artifact/inventory/inventory", "package/chart", "artifact/internal/runtime/runtime"} {
+				if !containsString(consumer.Inputs, input) {
+					t.Fatalf("inventory consumer lost prerequisite %s: %v", input, consumer.Inputs)
+				}
+			}
+		})
+	}
+}

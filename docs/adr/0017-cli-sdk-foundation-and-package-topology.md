@@ -34,7 +34,7 @@ independent output observation and evidence obligations. [ADR-25](0025-generic-o
 owns their archive/OCI contract and the AICR integration; a deployment bundle is distinct from a native Helm chart.
 
 Definition declares named outputs directly. Each native output selects exact catalog components and a concrete target
-platform, together with its artifact format. An OCI aggregate instead declares a sorted, unique `platforms`
+platform, together with its artifact format. An OCI aggregate or executable index instead declares a sorted, unique `platforms`
 set; the compiler derives one native producer target per member and one required image-index output
 binding every member's exact manifest, Build identity and evidence. An output may explicitly
 select another catalog. The compiler derives its complete pinned build graph, routine package envelopes,
@@ -56,18 +56,18 @@ command/Packer, disk, public-variable, material-edge, execution-class, and host-
 wrap the QCOW2 as a binary bundle. Local unencrypted direct-Packer execution and held-QCOW2 observation are
 supported as described below. The compiler can describe disk publication and its evidence graph, and dry-run
 can inspect that Plan. The ordinary local scheduler rejects disk publication with `engine-capability` before
-runtime, source, subprocess or workspace work until its grouped live inspector/package executor is connected.
+runtime, source, subprocess or workspace work; local publication remains unavailable.
 ADR-18 separately admits generated native ARC jobs for unencrypted direct-Packer outputs. The recorded
 NVKE candidate exercised that pipeline-attested publication route with `build-provenance-v1`, explicitly
 deferring inspection, under a validation-branch exception. A separate native ARC build-only route omits
 publication and signing, retains exact raw QCOW2 bytes and producer records, and finalizes a static-unqualified
 Run. It admits ADR-10's explicitly public-bootstrap FDE producer as well as plain disks. Native ARC also admits
-public-bootstrap FDE publication with explicit `build-provenance-v1` evidence and exact encryption metadata
-binding. General hosted VM adapters, secret-valued FDE, encrypted inspection, strict FDE publication and
-qualified execution remain capability-gated.
-The strict live full-disk evidence/publication path has guarded APIs
-without a successful real NVKE join; main-only execution, independent full-payload disk consumption,
-strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps.
+public-bootstrap FDE publication with `build-provenance-v1` or `guest-inventory-v1` evidence and exact
+encryption metadata binding. Maintained native disk jobs build their runtime in the Run and collect pinned
+offline guest inventory before shutdown. General hosted VM adapters, secret-valued FDE and qualified
+execution remain capability-gated. The strict out-of-band inspection stack is retired.
+Current hosted guest execution, independent full-payload disk consumption,
+M3 qualification acceptance and organizational acceptance remain separate gaps.
 
 Definition v5, Run/Release v4, and compiled Run Plan/artifact graph v5 records reject the
 retired cluster, role, category and composition fields. Signer policy roles remain a distinct security concept.
@@ -266,8 +266,9 @@ ADR-20 release index: delivery owns its metadata/descriptor/evidence join, check
 artifact references, exact Definition, Environment, Plan and content identities, and release content projection.
 Lifecycle applies consumer policy and assembles the Release
 view. `VerificationPolicy.minimumDiskEvidence` is part of the policy digest. Pipeline-attested policy defaults
-to `build-provenance-v1`; explicitly selecting `strict` requires inspected evidence. Qualified policy defaults
-to strict and rejects the producer-only minimum. Inspected evidence satisfies either minimum; producer metadata
+to `build-provenance-v1`; explicitly selecting `guest-inventory-v1` requires guest inventory for every
+selected disk, including FDE. Retired strict and package minima are rejected for pipeline-attested policy.
+Qualified disk publication remains unavailable. Guest inventory satisfies either current minimum; producer metadata
 cannot weaken the selected consumer policy. The signed mode remains
 descriptive and does not grant authority.
 
@@ -440,6 +441,8 @@ future qualified publication needs an authenticated commit protocol before expos
   errors, and marshals through the canonical codec (ADR-01). `client/v1` composes those owners; `main` must not
   own a competing schema, verifier, receipt constructor, or policy decision. Remaining multi-step command
   orchestration is migration debt tracked independently rather than declared absent.
+  `factory` derives the hosted execution graph from the Plan. `internal/runir` owns its scheduling
+  and result accounting, not a serialized schema or execution authority.
 
 `testresults` owns output descriptions, wrapper validation and deterministic serialization in lane
 **none (descriptive)**. [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)
@@ -456,7 +459,9 @@ points at qualification evidence and the release manifest by digest; it adds no 
 receipt or authority. `resultspublish` owns the ADR-31 results index: the bucket layout, the TestGrid
 projection and the create-only publishing protocol, in the same lane. It writes through a store interface, holds
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
-part of the release CLI.
+part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
+`resultspublish` projection for validation results. `validationplan` would own decoding a plan and `validation`
+decoding a ValidationResult. None of these exists yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 
@@ -491,17 +496,18 @@ selection, Run binding or building, suite execution and the ValidationResult to 
 authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is
 `validators`.
 
-The non-owning installed-inventory receipt in ADR-13 borrows the issuing Run's
-lifetime; it has no separate close obligation or resource ownership. The Run's
-idempotent `Close` revokes every borrowed receipt and shallow copy. Live receipt
-validation requires that original open owner; a description cannot restore it.
+The `client/v1.LocalRunOptions` facade still aliases lifecycle options. The retired out-of-band disk
+inspection route removes `LocalRunOptions.DiskInspection`, `sbom.DiskInspectionRuntime` and
+`Run.InstalledDiskInventories`; SDK callers must remove those options and calls. Guest inventory is
+collected by the original Packer owner during a Run, with no separately constructed inspection runtime.
+The Run's idempotent `Close` revokes its borrowed production capabilities and shallow copies.
 
-The current diagnostic `client/v1.LocalRunOptions` facade aliases the lifecycle options, including
-`DiskInspection`; callers therefore open and own the concrete `sbom.DiskInspectionRuntime` using the
-pipeline selection type. `Run.InstalledDiskInventories` exposes factory subject descriptions and SBOM package
-metadata, never a receipt. This deliberately retains the existing deep-owner types for the optional diagnostic
-instead of adding a second runtime or inventory schema. A facade-only construction API and independent
-`client/v1` acceptance harness remain deferred; direct deep-package tests do not establish that acceptance.
+Consumers select `VerificationPolicy.minimumDiskEvidence: guest-inventory-v1` to require the producer's
+guest report, or `build-provenance-v1` to permit the fallback. Neither claims independent final-filesystem
+inspection. Historical releases carrying retired installed/strict disk modes are refused by current
+verification; they are not silently reinterpreted as guest inventory. Retain the compatible historical
+verifier and its policy for archival evaluation, or rebuild and publish under the current contract.
+An independent `client/v1` acceptance harness remains deferred; deep-package tests do not establish it.
 
 The provisional downstream diagnostic `demo.WithSite` delegates to the existing native site owner.
 `Config`, `RunInputs` and `Resources` alias its descriptive configuration;
@@ -528,8 +534,26 @@ context values and deadline. An asynchronous cancellation callback alone cannot 
 
 Preparation freezes admitted Definition/Environment inputs and required slots before execution or reservation
 of attempt storage. Execution binds independently observed bytes and evidence; missing/conflicting/extra members
-fail completeness (ADR-05). A failed Run retains its original requirements and coded failure. Retry requires a
+prevent completeness (ADR-05). A failed Run retains its original requirements and coded failure. Retry requires a
 new explicit attempt and cannot overwrite the previous observation. A completed descriptive Run is not clearance.
+
+An explicitly host-native local attempt has terminal status `partial` when all selected operations succeed.
+This status is implemented and contract-tested on the `unqualified-local-execution` lane. It is never
+`complete`, even if every named output happens to be observed. The command exits 0 on success; execution,
+observation, record-writing, cleanup and presentation errors retain their coded failure behavior. A failed
+selected operation produces a failed Run, not a successful partial Run.
+
+Native selection preserves the full Definition, Environment and Plan identities and every frozen required
+output, including each aggregate's platform set. Only outputs whose entire required production and observation
+closure completed can be observed. A partial record includes the host platform, native operation count and skipped
+operations sorted by ID, with their class and reason. These fields are descriptions, not execution receipts.
+A partial Run has no content subject and cannot pass release, qualification or validation paths that require
+`complete`. Persisted selection metadata cannot resume execution, and separate hosts' partial Runs cannot be
+joined into a complete Run. ADR-30's deferred authenticated reuse is a separate contract.
+
+Native-only dry-run stays `pending` and `static-unqualified`, describes each operation, and creates no attempt.
+Older binaries that do not recognize `partial` reject the record. Runs without native selection retain their
+existing records and completion rules. ADR-18 §8 owns selection and its external acceptance limits.
 
 Each named output is an independent required use. Equal Build Digests do not merge producer jobs, restore
 results, terminal observations or evidence. Joins bind the exact output and selected target as well as the

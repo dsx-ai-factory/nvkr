@@ -18,7 +18,7 @@ Primary image inventories:
 - [Runner ARM64 helper](https://hub.docker.com/v2/repositories/gitlab/gitlab-runner-helper/tags/arm64-v19.4.0)
 - [Runner AMD64 helper](https://hub.docker.com/v2/repositories/gitlab/gitlab-runner-helper/tags/x86_64-v19.4.0)
 - [GitLab CLI](https://hub.docker.com/v2/repositories/gitlab/glab/tags/v1.131.0)
-- [Go](https://hub.docker.com/v2/repositories/library/golang/tags/1.27.4)
+- [Go](https://hub.docker.com/v2/repositories/library/golang/tags/1.27.5)
 
 Refresh version and digest together, inspect both AMD64/ARM64 manifests, and run
 the integration test before recording a new provider-acceptance result. The

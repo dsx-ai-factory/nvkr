@@ -1,8 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Retained comparison/authoring fixture; not enrolled in maintained generation.
-
 apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../catalogs/nvke
@@ -10,7 +8,6 @@ catalogs:
 - base: ../../catalogs/nvke
 - base: ../../catalogs/runtime-dependencies
 - base: ../../catalogs/node-images
-  overlays: [../../catalogs/node-images/variants/native-toolchains.yaml]
 - base: ../../catalogs/tools
 cosignTool: cosign-module-tags
 internalTools:
@@ -21,12 +18,48 @@ internalTools:
   components: [capnico-chart-runtime]
   result: capnico-chart-runtime
   format: oci
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
 kind: Definition
 metadata:
   description: Build the maintained CLI, controller, configurable deployment charts
     and native non-FDE and public-bootstrap FDE node images for AMD64 and ARM64, and
     acquire operator tooling plus AMD64 and ARM64 runtime and SPIRE test-hook images selected
-    for NVKE v0.24.1 in one Run.
+    for NVKE v0.25.0-rc.5 in one Run.
   name: nvke
 outputs:
 - components:
@@ -151,13 +184,17 @@ outputs:
   - linux/arm64
 - components:
   - dsx-imds-node-attestor-agent
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
   - nvke-node-fde-amd64
+  - nvke-node-identity
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -166,15 +203,31 @@ outputs:
   format: disk-image
   name: nvke-node-fde-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-agent: nvke-node-fde-amd64-runtime
+    nvke-cni-calico: nvke-node-fde-amd64-runtime
+    nvke-doca-ovs: nvke-node-fde-amd64-runtime
+    nvke-image-inputs: nvke-node-fde-amd64-runtime
+    nvke-node-boot: nvke-node-fde-amd64-runtime
+    nvke-node-identity: nvke-node-fde-amd64-runtime
+    nvke-node-sysconfig: nvke-node-fde-amd64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-amd64-runtime
+    nvke-node-fde-amd64: nvke-node-fde-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-fde-amd64-runtime
+    nvke-spire-agent: nvke-node-fde-amd64-runtime
 - components:
   - dsx-imds-node-attestor-agent
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
   - nvke-node-fde-arm64
+  - nvke-node-identity
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -183,15 +236,31 @@ outputs:
   format: disk-image
   name: nvke-node-fde-arm64
   platform: linux/arm64
+  runtimeTools:
+    nvke-agent: nvke-node-fde-arm64-runtime
+    nvke-cni-calico: nvke-node-fde-arm64-runtime
+    nvke-doca-ovs: nvke-node-fde-arm64-runtime
+    nvke-image-inputs: nvke-node-fde-arm64-runtime
+    nvke-node-boot: nvke-node-fde-arm64-runtime
+    nvke-node-identity: nvke-node-fde-arm64-runtime
+    nvke-node-sysconfig: nvke-node-fde-arm64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-arm64-runtime
+    nvke-node-fde-arm64: nvke-node-fde-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-fde-arm64-runtime
+    nvke-spire-agent: nvke-node-fde-arm64-runtime
 - components:
   - dsx-imds-node-attestor-agent
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image-amd64
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -200,15 +269,31 @@ outputs:
   format: disk-image
   name: nvke-node-image-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-agent: nvke-node-image-amd64-runtime
+    nvke-cni-calico: nvke-node-image-amd64-runtime
+    nvke-doca-ovs: nvke-node-image-amd64-runtime
+    nvke-image-inputs: nvke-node-image-amd64-runtime
+    nvke-node-boot: nvke-node-image-amd64-runtime
+    nvke-node-identity: nvke-node-image-amd64-runtime
+    nvke-node-sysconfig: nvke-node-image-amd64-runtime
+    nvke-kubeadm-distro: nvke-node-image-amd64-runtime
+    nvke-node-image-amd64: nvke-node-image-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
+    nvke-spire-agent: nvke-node-image-amd64-runtime
 - components:
   - dsx-imds-node-attestor-agent
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu
@@ -217,6 +302,18 @@ outputs:
   format: disk-image
   name: nvke-node-image-arm64
   platform: linux/arm64
+  runtimeTools:
+    nvke-agent: nvke-node-image-arm64-runtime
+    nvke-cni-calico: nvke-node-image-arm64-runtime
+    nvke-doca-ovs: nvke-node-image-arm64-runtime
+    nvke-image-inputs: nvke-node-image-arm64-runtime
+    nvke-node-boot: nvke-node-image-arm64-runtime
+    nvke-node-identity: nvke-node-image-arm64-runtime
+    nvke-node-sysconfig: nvke-node-image-arm64-runtime
+    nvke-kubeadm-distro: nvke-node-image-arm64-runtime
+    nvke-node-image: nvke-node-image-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-image-arm64-runtime
+    nvke-spire-agent: nvke-node-image-arm64-runtime
 - catalog:
     base: ../../catalogs/nvke
   components:

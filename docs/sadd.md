@@ -46,7 +46,8 @@ ADR-18 also defines the Tekton implementation contract: exact cluster-authentica
 signer roles, digest-bound transport and publication, and independent artifact qualification. It uses
 the shared Plan, runner and lifecycle gates with explicit cluster public keys and native per-task runtimes.
 
-ADR-18's proposed ordinary GitLab extension projects the same complete Plan onto explicit native Linux runner routes.
+ADR-18's ordinary GitLab execution extension projects the same complete Plan onto explicit native Linux runner
+routes; ADR-20's optional GitLab publication extension remains proposed.
 The root may retain its single include or keep repository jobs outside an exactly enumerated generated child.
 The provider API authenticates current jobs and original artifact carriers; shared owners retain producer
 execution, exact named-output membership and Run finalization. Optional bounded HTTPS publication checks the
@@ -61,10 +62,9 @@ are unavailable or invalid, while producer identities and Build Digests stay unc
 schedule with `artifacts: false`; NVKR downloads the outcome and carriers through the job-artifacts API.
 Missing or mismatched owner artifacts and outcomes fail with `verify-failed` for seed consumers, while transport
 timeouts retain `timeout`, without a network-fetch fallback. Ordinary consumers receive metadata-free closures.
-Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner; the extension
-remains outside the existing ADR acceptance.
+Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner.
 
-The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
+The GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 
@@ -142,24 +142,30 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Nothing is implemented.
+Native tool selection, executable platform-set admission, compilation, publication and consumption are
+implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
 defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
 proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
-explicit access and coverage limits. No standalone command, test execution, signed runtime report or
-qualification capability is implemented.
+explicit access and coverage limits. The `nvkr observe` operator command is implemented and contract-tested;
+the comparison and command extension was accepted by njhensley (2026-12-09), and no real-cluster
+acceptance is recorded. It adds no test execution, signed runtime report or qualification capability.
+The command admits local inputs and the destination before Release authentication and retains the live
+target through collection. The release CLI may link client-go `rest`, with oauth2 only through client-go;
+the cloud SDK remains outside it. The final stdout write is synchronous and cannot be interrupted by
+the timeout if the reader stops reading.
 The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
 requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
-installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+installation attribution and runtime measurement. The implemented `nvkr observe` operator command produces
 private descriptive text or JSON; neither it nor the comparison is a release gate.
 Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
 absence. All imports remain unverified for target identity and cannot establish an overall match, even
 with caller-supplied scope, UID or live metadata. Only the live collector issues in-process provenance;
 serialization does not preserve it. Confirmed artifact mismatches remain visible. Placement counts use
 distinct Pod UIDs rather than container rows. A complete live capture with only non-applicable outputs
-and no expected UID reports explicitly non-applicable overall. Comparison acceptance is pending.
+and no expected UID reports explicitly non-applicable overall.
 An import scope input remains a proposed ADR-29 follow-up.
 
 ## Assumptions {#assumptions}
@@ -172,9 +178,17 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   Public NVKE inputs are fetched anonymously with vendored dependencies (ADR-18 §8).
 - Workflow ownership, branch protection, and protected publication environments are security controls in v1.
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
-  For GitHub platform-token publication, the operator configures Write-only package Actions access and
-  disables inheritance. NVKR authenticates package identity, repository linkage and default-private visibility
-  (with an explicit public opt-in), but does not verify roles or prevent deletion by a misconfigured Admin token.
+  ADR-20 proposes that GitHub platform-token publication accept inherited access and package-admin workflow authority for
+  private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
+  identity and visibility: for `private` packages, a successful job-token read is treated as grant evidence
+  under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this repository", not "owned by it"),
+  while `internal` packages remain admitted on the
+  enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted across seeding and later
+  runs, and present non-private links are refused on private/internal publishing repositories. Public-visibility
+  destinations and public publishing repositories still verify exact
+  repository linkage. Seeding retains the publishing repository's initial ID through confirmation and final
+  admission. Only existing destinations can use the explicit public opt-in;
+  new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
 - Qualified reproduction assumes inputs can be normalized and the execution environment admitted against a
   signed profile. Operators provide the independent conformance evidence and trust policy (ADR-07/08/16).
 - Qualified offline operation requires the retained input/evidence closure and pinned trust material; it is a
@@ -375,10 +389,10 @@ Run's execution and evidence, excluded from the named delivery-output set. Their
 and consumer uses must be frozen in the Plan, with authenticated producer bytes and exact Run receipts.
 Failure of a required internal tool prevents Run completion; success cannot add a Release member.
 Build-time tools bind logical consumer Build identity, while observation-only helpers retain ADR-13's
-separate observation identity. The native hosted disk inspector retains its produced executable and
-evidence in the same owner as the disk, and Run completion requires its exact recorded use. Other
-consumers and cross-job use remain deferred; pinned static tools and the VM runtime must extend this
-mechanism rather than introduce another lifecycle.
+separate observation identity. Each native disk job builds its Packer runtime through rootless BuildKit,
+loads the computed image into the job daemon and retains the original image owner through all consumers.
+Standalone Debian scanning may use an in-Run runtime through its bounded package profile.
+Cross-job restoration of live tool capabilities remains unavailable.
 
 A proposed composite Definition (ADR-26) would enter this flow before the compiler: admission loads each
 digest-pinned member, rejects drift and structural conflicts, and derives one effective Definition that the same
@@ -394,11 +408,11 @@ Single files feed declared materials; OCI layout handoff preserves the producer 
 the observed index, material subjects and packaged layer. AICR post-render verification is a fixed validation
 boundary, not an authored producer step or a generic directory-input capability.
 
-A proposed multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
+A multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
 [native per-platform identity](adr/0028-multi-platform-executable-indexes.md#3-native-producer-identity-is-unchanged),
 [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-This path is designed, not implemented.
+The compiler freezes each native closure and joins its results and evidence in one index package operation.
 
 The compiler derives each ordinary output's graph from its exact selected components and concrete
 target. `nvkr.build` identifies the logical projection of that validated graph. Output names, packaging and execution settings remain bound by their owning records. Equal Build
@@ -452,16 +466,12 @@ projects the root QCOW2 without binary-bundle packaging. A process-local held-QC
 for exact delivery bytes and producer/Plan bindings; it grants no execution authority or qualified reproduction
 verdict. Production VM execution and held-result population use the separately admitted native ARC route;
 direct producer selection does not introduce independently built OS layers. ADR-13's
-package-only mode inventories the exact held final plain disk through the pinned
-offline appliance and signs Debian package names, versions, architectures and purls.
-Maintained Environments retain producer-only evidence until refreshed appliances
-preserve observed distro/vendor and their measured pins are recorded. Activation
-requires explicit producer-only FDE overrides. Producer/material integrity, every evidence slot and the remaining
-delivery/consumer gates still apply. Consumer minima order producer-only, packages,
-then strict; package inspection never claims file integrity or material correspondence.
-ADR-13's strict mode requires a full inventory reconciling traced
-materials with read-only inspection of each selected disk; this is deferred hardening. That composition claim does not
-establish NVKE-owned runtime correctness.
+guest-inventory mode runs pinned offline Syft after guest provisioning, downloads
+the report and removes scanner/report files before shutdown. It binds the inventory
+to the final plain or public-bootstrap FDE QCOW2. Consumer policy can require this
+mode or accept the build-provenance fallback. The former out-of-band modes and
+appliance are retired. Guest inventory does not establish independent final-filesystem
+inspection, material correspondence or NVKE-owned runtime correctness.
 It also does not establish disk reproduction. The exact QCOW2 digest names the delivered artifact; matching
 material identities and inspected contents establish a controlled, content-validated rebuild. Only an
 independent exact comparison of ADR-14's qualified canonical disk subject may establish `Reproduced`.
@@ -536,6 +546,13 @@ owns how one image output expands into native per-platform uses and its aggregat
 owns index assembly, child membership, publication and Helm binding. Contract tests cover these joins; they do not establish native dual-architecture
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
+The separate executable-index contract implements platform-set admission, native compilation, held packaging,
+publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
+annotations on standard image packaging, with a singular binary path only for children containing one
+executable. Annotations are excluded from logical Build identity and require authentication before use as
+claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
+ADR-20's repository-linkage policy.
+
 | Identity or record | Owner and purpose | Boundary |
 |---|---|---|
 | Definition | Product author → definition admission → compiler | Named output intent; the single product-authoring input |
@@ -567,10 +584,11 @@ the lifecycle owner and the same domain modules. A facade alone does not dischar
 |---|---|---|
 | Canonical identity and resolution | `canonical`, `ir`, `target`, `catalog`, `buildgraph` | Authenticate and normalize inputs into deterministic logical identities; catalog owns source/artifact pin maintenance and its lock transaction |
 | Execution requirements | `execution` | Own reusable per-step runner request shape; grant no runner capability |
-| Native toolchain maintenance | `toolchainmaintenance` | Admit reviewed per-image candidate exceptions and native measurements, publish only exact internal subjects, verify through the independent reader, and propose authored pin changes; generated bundles retain their existing owners |
+| In-Run runtime images | `buildgraph`, `pipeline`, `factory` | Bind internal runtime Builds to consumers, authenticate the produced OCI closure and admit its computed config digest on classic Docker stores or original manifest digest on containerd stores; no prepublished native-image pin |
 | Authored input admission | `definition` | Strictly decode and validate Definition/Environment, own their canonical identity and independent copies |
 | Public lifecycle | `lifecycle` | Freeze attempts from complete plans, persist outcomes, expose Run and Release views; delegate authority |
 | Compilation and execution | `factory` | Compile authored inputs into complete plans; render and execute the same operations with one producer instruction; observe typed payloads against exact planned producers |
+| Hosted execution graph | `internal/runir` | Validate job dependencies, scheduling conditions, partition membership and reported outcomes |
 | Diagnostic checks | `validation`, `conformance`, `testresults` | Explicit selection and profile dispatch, local suite/harness capture and descriptive outputs; no qualification authority (ADR-16 §6) |
 | Plan inspection | `planview` | Validate through factory, retain immutable descriptive snapshots, render linked graphs and compare named Plan fields without granting execution or evidence authority |
 | Producer execution | `pipeline` | Shared producer launcher, source snapshots, runtime observations, artifact-byte verification and provider transport |
@@ -629,7 +647,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's JSON or YAML schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it. Rendering, local previews, canonical statements, a private signing call and local-file verify are implemented; hosted signing, push and discovery remain deferred | Contract tests and opt-in cosign interoperation tests exist; acceptance still needs one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned templates produce schema-checked files from a verified Release. Offline previews read an unverified Release description and produce unverified output. Rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
 
 ## Current support boundary
 
@@ -656,6 +674,11 @@ limited selected-artifact receipts after original authentication and cleanup. Ge
 both phases as separate provider jobs that Run finalization requires; production rendering and external
 provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
 
+Host-native local execution narrows work under the full Plan's identity and required outputs.
+[ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+owns selection, admission and acceptance limits; [ADR-17 §6](adr/0017-cli-sdk-foundation-and-package-topology.md#6-one-run-is-one-immutable-attempt)
+owns the successful `partial` record, which grants no complete-Run authority.
+
 Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped
 `pipeline-attested` consumers for `authenticity` and `artifact-publication` are implemented. Authenticity
@@ -665,8 +688,9 @@ execution retains exact QCOW2 bytes; local disk publication remains closed. ADR-
 public-bootstrap FDE diagnostic producer. ADR-18's native build-only workflow retains raw disk bytes and
 a static-unqualified Run without publication, signing or inspection. It makes no deployed confidentiality claim.
 The maintained NVKE Definition also selects public-bootstrap FDE outputs for both native architectures with
-`build-provenance-v1` publication. Exact encryption metadata and payload identity are bound through delivery
-and signed release metadata; strict FDE inspection and qualified reproduction remain closed. The recorded
+`guest-inventory-v1` publication, with `build-provenance-v1` available as an explicit fallback.
+Exact encryption metadata and payload identity are bound through delivery and signed release metadata;
+independent FDE filesystem inspection and qualified reproduction remain unavailable. The recorded
 AMD64 diagnostic bake does not establish FDE publication or ARM64 FDE operational acceptance.
 
 The [recorded NVKE candidate](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) completed generated hosted delivery,
@@ -687,9 +711,9 @@ proof uses a test-only mock disk producer and an imager boot binding synthesized
 selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
-remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
-producer evidence, diagnostic installed-package inspection and full inspected evidence retain separate
-contracts. Passing tests or historical operational success cannot be transferred to another source,
+remain unavailable. Guest inventory describes packages in the running guest before shutdown and binds
+them to the final QCOW2 through the original producer. The strict and installed-package out-of-band
+inspection modes are retired. Passing tests or historical operational success cannot be transferred to another source,
 schema, policy or output.
 
 # Design Details {#design-details}
@@ -729,7 +753,8 @@ before output. Exact source/location bindings preserve logical Build identity. M
 native bundle digests are separate sources, never registry references. The compiler derives
 routine packaging and routes. Runtime image admission shares a local-first owner across utility,
 ordinary producer and held image checks. Its process-local receipt binds the exact subject, platform,
-local config ID and observed runtime identity. Only an explicit anonymous route can materialize a
+local image ID and observed runtime identity. Classic Docker stores use config IDs;
+containerd stores use manifest IDs. Only an explicit anonymous route can materialize a
 missing image; private consumers require separately scoped preparation and never retry anonymously.
 Factory consumers recheck local bytes before launch and prohibit implicit pulls.
 Declared-access GitHub Plans schedule bounded manifest/config reader probes after final runtime Plan
@@ -774,7 +799,7 @@ metadata check compares authored membership with the complete selected map in th
 Omission is `not-applicable`; any authored declaration must pass the strict check. It reads raw upstream
 metadata without applying patches, configuration or material substitutions, so it establishes neither effective
 customized composition nor observed image contents. Build/evidence checks retain those exact input bindings.
-Disk inventory requires the separate strict inspection and material-reconciliation contract in ADR-13;
+Disk guest inventory follows the separate producer handoff contract in ADR-13;
 runtime correctness remains with NVKE. Any deferred registration transport must consume accepted artifact
 references without adding a topology model.
 
@@ -857,6 +882,18 @@ an additional prerequisite; the job waits for acquisition and restores the tool 
 acquisition prevents that job. The root tool acquisition never gains members. A source fetch that holds
 a source credential and an object publication keep their own jobs; the explicit ARC
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
+The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
+class ceiling. Boot, identity, sysconfig, image inputs and the AMD64 patched installer each declare
+a 1,800-second allowance. Timed ARC builds bind to a platform-matched execution class; the local Run
+owner enforces the same declared limit. The AMD64 helper requires 1,349 minutes and the development
+job 1,410 minutes, including all 61 minutes of provider, cleanup, diagnostic and destination staging
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3). The one-minute VM deadline reduction applies to the same recipes in local native
+selections; beyond the run cited above, these declarations are not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.
@@ -878,7 +915,17 @@ and one or two uncontrolled node calls. Expansion restores independent nodes bef
 job's parameters; an earlier new anchor owner may change presentation while preserving expanded jobs.
 The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
-Private carriers use Go-owned, digest-verified chunks in an unlinked private/internal GHCR package; Actions
+Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
+The opt-in `githubCarrier: platform-token-v1` instead requires a private/internal
+publishing repository and a private/internal carrier readable by the job token, with job-token access scoped to
+transfer steps and package permissions at job scope. For a `private` package, a successful job-token read
+is treated as grant evidence under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this
+repository", not "owned by it", because a private package granted to several repositories is readable from
+each); `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted, and present non-private
+links fail closed. Uploads seed missing carriers with fixed metadata
+alone and confirm package identity, private/internal visibility, and link policy before payload access. Downloads never seed. This profile
+retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider
 digests and downstream artifact authentication remain required. Metadata-only transfers use workflow
@@ -893,8 +940,8 @@ of the newest source attempt; ties within an attempt fail closed. Explicit cross
 release and qualification owners retain their separate invocation/evidence checks. Release finalizers use
 a bounded two-hour budget for setup, transport, authentication and final record uploads.
 Carrier and GHCR publication admission use the automatic repository token for source metadata, separately
-from the credential that accesses package metadata and registry bytes. Producers receive neither through
-these admission paths.
+from package operations. The dedicated carrier uses an independent package credential; the opted-in
+carrier uses the job token for both. Producers receive no token through these admission paths.
 Admission bounds expanded YAML parsing events as well as file bytes. The default flat projection adds no
 global cross-output barrier; the admitted source and image groups retain their explicit dependencies.
 Redundant dependency edges are removed only with the full
@@ -923,7 +970,7 @@ calculation, then let the generation owner reconstruct the GitHub bundle. Expand
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
 migration; [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
-owns the worker files under the bundle's ownership manifest. Factory's provider-independent execution graph owns operation membership,
+owns the worker files under the bundle's ownership manifest. The provider-independent execution graph in `internal/runir` owns operation membership,
 success/completion conditions, recovery prerequisites, partition validation and exact outcome accounting;
 GitHub renders the typed model rather than deriving scheduling semantics from YAML. Local equivalence contracts cover
 failure and cancellation; full-product provider recovery and qualification remain unproven (ADR-18 §8).
@@ -1056,8 +1103,9 @@ It rechecks the prepared inputs and signing roles before registry startup; gener
 no authority. An ownership-checked stop retains data and evidence. Real-signature integration fixtures use simulated smoke.
 The demo handoff has process-fixture coverage; downstream cluster deployment is a separate scope.
 
-Maintained disk evidence stays producer-only pending the appliance refresh required by ADR-13's
-implemented package-only mode. Qualification reports retain the authenticated disk evidence scope;
+Maintained disks select ADR-13's `guest-inventory-v1`: producer evidence collected in the guest
+before shutdown and bound to the final qcow2 digest, including LUKS2 outputs. Hosted acceptance
+for both architectures remains pending. Qualification reports retain the authenticated disk evidence scope;
 package inventory does not establish file integrity or material reconciliation. Embedded declarations are optional; omission is not applicable,
 while authored declarations must match their referenced pinned upstream metadata. This supplies no effective
 customized or installed composition claim and does not replace exact build-input/material evidence.
@@ -1071,7 +1119,7 @@ independently loaded qualification policy selects the expected signer and policy
 qualification-only. The production qualifier also writes an unsigned qualification outcome with `--out` for
 each attempt it qualifies and uploads it, failed and errored attempts included; it points at the
 evidence and manifest by digest and grants no authority. A separate helper, `nvkr-results-publish`, selects and
-publishes outcomes to the ADR-31 TestGrid results index; no generated job runs it yet. Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
+publishes outcomes to the ADR-31 TestGrid results index from a generated job of the release qualify workflow. Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
 incomplete or wrong-signer verdict prevents issuance. The immutable definition/commit tag remains proposed, and the mutable channel tag is
 deferred beyond the MVP.
 
@@ -1363,7 +1411,7 @@ package construction and artifact transport. Reads and subprocesses must be boun
 does not establish that a large-image workflow fits a hosted runner.
 
 For the live disk group, capacity planning must include materialized sources, toolchains, build scratch, produced
-image, package representation and, in strict mode, inspection temporaries that coexist. Keeping packaging with
+image, package representation and bounded guest-report transport that coexist. Keeping packaging with
 the producer preserves live ownership; it does not remove these storage requirements. Separate hosted jobs must
 also budget retained carriers, extracted inputs and publication or verification temporaries. Restoration
 hashes extraction and rechecks the same held carrier before publishing, avoiding a full tar snapshot.
@@ -1421,7 +1469,7 @@ temporary credential configuration is removed before source/producer execution.
 The retained KVM descriptor proves availability during the callback, not consumption by QEMU. Docker's
 fixed device projection additionally checks kernel boot identity and device numbers. Command/Make,
 secret-valued encrypted-disk, general hosted and qualified VM adapters remain closed. Public-bootstrap FDE
-admits raw retention and native build-provenance publication; encrypted inspection and strict publication remain
+admits raw retention and native build-provenance or guest-inventory publication; independent encrypted inspection and qualified publication remain
 unavailable. Arbitrary devices, nested
 virtualization, NUMA, accelerators and additional provider-specific lowering are deferred. In-process
 cleanup owns success, failure and cancellation; authenticated orphan recovery after hard process/host
@@ -1454,9 +1502,9 @@ pipeline-attested cross-Run reuse of complete named outputs: a Plan-derived key 
 toolchain profile, platform, evidence set, lane, origin and signer policy; untrusted discovery; owner-issued
 acceptance; and a `reused` Run origin that retains original provenance instead of claiming current execution.
 One frozen decision set serves every execution partition. It is not implemented. v1 production acceptance retains its AMD64 floor. Additional ARM64 candidate outputs remain mandatory
-when selected by the Definition. Maintained NVKE inputs retain producer-only disk evidence until the
-package-mode appliance refresh and measured pin update; strict inspection and
-material reconciliation are deferred hardening (ADR-13 §6). Organizational ratification remains separate.
+when selected by the Definition. Maintained NVKE inputs select guest inventory for both native architectures,
+including FDE. This producer report does not establish final-filesystem equality or material correspondence
+(ADR-13 §6). Hosted acceptance for the current implementation and organizational ratification remain separate.
 
 ### Quality-attribute scenarios
 

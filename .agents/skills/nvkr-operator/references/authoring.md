@@ -35,10 +35,10 @@ ambiguous names, and inspect the selected catalog through `run plan`. The singul
 shared utility and action pins. Do not silently refresh a stale overlay or independently bump a derived
 pin-set member.
 
-For GitHub generation or standalone CLI diagnostics, follow [consumer toolchain access](../../../../docs/toolchain-maintenance.md#declare-consumer-access)
-to classify every selected image in the Environment before work. Follow its migration guidance for
-ordinary hosted access and explicit source/location bindings; private startup and ordinary hosted routes
-remain unsupported.
+For GitHub generation or standalone CLI diagnostics, follow [pipeline input admission](../../../../docs/generate-pipeline.md#generate-and-check-the-bundle)
+to classify selected external images in the Environment before work. Maintained disk
+jobs build and admit their own Packer runtime. Private startup and ordinary hosted
+image routes remain unsupported.
 
 Publication format selection belongs to the Environment. Read the [OCI representation
 contract](../../../../docs/publication-architecture.md#oci-representation) before selecting
@@ -92,6 +92,18 @@ guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and ma
 `catalog bump --all FAMILY` without a catalog path selects only the reviewed maintenance family's explicit roots
 and consumer closure; `--all --catalog PATH` retains single-catalog behavior. Preview the declared scope before
 applying. Keep independent cohorts and the separately authored commit-only packaging stream explicit.
+
+Export `push` defaults on only for GitHub production publication with cosign keyless signing to
+`ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
+Other execution or registry routes default off and refuse an explicit `push: true` with
+`NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
+The platform-token profile applies
+[destination package admission](../../../../docs/generate-pipeline.md#platform-token-destination-setup) to
+`<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
+publishing repositories and job-token private/internal admission (with exact repository linkage verified for public-visibility destinations and public publishing repositories). A publishing Definition cannot
+name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
+path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
+can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
 
 When a pin feeds configured producer copies, follow the maintenance guide's
 [producer-copy sequence](../../../../docs/catalog-maintenance.md#maintain-producer-copies): check the old

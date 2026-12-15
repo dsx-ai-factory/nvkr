@@ -34,20 +34,32 @@ func (closure *imageIndexClosure) close() {
 	}
 }
 
+// admit records a blob under the closure's object and byte bounds. The caller
+// retains ownership on error or when alreadyHeld is true; otherwise it transfers.
+func (closure *imageIndexClosure) admit(digest string, file *heldfile.File) (alreadyHeld bool, err error) {
+	if existing := closure.blobs[digest]; existing != nil {
+		if existing.Size() != file.Size() {
+			return true, e.New(e.CodeVerifyFailed, "image index has conflicting blob sizes")
+		}
+		return true, nil
+	}
+	if len(closure.blobs) >= maxDeliveryObjects*8 || file.Size() > maxDeliveryFileBytes-closure.bytes {
+		return false, e.New(e.CodeVerifyFailed, "image index closure exceeds object or byte bounds")
+	}
+	closure.blobs[digest] = file
+	closure.bytes += file.Size()
+	return false, nil
+}
+
 func (closure *imageIndexClosure) merge(child *imageIndexClosure) error {
 	for digest, file := range child.blobs {
-		if existing := closure.blobs[digest]; existing != nil {
-			if existing.Size() != file.Size() {
-				return e.New(e.CodeVerifyFailed, "image index has conflicting blob sizes")
-			}
-			continue
+		held, err := closure.admit(digest, file)
+		if err != nil {
+			return err
 		}
-		if len(closure.blobs) >= maxDeliveryObjects*8 || file.Size() > maxDeliveryFileBytes-closure.bytes {
-			return e.New(e.CodeVerifyFailed, "image index closure exceeds object or byte bounds")
+		if !held {
+			delete(child.blobs, digest) // Transfer ownership; child's remaining files close independently.
 		}
-		closure.blobs[digest] = file
-		closure.bytes += file.Size()
-		delete(child.blobs, digest) // Transfer ownership; child's remaining files close independently.
 	}
 	return nil
 }

@@ -119,7 +119,7 @@ func VerifyCheckout(ctx context.Context, environment []string, dir, commit strin
 		prefix := command.Args[1 : len(command.Args)-len(args)]
 		selected := append(append([]string{}, prefix...), "--no-optional-locks", "-c", "core.commitGraph=false", "--work-tree="+dir)
 		selected = append(selected, args...)
-		return localGitQuery(ctx, command.Path, command.Env, selected, "checkout correspondence", 16<<20, false)
+		return localGitQuery(ctx, command.Path, command.Env, selected, "checkout correspondence", maxGitPathListBytes, false)
 	}
 	admitted, err := LocalCommand(ctx, environment, view, "rev-parse", "HEAD")
 	if err != nil {

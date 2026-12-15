@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,10 +17,12 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
+	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // ExportPlan captures the two checked consumer files for offline replay.
 type ExportPlan struct {
+	Push   bool           `json:"push,omitempty"`
 	Name   string         `json:"name"`
 	Spec   ExportFilePlan `json:"spec"`
 	Schema ExportFilePlan `json:"schema"`
@@ -137,6 +141,19 @@ func compileExports(ctx context.Context, definition authored.Definition, cat *ca
 	return compileExportsWithFetcher(ctx, definition, cat, options, catalog.FetchExportFile)
 }
 
+func admitExportFetch(definition authored.Definition, environment authored.Environment, options CompileOptions) error {
+	if !options.FetchExports {
+		return nil
+	}
+	engine := EngineGitHub
+	if environment.GitLab != nil {
+		engine = EngineGitLab
+	} else if environment.Tekton != nil {
+		engine = EngineTekton
+	}
+	return AdmitReleaseExportGeneration(definition, environment, engine)
+}
+
 func compileExportsWithFetcher(ctx context.Context, definition authored.Definition, cat *catalog.Catalog, options CompileOptions, fetch func(context.Context, catalog.Source, catalog.ExportFilePin) ([]byte, error)) ([]ExportPlan, error) {
 	if !options.FetchExports && len(options.Exports) != len(definition.Exports) {
 		return nil, e.New(e.CodePipelineDrift, "export captures differ from root declarations")
@@ -241,10 +258,17 @@ func (plan Plan) validateExports() error {
 		}
 		declarations[export.Name] = export.Spec.Pin
 	}
+	push, err := effectiveExportPush(plan.Definition.Exports, plan.Environment)
+	if err != nil {
+		return err
+	}
 	for i, export := range plan.Exports {
 		pin, declared := declarations[export.Name]
 		if !declared || export.Spec.Pin == "" || pin != export.Spec.Pin || (i > 0 && plan.Exports[i-1].Name >= export.Name) {
 			return e.New(e.CodePipelineDrift, "Plan export %q is missing, extra, repeated or out of order", export.Name)
+		}
+		if export.Push != push[export.Name] {
+			return e.New(e.CodePipelineDrift, "Plan export %q push differs from its effective declaration", export.Name)
 		}
 		if err := validateExport(plan.Definition, plan.CatalogSnapshot, export); err != nil {
 			return err
@@ -275,4 +299,61 @@ func (options CompileOptions) validate() error {
 		return e.New(e.CodeUsage, "compilation requires one export mode and captured data only in reuse mode")
 	}
 	return nil
+}
+
+// effectiveExportPush admits capabilities before publication consistency. The
+// authored pointer preserves an explicit false; only the effective bool enters
+// ExportPlan. Captured values never override the current declaration.
+func effectiveExportPush(exports []authored.Export, environment authored.Environment) (map[string]bool, error) {
+	result := make(map[string]bool, len(exports))
+	for _, export := range exports {
+		supported := releaseExportPushRoute(environment)
+		if export.Push != nil && *export.Push && !supported {
+			return nil, e.New(e.CodeEngineCapability, "export %q push requires a supported GitHub keyless publication route", export.Name)
+		}
+		push := supported
+		if export.Push != nil {
+			push = *export.Push
+		}
+		if push {
+			if _, err := releaseExportRepository(environment.Publication.RepositoryPrefix, export.Name); err != nil {
+				return nil, err
+			}
+		}
+		result[export.Name] = push
+	}
+	return result, nil
+}
+
+// releaseExportPushRoute is shared by compilation and hosted push admission.
+// Anonymous loopback HTTP is retained for diagnostic registry rehearsals.
+func releaseExportPushRoute(env authored.Environment) bool {
+	if env.GitHubDevelopment || env.LocalPublication != nil || env.GitLab != nil || env.Tekton != nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Signing.Issuer != "https://token.actions.githubusercontent.com" || env.Publication == nil {
+		return false
+	}
+	publication := env.Publication
+	repo, err := name.NewRepository(publication.RepositoryPrefix, name.StrictValidation)
+	if err != nil || repo.Name() != publication.RepositoryPrefix {
+		return false
+	}
+	if publication.PlainHTTP {
+		parsed, err := url.Parse("http://" + repo.RegistryStr())
+		if err != nil || !publication.Anonymous {
+			return false
+		}
+		ip := net.ParseIP(parsed.Hostname())
+		return parsed.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	}
+	return repo.RegistryStr() == "ghcr.io" || repo.RegistryStr() == "registry.gitlab.com"
+}
+
+// releaseExportRepository owns the full destination admission used by compilation
+// and publication, including the registry client's repository path length bound.
+func releaseExportRepository(prefix, export string) (string, error) {
+	repository := prefix + "/exports/" + export
+	parsed, err := name.NewRepository(repository, name.StrictValidation)
+	if err != nil || parsed.Name() != repository || strings.ContainsAny(export, ":@/") {
+		return "", e.New(e.CodeInvalidCatalog, "export %q requires a canonical OCI publication repository", export)
+	}
+	return repository, nil
 }

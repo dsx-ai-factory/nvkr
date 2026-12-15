@@ -6,170 +6,26 @@ package factory
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
-// The frozen root execution binding owns native inspection tooling selection.
-// The guest/output platform remains independent (for example a TCG cross-build).
-func diskPublicationInspectionProfile(build BuildPlan, environment definition.Environment) (string, definition.DiskInspectionProfile, error) {
-	root, err := buildgraph.DiskRootName(build.ResolvedComponents)
+// Persisted evidence is descriptive until the normal publication gates authenticate it.
+func validateReconciledDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM, observed pipeline.ArtifactResult) error {
+	runtimes, err := recordedDiskRuntimeToolchain(plan, output, component, observed)
 	if err != nil {
-		return "", definition.DiskInspectionProfile{}, err
+		return err
 	}
-	if build.Graph != nil {
-		for _, node := range build.Graph.Nodes {
-			if node.Kind != ir.KindBuild || node.Component != root {
-				continue
-			}
-			if node.ExecutionBinding == nil || string(node.ExecutionBinding.Class.HostPlatform) != node.ToolchainPlatform {
-				return "", definition.DiskInspectionProfile{}, e.New(e.CodePipelineDrift, "disk inspection lacks its frozen root execution host")
-			}
-			host := string(node.ExecutionBinding.Class.HostPlatform)
-			profile, ok := environment.DiskInspectionProfiles[host]
-			if !ok {
-				return "", definition.DiskInspectionProfile{}, e.New(e.CodeEngineCapability, "disk output %q requires its frozen execution-host inspection profile", build.Name)
-			}
-			if err := profile.Validate(host); err != nil {
-				return "", definition.DiskInspectionProfile{}, err
-			}
-			return host, profile, nil
-		}
+	if diskGuestInventory(plan, output) {
+		return validateGuestDiskDocument(plan, output, component, subject, bom, runtimes...)
 	}
-	return "", definition.DiskInspectionProfile{}, e.New(e.CodePipelineDrift, "disk inspection has no frozen root producer")
-}
-
-// validateReconciledDiskDocument checks persisted document membership and exact
-// planned inspection pins. It authenticates no receipt; the producer calls it
-// only after live export, and read-back remains subject to normal signing gates.
-func validateReconciledDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM) error {
 	if diskBuildProvenance(plan, output) {
-		return validateDiskBuildDocument(plan, output, component, subject, bom)
+		return validateDiskBuildDocument(plan, output, component, subject, bom, runtimes...)
 	}
-	if err := bom.Validate(); err != nil {
-		return err
-	}
-	_, artifacts := planIndex(plan)
-	packages := plan.Environment.DiskEvidenceFor(output) == sbom.DiskInstalledPackages
-	if packages {
-		for _, binding := range plan.LifecycleOutputs {
-			if binding.Name == output && artifacts[binding.ArtifactID].Component != component {
-				return validateDiskBuildDocument(plan, output, component, subject, bom)
-			}
-		}
-		if err := sbom.ValidateDiskInstalledPackages(bom); err != nil {
-			return err
-		}
-	}
-	var expected LifecycleOutputPlan
-	var platform string
-	var profile definition.DiskInspectionProfile
-	var found bool
-	var sourceComponent *catalog.NamedComponent
-	for _, binding := range plan.LifecycleOutputs {
-		if binding.Name == output && binding.Kind == PackageDiskImage {
-			expected = binding
-		}
-	}
-	for _, build := range plan.Builds {
-		if build.Name == output && build.BuildDigest == expected.BuildDigest {
-			platform = build.Platform
-			_, selected, err := diskPublicationInspectionProfile(build, plan.Environment)
-			if err != nil {
-				return err
-			}
-			profile, found = selected, true
-			for index := range build.ResolvedComponents {
-				if build.ResolvedComponents[index].Name == component {
-					sourceComponent = &build.ResolvedComponents[index]
-				}
-			}
-		}
-	}
-	if !found || !containsString(expected.Components, component) || len(bom.Components) == 0 ||
-		bom.Metadata.Component.Name != component || len(bom.Metadata.Component.Hashes) != 1 ||
-		"sha256:"+bom.Metadata.Component.Hashes[0].Content != subject {
-		return e.New(e.CodeProvenanceMissing, "disk evidence omits a complete exact component inventory")
-	}
-	if sourceComponent == nil {
-		return e.New(e.CodeProvenanceMissing, "disk evidence lacks its exact resolved component source")
-	}
-	// Reuse the canonical source owner used at receipt issuance. This binds the
-	// persisted subject's full source/prebuilt lane, not merely its name/hash.
-	sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: platform,
-		Components: []catalog.NamedComponent{*sourceComponent}}, expected.BuildDigest, map[string]string{component: subject})
-	if err != nil {
-		return err
-	}
-	source := sources[component]
-	if source == nil {
-		return e.New(e.CodeProvenanceMissing, "disk evidence has no source-bound component subject")
-	}
-	root := artifacts[expected.ArtifactID]
-	if component == root.Component {
-		// The reconciliation owner projects the source fields while retaining
-		// the inspected OS subject type. Material subjects still compare against
-		// their original producer type, not a caller-selected replacement.
-		source, err = sbom.WithSourceSubject(bom, source)
-		if err != nil {
-			return err
-		}
-		// Independently pin the expected root type instead of copying the
-		// document's type into both sides of the source-subject comparison.
-		source.Metadata.Component.Type = "operating-system"
-	}
-	actual := bom.Metadata.Component
-	actual.BOMRef = source.Metadata.Component.BOMRef
-	if !reflect.DeepEqual(actual, source.Metadata.Component) {
-		return e.New(e.CodeVerifyFailed, "disk evidence changes its frozen full component source subject")
-	}
-	properties := make(map[string]string, len(bom.Metadata.Props))
-	for _, property := range bom.Metadata.Props {
-		properties[property.Name] = property.Value
-	}
-	if profile.HelperTool != "" {
-		var helper InternalToolPlan
-		for _, tool := range plan.InternalTools {
-			if tool.Name == profile.HelperTool {
-				helper = tool
-			}
-		}
-		if helper.Name == "" || properties["nvkr:diskInspectionHelperBuildDigest"] != helper.BuildDigest ||
-			properties["nvkr:diskInspectionHelperComponent"] != helper.Component || !canonical.IsDigest(properties["nvkr:diskInspectionHelperDigest"]) {
-			return e.New(e.CodeVerifyFailed, "disk evidence differs from its selected internal helper")
-		}
-	} else {
-		for _, name := range []string{"nvkr:diskInspectionHelperBuildDigest", "nvkr:diskInspectionHelperComponent", "nvkr:diskInspectionHelperDigest"} {
-			if _, exists := properties[name]; exists {
-				return e.New(e.CodeVerifyFailed, "disk evidence contains an undeclared internal helper")
-			}
-		}
-	}
-	method := "disk-content/v1"
-	scanner := profile.ScannerDigest
-	if component == root.Component {
-		method = "disk-reconciled/v1"
-		if packages {
-			method, scanner = sbom.DiskInstalledPackagesMethod, profile.InspectorDigest
-		}
-		if !canonical.IsDigest(properties["nvkr:diskInspectionRuntimeDigest"]) ||
-			properties["nvkr:diskInspectorDigest"] != profile.InspectorDigest || properties["nvkr:diskCodecDigest"] != profile.CodecDigest {
-			return e.New(e.CodeVerifyFailed, "root disk evidence differs from planned inspector or codec")
-		}
-	}
-	if properties["nvkr:buildDigest"] != expected.BuildDigest || properties["nvkr:artifact"] != component ||
-		properties["nvkr:evidenceStage"] != "build-output" || properties["nvkr:dependencyInspection"] != method ||
-		properties["nvkr:dependencyScannerDigest"] != scanner {
-		return e.New(e.CodeVerifyFailed, "disk component evidence differs from exact build, stage or scanner")
-	}
-	return nil
+	return e.New(e.CodeEngineCapability, "disk evidence mode is not supported")
 }
 
 type reconciledEvidenceFiles struct {
@@ -224,7 +80,7 @@ func prepareReconciledEvidence(ctx context.Context, plan *Plan, expected Lifecyc
 		if observed.Component != component || !canonical.IsDigest(observed.SHA256) {
 			return reconciledEvidenceFiles{}, e.New(e.CodeVerifyFailed, "disk inventory producer record differs from its planned component")
 		}
-		if err := validateReconciledDiskDocument(plan, expected.Name, component, observed.SHA256, bom); err != nil {
+		if err := validateReconciledDiskDocument(plan, expected.Name, component, observed.SHA256, bom, observed); err != nil {
 			return reconciledEvidenceFiles{}, err
 		}
 		raw, err := bom.Marshal()

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -224,6 +225,40 @@ func TestExportPinnedTreeDrainsFsckDiagnostics(t *testing.T) {
 				t.Fatalf("warning-only export rejected: %v", err)
 			}
 		})
+	}
+}
+
+func TestExportPinnedTreePathListBoundNamesItsLimit(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, commit := localFixtureRepository(t)
+	tree := localFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
+	wrapper := t.TempDir()
+	script := "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = ls-tree ]; then\n" +
+		"    head -c " + strconv.Itoa(maxGitPathListBytes+1) + " /dev/zero\n    exit 0\n  fi\ndone\n" +
+		"exec '" + strings.ReplaceAll(git, "'", "'\"'\"'") + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(wrapper, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var directories []*os.File
+	for _, path := range []string{dir, t.TempDir(), t.TempDir()} {
+		directory, _, err := securepath.OpenDirectory(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer directory.Close()
+		directories = append(directories, directory)
+	}
+	baseline, err := Baseline(wrapper + string(os.PathListSeparator) + os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ExportPinnedTree(t.Context(), baseline, directories[0], directories[1], directories[2], commit, tree, nil)
+	want := "pinned tree Git ls-tree output exceeds its 16 MiB limit; reduce the number or length of tracked paths in the source"
+	if errorCode(err) != e.CodeFetchFailed || !strings.Contains(err.Error(), want) {
+		t.Fatalf("oversized tree listing = %v, want %q", err, want)
 	}
 }
 

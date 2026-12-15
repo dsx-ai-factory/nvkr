@@ -110,8 +110,7 @@ shellcheck: ## Check executable shell surfaces for warning-or-higher defects.
 	 bash:inputs/catalogs/node-images/scripts/build-nvke-kubeadm-distro.sh.tmpl \
 	 bash:inputs/catalogs/ovn/nvidia/scripts/build-nvke-cni-ovn.sh.tmpl \
 	 bash:inputs/catalogs/ovn/upstream/scripts/build-nvke-cni-ovn.sh.tmpl \
-	 sh:inputs/catalogs/nvsentinel/scripts/build-go-image.sh.tmpl \
-	 sh:inputs/catalogs/nvke/scripts/vendor-nktp-helm.sh.tmpl; do \
+	 sh:inputs/catalogs/nvsentinel/scripts/build-go-image.sh.tmpl; do \
 	 script=$${spec#*:}; dialect=$${spec%%:*}; \
 	 for arch in amd64 arm64; do \
 	   body=$$(sed 's/{{\.Arch}}/'"$$arch"'/g' "$$script"); \
@@ -460,6 +459,7 @@ e2e-local-boot: export GOFLAGS := -p=2
 e2e-local-boot: export CGO_ENABLED := 0
 e2e-local-boot: go-version-check ## Selective boot under the local publication profile with the TEST-ONLY mock disk build (nvkrbootmock; Linux AMD64, Docker).
 	go test -tags nvkrbootmock ./pkg/nvkr/definition ./pkg/nvkr/factory -run 'DiskEvidenceOutsideARC|InstalledPackageEvidence|LocalBootMock' -count=1
+	go test -tags nvkrbootmock ./pkg/nvkr/delivery -run 'BinaryBoot|BinaryBundleBoot' -count=1 -timeout=2m
 	go build -tags nvkrbootmock -o bin/nvkr-bootmock ./cmd/nvkr
 	go run -tags nvkrbootmock ./internal/quicke2e local-boot
 

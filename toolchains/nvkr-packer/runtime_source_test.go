@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package packer_test
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+)
+
+// The argument check alone can pass while CI still builds older source bytes.
+// Compare the actual source selection, without requiring a full-history checkout.
+func TestRuntimeSourcePinMatchesCheckout(t *testing.T) {
+	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	component := resolved.Components["nvkr-packer-runtime"]
+	nightly := resolved.Components["nvkr-packer-runtime-nightly"]
+	if component.Commit != nightly.Commit || component.Repo != nightly.Repo {
+		t.Fatal("normal and nightly runtimes must select the same source pin")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := root
+	if _, err := runtimeSourceGit(ctx, repo, "cat-file", "-e", component.Commit+"^{commit}"); err != nil {
+		// Actions uses a shallow checkout. Fetch only the pinned revision into
+		// test-owned scratch, never into the developer's checkout or its remotes.
+		repo = fetchRuntimeSource(t, ctx, component.Repo, component.Commit)
+	}
+	for _, file := range []string{"Dockerfile", "ubuntu-sources.sh", "toolchain.lock.json", "nightly-packer.lock.json"} {
+		t.Run(file, func(t *testing.T) {
+			pinned, err := runtimeSourceGit(ctx, repo, "cat-file", "blob", component.Commit+":toolchains/nvkr-packer/"+file)
+			if err != nil {
+				t.Fatalf("read %s at runtime source %s: %v: %s", file, component.Commit, err, pinned)
+			}
+			current, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(pinned, current) {
+				t.Fatalf("%s differs from nvkr-runtime source %s; advance the source pin and regenerate dependent Plans", file, component.Commit)
+			}
+		})
+	}
+}
+
+func runtimeSourceGit(ctx context.Context, repo string, args ...string) ([]byte, error) {
+	env, err := sourcegit.Baseline(os.Getenv("PATH"))
+	if err != nil {
+		return nil, err
+	}
+	command := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-C", repo}, args...)...)
+	command.Env = env
+	var diagnostic bytes.Buffer
+	command.Stderr = &diagnostic
+	output, err := command.Output()
+	if err != nil {
+		return diagnostic.Bytes(), err
+	}
+	return output, nil
+}
+
+func fetchRuntimeSource(t *testing.T, ctx context.Context, remote, commit string) string {
+	t.Helper()
+	repo := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "--bare", "--quiet"},
+		{"remote", "add", "origin", remote},
+		{"fetch", "--quiet", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit},
+	} {
+		if output, err := runtimeSourceGit(ctx, repo, args...); err != nil {
+			t.Fatalf("fetch pinned runtime source %s: %v: %s", commit, err, output)
+		}
+	}
+	return repo
+}

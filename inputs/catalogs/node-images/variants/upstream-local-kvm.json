@@ -2,10 +2,48 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-arm64-upstream-local-kvm",
-  "requiresCatalogDigest": "sha256:300946c16456239c1ac9bc60bd43c8f31c0438cff2c8475297ecb7196027e5b9",
+  "requiresCatalogDigest": "sha256:055d06f15efa2a49b76ba73d09b44cfa3f5c4c882806c061b7b26bb876d33adf",
   "components": {
+    "nvke-image-inputs": {
+      "component": {
+        "toolchainFromRun": true,
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "fromSource": true,
+        "builderType": "oci-hermetic",
+        "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "tag": "v0.23.0",
+        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "outputType": "tarball",
+        "buildCommand": [
+          "bash",
+          "-ec",
+          "exec python3 /src/os-image/packer/scripts/compose-image-inputs.py \\\n  --architecture {{.Arch}} \\\n  --materials-dir /nvkr/inputs/materials \\\n  --source-files-dir /src/os-image/files \\\n  --output /src/nvkr-output/image-inputs.tar \\\n  --source-date-epoch \"$SOURCE_DATE_EPOCH\"\n"
+        ],
+        "materials": {
+          "agent": "nvke-agent",
+          "calico": "nvke-cni-calico",
+          "doca-ovs": "nvke-doca-ovs",
+          "kubeadm-distro": "nvke-kubeadm-distro",
+          "ovn": "nvke-cni-ovn",
+          "spire-agent": "nvke-spire-agent"
+        },
+        "artifactPath": "nvkr-output/image-inputs.tar",
+        "writeDir": "nvkr-output",
+        "vendorCommand": [
+          "bash",
+          "-ec",
+          "cd agent\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum)\"\n# Distinct equivalent URLs avoid Go's per-proxy cached metadata errors.\n# Go owns transport fallback; checksum failures never select another proxy.\n# Keep direct fallback limited to a missing proxy module (404/410).\nproxy=https://proxy.golang.org\nGOPROXY=\"${proxy}|${proxy}/|${proxy}//,direct\" \\\n  timeout --kill-after=10s 540s go mod download || {\n    status=$?; echo 'agent module download failed or exceeded 540s' \u003e\u00262; exit \"$status\";\n  }\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during download' \u003e\u00262; exit 1;\n}\n# Offline verification and vendoring run once, after acquisition succeeds.\nGOPROXY=off timeout --kill-after=10s 60s go mod verify || {\n  status=$?; echo 'agent module cache verification failed or exceeded 60s' \u003e\u00262; exit \"$status\";\n}\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor || {\n  status=$?; echo 'agent offline vendoring failed or exceeded 180s' \u003e\u00262; exit \"$status\";\n}\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c - || {\n  echo 'agent module pins changed during vendoring' \u003e\u00262; exit 1;\n}\n"
+        ],
+        "sourceDateEpoch": 1793236039
+      }
+    },
     "nvke-node-image": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/arm64"
         ],
@@ -40,10 +78,6 @@
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",

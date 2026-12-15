@@ -43,7 +43,7 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
-The management catalog check needs AICR v1.4.0, Helm v4.2.4 and the exact chart
+The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
 Native Linux prepares these diagnostic inputs from catalog pins automatically.
 On macOS, supply a matching native AICR executable and a prepared chart directory:
@@ -229,7 +229,7 @@ make e2e-quick
 CONTAINER_RUNTIME=podman make e2e-quick
 ```
 
-The [quick workflow](.github/workflows/e2e-quick.yml) calls the same target on push and manual dispatch,
+The [quick workflow](.github/workflows/e2e-quick.yml) calls the same target on branch pushes (except merge queue branches) and manual dispatch,
 including in a fork. It uses a stock Ubuntu runner and needs no organization secrets, environments,
 ARC/KVM or private registry. The target creates and stops its own digest-pinned loopback registry.
 Enable Actions in the fork; manual dispatch requires the workflow to be registered on its default branch.
@@ -360,22 +360,21 @@ payload transport, and all `NVKR_CI_STORAGE_*` settings remain required for thos
 This maintained lane retains its explicit scoped accounts; the adopter platform-token default is a
 separate migration step.
 
+Packer runtimes are built and loaded inside each disk job; they need no private runtime-package reader.
 Configure repository secret `NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for the
-shared private toolchain and smoke images as well. These are additional prerequisites to the development
-output credentials above; see [registry reader setup](docs/generate-pipeline.md) for scopes and package
-access requirements.
-
-Source-fetch/catalog-validation steps read the public repositories anonymously. Verify that the
-`NVKR_REGISTRY_READ_USER` account can read the retained native Packer toolchain package. Do not grant the
-source repository Actions access to that package; see [registry reader setup](docs/generate-pipeline.md).
-The temporary toolchain read credential
-is removed before producer execution. Branch code participates in these operations, so run reviewed branches;
-the workflow is not an untrusted-code sandbox. The generator does not provision or attest provider access policy.
+private smoke images used by `nvkr-dev-smoke.yml`; development output credentials do not replace that reader.
+Source-fetch/catalog-validation steps read the public repositories anonymously. If another selected
+execution image uses a private root, configure the Environment's scoped reader as described in
+[execution image access](docs/generate-pipeline.md#declare-execution-image-access).
+Its temporary read credential is removed before producer execution. Branch code participates in these
+operations, so run reviewed branches; the workflow is not an untrusted-code sandbox. The generator does
+not provision or attest provider access policy.
 
 The development signing policy accepts this repository's `nvkr-dev.yml` branch identities only, using the
 GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run-nvke.yml` do not accept those identities.
-A real signed development result is `pipeline-attested` under that development policy, with the same explicit
-producer-only disk-evidence scope as NVKE; it is neither production acceptance nor qualified reproduction.
+A real signed development result is `pipeline-attested` under that development policy, with the same
+`guest-inventory-v1` disk-evidence scope as maintained NVKE: producer-reported inventory before shutdown,
+without independent final-filesystem inspection. It establishes neither production acceptance nor qualified reproduction.
 Keyless signatures use the existing transparency services, whose records are not erased by registry cleanup.
 
 ### Inspect results and repeat
@@ -444,6 +443,32 @@ smaller scratch-generation example. It uses one-day transfers, automatic cancell
 It does not supply the committed full-development bundle. Hosted execution, credential/pool setup and
 actual registry deletion still need a recorded external Run; local contract tests establish none of those.
 
+## Publish job failed
+
+The release qualify workflow's **Publish qualification outcomes** job sends the Run's qualification outcomes
+to the results index (ADR-31). It continues on error, so its failure never fails the Run, and it never changes
+the qualification verdict, which stays the qualify job's.
+
+To retry, re-run only the **Publish qualification outcomes** job itself within 24 hours; the index shows an
+unfinished build as running until then. It has no dependent jobs, so nothing else runs, and the qualify job
+keeps its result and report. Don't use **Re-run all jobs** or **Re-run failed jobs** only to publish: the first
+always qualifies again, and the second does when smoke or qualify failed. A re-run publishes the outcomes
+already uploaded and completes a partly published attempt. If the qualify job's outcome was lost, only running
+the qualify job again recovers it. If a re-run fails the same way, open an issue with the Run link; the job log
+names no bucket or identity.
+
+The job runs in the `nvkr-results` GitHub Environment, which holds the bucket, identity-provider and
+service-account secrets named by `qualificationResults` in `inputs/environments/github-nvke.yaml`.
+The store identity must admit the maintained `.github/workflows/nvkr-qualify-nvke.yml` workflow.
+Token exchange and dashboard readback for this workflow still require a recorded hosted Run.
+
+Publish-only retries depend on the original outcome artifacts remaining visible to the new hosted attempt.
+Local retry fixtures supply these artifacts explicitly; cross-attempt download visibility is unverified.
+A staged hosted run must qualify once, rerun only the publisher, and confirm that it downloads and publishes
+the original attempt's exact record. If a failed qualify job supplies no terminal attempt report, selection
+refuses rather than inventing an attempt identity. A publish-only retry cannot repair that missing report;
+run qualify again. A failed smoke job still permits qualify when its prerequisites finish.
+
 ## Generated and handwritten GitHub files
 
 The generator owns `.github/workflows/nvkr-run-nvke.yml` and every manifest member beneath `.github/nvkr-run-nvke/`,
@@ -462,7 +487,7 @@ runners are the default, with ADR-18's explicitly admitted native ARC disk route
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in nineteen shards: eight divide factory tests; two each divide lifecycle, qualification,
+ordinary suite in twenty-three shards: twelve divide factory tests; two each divide lifecycle, qualification,
 and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and
@@ -539,25 +564,8 @@ and a rendered synthetic image digest. The signed case uses a generic registry a
 it retains the standard Sigstore envelope without claiming old GitLab acceptance or real signing.
 Keep the command output with the installed Helm version as local interoperability evidence.
 
-The Linux [public disk-issuer fixture](pkg/nvkr/factory/disk_evidence_runtime_linux_test.go) uses a controlled
-native ELF daemon protocol and synthetic capture/disk bytes. On a native host with sufficient observed
-composition capacity, explicitly request its issuer and memory-profile checks:
-
-```sh
-NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
-  -run '^TestDiskEvidencePublicRuntime(Issuer|RejectsMemoryProfile)$' -count=1 -v
-```
-
-An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
-owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-
-The independent Debian inspector API regression requires native Linux amd64 or arm64.
-For the catalog's Syft v1.57.2, use the matching `syft-amd64` or `syft-arm64` entry in
-[`inputs/catalogs/tools/disk-inspector/pins.lock.yaml`](inputs/catalogs/tools/disk-inspector/pins.lock.yaml):
-`archiveDigest` authenticates the downloaded archive and `executableDigest` authenticates the extracted
-`syft` executable. The separate diagnostic appliance source in
-[`toolchains/nvkr-disk-inspect`](toolchains/nvkr-disk-inspect/README.md) still selects Syft v1.57.1;
-its executable measurement procedure applies to the bytes actually installed in that runtime.
+The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
+archive and executable pins in the selected catalog as the source for the selected tools.
 Export `NVKR_SBOM_SCANNER` with the selected Syft executable path and `NVKR_SBOM_SCANNER_DIGEST` with
 its measured `sha256:` executable digest. `NVKR_SBOM_PACKAGE_READER_DIGEST` must match the actual
 `/usr/bin/dpkg-deb` executable in the test runtime, not a compressed archive hash. The diagnostic toolchain
@@ -580,8 +588,8 @@ inspection, payload dependency coverage, installation, signing or publication.
 See [the dependency SBOM reference](docs/dependency-sboms.md). A
 [Linux ARM64 review run](https://github.com/dsx-ai-factory/nvkr/pull/698#discussion_r4796653218)
 reports this regression passing with Syft v1.57.2 and `dpkg-deb`; native amd64 execution
-has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
-Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
+has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
+record which native executable was exercised.
 
 ## Repository layout
 
