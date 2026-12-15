@@ -221,7 +221,16 @@ func TestMatrix(t *testing.T) {
 			n++
 		}
 	}
-	for _, args := range [][]string{nil, {"--group", "factory", "--index", "-1"}, {"--group", "packages", "--index", "5"}, {"--group", "qualification", "--index", "2"}, {"--group", "cli", "--index", "2"}, {"--group", "unknown", "--index", "0"}, {"--matrix", "unexpected"}} {
+	for _, args := range [][]string{
+		nil,
+		{"--group", "factory", "--index", "-1"},
+		{"--group", "factory", "--index", "12"},
+		{"--group", "packages", "--index", "5"},
+		{"--group", "qualification", "--index", "2"},
+		{"--group", "cli", "--index", "2"},
+		{"--group", "unknown", "--index", "0"},
+		{"--matrix", "unexpected"},
+	} {
 		if err := run(t.Context(), args, io.Discard, io.Discard); nerrors.ExitCode(err) != 2 {
 			t.Fatalf("expected coded usage error for %v, got %v", args, err)
 		}
