@@ -22,7 +22,7 @@ linters:
       ignore-rules:
         - cancelled # GitHub Actions and Tekton use this spelling.
     errcheck:
-      # The source exclusion below limits this check to pkg/nvkr/assemble.
+      # The exclusions below limit blank-assignment reporting to non-test files in pkg/nvkr/assemble.
       check-blank: true
       # Idiomatic deferred cleanup whose error is intentionally ignored.
       exclude-functions:

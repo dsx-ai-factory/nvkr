@@ -12,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -121,7 +120,8 @@ func TestReduceDependenciesRejectsInvalidGraphsAndContexts(t *testing.T) {
 			}
 		})
 	}
-	_, err := ReduceDependencies(testutil.NilContext(), nil)
+	var nilContext context.Context // A typed nil keeps SA1012 quiet; runir may not import internal/testutil.
+	_, err := ReduceDependencies(nilContext, nil)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
