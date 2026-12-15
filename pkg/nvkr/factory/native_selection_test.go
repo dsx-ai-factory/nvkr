@@ -29,11 +29,10 @@ func TestClassifyNativeOperations(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				fixture := cloneRuntimePlan(t, base)
-				// The checked-in signer pin covers AMD64 only. This is a
-				// synthetic classification fixture; no executable is acquired.
-				pin := fixture.CatalogSnapshot.Tools[fixture.Definition.CosignTool]
-				pin.Platform = host
-				fixture.CatalogSnapshot.Tools[fixture.Definition.CosignTool] = pin
+				// The checked-in signer pins cover both native hosts.
+				if _, err := fixture.CatalogSnapshot.SelectTool(fixture.Definition.CosignTool, host); err != nil {
+					t.Fatal(err)
+				}
 				env := fixture.Environment.Clone()
 				env.UtilityPlatform = host
 				env.UtilityContainers = nil

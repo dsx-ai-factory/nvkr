@@ -1,6 +1,6 @@
 # Management-cluster recipe catalog
 
-This catalog declares the `site-capnico` Helm config and pins AICR v1.4.0 for
+This catalog declares the `site-capnico` Helm config and pins AICR v1.5.0 for
 native Linux AMD64 and ARM64. The released executable is an input; its execution
 toolchain must be built inside the Run. Seed content remains pending the
 PostgreSQL choice below.
@@ -22,7 +22,7 @@ the matching platform. Inventory material names refer to sibling output names.
 
 Management NKTP uses the
 `management-nktp-chart` producer and the eight `management-nktp-*-image` producers
-in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
+in the NVKE catalog, pinned independently to 0.4.0. Bind their sibling outputs as
 `management-nktp` and `management-nktp-*-image`. Release and demo NKTP is the
 NGC 0.2.0 chart that NVKE `v0.25.0-rc.4` installs.
 
@@ -48,7 +48,7 @@ make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
 ```
 
 The chart directory contains `COMPONENT.tgz` for each component in
-`recipes/registry.yaml`. Use AICR v1.4.0 and Helm v4.2.4; both versions are checked.
+`recipes/registry.yaml`. Use AICR v1.5.0 and Helm v4.2.4; both versions are checked.
 Archive and executable
 hashes are verified only by the prepared Linux path. The check resolves,
 bundles and verifies the exact OCI layer, then checks chart versions, binding

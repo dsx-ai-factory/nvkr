@@ -34,7 +34,7 @@ independent output observation and evidence obligations. [ADR-25](0025-generic-o
 owns their archive/OCI contract and the AICR integration; a deployment bundle is distinct from a native Helm chart.
 
 Definition declares named outputs directly. Each native output selects exact catalog components and a concrete target
-platform, together with its artifact format. An OCI aggregate instead declares a sorted, unique `platforms`
+platform, together with its artifact format. An OCI aggregate or executable index instead declares a sorted, unique `platforms`
 set; the compiler derives one native producer target per member and one required image-index output
 binding every member's exact manifest, Build identity and evidence. An output may explicitly
 select another catalog. The compiler derives its complete pinned build graph, routine package envelopes,
@@ -457,7 +457,9 @@ points at qualification evidence and the release manifest by digest; it adds no 
 receipt or authority. `resultspublish` owns the ADR-31 results index: the bucket layout, the TestGrid
 projection and the create-only publishing protocol, in the same lane. It writes through a store interface, holds
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
-part of the release CLI.
+part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
+`resultspublish` projection for validation results. `validationplan` would own decoding a plan and `validation`
+decoding a ValidationResult. None of these exists yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 
