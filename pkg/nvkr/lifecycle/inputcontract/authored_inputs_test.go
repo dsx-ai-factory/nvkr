@@ -264,6 +264,15 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 					}
 					// Only the VM producer runs on the TCG class. The local image
 					// inventory must select its host pin even for a foreign guest.
+					producers := 0
+					for _, use := range uses {
+						if use.Placement == class.RunsOn && use.Role == "producer" {
+							producers++
+						}
+					}
+					if producers != 1 {
+						t.Fatalf("expected one producer on %s, got %d", class.RunsOn, producers)
+					}
 					i := slices.IndexFunc(uses, func(use factory.ImageUse) bool {
 						return use.Placement == class.RunsOn && use.Role == "producer"
 					})
