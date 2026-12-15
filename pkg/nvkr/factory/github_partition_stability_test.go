@@ -5,14 +5,31 @@ package factory
 
 import (
 	"bytes"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
+
+// snapshotJobs keeps the original direct edges, not the recovery-expanded ones.
+func snapshotJobs(t *testing.T, model *runir.DAG) map[string]runir.Job {
+	t.Helper()
+	deps, err := model.Dependencies(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := make(map[string]runir.Job, len(deps))
+	for id := range deps {
+		jobs[id], err = model.Job(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return jobs
+}
 
 // Exercise the maintained Plan's real jobs and worker bytes, including exports
 // to other workers and collectors. A new preflight ahead of every root must not
@@ -36,7 +53,7 @@ func TestGitHubPartitionRootAdditionChurn(t *testing.T) {
 	}
 	raw := githubFlatReference(t, plan, bundle).Files[bundle.WorkflowPath]
 	before := renderPartitionChurnFixture(t, plan, raw, model, layout, projection)
-	operations := maps.Clone(model.operations)
+	operations := snapshotJobs(t, model)
 	const root = "new-preflight"
 	for id, operation := range operations {
 		if len(operation.Needs) == 0 {
@@ -44,8 +61,8 @@ func TestGitHubPartitionRootAdditionChurn(t *testing.T) {
 			operations[id] = operation
 		}
 	}
-	operations[root] = executionOperation{Condition: executionAfterSuccess}
-	changed, err := newExecutionGraph(t.Context(), operations)
+	operations[root] = runir.Job{Condition: runir.AfterSuccess}
+	changed, err := runir.NewDAG(t.Context(), operations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +105,13 @@ func TestGitHubPartitionRootAdditionChurn(t *testing.T) {
 	}
 }
 
-func renderPartitionChurnFixture(t *testing.T, plan *Plan, raw []byte, model *executionGraph, layout executionPartitioning, projection *githubNeedsProjection) map[string][]byte {
+func renderPartitionChurnFixture(t *testing.T, plan *Plan, raw []byte, model *runir.DAG, layout runir.Partitioning, projection *githubNeedsProjection) map[string][]byte {
 	t.Helper()
-	dependencies, err := model.dependencies(t.Context())
+	dependencies, err := model.Dependencies(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	partitions, err := partitionGitHubJobs(t.Context(), dependencies, layout)
+	partitions, err := runir.PartitionJobs(t.Context(), dependencies, layout)
 	if err != nil {
 		t.Fatal(err)
 	}

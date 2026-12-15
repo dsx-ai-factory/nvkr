@@ -60,3 +60,11 @@ func (publication *CheckedPublication) ExecutableBundle(outputName string) (Bina
 func (publication *CheckedPublication) WriteExecutableMember(ctx context.Context, outputName, memberName string, destination io.Writer) (int64, error) {
 	return publication.retainedState().writeExecutableMember(ctx, outputName, memberName, destination)
 }
+
+func (publication *CheckedPublication) ExecutablePlatformBundle(outputName, platform string) (BinaryBundle, error) {
+	return publication.retainedState().executablePlatformBundle(outputName, platform)
+}
+
+func (publication *CheckedPublication) WriteExecutablePlatformMember(ctx context.Context, outputName, platform, memberName string, destination io.Writer) (int64, error) {
+	return publication.retainedState().writeExecutablePlatformMember(ctx, outputName, platform, memberName, destination)
+}

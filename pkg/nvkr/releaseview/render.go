@@ -73,6 +73,9 @@ func (options Options) matches(output delivery.PublicationOutput) bool {
 	if options.Platform == "" {
 		return true
 	}
+	if output.ExecutableIndex != nil {
+		return slices.Contains(output.ExecutableIndex.Description.RequiredPlatforms, options.Platform)
+	}
 	if output.ImageIndex != nil {
 		return slices.ContainsFunc(output.ImageIndex.Children, func(child delivery.ImageIndexChildBinding) bool {
 			return child.Platform == options.Platform
@@ -140,6 +143,18 @@ func Render(description delivery.PublicationDescription, options Options) ([]byt
 func selectView(description delivery.PublicationDescription, options Options) (view, error) {
 	if err := options.Validate(); err != nil {
 		return view{}, err
+	}
+	for _, output := range description.Outputs {
+		if index := output.ExecutableIndex; index != nil {
+			if len(index.Description.Children) != len(index.Builds) {
+				return view{}, e.New(e.CodeVerifyFailed, "executable description omits native build membership")
+			}
+			for i, child := range index.Description.Children {
+				if child.Platform != index.Builds[i].Platform {
+					return view{}, e.New(e.CodeVerifyFailed, "executable description changes native build platform")
+				}
+			}
+		}
 	}
 	selected := view{Inspection: "metadata inspection; payloads, signatures and policy not verified", SelectedOutput: options.Output,
 		SelectedKind: options.Kind, SelectedPlatform: options.Platform,
@@ -222,6 +237,13 @@ func renderText(selected view) string {
 		for _, subject := range output.BuildSubjects {
 			fmt.Fprintf(&out, "  Component: %s @ %s\n", terminal(subject.Component), terminal(subject.Digest))
 		}
+		if index := output.ExecutableIndex; index != nil {
+			fmt.Fprintf(&out, "  Required platforms: %s\n", terminal(strings.Join(index.Description.RequiredPlatforms, ", ")))
+			for i, child := range index.Description.Children {
+				fmt.Fprintf(&out, "  Platform: %s\n    Manifest: %s\n    Build: %s\n    Executables: %s\n",
+					terminal(child.Platform), terminal(child.ManifestDigest), terminal(index.Builds[i].BuildDigest), terminal(strings.Join(child.Executables, ", ")))
+			}
+		}
 		for _, evidence := range selected.Evidence {
 			binding := evidence.Binding
 			if !slices.Contains(binding.Outputs, output.Name) {
@@ -273,6 +295,13 @@ func renderMermaid(selected view) string {
 		}
 		for j, subject := range output.BuildSubjects {
 			fmt.Fprintf(&out, "  %s_c%d[\"%s\"]\n  %s -->|contains| %s_c%d\n", id, j, mermaid(subject.Component+" | "+shortDigest(subject.Digest)), id, id, j)
+		}
+		if index := output.ExecutableIndex; index != nil {
+			for j, child := range index.Description.Children {
+				childID := fmt.Sprintf("%s_p%d", id, j)
+				fmt.Fprintf(&out, "  %s[\"%s\"]\n  %s -->|contains platform| %s\n", childID,
+					mermaid(child.Platform+" | "+strings.Join(child.Executables, ", ")+" | "+shortDigest(child.ManifestDigest)+" | Build: "+shortDigest(index.Builds[j].BuildDigest)), id, childID)
+			}
 		}
 	}
 	for i, evidence := range selected.Evidence {

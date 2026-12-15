@@ -26,6 +26,8 @@ const header = "# Third-Party Notices\n\n" +
 	"This file lists modules linked into those four binaries. Tools invoked as\n" +
 	"separate processes (the Go and GCC toolchains, `cosign`, `syft`, and `docker`)\n" +
 	"are not linked and are not covered here.\n\n" +
+	"For exact module versions, see `go.mod`, `demos/nvke/go.mod`, and `go.sum`\n" +
+	"at the same commit.\n\n" +
 	"The License column in the Summary is a best-effort SPDX guess from each\n" +
 	"license's opening text; the reproduced license and NOTICE text below it is the\n" +
 	"authoritative record. Only each module's top-level LICENSE/NOTICE is\n" +
@@ -112,8 +114,8 @@ func generate(ctx context.Context, linked string) (string, error) {
 		case strings.Contains(opening, "redistribution and use in source and binary forms"):
 			spdx = "BSD-3-Clause"
 		}
-		summary = append(summary, fmt.Sprintf("| `%s` | %s | %s |", name, m.version, spdx))
-		body := fmt.Sprintf("\n---\n\n## %s\n\nVersion: %s\n\n```\n%s\n```\n", name, m.version, text)
+		summary = append(summary, fmt.Sprintf("| `%s` | %s |", name, spdx))
+		body := fmt.Sprintf("\n---\n\n## %s\n\n```\n%s\n```\n", name, text)
 		if notice != "" {
 			text, err := readText(ctx, filepath.Join(m.directory, notice))
 			if err != nil {
@@ -125,7 +127,7 @@ func generate(ctx context.Context, linked string) (string, error) {
 		}
 		bodies = append(bodies, body)
 	}
-	return header + "## Summary\n\n| Module | Version | License (heuristic) |\n|---|---|---|\n" + strings.Join(summary, "\n") + "\n" + strings.Join(bodies, "") + "\n", nil
+	return header + "## Summary\n\n| Module | License (heuristic) |\n|---|---|\n" + strings.Join(summary, "\n") + "\n" + strings.Join(bodies, "") + "\n", nil
 }
 func main() {
 	if len(os.Args) != 2 {

@@ -187,6 +187,14 @@ func TestNativeSmokeCompleteScope(t *testing.T) {
 	}
 }
 
+func TestNativeSmokeExecutableIndexAdmission(t *testing.T) {
+	plan, _, _, policy := nativeSmokeScopeFixture()
+	plan.LifecycleOutputs[0].ExecutableIndex = &factory.ExecutableIndexPlan{
+		RequiredPlatforms: []string{"linux/amd64"},
+	}
+	assertCode(t, ValidateQualificationSmokePlan(&plan, policy), e.CodeEngineCapability)
+}
+
 func TestNativeSmokeNonToolScopeIsExact(t *testing.T) {
 	for _, kind := range []string{OutputOCI, OutputAPT, OutputHelm, OutputDiskImage, OutputBundle} {
 		for _, mode := range []string{"exact", "missing", "wrong components"} {

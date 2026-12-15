@@ -198,7 +198,7 @@ func checkPublicationOutputAttempt(ctx context.Context, layout, stage string, ob
 	}
 	descriptor := Descriptor{MediaType: publishedManifestMediaType(object), Digest: object.DescriptorDigest, Size: object.Size, ArtifactType: object.ArtifactType}
 	visited, disks := map[string]bool{}, map[string]DiskArtifactInspection{}
-	if err := verifyDescriptorForInspection(ctx, layout, descriptor, visited, disks); err != nil {
+	if err := verifyOutputDescriptor(ctx, layout, object, descriptor, visited, disks); err != nil {
 		return false, err
 	}
 	if err := verifyPublishedObjectBinding(ctx, layout, object, descriptor, disks); err != nil {
@@ -219,11 +219,18 @@ func checkPublicationOutputAttempt(ctx context.Context, layout, stage string, ob
 		return false, err
 	}
 	if object.Output.Format == "executable" {
-		manifest, err := flatManifest(ctx, layout, object)
+		var layers []Descriptor
+		if object.Output.ExecutableIndex != nil {
+			_, layers, err = executableIndexMetadata(ctx, layout, object)
+		} else {
+			var manifest ociManifest
+			manifest, err = flatManifest(ctx, layout, object)
+			layers = manifest.Layers
+		}
 		if err != nil {
 			return false, err
 		}
-		for _, descriptor := range manifest.Layers {
+		for _, descriptor := range layers {
 			file, err := holdBlob(ctx, layout, descriptor, maxDeliveryFileBytes)
 			if err != nil {
 				return false, err
@@ -258,8 +265,8 @@ func checkPublicationOutputAttempt(ctx context.Context, layout, stage string, ob
 
 func fetchCheckedOutput(ctx context.Context, layout string, object PublishedObject, reference name.Digest, options RegistryOptions) error {
 	remoteOptions := registryOptions(ctx, options)
-	if object.Output.ImageIndex != nil {
-		index, err := fetchRegistryImageIndex(ctx, reference, object.Size, object.Output.ImageIndex.RequiredPlatforms, remoteOptions)
+	if hasIndexOutput(object.Output) {
+		index, err := fetchRegistryIndexForObject(ctx, reference, object, remoteOptions)
 		if err != nil {
 			return err
 		}

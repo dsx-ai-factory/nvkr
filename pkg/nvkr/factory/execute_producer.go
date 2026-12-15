@@ -7,7 +7,9 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -19,8 +21,71 @@ import (
 // Local and hosted execution use this same operation. The Plan selects the exact
 // instruction, workspace and result slot; pipeline owns launching and collecting it.
 func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
-	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) (returnErr error) {
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) error {
+	return executeProducerWithRuntime(ctx, plan, node, runtime, jobs, stdout, stderr, run, owner, producerRuntimeAccess{
+		loadImage: owner.loadProducerImage, holdWorkspace: pipeline.HoldSourceWorkspace,
+		admitNested: admitProducerNestedBuild, produceImage: (pipeline.Local{}).ExecuteProducedImage,
+		produceRuntime:    (pipeline.Local{}).ExecuteProducedRuntime,
+		produceExecutable: (pipeline.Local{}).ExecuteProducedExecutable,
+	})
+}
+
+// Private dependencies let deadline tests reach source and tool admission without
+// fabricating a ProducedImage or requiring a native BuildKit daemon.
+type producerRuntimeAccess struct {
+	loadImage         func(context.Context, *Plan, string, string) (*pipeline.ProducedImage, error)
+	holdWorkspace     func(context.Context) (*pipeline.SourceWorkspace, error)
+	admitNested       func(context.Context, *Plan, BuildPlan, ir.Node, string, pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error)
+	produceImage      func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedImage, error)
+	produceRuntime    func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedRuntime, error)
+	produceExecutable func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedExecutable, error)
+}
+
+// All internal launchers receive the same execution view. The original Plan
+// graph is not available here to accidentally restore consumed requirements.
+func (access producerRuntimeAccess) launchTool(tool InternalToolPlan, imageUse bool, graph *ir.Graph, opts pipeline.RunOptions) (
+	result *pipeline.ArtifactResult, image *pipeline.ProducedImage, runtime *pipeline.ProducedRuntime, executable *pipeline.ProducedExecutable, err error,
+) {
+	switch tool.Format {
+	case definition.OutputExecutable:
+		result, executable, err = access.produceExecutable(graph, tool.BuildDigest, tool.Component, opts)
+	case definition.OutputOCI:
+		if imageUse {
+			result, image, err = access.produceImage(graph, tool.BuildDigest, tool.Component, opts)
+		} else {
+			result, runtime, err = access.produceRuntime(graph, tool.BuildDigest, tool.Component, opts)
+		}
+	default:
+		err = e.New(e.CodeEngineCapability, "unsupported internal tool format %q", tool.Format)
+	}
+	return result, image, runtime, executable, err
+}
+
+func (owner *LocalRunResult) loadProducerImage(ctx context.Context, plan *Plan, name, runtime string) (*pipeline.ProducedImage, error) {
+	image, err := owner.borrowInternalImage(ctx, plan, name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := image.Load(ctx, runtime); err != nil {
+		return nil, err
+	}
+	return image, nil
+}
+
+func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult, runtimeAccess producerRuntimeAccess) (returnErr error) {
 	build, instruction, err := plan.producerInstruction(node)
+	if err != nil {
+		return err
+	}
+	if instruction.Kind == ir.KindFetch {
+		// Local Runs need the same complete fetch/vendoring budget as hosted
+		// operations, including admission before Git's per-attempt timeout.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
+		defer cancel()
+	}
+	launch, launchGraph, err := producerLaunch(ctx, plan, node, build.Graph, instruction)
 	if err != nil {
 		return err
 	}
@@ -29,7 +94,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
-	if selectedTool && (owner == nil || tool.Format != "executable" && tool.Format != definition.OutputOCI) {
+	if selectedTool && (owner == nil || tool.Format != definition.OutputExecutable && tool.Format != definition.OutputOCI) {
 		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
 	}
 	if selectedTool {
@@ -41,7 +106,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	if err != nil {
 		return err
 	}
-	nested, err := admitProducerNestedBuild(ctx, plan, build, instruction, runtime, access)
+	nested, err := runtimeAccess.admitNested(ctx, plan, build, launch, runtime, access)
 	if err != nil {
 		return err
 	}
@@ -95,15 +160,12 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		if !ok {
 			return e.New(e.CodePipelineDrift, "producer omits its runtime tool selection")
 		}
-		opts.RuntimeImage, err = owner.borrowInternalImage(ctx, plan, selected.Name)
+		opts.RuntimeImage, err = runtimeAccess.loadImage(ctx, plan, selected.Name, runtime)
 		if err != nil {
 			return err
 		}
-		if _, err := opts.RuntimeImage.Load(ctx, runtime); err != nil {
-			return err
-		}
 		if instruction.Kind == ir.KindFetch {
-			opts.SourceWorkspace, err = pipeline.HoldSourceWorkspace(ctx)
+			opts.SourceWorkspace, err = runtimeAccess.holdWorkspace(ctx)
 			if err != nil {
 				return err
 			}
@@ -122,14 +184,10 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 			return err
 		}
 	}
-	if selectedTool && tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) {
-		result, image, err = (pipeline.Local{}).ExecuteProducedImage(build.Graph, build.BuildDigest, instruction.Component, opts)
-	} else if selectedTool && tool.Format == definition.OutputOCI {
-		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(build.Graph, build.BuildDigest, instruction.Component, opts)
-	} else if selectedTool {
-		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(build.Graph, build.BuildDigest, instruction.Component, opts)
+	if selectedTool {
+		result, image, producedRuntime, produced, err = runtimeAccess.launchTool(tool, plan.usesProducedImage(tool.Name), launchGraph, opts)
 	} else {
-		result, err = run(instruction, opts)
+		result, err = run(launch, opts)
 	}
 	defer func() {
 		if image != nil {
@@ -206,6 +264,39 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		producedRuntime = nil
 	}
 	return nil
+}
+
+// The generic launcher rejects execution requirements. Consume only the
+// deadline already enforced around this entire operation, and
+// only on a copy. A missing or more permissive context cannot launch work.
+func producerLaunch(ctx context.Context, plan *Plan, node Node, graph *ir.Graph, instruction ir.Node) (ir.Node, *ir.Graph, error) {
+	if instruction.Requirements == nil {
+		return instruction, graph, nil
+	}
+	if !localTimedBuild(plan, instruction) {
+		if err := admitGitHubDiskTimedBuild(plan, node, instruction); err != nil {
+			return ir.Node{}, nil, err
+		}
+	}
+	deadline, bounded := ctx.Deadline()
+	if !bounded || time.Until(deadline) > time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second {
+		return ir.Node{}, nil, e.New(e.CodeEngineCapability, "producer %q lacks an enforced local or native disk deadline", node.ID)
+	}
+	instruction.Requirements, instruction.ExecutionBinding = nil, nil
+	// In-Run tool launchers select the instruction from the graph. Give
+	// them the same launch view without changing the Plan or evidence.
+	if tool, internal := plan.internalToolForTarget(node.BuildTarget); internal && instruction.Component == tool.Component {
+		projected := *graph
+		projected.Nodes = slices.Clone(graph.Nodes)
+		for i := range projected.Nodes {
+			if projected.Nodes[i].ID == instruction.ID {
+				projected.Nodes[i] = instruction
+				return instruction, &projected, nil
+			}
+		}
+		return ir.Node{}, nil, e.New(e.CodePipelineDrift, "tool producer %q is absent from its graph", node.ID)
+	}
+	return instruction, graph, nil
 }
 
 // Probe all nested producers in this native build before any of its source

@@ -137,8 +137,8 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Tool declarations and locks (ADR-22), pure aggregate identity and held packaging are implemented.
-Executable platform-set admission, lifecycle integration, generation and publication are not.
+Native tool selection, executable platform-set admission, compilation, publication and consumption are
+implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -403,11 +403,11 @@ Single files feed declared materials; OCI layout handoff preserves the producer 
 the observed index, material subjects and packaged layer. AICR post-render verification is a fixed validation
 boundary, not an authored producer step or a generic directory-input capability.
 
-A proposed multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
+A multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
 [native per-platform identity](adr/0028-multi-platform-executable-indexes.md#3-native-producer-identity-is-unchanged),
 [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-This compile path is designed, not implemented; only the pure identity function and held packaging exist.
+The compiler freezes each native closure and joins its results and evidence in one index package operation.
 
 The compiler derives each ordinary output's graph from its exact selected components and concrete
 target. `nvkr.build` identifies the logical projection of that validated graph. Output names, packaging and execution settings remain bound by their owning records. Equal Build
@@ -541,8 +541,8 @@ owns how one image output expands into native per-platform uses and its aggregat
 owns index assembly, child membership, publication and Helm binding. Contract tests cover these joins; they do not establish native dual-architecture
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
-The separate executable-index contract has pure identity and held packaging implementations (ADR-28).
-Public admission, lifecycle integration and publication remain deferred. It specifies OCI identity and binary
+The separate executable-index contract implements platform-set admission, native compilation, held packaging,
+publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
@@ -583,6 +583,7 @@ the lifecycle owner and the same domain modules. A facade alone does not dischar
 | Authored input admission | `definition` | Strictly decode and validate Definition/Environment, own their canonical identity and independent copies |
 | Public lifecycle | `lifecycle` | Freeze attempts from complete plans, persist outcomes, expose Run and Release views; delegate authority |
 | Compilation and execution | `factory` | Compile authored inputs into complete plans; render and execute the same operations with one producer instruction; observe typed payloads against exact planned producers |
+| Hosted execution graph | `internal/runir` | Validate job dependencies, scheduling conditions, partition membership and reported outcomes |
 | Diagnostic checks | `validation`, `conformance`, `testresults` | Explicit selection and profile dispatch, local suite/harness capture and descriptive outputs; no qualification authority (ADR-16 §6) |
 | Plan inspection | `planview` | Validate through factory, retain immutable descriptive snapshots, render linked graphs and compare named Plan fields without granting execution or evidence authority |
 | Producer execution | `pipeline` | Shared producer launcher, source snapshots, runtime observations, artifact-byte verification and provider transport |
@@ -957,7 +958,7 @@ calculation, then let the generation owner reconstruct the GitHub bundle. Expand
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
 migration; [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
-owns the worker files under the bundle's ownership manifest. Factory's provider-independent execution graph owns operation membership,
+owns the worker files under the bundle's ownership manifest. The provider-independent execution graph in `internal/runir` owns operation membership,
 success/completion conditions, recovery prerequisites, partition validation and exact outcome accounting;
 GitHub renders the typed model rather than deriving scheduling semantics from YAML. Local equivalence contracts cover
 failure and cancellation; full-product provider recovery and qualification remain unproven (ADR-18 §8).
