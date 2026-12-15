@@ -3,15 +3,15 @@
     {
       "mode": 420,
       "path": ".github/workflows/nvkr-qualify-nvke-nightly.yml",
-      "sha256": "sha256:d31c547b87cf1ce1a379b0a9d8c75459812de9e47eebfb0f27a2632893fb0e98"
+      "sha256": "sha256:521e58f68609bb9f1cad3cec06de00f8982ab6efacf758e5d86b81f566d38ccc"
     },
     {
       "mode": 420,
       "path": ".github/workflows/nvkr-smoke-nvke-nightly.yml",
-      "sha256": "sha256:fc532e4a0ad7e5bacd9c2341dc2e096db05c65ca5e41668f36964abc8f91120d"
+      "sha256": "sha256:039cf5e0d9c2e9b45907eaa21a15e11c265c6a17820aa4606ebee6fdf788abfa"
     }
   ],
-  "policyDigest": "sha256:1698b0b787e3cc58bed2a65e47967e1ea76f5ce049720cdc62b6509c84f0e9d9",
+  "policyDigest": "sha256:6d40924af43484f5c062dbb145acb5439a797d441f84c97db26637f6df11bb1d",
   "producerWorkflow": ".github/workflows/nvkr-run-nvke-nightly.yml",
   "qualificationWorkflow": ".github/workflows/nvkr-qualify-nvke-nightly.yml",
   "schemaVersion": "nvkr.dev/generated-qualification/v2",

@@ -61,23 +61,23 @@ func TestManagementReleaseClosure(t *testing.T) {
 			if !ok || bundle.Format != OutputBundle || bundle.Platform != "linux/"+tc.arch {
 				t.Fatal("missing native bundle output")
 			}
-			inventory := "management-inventory-" + tc.arch
-			if !slices.Contains(bundle.Components, inventory) || !slices.Contains(bundle.Components, "site-capnico-recipe-"+tc.arch) || !slices.Contains(bundle.Components, "site-capnico-"+tc.arch) {
+			inventory := "management-inventory"
+			if !slices.Contains(bundle.Components, inventory) || !slices.Contains(bundle.Components, "site-capnico-recipe") || !slices.Contains(bundle.Components, "site-capnico") {
 				t.Fatal("incomplete bundle component closure")
 			}
-			tool := slices.IndexFunc(effective.InternalTools, func(tool InternalTool) bool { return tool.Name == "management-runtime-"+tc.arch })
+			tool := slices.IndexFunc(effective.InternalTools, func(tool InternalTool) bool { return tool.Name == "management-runtime" })
 			if tool < 0 || effective.InternalTools[tool].Platform != bundle.Platform || effective.InternalTools[tool].Result != "management-aicr-runtime" {
 				t.Fatal("bundle lacks native in-Run runtime")
 			}
-			executable := "management-aicr-" + tc.arch
-			for _, producer := range []string{"site-capnico-" + tc.arch, "site-capnico-recipe-" + tc.arch} {
+			executable := "management-aicr"
+			for _, producer := range []string{"site-capnico", "site-capnico-recipe"} {
 				if registry.Components[producer].Tool != executable {
 					t.Fatalf("%s lost its distinct native executable", producer)
 				}
 			}
 			pin := registry.Components[executable]
-			if pin.Source != executable || !slices.Equal(pin.Platforms, []string{bundle.Platform}) {
-				t.Fatal("native executable alias lost the existing source pin or platform")
+			if pin.Source != executable || !slices.Equal(pin.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+				t.Fatal("native executable lost its shared source or platform coverage")
 			}
 			materials := registry.Components[inventory].Materials
 
@@ -137,17 +137,17 @@ func TestManagementNativeToolPinsPreserveReleaseBytes(t *testing.T) {
 	if original.Tag != "v1.4.0" || len(original.Tools) != 2 {
 		t.Fatal("expected original two-platform AICR release")
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		t.Run(arch, func(t *testing.T) {
-			alias := lock.Pins["management-aicr-"+arch]
-			if alias.Tag != original.Tag || alias.Commit != original.Commit || alias.TreeHash != original.TreeHash || alias.GoVersion != original.GoVersion || alias.SourceDateEpoch != original.SourceDateEpoch || len(alias.Tools) != 1 {
-				t.Fatal("native alias changed the source release")
-			}
-			i := slices.IndexFunc(original.Tools, func(pin tool) bool { return pin.Platform == "linux/"+arch })
-			if i < 0 || !reflect.DeepEqual(alias.Tools[0], original.Tools[i]) {
-				t.Fatal("native alias changed release executable bytes or transport")
-			}
-		})
+	if original.Commit != "6760b116fb73b2f09c283179dbbcefd032d26949" || original.TreeHash != "17f209a57710798cac7e6fd838a47b07fba8719b" || original.GoVersion != "1.27.4" || original.SourceDateEpoch != 1796081882 {
+		t.Fatal("shared tool changed the existing source release")
+	}
+	for i, expected := range []struct{ arch, archive, executable string }{
+		{"amd64", "b427d9054733b36bb077f66475189e2a3e94a9fcb58adac1d06041ae06fe1792", "240affa338f5b6db256c84139eb0f56fc943ec669b61aa00b75eb0008d3da073"},
+		{"arm64", "3f0ac0bdefbab0b97eba2e66ed5a121f7d1c57dafac69e5cf9abbf3cf1b3be9e", "02796e6102920903379b1b192471baed7827aa82283112f0dadbb46e16348033"},
+	} {
+		want := tool{Platform: "linux/" + expected.arch, URL: "https://github.com/NVIDIA/aicr/releases/download/v1.4.0/aicr_1.4.0_linux_" + expected.arch + ".tar.gz", Format: "tar-gzip", ExecutablePath: "aicr", ArchiveDigest: "sha256:" + expected.archive, ExecutableDigest: "sha256:" + expected.executable}
+		if !reflect.DeepEqual(original.Tools[i], want) {
+			t.Fatalf("shared tool changed %s release bytes or transport", expected.arch)
+		}
 	}
 }
 
@@ -198,7 +198,7 @@ func TestManagementReleaseMaterialMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		materials := registry.Components["management-inventory-"+arch].Materials
+		materials := registry.Components["management-inventory"].Materials
 		for _, tc := range []struct {
 			name      string
 			mutate    func(map[string]string)

@@ -223,9 +223,9 @@ AICR nor asserts chart-version compatibility. Maintained configs must not bypass
 
 Both `linux/amd64` and `linux/arm64` must have exact native tool pins and execution routes. The pinned
 executable, toolchain and runner platform must agree. No emulation or cross-platform fallback is admitted.
-There is one architecture-neutral bundle output per config. Each producer names one native execution
-platform; that choice does not select the architecture of the referenced workloads or require duplicate
-bundle outputs. Acceptance must exercise both native tool pins. Each required producer use retains its own
+There is one architecture-neutral bundle output per config. Producer names describe their role and remain
+the same on both platforms; each output selects one native execution platform. That choice does not
+select the architecture of the referenced workloads or require duplicate bundle outputs. Acceptance must exercise both native tool pins. Each required producer use retains its own
 result and evidence; identical inventory bytes do not authorize sibling-result substitution.
 
 Toolchains are built inside the same Run as explicit required internal producers under ADR-19. Their pinned

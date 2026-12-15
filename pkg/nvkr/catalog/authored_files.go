@@ -90,8 +90,8 @@ func resolveFiles(p DataProvider, c *Component, names []string) error {
 		return err
 	}
 	// Admit the existing platform, tool and output contracts before reading files.
-	if c.ToolExecutable == nil || len(c.Platforms) != 1 || c.ToolExecutable.Platform != c.Platforms[0] {
-		return e.New(e.CodeEngineCapability, "authored files require an exact tool platform")
+	if err := validatePinnedToolPlatforms("authored files", *c); err != nil {
+		return err
 	}
 	reader, ok := p.(*boundContextProvider)
 	if !ok {

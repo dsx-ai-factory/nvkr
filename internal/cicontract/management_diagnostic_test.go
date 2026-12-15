@@ -22,7 +22,7 @@ import (
 // Exercise the real diagnostic's helper arguments with distinguishable pins.
 // Shell shims replace host admission, downloads and YAML lookup; this is command
 // routing and fixture checksum coverage, not native execution or artifact authentication evidence.
-func TestManagementDiagnosticAliasSelection(t *testing.T) {
+func TestManagementDiagnosticNativePinSelection(t *testing.T) {
 	for _, stage := range []string{"acquisition", "version", "digest mismatch"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()
@@ -40,8 +40,8 @@ func TestManagementDiagnosticAliasSelection(t *testing.T) {
 			putFixture(t, fixture, contents, 0o700)
 			pins := filepath.Join(root, "inputs/catalogs/management-clusters/pins.lock.yaml")
 			putFixture(t, pins, fmt.Sprintf(`{"pins":{"helm":{"tag":"v3.0.0"},
-"management-aicr":{"tag":"v1.0.0","tools":[{"platform":"linux/arm64","url":"https://original.invalid/tool.tgz","format":"tar-gzip","executablePath":"aicr","executableDigest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]},
-"management-aicr-arm64":{"tag":"v9.0.0","tools":[{"platform":"linux/arm64","url":"https://alias.invalid/tool.tgz","format":"tar-gzip","executablePath":"aicr","executableDigest":"sha256:%x"}]}
+"version-control":{"tag":"v1.0.0","tools":[{"platform":"linux/arm64","url":"https://original.invalid/tool.tgz","format":"tar-gzip","executablePath":"aicr","executableDigest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]},
+"management-aicr":{"tag":"v9.0.0","tools":[{"platform":"linux/amd64","url":"https://amd64.invalid/tool.tgz","format":"tar-gzip","executablePath":"aicr","executableDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"platform":"linux/arm64","url":"https://arm64.invalid/tool.tgz","format":"tar-gzip","executablePath":"aicr","executableDigest":"sha256:%x"}]}
 }}`, sha256.Sum256([]byte(executable))), 0o600)
 			putFixture(t, filepath.Join(bin, "uname"), "#!/bin/sh\nif [ \"$1\" = -s ]; then echo Linux; else echo aarch64; fi\n", 0o700)
 			putFixture(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$EXPECTED_SHA\"\n", 0o700)
@@ -54,7 +54,7 @@ case "$*" in
   *'.pins.helm.tag'*) exec jq -er '.pins.helm.tag' "$FIXTURE_PINS";;
 esac
 if [ -n "${SOURCE:-}" ]; then
-  exec jq -c --arg pin "$SOURCE" '.pins[$pin].tools' "$FIXTURE_PINS"
+  exec jq -c --arg pin "$SOURCE" --arg platform "$PLATFORM" '.pins[$pin].tools | map(select(.platform == $platform))' "$FIXTURE_PINS"
 elif [ -n "${AICR_PIN:-}" ]; then
   exec jq -er --arg pin "$AICR_PIN" '.pins[$pin].tag' "$FIXTURE_PINS"
 else
@@ -71,7 +71,7 @@ fi
 			putFixture(t, filepath.Join(root, "runner", "placeholder"), "", 0o600)
 			if stage != "acquisition" {
 				// Preparation is covered separately above. Here it supplies an
-				// executable reporting the original version, not the alias version.
+				// executable reporting the control version, not the selected source version.
 				putFixture(t, filepath.Join(scripts, "prepare-management-check-inputs.sh"), `#!/bin/sh
 mkdir -p "$1/bin" "$1/charts"
 cp "$AICR_FIXTURE" "$1/bin/aicr"
@@ -117,28 +117,28 @@ chmod 700 "$1/bin/aicr"
 				return
 			}
 			if stage == "acquisition" {
-				if got := string(readFile(t, filepath.Join(root, "download"))); !strings.Contains(got, "https://alias.invalid/tool.tgz") {
+				if got := string(readFile(t, filepath.Join(root, "download"))); !strings.Contains(got, "https://arm64.invalid/tool.tgz") {
 					t.Fatalf("diagnostic acquired wrong pin: %s", got)
 				}
-				run(16, filepath.Join(scripts, "prepare-management-check-inputs.sh"), filepath.Join(root, "default"))
+				run(16, filepath.Join(scripts, "prepare-management-check-inputs.sh"), filepath.Join(root, "default"), filepath.Join(root, "inputs/catalogs"), "version-control")
 				if got := string(readFile(t, filepath.Join(root, "download"))); !strings.Contains(got, "https://original.invalid/tool.tgz") {
-					t.Fatalf("default control acquired wrong pin: %s", got)
+					t.Fatalf("explicit control acquired wrong pin: %s", got)
 				}
 			} else {
 				if got := string(readFile(t, filepath.Join(root, "version-called"))); got != "called\n" {
 					t.Fatalf("version marker control: %q", got)
 				}
 				if !strings.Contains(output, "AICR release differs from the catalog pin") {
-					t.Fatalf("alias version was not checked: %s", output)
+					t.Fatalf("shared source version was not checked: %s", output)
 				}
 				prepared, err := filepath.Glob(filepath.Join(root, "runner", "management-arm64-inputs.*"))
 				if err != nil || len(prepared) != 1 {
 					t.Fatalf("prepared directory: %v, %v", prepared, err)
 				}
 				output = run(16, filepath.Join(scripts, "check-management-catalog.sh"),
-					filepath.Join(prepared[0], "bin/aicr"), filepath.Join(prepared[0], "charts"))
+					filepath.Join(prepared[0], "bin/aicr"), filepath.Join(prepared[0], "charts"), filepath.Join(root, "inputs/catalogs"), "version-control")
 				if !strings.Contains(output, "Helm release differs from the catalog pin") || strings.Contains(output, "AICR release differs") {
-					t.Fatalf("default pin must pass AICR and reach the Helm control: %s", output)
+					t.Fatalf("control pin must pass AICR and reach the Helm control: %s", output)
 				}
 			}
 		})

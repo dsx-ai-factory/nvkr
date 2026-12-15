@@ -19,7 +19,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-management-clusters@a4dc0a718806.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-management-clusters@7ec86c1930e9.json"
     },
     {
       "mode": 420,
@@ -671,7 +671,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/steps/nvke-release/internal/management-runtime-amd64/linux-amd64.json"
+      "path": ".github/nvkr-plan-store/steps/nvke-release/internal/management-runtime/linux-amd64.json"
     },
     {
       "mode": 420,

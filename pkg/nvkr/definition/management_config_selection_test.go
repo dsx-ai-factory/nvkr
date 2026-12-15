@@ -168,7 +168,7 @@ func extractManagementConfigSelections(output string, nodes []managementPlanNode
 	var selected []managementConfigSelection
 	for _, node := range nodes {
 		// The executable identifies management independently of the config path.
-		if node.BuilderType != "pinned-tool" || (node.Tool != "management-aicr" && !strings.HasPrefix(node.Tool, "management-aicr-")) {
+		if node.BuilderType != "pinned-tool" || node.Tool != "management-aicr" {
 			continue
 		}
 		var command []string
@@ -196,7 +196,7 @@ func extractManagementConfigSelections(output string, nodes []managementPlanNode
 }
 
 func TestManagementConfigCommandExtraction(t *testing.T) {
-	valid := managementPlanNode{BuilderType: "pinned-tool", Tool: "management-aicr-amd64",
+	valid := managementPlanNode{BuilderType: "pinned-tool", Tool: "management-aicr",
 		Command: json.RawMessage(`["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml"]`)}
 	for _, tc := range []struct {
 		name      string
@@ -205,14 +205,14 @@ func TestManagementConfigCommandExtraction(t *testing.T) {
 		wantError bool
 		wantCount int
 	}{
-		{"missing flag", "management-aicr-arm64", `["bundle"]`, true, 0},
-		{"missing value", "management-aicr-arm64", `["bundle","--config"]`, true, 0},
-		{"repeated flag", "management-aicr-arm64", `["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml","--config","/other/config.yaml"]`, true, 0},
-		{"earlier equals flag", "management-aicr-arm64", `["bundle","--config=/other/config.yaml","--config","/nvkr/inputs/files/configs/site-capnico.yaml"]`, true, 0},
-		{"repeated equals flag", "management-aicr-arm64", `["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml","--config=/other/config.yaml"]`, true, 0},
-		{"unexpected path", "management-aicr-arm64", `["bundle","--config","/other/config.yaml"]`, true, 0},
+		{"missing flag", "management-aicr", `["bundle"]`, true, 0},
+		{"missing value", "management-aicr", `["bundle","--config"]`, true, 0},
+		{"repeated flag", "management-aicr", `["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml","--config","/other/config.yaml"]`, true, 0},
+		{"earlier equals flag", "management-aicr", `["bundle","--config=/other/config.yaml","--config","/nvkr/inputs/files/configs/site-capnico.yaml"]`, true, 0},
+		{"repeated equals flag", "management-aicr", `["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml","--config=/other/config.yaml"]`, true, 0},
+		{"unexpected path", "management-aicr", `["bundle","--config","/other/config.yaml"]`, true, 0},
 		{"unrelated bundle", "aicr", `["bundle","--config","/other/gb200.yaml"]`, false, 1},
-		{"management recipe", "management-aicr-arm64", `["recipe"]`, false, 1},
+		{"management recipe", "management-aicr", `["recipe"]`, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			extra := managementPlanNode{BuilderType: "pinned-tool", Tool: tc.tool, Command: json.RawMessage(tc.command)}

@@ -22,7 +22,7 @@ members:
     digest: sha256:373d9cda9f27d96c9f410ffd4737742e4c3a2e0aca3ba7146ad547bf6ab773fe
   - name: nvke-management
     definition: management.yaml
-    digest: sha256:df86baa6087e5600b22b698e6ae5314301ce3f5dc43d0b6ff05b5115e28dc4a9
+    digest: sha256:17c3edf460956a8b7459c67a73c9c46344527baa45bbdccc0921ae1481ca494b
   - name: nvke-services
     definition: services.yaml
     digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
@@ -58,4 +58,4 @@ outputs:
     format: bundle-oci
     catalog:
       base: ../../catalogs/management-clusters
-    components: [management-inventory-amd64, site-capnico-amd64, site-capnico-recipe-amd64]
+    components: [management-inventory, site-capnico, site-capnico-recipe]

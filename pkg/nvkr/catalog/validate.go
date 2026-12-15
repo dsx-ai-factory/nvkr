@@ -240,7 +240,7 @@ func validateComponent(name string, c Component) error {
 	if c.BuilderType == BuilderPinnedTool {
 		return validatePinnedTool(name, c)
 	}
-	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
+	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || c.ToolExecutables != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
 		return e.New(e.CodeInvalidCatalog, "component %q: tool fields require builderType pinned-tool", name)
 	}
 	if c.ToolchainTool != "" && (c.ToolchainFromRun || !pinnedToolSelector.MatchString(c.ToolchainTool) || !c.FromSource || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic) || c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || len(c.VendorCommand) != 0 || c.BuildNetwork != "" && c.BuildNetwork != "none") {

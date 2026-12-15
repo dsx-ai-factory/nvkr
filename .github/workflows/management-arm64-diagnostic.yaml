@@ -28,6 +28,7 @@ jobs:
           EVIDENCE_ROOT: ${{ runner.temp }}/management-arm64-evidence
         run: bash scripts/check-management-arm64-diagnostic.sh
       - name: Retain this Run's diagnostic result and evidence
+        id: diagnostic-evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

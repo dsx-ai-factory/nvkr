@@ -11,7 +11,7 @@ catalog:
 cosignTool: cosign-module-tags
 sbomTool: syft-module-tags
 internalTools:
-- name: management-runtime-amd64
+- name: management-runtime
   platform: linux/amd64
   format: oci
   catalog:

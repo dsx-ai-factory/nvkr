@@ -43,6 +43,7 @@ type ComponentDescription struct {
 	Source          *DescribedSourcePin        `json:"source,omitempty"`
 	Acquisition     *DescribedAcquisition      `json:"acquisition,omitempty"`
 	Tool            *DescribedToolPin          `json:"tool,omitempty"`
+	Tools           []DescribedToolPin         `json:"tools,omitempty"`
 	ToolchainImage  string                     `json:"toolchainImage,omitempty"`
 	ToolchainImages map[string]string          `json:"toolchainImages,omitempty"`
 	ExclusionReason string                     `json:"exclusionReason,omitempty"`
@@ -170,7 +171,12 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 			description.Acquisition.Executable = &executable
 		}
 	case ProducerModePinnedTool:
-		description.Tool = &DescribedToolPin{Source: component.Tool, Tag: component.Tag, DescribedExecutable: describeExecutable(*component.ToolExecutable)}
+		if component.ToolExecutable != nil {
+			description.Tool = &DescribedToolPin{Source: component.Tool, Tag: component.Tag, DescribedExecutable: describeExecutable(*component.ToolExecutable)}
+		}
+		for _, pin := range component.ToolExecutables {
+			description.Tools = append(description.Tools, DescribedToolPin{Source: component.Tool, Tag: component.Tag, DescribedExecutable: describeExecutable(pin)})
+		}
 	}
 	for _, binding := range sortedStringKeys(component.Materials) {
 		description.Materials = append(description.Materials, DescribedMaterialBinding{Consumer: name, Binding: binding, Component: component.Materials[binding]})
@@ -303,6 +309,11 @@ func (d ComponentDescription) Fields() []DescribedField {
 		}
 	}
 	if tool := d.Tool; tool != nil {
+		add("tool source", tool.Source)
+		add("tool tag", tool.Tag)
+		executable("tool", tool.DescribedExecutable)
+	}
+	for _, tool := range d.Tools {
 		add("tool source", tool.Source)
 		add("tool tag", tool.Tag)
 		executable("tool", tool.DescribedExecutable)

@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:a82633fb2a6530b3f0eccad0ab4020e35d3bb70fb8d3e135ca0151ce16459064",
+  "effectiveDefinitionDigest": "sha256:89a61d0c409fbda21183ebf8c2fa075683ab7c7a27036e289a1a9fb17212dcf9",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -835,7 +835,7 @@
             "management-aicr-runtime"
           ],
           "format": "oci",
-          "name": "management-runtime-amd64",
+          "name": "management-runtime",
           "platform": "linux/amd64",
           "result": "management-aicr-runtime"
         }
@@ -953,7 +953,7 @@
     },
     {
       "member": "nvke-management",
-      "tool": "management-runtime-amd64"
+      "tool": "management-runtime"
     },
     {
       "member": "nvke-disks",
@@ -1011,7 +1011,7 @@
       "name": "nvke-disks-ubuntu24"
     },
     {
-      "digest": "sha256:df86baa6087e5600b22b698e6ae5314301ce3f5dc43d0b6ff05b5115e28dc4a9",
+      "digest": "sha256:17c3edf460956a8b7459c67a73c9c46344527baa45bbdccc0921ae1481ca494b",
       "name": "nvke-management"
     },
     {
@@ -1340,9 +1340,9 @@
         "base": "../../catalogs/management-clusters"
       },
       "components": [
-        "management-inventory-amd64",
-        "site-capnico-amd64",
-        "site-capnico-recipe-amd64"
+        "management-inventory",
+        "site-capnico",
+        "site-capnico-recipe"
       ],
       "format": "bundle-oci",
       "name": "management-site-capnico",

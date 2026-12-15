@@ -25,7 +25,7 @@
         "management-aicr-runtime"
       ],
       "format": "oci",
-      "name": "management-runtime-amd64",
+      "name": "management-runtime",
       "platform": "linux/amd64",
       "result": "management-aicr-runtime"
     },
@@ -632,9 +632,9 @@
         "base": "../../catalogs/management-clusters"
       },
       "components": [
-        "management-inventory-amd64",
-        "site-capnico-amd64",
-        "site-capnico-recipe-amd64"
+        "management-inventory",
+        "site-capnico",
+        "site-capnico-recipe"
       ],
       "format": "bundle-oci",
       "name": "management-site-capnico",

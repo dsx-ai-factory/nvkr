@@ -32,7 +32,7 @@ describes standalone use and the limits of fixture evidence. Both helpers defaul
 
 `check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the
 reviewed commit in `EXPECTED_SHA` and a fresh `EVIDENCE_ROOT`. It acquires AICR through
-`management-aicr-arm64`, checks its digest and version against that pin, and retains the
+the ARM64 entry of `management-aicr`, checks its digest and version against that pin, and retains the
 fixture bundle and check results. It never publishes or signs a Release.
 
 `bash scripts/generate-management-image-values.sh --write` generates chart image

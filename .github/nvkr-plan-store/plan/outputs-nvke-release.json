@@ -776,11 +776,11 @@
   },
   {
     "artifactId": "package/management-site-capnico",
-    "buildDigest": "sha256:3cdf53d72e9dbed539d2b7d4616f8d4c9ec060ae69a82ecc99392c028270aa77",
+    "buildDigest": "sha256:05a2680e0e2cf605aefb5d6e485fd1bac8bded61f81e118065444b44a0b1cf00",
     "components": [
-      "management-inventory-amd64",
-      "site-capnico-amd64",
-      "site-capnico-recipe-amd64"
+      "management-inventory",
+      "site-capnico",
+      "site-capnico-recipe"
     ],
     "kind": "bundle-oci",
     "name": "management-site-capnico"

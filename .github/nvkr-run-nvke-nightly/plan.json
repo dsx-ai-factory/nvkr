@@ -274,7 +274,7 @@
       "name": "management-nktp-target-allocator-image/linux/arm64"
     },
     {
-      "catalogDigest": "sha256:abdf11487123c2a3f1d9218660b202058fa21032e5743c2cd23140cfc110d188",
+      "catalogDigest": "sha256:8fe1dbad424f6ebb637a705dd62a7ae46b5f5058840f71ac1f0a155086cce488",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/management-site-capnico/linux-amd64.json",
       "name": "management-site-capnico"
     },
@@ -554,9 +554,9 @@
       "name": "internal/capnico-chart-runtime"
     },
     {
-      "catalogDigest": "sha256:abdf11487123c2a3f1d9218660b202058fa21032e5743c2cd23140cfc110d188",
-      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/internal/management-runtime-amd64/linux-amd64.json",
-      "name": "internal/management-runtime-amd64"
+      "catalogDigest": "sha256:8fe1dbad424f6ebb637a705dd62a7ae46b5f5058840f71ac1f0a155086cce488",
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/internal/management-runtime/linux-amd64.json",
+      "name": "internal/management-runtime"
     },
     {
       "catalogDigest": "sha256:8600c577ada4f1fd7b006674a2d5922e62eeb236f77a4764fb2eebb97d886801",
@@ -616,7 +616,7 @@
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-management-clusters@a4dc0a718806.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-management-clusters@7ec86c1930e9.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
@@ -646,7 +646,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release-nvkr-run-nvke-nightly.json"
   },
-  "definitionDigest": "sha256:a5ab644f0f5c0e3218ec15526b68cb335f55c6131e3a4ef5864903be49f39b15",
+  "definitionDigest": "sha256:ebd60c4cc3ea47dda507e0721bdfe6e36388d4d4c59535260d123083be21c51d",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-nightly-github-nvkr-run-nvke-nightly.json"

@@ -26,15 +26,19 @@ func TestManagementSourceRevisionPreservesNativeExecutables(t *testing.T) {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			name := "management-aicr-" + arch
-			before, exists := stack.Catalog.Components[name]
+			name := "management-aicr"
+			original, exists := stack.Catalog.Components[name]
+			before, err := original.ForPlatform("linux/" + arch)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !exists || before.FromSource || before.Prebuilt == nil || before.Prebuilt.Executable == nil || before.Prebuilt.Executable.Platform != "linux/"+arch {
 				t.Fatal("expected acquired native executable")
 			}
-			if !reflect.DeepEqual(before, after.Catalog.Components[name]) {
+			if !reflect.DeepEqual(original, after.Catalog.Components[name]) {
 				t.Fatal("nightly source replacement changed native executable pin")
 			}
-			for _, producer := range []string{"site-capnico-" + arch, "site-capnico-recipe-" + arch} {
+			for _, producer := range []string{"site-capnico", "site-capnico-recipe"} {
 				before, exists := stack.Catalog.Components[producer]
 				if !exists || before.Tool != name {
 					t.Fatalf("%s must exist and use %s", producer, name)

@@ -34,7 +34,7 @@ smoke:
   nonToolOutputs:
     - output: management-site-capnico
       kind: bundle-oci
-      components: [management-inventory-amd64, site-capnico-amd64, site-capnico-recipe-amd64]
+      components: [management-inventory, site-capnico, site-capnico-recipe]
       reason: bundle-archive
     - output: management-nktp-collector-image
       kind: oci
