@@ -21,6 +21,8 @@ func TestGitHubExpressionOperands(t *testing.T) {
 		{"CR", "a\rb", `fromJSON('"a\rb"')`},
 		{"LF", "a\nb", `fromJSON('"a\nb"')`},
 		{"lines", "a\r\nb", `fromJSON('"a\r\nb"')`},
+		{"opener", "a ${{ b", `fromJSON('"a $\u007b\u007b b"')`},
+		{"closer", "a }} b", `fromJSON('"a \u007d\u007d b"')`},
 		{"expression", "${{ example }}", `fromJSON('"$\u007b\u007b example \u007d\u007d"')`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

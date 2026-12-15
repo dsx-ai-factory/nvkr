@@ -9,21 +9,20 @@ import (
 )
 
 // githubExpressionString emits one string operand, before any YAML encoding.
-// Actions doubles apostrophes. Keep line breaks and nested expression openers
-// out of the workflow source even when the operand is in a plain YAML scalar.
+// Keep line breaks and expression delimiters in data out of workflow source.
 func githubExpressionString(value string) string {
-	var out strings.Builder
-	encoded := strings.ContainsAny(value, "\r\n") || strings.Contains(value, "${{")
-	if encoded {
-		out.WriteString("fromJSON(")
-		value = githubJSONString(value)
+	if strings.ContainsAny(value, "\r\n") || strings.Contains(value, "${{") || strings.Contains(value, "}}") {
+		return "fromJSON(" + githubExpressionLiteral(githubJSONString(value)) + ")"
 	}
+	return githubExpressionLiteral(value)
+}
+
+// Actions doubles apostrophes inside a single-quoted string literal.
+func githubExpressionLiteral(value string) string {
+	var out strings.Builder
 	out.WriteByte('\'')
 	out.WriteString(strings.ReplaceAll(value, "'", "''"))
 	out.WriteByte('\'')
-	if encoded {
-		out.WriteByte(')')
-	}
 	return out.String()
 }
 
@@ -41,5 +40,7 @@ func githubIndex(key string) string {
 }
 
 func githubFormat(template string, args []string) string {
-	return "format(" + githubExpressionString(template) + ", " + strings.Join(args, ", ") + ")"
+	// Only the renderer supplies braces here, including format's literal
+	// closing brace (}}). Member names have already passed through githubJSONString.
+	return "format(" + githubExpressionLiteral(template) + ", " + strings.Join(args, ", ") + ")"
 }
