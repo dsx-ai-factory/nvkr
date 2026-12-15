@@ -100,6 +100,17 @@ func readActionSteps(t *testing.T, repo fs.FS) map[string][]storageWorkflowStep 
 	return actions
 }
 
+// The sole shared cache is the public file proxy, outside the runner's
+// GOMODCACHE. Never widen this to extracted sources or the Go build cache.
+func moduleProxyCache(filename string, step storageWorkflowStep) bool {
+	action, _, _ := strings.Cut(step.Uses, "@")
+	return filename == "merge-gate.yaml" && pinnedActionRef.MatchString(step.Uses) &&
+		(action == "actions/cache/restore" || action == "actions/cache/save") &&
+		step.With["path"] == "${{ runner.temp }}/go-proxy/cache/download" &&
+		step.With["key"] == "nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}" &&
+		step.With["restore-keys"] == nil
+}
+
 func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
 	codeQLInitializers, codeQLAnalyzers := 0, 0
 	for _, workflow := range readWorkflowSteps(t) {
@@ -116,7 +127,10 @@ func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
 					}
 					switch {
 					case strings.HasPrefix(step.Uses, "actions/cache"):
-						t.Fatalf("%s retains repository-accessible Actions caches", jobID)
+						if !moduleProxyCache(workflow.Filename, step) ||
+							strings.HasPrefix(step.Uses, "actions/cache/save@") && jobID != "check-paths" {
+							t.Fatalf("%s permits an unreviewed Actions cache", jobID)
+						}
 					case strings.HasPrefix(step.Uses, "actions/setup-go@"):
 						if step.With["cache"] != false && step.With["cache"] != "false" {
 							t.Fatalf("%s permits setup-go compiled caches", jobID)

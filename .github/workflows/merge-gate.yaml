@@ -284,6 +284,50 @@ jobs:
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
 
+      # One writer before fan-out. Share only public proxy responses, never
+      # extracted sources or compiled output. Both Linux architectures use
+      # the same module archives. A warm run only looks up the key here.
+      - name: Look up Go module downloads
+        id: modules
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
+          lookup-only: true
+
+      - name: Fetch public Go modules
+        id: fetch-modules
+        if: steps.modules.outcome != 'skipped' && steps.modules.outputs.cache-hit != 'true'
+        timeout-minutes: 1
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: https://proxy.golang.org
+          GOMODCACHE: ${{ runner.temp }}/go-proxy
+        # Don't hold the queue for a slow cold fill. Only a timeout defers
+        # the fetch to the parallel jobs; never save an incomplete proxy.
+        run: |
+          if timeout 45s bash scripts/ci-download-modules.sh; then
+            git diff --exit-code -- go.mod go.sum
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 124 ]; then exit "$status"; fi
+            echo 'Cold download exceeded 45s; each job will fetch and verify its modules.'
+          fi
+
+      - name: Save Go module downloads
+        id: save-modules
+        if: steps.fetch-modules.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &module-proxy
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
+
       - name: Dependency changes (report-only)
         id: dependency-review
         timeout-minutes: 1
@@ -330,6 +374,25 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      # Treat the restore as a file proxy, not a trusted GOMODCACHE. Go
+      # checks the archives again in the runner's own module cache. If the
+      # cache service missed or was unavailable, use the same bounded fetch.
+      - &restore-modules
+        name: Restore Go module downloads
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with: *module-proxy
+      - &download-modules
+        name: Download and verify Go modules
+        id: verify-modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: ${{ steps.modules.outputs.cache-hit == 'true' && format('file://{0}/go-proxy/cache/download', runner.temp) || 'https://proxy.golang.org' }}
+        run: bash scripts/ci-download-modules.sh
+
       - name: fmt-check
         run: make fmt-check
 
@@ -367,6 +430,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      - *restore-modules
+      - *download-modules
 
       # Verify the public tool archive before extraction. Keep the binary in
       # runner-local temporary storage instead of rebuilding it on every PR.
@@ -464,6 +530,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: Go vulnerability check
         run: make vulncheck
 
@@ -510,6 +579,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: test (ordinary suite shard)
         id: tests
         shell: bash
@@ -550,6 +622,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Build and verify hello
         run: make demo-hello
 
@@ -572,6 +646,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Publish and verify selected boot assets through S3
         env:
           TMPDIR: ${{ runner.temp }}
@@ -594,6 +670,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Scan file payloads with native catalog-pinned Syft
         env:
           TMPDIR: ${{ runner.temp }}
