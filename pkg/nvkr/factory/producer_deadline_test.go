@@ -397,6 +397,9 @@ func TestLocalTimedExecutableLauncher(t *testing.T) {
 
 func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node Node, build BuildPlan, original ir.Node, want string) {
 	t.Helper()
+	if original.ExecutionBinding == nil || original.Requirements == nil || original.Requirements.TimeoutSeconds != 600 {
+		t.Fatalf("%s producer must have a bound 600-second timeout", want)
+	}
 	digest, err := plan.IdentityDigest()
 	if err != nil {
 		t.Fatal(err)
@@ -444,13 +447,20 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 			return nil, nil, stop
 		},
 	}
+	before, err := plan.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = executeProducerWithRuntime(ctx, plan, node, "docker", 1, io.Discard, io.Discard, nil, owner, access)
 	if !errors.Is(err, stop) {
 		t.Fatalf("timed tool failed before %s launch: %v", want, err)
 	}
-	_, retained, err := plan.producerInstruction(node)
-	if err != nil || retained.ExecutionBinding == nil || retained.Requirements == nil || retained.Requirements.TimeoutSeconds != 600 {
-		t.Fatalf("%s launch changed the Plan's timed instruction: %v", want, err)
+	after, err := plan.Digest()
+	if err != nil {
+		t.Fatalf("%s launch left an invalid Plan: %v", want, err)
+	}
+	if after != before {
+		t.Fatalf("%s launch changed the Plan: before=%s after=%s", want, before, after)
 	}
 }
 
