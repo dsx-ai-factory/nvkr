@@ -405,10 +405,12 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 	if original.ExecutionBinding == nil || original.Requirements == nil || original.Requirements.TimeoutSeconds != 600 {
 		t.Fatalf("%s producer must have a bound 600-second timeout", want)
 	}
-	// Both callers use unrelocated Plans, so Digest and IdentityDigest agree.
 	before, err := plan.Digest()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if plan.identityDigest != "" && plan.identityDigest != before {
+		t.Fatal("timed tool launch fixture requires an unrelocated Plan")
 	}
 	owner := &LocalRunResult{PlanDigest: before}
 	stop := e.New(e.CodeEngineCapability, "stop before BuildKit")
