@@ -10,9 +10,10 @@ on:
 
 permissions: {}
 
+# Keep reruns of the old, canceling Triage-issues group out of this queue.
 # Pending runs can replace each other. Every run checks the current issue state.
 concurrency:
-  group: Triage-issues-${{ github.event.issue.number }}
+  group: triage-state-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
@@ -21,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # The checkout below relies on public read access to this repository.
       issues: write
     steps:
       - name: Check out triage scripts at the default-branch event commit

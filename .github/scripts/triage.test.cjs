@@ -96,8 +96,10 @@ test('issue intake', async t => {
   await t.test('delayed opened event cleans up a closed issue after displacing the close run', async () => {
     const { args, calls } = harness({ issue: issue({ state: 'closed', labels: names(['bug', 'needs-triage']) }) });
     args.context.payload = { action: 'opened', issue: issue() };
+    const removals = [];
+    args.github.rest.issues.removeLabel = async params => removals.push(params);
     await triage.issueIntake(args);
-    assert.deepEqual(calls.removed, ['needs-triage']);
+    assert.deepEqual(removals, [{ ...repo, issue_number: args.context.issue.number, name: 'needs-triage' }]);
     assert.deepEqual(calls.added, []);
   });
   await t.test('a displaced reopen still gets intake when a close run survives', async () => {
@@ -434,19 +436,25 @@ test('workflow permission and checkout boundaries', async t => {
     const config = await workflow('triage');
     assert.deepEqual(config.on, { issues: { types: ['opened', 'reopened', 'closed'] } });
     assert.deepEqual(config.concurrency, {
-      group: 'Triage-issues-${{ github.event.issue.number }}',
+      group: 'triage-state-${{ github.event.issue.number }}',
       'cancel-in-progress': false,
     });
     assert.deepEqual(config.permissions, {});
     const job = config.jobs.issues;
+    assert.equal(job.if, undefined);
     assert.deepEqual(job.permissions, { issues: 'write' });
     assert.equal(job.steps.length, 2);
     const [checkout, handler] = job.steps;
+    assert.equal(checkout.if, undefined);
     assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/);
     assert.equal(checkout.with.ref, '${{ github.sha }}');
     assert.equal(checkout.with['persist-credentials'], false);
+    assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
+    assert.equal(handler.if, undefined);
     assert.match(handler.uses, /^actions\/github-script@[0-9a-f]{40}$/);
-    assert.match(handler.with.script, /await triage\.issueIntake\(/);
+    assert.equal(handler.with.script,
+      'const triage = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/triage.cjs`);\n' +
+      'await triage.issueIntake({ github, context, core });\n');
   });
   for (const name of ['pr-labels', 'pr-label-guard', 'pr-title-lint']) {
     await t.test(name, async () => {

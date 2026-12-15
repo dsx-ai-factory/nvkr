@@ -46,13 +46,14 @@ job before any label is applied. Type labels and inferred labels do not complete
 triage; maintainers correct the area if needed and remove `needs-triage` after
 review and recording the next action.
 
-Closing an issue ends triage; reopening it restarts triage. Each run checks
-the current issue state. If the issue is closed, the workflow removes only
+Closing an issue ends triage; reopening it restarts triage. GitHub may cancel
+a pending run when another run queues for the same issue. The surviving run
+checks the current issue state. If the issue is closed, it removes only
 `needs-triage`. Removal does not count as maintainer review. The workflow
 does not scan previously closed issues.
 
-Closing or reopening an issue with the repository's `GITHUB_TOKEN` does not
-trigger the workflow. A reopen with that token does not restore `needs-triage`.
+Opening, closing or reopening an issue with the repository's `GITHUB_TOKEN`
+does not trigger the workflow. A reopen with that token does not restore `needs-triage`.
 The [stale workflow](../.github/workflows/stale-issues.yaml) uses that token,
 and the pinned `actions/stale` action closes issues without removing
 `needs-triage`, so those issues keep the label if they had it.
