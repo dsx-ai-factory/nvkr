@@ -81,6 +81,10 @@ _Avoid_: Delivery profile, component catalog, build identity
 
 **Run**:
 One execution attempt against frozen inputs and required outputs, recording progress, observed artifacts, evidence, and failures.
+An opt-in host-native local Run records `partial` when its selected operations succeed. It retains the full
+Plan identity and required outputs, records skipped operations, and has no content subject. It is never
+`complete`, even if all outputs are observed, and cannot satisfy complete-Run consumers or be joined with
+another host's partial Run. A native-only preview stays `pending` and creates no attempt.
 Live progress and file-recorded inspection are descriptive views. Producer completion,
 activity and terminal presentation do not establish retained output membership,
 release verification or runtime health; the owning result and error remain separate.
@@ -427,10 +431,10 @@ An Artifact format for an executable output that declares a `platforms` set: a s
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
-integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
+platform-set admission, compilation, held packaging, publication and consumption are implemented;
+qualification remains deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
 one executable also names its layer path; a multi-executable child names none. The signed file record lists
-every file. The deferred publication contract binds each child's sorted selected executable names separately
+every file. Publication binds each child's sorted selected executable names separately
 in signed output metadata. Consumers must use that authenticated selection as their expected description;
 they cannot infer it from file modes or the OCI bytes.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.

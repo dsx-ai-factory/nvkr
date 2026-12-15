@@ -55,6 +55,9 @@ func newReleasePullResult(reference, out string, result delivery.PulledOutput) (
 	if result.Output.ImageIndex != nil {
 		output.ImageIndex = &releasePullImageIndex{RequiredPlatforms: slices.Clone(result.Output.ImageIndex.RequiredPlatforms)}
 	}
+	if result.Output.ExecutableIndex != nil {
+		output.ExecutableIndex = &releaseview.PullExecutableIndex{RequiredPlatforms: slices.Clone(result.Output.ExecutableIndex.Description.RequiredPlatforms)}
+	}
 	files := make([]releasePullFile, 0, len(result.Files))
 	for _, file := range result.Files {
 		files = append(files, releasePullFile{Path: file.Path, SHA256: file.SHA256, Size: file.Size})

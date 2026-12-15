@@ -14,8 +14,9 @@
   targets), ADR-13 §2 (`evidence: none`), ADR-16 §5 (evidence lanes), ADR-18 §1, §3 and §5 (capability admission,
   helper-owned isolation, hermetic execution), ADR-22 (tool release assets).
 - **Scope:** Catalog producers whose output is made by running one released, digest-pinned executable offline,
-  with no shell, fixed arguments and declared inputs. `static-unqualified` local execution and the
-  `pipeline-attested` hosted lane are designed. Qualified execution, directory outputs, companion-file staging
+  with no shell, fixed arguments and declared inputs. `unqualified-local-execution` and the
+  `pipeline-attested` hosted lane are designed; static previews use `static-unqualified`.
+  Qualified execution, directory outputs, companion-file staging
   and networked tool modes are deferred and fail closed. Authored files and nested regular-file staging are
   implemented and contract-tested under ADR-34. Tool-side signing confers no authority (§6).
 
@@ -286,8 +287,8 @@ build-type vocabulary.
   Composition SBOMs record the internal tool selection as `nvkr:toolchainTool`; producer results retain the
   observed runtime binding. Material producers are already plan members and are not duplicated as external dependencies.
 - **Release membership.** Each pinned-tool output's member records source lane `wrapped-build`.
-- **Evidence lanes (ADR-16 §5).** `static-unqualified` for local and dry-run use; `pipeline-attested` for hosted
-  GitHub Runs. A matching tool digest or identical rendered bytes never turns a pinned-tool output into a
+- **Evidence lanes (ADR-16 §5).** `static-unqualified` for previews, `unqualified-local-execution` for local
+  execution and `pipeline-attested` for hosted GitHub Runs. A matching tool digest or identical rendered bytes never turns a pinned-tool output into a
   reproduction.
 
 ### 8. Capability admission
@@ -297,7 +298,7 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | Use | Admission |
 |---|---|
 | `definition validate`, `run plan`, `run graph`, `run diff`, dry-run | Supported once implemented; `static-unqualified` |
-| `run local` on Linux | Supported once implemented; `static-unqualified` |
+| `run local` on Linux | Supported once implemented; `unqualified-local-execution`. `--native-only` admits only selected native producers under the full Plan and records `partial` (ADR-17 §6, ADR-18 §8). Dry-run previews remain `static-unqualified`. A foreign Run-built runtime and its consumers are skipped; no runtime substitution or emulation is admitted. |
 | `run local` on another host | `engine-capability`; held executable capabilities are Linux-only |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing |
 | Native ARC disk route | Pinned tools cannot execute in an ARC group (`engine-capability`). A separate generic native Run-built runtime group may coexist with unrelated ARC disk jobs in the same Plan. |

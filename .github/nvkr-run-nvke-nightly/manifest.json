@@ -31,7 +31,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@429411691207.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@2c6de84af113.json"
     },
     {
       "mode": 420,
@@ -519,6 +519,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/provisioned-provider-chart-runtime/build@52a56902b947.sh"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/provisioned-provider-chart-runtime/build@53efc4f6fc04.sh"
     },
     {
@@ -683,6 +687,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/internal/provisioned-provider-chart-runtime/linux-amd64.json"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/local-path-helper-image-arm64/linux-arm64.json"
     },
     {
@@ -800,6 +808,10 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/postgresql/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/provisioned-provider-chart/linux-amd64.json"
     },
     {
       "mode": 420,

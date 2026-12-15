@@ -35,10 +35,24 @@ func TestProvisionedChartDiagnosticCompiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			outputs := plan.LifecycleOutputs
-			if len(outputs) != 1 || outputs[0].Name != "provisioned-provider-chart" ||
-				!slices.Equal(outputs[0].Components, []string{"cluster-api-provider-provisioned-chart"}) {
-				t.Fatalf("unexpected chart selection: %+v", outputs)
+			if len(outputs) != 2 || outputs[0].Name != "cluster-api-provider-provisioned" ||
+				outputs[1].Name != "provisioned-provider-chart" ||
+				!slices.Equal(outputs[1].Components, []string{"cluster-api-provider-provisioned-chart"}) {
+				t.Fatalf("unexpected provider selection: %+v", outputs)
 			}
+			for _, node := range plan.Graph.Nodes {
+				if node.HelmImage == nil || node.HelmImage.Chart != "." {
+					continue
+				}
+				manager := node.HelmImage.Images["manager"]
+				if len(node.HelmImage.Images) != 1 ||
+					manager.From != "package/cluster-api-provider-provisioned" ||
+					manager.Values.Digest != "manager.image.digest" {
+					t.Fatalf("unexpected manager image binding: %+v", node.HelmImage)
+				}
+				return
+			}
+			t.Fatal("no chart image binding in the diagnostic Plan")
 		})
 	}
 }

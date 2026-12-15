@@ -19,18 +19,19 @@ import (
 // immutable release-content identity. Image indexes describe platforms through
 // their exact child membership instead of a single OS/Arch pair.
 type Output struct {
-	Derived      *derivedoutput.Binding `json:"derived,omitempty"`
-	Name         string                 `json:"name"`
-	Kind         string                 `json:"kind"`
-	Digest       string                 `json:"digest"`
-	Reference    string                 `json:"reference,omitempty"`
-	OS           string                 `json:"os,omitempty"`
-	Arch         string                 `json:"arch,omitempty"`
-	ChartVersion string                 `json:"chartVersion,omitempty"`
-	BuildDigest  string                 `json:"buildDigest"`
-	Components   []string               `json:"components,omitempty"`
-	Disk         *DiskOutput            `json:"disk,omitempty"`
-	ImageIndex   *ImageIndexBinding     `json:"imageIndex,omitempty"`
+	Derived         *derivedoutput.Binding  `json:"derived,omitempty"`
+	Name            string                  `json:"name"`
+	Kind            string                  `json:"kind"`
+	Digest          string                  `json:"digest"`
+	Reference       string                  `json:"reference,omitempty"`
+	OS              string                  `json:"os,omitempty"`
+	Arch            string                  `json:"arch,omitempty"`
+	ChartVersion    string                  `json:"chartVersion,omitempty"`
+	BuildDigest     string                  `json:"buildDigest"`
+	Components      []string                `json:"components,omitempty"`
+	Disk            *DiskOutput             `json:"disk,omitempty"`
+	ImageIndex      *ImageIndexBinding      `json:"imageIndex,omitempty"`
+	ExecutableIndex *ExecutableIndexBinding `json:"executableIndex,omitempty"`
 }
 
 // DiskOutput is the descriptive copy of a binding established by factory's held
@@ -93,6 +94,14 @@ func (output Output) Validate() error {
 			return e.New(e.CodeVerifyFailed, "artifact %q components must be canonical, sorted and unique", output.Name)
 		}
 		previous = component
+	}
+	if output.ExecutableIndex != nil {
+		if output.Kind != "executable" || output.ImageIndex != nil || output.Derived != nil || output.Disk != nil || output.OS != "" || output.Arch != "" {
+			return e.New(e.CodeVerifyFailed, "executable index requires an executable output without a single platform")
+		}
+		if err := output.ExecutableIndex.validateOutput(output.Name, output.Digest, output.BuildDigest, output.Components); err != nil {
+			return err
+		}
 	}
 	if output.ImageIndex != nil {
 		if output.Kind != "oci" || len(output.Components) != 1 || output.OS != "" || output.Arch != "" {
@@ -184,6 +193,7 @@ func cloneOutputs(source []Output) []Output {
 		result[i].Components = append([]string(nil), source[i].Components...)
 		result[i].Disk = cloneDiskOutput(source[i].Disk)
 		result[i].ImageIndex = source[i].ImageIndex.Clone()
+		result[i].ExecutableIndex = source[i].ExecutableIndex.Clone()
 	}
 	return result
 }

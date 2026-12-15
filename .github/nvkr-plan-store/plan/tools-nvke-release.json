@@ -106,5 +106,17 @@
     "platform": "linux/arm64",
     "resultArtifactId": "result/internal/nvke-node-image-ubuntu24-arm64-runtime/nvkr-packer-runtime",
     "sbomArtifactId": "sbom/internal/nvke-node-image-ubuntu24-arm64-runtime"
+  },
+  {
+    "artifactId": "artifact/internal/provisioned-provider-chart-runtime/provisioned-provider-chart-runtime",
+    "buildDigest": "sha256:fc2d7488bd5e34bda55ff9efcab214946f690a01235bc2280842e08df6fd4240",
+    "buildTarget": "internal/provisioned-provider-chart-runtime",
+    "component": "provisioned-provider-chart-runtime",
+    "format": "oci",
+    "name": "provisioned-provider-chart-runtime",
+    "observationArtifactId": "observation/internal/provisioned-provider-chart-runtime",
+    "platform": "linux/amd64",
+    "resultArtifactId": "result/internal/provisioned-provider-chart-runtime/provisioned-provider-chart-runtime",
+    "sbomArtifactId": "sbom/internal/provisioned-provider-chart-runtime"
   }
 ]

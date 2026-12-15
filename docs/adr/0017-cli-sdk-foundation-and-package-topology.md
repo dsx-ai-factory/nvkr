@@ -34,7 +34,7 @@ independent output observation and evidence obligations. [ADR-25](0025-generic-o
 owns their archive/OCI contract and the AICR integration; a deployment bundle is distinct from a native Helm chart.
 
 Definition declares named outputs directly. Each native output selects exact catalog components and a concrete target
-platform, together with its artifact format. An OCI aggregate instead declares a sorted, unique `platforms`
+platform, together with its artifact format. An OCI aggregate or executable index instead declares a sorted, unique `platforms`
 set; the compiler derives one native producer target per member and one required image-index output
 binding every member's exact manifest, Build identity and evidence. An output may explicitly
 select another catalog. The compiler derives its complete pinned build graph, routine package envelopes,
@@ -459,7 +459,9 @@ points at qualification evidence and the release manifest by digest; it adds no 
 receipt or authority. `resultspublish` owns the ADR-31 results index: the bucket layout, the TestGrid
 projection and the create-only publishing protocol, in the same lane. It writes through a store interface, holds
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
-part of the release CLI.
+part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
+`resultspublish` projection for validation results. `validationplan` would own decoding a plan and `validation`
+decoding a ValidationResult. None of these exists yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 
@@ -532,8 +534,26 @@ context values and deadline. An asynchronous cancellation callback alone cannot 
 
 Preparation freezes admitted Definition/Environment inputs and required slots before execution or reservation
 of attempt storage. Execution binds independently observed bytes and evidence; missing/conflicting/extra members
-fail completeness (ADR-05). A failed Run retains its original requirements and coded failure. Retry requires a
+prevent completeness (ADR-05). A failed Run retains its original requirements and coded failure. Retry requires a
 new explicit attempt and cannot overwrite the previous observation. A completed descriptive Run is not clearance.
+
+An explicitly host-native local attempt has terminal status `partial` when all selected operations succeed.
+This status is implemented and contract-tested on the `unqualified-local-execution` lane. It is never
+`complete`, even if every named output happens to be observed. The command exits 0 on success; execution,
+observation, record-writing, cleanup and presentation errors retain their coded failure behavior. A failed
+selected operation produces a failed Run, not a successful partial Run.
+
+Native selection preserves the full Definition, Environment and Plan identities and every frozen required
+output, including each aggregate's platform set. Only outputs whose entire required production and observation
+closure completed can be observed. A partial record includes the host platform, native operation count and skipped
+operations sorted by ID, with their class and reason. These fields are descriptions, not execution receipts.
+A partial Run has no content subject and cannot pass release, qualification or validation paths that require
+`complete`. Persisted selection metadata cannot resume execution, and separate hosts' partial Runs cannot be
+joined into a complete Run. ADR-30's deferred authenticated reuse is a separate contract.
+
+Native-only dry-run stays `pending` and `static-unqualified`, describes each operation, and creates no attempt.
+Older binaries that do not recognize `partial` reject the record. Runs without native selection retain their
+existing records and completion rules. ADR-18 §8 owns selection and its external acceptance limits.
 
 Each named output is an independent required use. Equal Build Digests do not merge producer jobs, restore
 results, terminal observations or evidence. Joins bind the exact output and selected target as well as the

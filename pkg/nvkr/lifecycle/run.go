@@ -16,6 +16,7 @@ const (
 	RunPending  = "pending"
 	RunFailed   = "failed"
 	RunComplete = "complete"
+	RunPartial  = "partial"
 )
 
 // PrepareRun freezes required output slots before execution. The returned Run
@@ -93,8 +94,9 @@ func prepareRun(definition Definition, environment Environment, plan *factory.Pl
 		}
 
 		slot := requiredOutput{Name: output.Name, Kind: output.Format, ArtifactID: artifactID, MemberArtifactID: memberArtifactID,
-			Derived:     compiledOutput.Derived.Clone(),
-			BuildDigest: compiledOutput.BuildDigest, Components: append([]string(nil), output.Components...), ImageIndex: compiledOutput.ImageIndex.Clone()}
+			ExecutableIndex: compiledOutput.ExecutableIndex.Clone(),
+			Derived:         compiledOutput.Derived.Clone(),
+			BuildDigest:     compiledOutput.BuildDigest, Components: append([]string(nil), output.Components...), ImageIndex: compiledOutput.ImageIndex.Clone()}
 		bindings, err := requiredProducerBindings(slot)
 		if err != nil {
 			return nil, err
@@ -147,7 +149,7 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		if artifact.Kind != slot.Kind || artifact.BuildDigest != slot.BuildDigest || !equalStrings(artifact.Components, slot.Components) {
 			return nil, e.New(e.CodeVerifyFailed, "run artifact %q does not satisfy its frozen kind/build/component slot", artifact.Name)
 		}
-		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex, Derived: slot.Derived}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
+		if err := factory.ValidateLifecycleOutputs([]factory.LifecycleOutputPlan{{Name: slot.Name, Kind: slot.Kind, BuildDigest: slot.BuildDigest, Components: slot.Components, ImageIndex: slot.ImageIndex, ExecutableIndex: slot.ExecutableIndex, Derived: slot.Derived}}, []factory.LifecycleBoundOutput{artifact}); err != nil {
 			return nil, err
 		}
 		if artifact.Kind == OutputDiskImage && (artifact.Disk == nil || artifact.Disk.PlanDigest != run.PlanDigest) {
@@ -166,6 +168,22 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 		copyRun.Failure = &runFailure{Code: string(e.CodeReleaseIncomplete), Message: missing.Error()}
 	}
 	return &copyRun, nil
+}
+
+// bindPartialObserved retains every frozen requirement and uses the ordinary
+// exact-slot join for observations. Native-only execution never issues complete
+// status or a content subject, even when every declared output happens to run.
+func bindPartialObserved(run *Run, artifacts []Artifact, selection *factory.NativeSelectionDescription) (*Run, error) {
+	if err := selection.Validate(); err != nil {
+		return nil, err
+	}
+	bound, err := bindObserved(run, artifacts)
+	if err != nil {
+		return nil, err
+	}
+	bound.Status, bound.Failure, bound.ContentSubject = RunPartial, nil, ""
+	bound.NativeSelection = selection.Clone()
+	return bound, nil
 }
 
 // validateRunComposition admits v4 Runs without a composition record, v5
@@ -202,6 +220,14 @@ func validateRun(run *Run) error {
 	if err := validateRunBootInventories(run); err != nil {
 		return err
 	}
+	if run.NativeSelection != nil {
+		if err := run.NativeSelection.Validate(); err != nil {
+			return err
+		}
+		if run.Status == RunComplete || run.ContentSubject != "" || (run.Lane != LaneUnqualified && run.Lane != factory.TierLocalExecution.String()) {
+			return e.New(e.CodeVerifyFailed, "native selection cannot carry complete status, release content or a hosted evidence lane")
+		}
+	}
 	switch run.Status {
 	case RunPending:
 		if run.Failure != nil || len(run.Observed) != 0 {
@@ -214,6 +240,10 @@ func validateRun(run *Run) error {
 	case RunComplete:
 		if run.Failure != nil || len(run.Observed) != len(run.Expected) {
 			return e.New(e.CodeVerifyFailed, "complete run does not contain exact observations")
+		}
+	case RunPartial:
+		if run.NativeSelection == nil || run.Failure != nil || run.ContentSubject != "" || run.Lane != factory.TierLocalExecution.String() {
+			return e.New(e.CodeVerifyFailed, "partial Run requires a local native selection and no failure or content subject")
 		}
 	default:
 		return e.New(e.CodeVerifyFailed, "run status %q is unsupported", run.Status)
@@ -251,6 +281,7 @@ func failedRun(run *Run, cause error) *Run {
 	copyRun.Expected = cloneRequired(run.Expected)
 	copyRun.Composition = run.Composition.Clone()
 	copyRun.Observed = nil
+	copyRun.NativeSelection = run.NativeSelection.Clone()
 	copyRun.BootInventories = nil
 	copyRun.Status = RunFailed
 	code := e.CodeInternal
@@ -280,6 +311,7 @@ func cloneRequired(source []requiredOutput) []requiredOutput {
 		clone[index] = slot
 		clone[index].Derived = slot.Derived.Clone()
 		clone[index].ImageIndex = slot.ImageIndex.Clone()
+		clone[index].ExecutableIndex = slot.ExecutableIndex.Clone()
 		clone[index].Components = append([]string(nil), slot.Components...)
 		clone[index].ComponentResults = append([]string(nil), slot.ComponentResults...)
 	}
