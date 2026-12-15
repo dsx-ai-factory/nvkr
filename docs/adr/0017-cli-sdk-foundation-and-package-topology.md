@@ -441,6 +441,8 @@ future qualified publication needs an authenticated commit protocol before expos
   errors, and marshals through the canonical codec (ADR-01). `client/v1` composes those owners; `main` must not
   own a competing schema, verifier, receipt constructor, or policy decision. Remaining multi-step command
   orchestration is migration debt tracked independently rather than declared absent.
+  `factory` derives the hosted execution graph from the Plan. `internal/runir` owns its scheduling
+  and result accounting, not a serialized schema or execution authority.
 
 `testresults` owns output descriptions, wrapper validation and deterministic serialization in lane
 **none (descriptive)**. [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)

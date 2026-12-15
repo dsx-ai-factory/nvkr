@@ -553,7 +553,7 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.24.1`,
+These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding

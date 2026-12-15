@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yaml "go.yaml.in/yaml/v3"
 )
 
@@ -71,7 +72,7 @@ func TestGitLabConditionalProjection(t *testing.T) {
 			t.Fatalf("transitive reduction was not preserved: needs=%v", consumer.Needs)
 		}
 		for _, id := range []string{"p", "q", "c"} {
-			if operation := gitlabProjectedOperation(t, operations, id); operation.Condition != executionAfterSuccess {
+			if operation := gitlabProjectedOperation(t, operations, id); operation.Condition != runir.AfterSuccess {
 				t.Fatalf("ordinary operation %q projected condition %d", id, operation.Condition)
 			}
 		}
@@ -87,14 +88,14 @@ func TestGitLabConditionalProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		verification := gitlabProjectedOperation(t, operations, "v")
-		if verification.Condition != executionAfterCompletion {
+		if verification.Condition != runir.AfterCompletion {
 			t.Fatal("verification node lost its completion condition")
 		}
 		if want := []string{gitlabNodeJob("p")}; !slices.Equal(verification.Needs, want) {
 			t.Fatalf("verification needs=%v", verification.Needs)
 		}
 		consumer := gitlabProjectedOperation(t, operations, "c")
-		if consumer.Condition != executionAfterSuccess {
+		if consumer.Condition != runir.AfterSuccess {
 			t.Fatal("ordinary consumer lost its success condition")
 		}
 		if want := []string{gitlabNodeJob("p"), gitlabNodeJob("v")}; !slices.Equal(consumer.Needs, want) {
@@ -113,7 +114,7 @@ func TestGitLabConditionalProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, id := range []string{"v1", "v2"} {
-			if operation := gitlabProjectedOperation(t, operations, id); operation.Condition != executionAfterCompletion {
+			if operation := gitlabProjectedOperation(t, operations, id); operation.Condition != runir.AfterCompletion {
 				t.Fatalf("completion operation %q projected condition %d", id, operation.Condition)
 			}
 		}
@@ -147,7 +148,7 @@ func TestGitLabConditionalProjection(t *testing.T) {
 				t.Fatalf("rendered workflow lost operation job %q", operation.Job)
 			}
 			want := "on_success"
-			if operation.Condition == executionAfterCompletion {
+			if operation.Condition == runir.AfterCompletion {
 				want = "always"
 			}
 			if job["when"] != want {
@@ -210,7 +211,7 @@ func TestGitLabConditionalProjection(t *testing.T) {
 		if !slices.Contains(consumer.Needs, verification) || !slices.Contains(consumer.Needs, producer) {
 			t.Fatalf("ordinary package consumer lost completion or ancestor success: needs=%v", consumer.Needs)
 		}
-		if gitlabProjectedOperation(t, projection.Operations, "other/terminal-observe").Condition != executionAfterCompletion {
+		if gitlabProjectedOperation(t, projection.Operations, "other/terminal-observe").Condition != runir.AfterCompletion {
 			t.Fatal("terminal observation lost its completion condition")
 		}
 	})
