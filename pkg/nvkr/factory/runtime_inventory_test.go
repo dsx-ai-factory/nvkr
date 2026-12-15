@@ -183,10 +183,14 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 				t.Fatalf("recipe job needs %v, want both %q and %q", recipe.Needs, packageJob, inventoryJob)
 			}
 			carrier := githubArtifactName(chart)
-			if !testActionRefs(t, plan).stepUploads(rendered.Jobs[packageJob].Steps, carrier, carrierPath(chart)) ||
-				!stepDownloadsArtifact(plan, recipe.Steps, carrier) ||
-				!hasExactGitHubRun(recipe.Steps, githubRunnerCommand(plan, "restore-inputs", "stage", recipeJob)) {
-				t.Fatalf("missing chart package transfer from %q to %q via %q", packageJob, recipeJob, carrier)
+			if !testActionRefs(t, plan).stepUploads(rendered.Jobs[packageJob].Steps, carrier, carrierPath(chart)) {
+				t.Fatalf("package job %q lacks upload of %q", packageJob, carrier)
+			}
+			if !stepDownloadsArtifact(plan, recipe.Steps, carrier) {
+				t.Fatalf("recipe job %q lacks download of %q", recipeJob, carrier)
+			}
+			if !hasExactGitHubRun(recipe.Steps, githubRunnerCommand(plan, "restore-inputs", "stage", recipeJob)) {
+				t.Fatalf("recipe job %q lacks its input restore step", recipeJob)
 			}
 			for id := range shards {
 				job := rendered.Jobs[id]

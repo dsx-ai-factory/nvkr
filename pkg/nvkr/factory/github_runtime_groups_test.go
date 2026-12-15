@@ -20,6 +20,7 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const platform = "linux/amd64"
+	runtimeNames := []string{"chart-runtime", "provider-runtime"}
 	aggregate := func(cat *catalog.Catalog, d *authored.Definition) {
 		image := cat.Components["component-0"]
 		image.OutputType, image.ArtifactPath = "oci-image", "out/image.tar"
@@ -59,7 +60,7 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 				cat.Actions = base.Actions
 				d.Outputs = nil
 				for i, count := range tc.consumers {
-					name := fmt.Sprintf("runtime-%d", i)
+					name := runtimeNames[i]
 					producer := cat.Components["consumer"]
 					producer.Materials = nil
 					producer.OutputType, producer.ArtifactPath = "oci-image", "out/runtime.tar"
@@ -109,36 +110,36 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 					}
 				}
 			}
-			sizes := map[string]int{}
+			runtimeJobs := map[string]githubStage{}
 			for _, stage := range stages {
 				if stage.RuntimeGroup != "" {
-					sizes[stage.ID] = len(stage.Nodes)
-					if len(tc.wantSizes) > 1 {
-						want := fmt.Sprintf("Build runtime-%d and execute consumers on %s (part %d)", len(sizes)-1, platform, len(sizes))
-						if stage.Name != want {
-							t.Fatalf("runtime label %q, want %q", stage.Name, want)
-						}
-					}
+					runtimeJobs[stage.ID] = stage
 				}
 			}
 			if slices.ContainsFunc(d.Outputs, func(output authored.DefinitionOutput) bool { return output.Name == "internal" }) {
 				for _, id := range []string{"internal/linux/amd64/terminal-observe", "internal/linux/amd64/sbom"} {
-					if job := jobs[id]; job == "" || sizes[job] != 0 {
+					if job := jobs[id]; job == "" || runtimeJobs[job].RuntimeGroup != "" {
 						t.Fatalf("aggregate evidence %q needs an ordinary job, got %q", id, job)
 					}
 				}
 			}
-			if len(sizes) != len(tc.wantSizes) {
-				t.Fatalf("runtime job sizes: %v, want %v", sizes, tc.wantSizes)
+			if len(runtimeJobs) != len(tc.wantSizes) {
+				t.Fatalf("got %d runtime jobs, want %d", len(runtimeJobs), len(tc.wantSizes))
 			}
 			for i, size := range tc.wantSizes {
-				owner := jobs[fmt.Sprintf("internal/runtime-%d/build-runtime-%d", i, i)]
+				name := runtimeNames[i]
+				owner := jobs["internal/"+name+"/build-"+name]
+				stage := runtimeJobs[owner]
 				want := "nvkr-runtime-linux-amd64"
 				if len(tc.wantSizes) > 1 {
 					want += fmt.Sprintf("-part-%d", i+1)
+					label := fmt.Sprintf("Build %s and execute consumers on %s (part %d)", name, platform, i+1)
+					if stage.Name != label {
+						t.Fatalf("job %q for %s: label %q, want %q", owner, name, stage.Name, label)
+					}
 				}
-				if sizes[owner] != size || owner != want {
-					t.Fatalf("runtime %d: job %q, sizes %v, want %d operations", i, owner, sizes, size)
+				if len(stage.Nodes) != size || owner != want {
+					t.Fatalf("%s: job %q with %d operations, want %q with %d", name, owner, len(stage.Nodes), want, size)
 				}
 			}
 			bundle, err := RenderGitHub(t.Context(), plan)
