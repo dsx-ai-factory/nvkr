@@ -516,8 +516,11 @@ func objectTokenRejected(err error) bool {
 	return code == "ExpiredToken" || code == "InvalidToken"
 }
 
+// IsErrorRetryable is stateless, so one retryer serves every classification.
+var objectRetryClassifier = objectRetryer(retry.DefaultMaxAttempts)
+
 func objectMayHaveCommitted(err error) bool {
-	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || objectRetryer(retry.DefaultMaxAttempts).IsErrorRetryable(err)
+	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || objectRetryClassifier.IsErrorRetryable(err)
 }
 func objectConflict(err error) bool {
 	var coded *e.Error

@@ -208,6 +208,18 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if r.Header.Get("If-None-Match") != "*" {
 			fixture.t.Error("unconditional multipart completion")
 		}
+		switch fixture.mode {
+		case "complete-ExpiredToken", "complete-InvalidToken":
+			fail(http.StatusBadRequest, strings.TrimPrefix(fixture.mode, "complete-"))
+			return
+		case "complete-unknown-token":
+			if count == 1 {
+				fail(500, "InternalError")
+			} else {
+				fail(http.StatusBadRequest, "ExpiredToken")
+			}
+			return
+		}
 		if fixture.mode == "complete-lost-token" && count > 1 {
 			fail(http.StatusBadRequest, "ExpiredToken")
 			return
@@ -576,6 +588,38 @@ func TestObjectStoreDoesNotRetryRejectedPut(t *testing.T) {
 			defer fixture.mu.Unlock()
 			if fixture.calls["PUT"] != 1 || fixture.calls["HEAD"] != 0 || fixture.calls["GET"] != 0 {
 				t.Fatalf("unexpected requests after refusal: %v", fixture.calls)
+			}
+		})
+	}
+}
+
+func TestObjectStoreMultipartTokenRefusal(t *testing.T) {
+	for _, test := range []struct {
+		mode, want  string
+		completions int
+		readback    bool
+	}{
+		{"complete-ExpiredToken", "multipart completion failed (S3 status 400)", 1, false},
+		{"complete-InvalidToken", "multipart completion failed (S3 status 400)", 1, false},
+		{"complete-unknown-token", "absence is unknown", 2, true},
+	} {
+		t.Run(test.mode, func(t *testing.T) {
+			store, fixture := newObjectFixture(t, test.mode)
+			raw := bytes.Repeat([]byte{0x37}, 5<<20+731)
+			_, err := store.PutIfAbsent(t.Context(), objectDescription(raw), bytes.NewReader(raw))
+			requireObjectCode(t, err, e.CodeUnavailable)
+			if !strings.Contains(err.Error(), test.want) {
+				t.Errorf("expected %q, got %v", test.want, err)
+			}
+			fixture.mu.Lock()
+			defer fixture.mu.Unlock()
+			// The existing-object probe is one HEAD; readback adds another.
+			wantHeads := 1
+			if test.readback {
+				wantHeads = 2
+			}
+			if fixture.calls["complete"] != test.completions || fixture.calls["HEAD"] != wantHeads || fixture.calls["GET"] != 0 {
+				t.Fatalf("unexpected requests: %v", fixture.calls)
 			}
 		})
 	}
