@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 const (
@@ -50,29 +51,61 @@ func suiteEnvironment(r Registration, references map[string]string) []string {
 
 // checkLaunchSize requires that the acquisition and test commands, each with
 // the suite's environment, fit what a process launch accepts once references
-// are replaced. With unknown references mapped to the empty string, a refusal
-// is certain and a pass is checked again once more values are known. A refusal
-// carries code: usage for the registration or the caller's values, and
-// engine-capability once a Run's versions are part of it.
+// are replaced. It sums lengths without building the replaced text, so a
+// refused registration costs no more than an admitted one. The executable
+// reaches the container engine behind pipeline.IsolatedEntrypointFlag, which
+// counts toward its argument. With unknown references mapped to the empty
+// string, a refusal is certain and a pass is checked again once more values are
+// known. A refusal carries code: usage for the registration or the caller's
+// values, and engine-capability once a Run's versions are part of it.
 func checkLaunchSize(code e.Code, r Registration, references map[string]string) error {
-	environment := suiteEnvironment(r, references)
+	environment := 0
+	for name, value := range r.Environment {
+		n := len(name) + 1 + substitutedLength(value, references)
+		if n > maxLaunchStringBytes {
+			return e.New(code, "suite %q has an argument or environment binding over %d bytes once references are replaced", r.ID, maxLaunchStringBytes)
+		}
+		environment += n + 1
+	}
 	commands := [][]string{r.Command}
 	if r.Acquisition != nil {
 		commands = append(commands, r.Acquisition.Command)
 	}
 	for _, command := range commands {
-		total := 0
-		for _, text := range append(substituteAll(command, references), environment...) {
-			if len(text) > maxLaunchStringBytes {
+		total := environment
+		for i, text := range command {
+			n := substitutedLength(text, references)
+			if i == 0 {
+				n += len(pipeline.IsolatedEntrypointFlag)
+			}
+			if n > maxLaunchStringBytes {
 				return e.New(code, "suite %q has an argument or environment binding over %d bytes once references are replaced", r.ID, maxLaunchStringBytes)
 			}
-			total += len(text) + 1
+			total += n + 1
 		}
 		if total > maxLaunchBytes {
 			return e.New(code, "suite %q command and environment exceed %d bytes once references are replaced", r.ID, maxLaunchBytes)
 		}
 	}
 	return nil
+}
+
+// substitutedLength returns the length substitute would return for value,
+// without building it.
+func substitutedLength(value string, references map[string]string) int {
+	n := 0
+	for {
+		start := strings.Index(value, "${")
+		if start < 0 {
+			return n + len(value)
+		}
+		end := strings.IndexByte(value[start:], '}')
+		if end < 0 {
+			return n + len(value)
+		}
+		n += start + len(references[value[start+2:start+end]])
+		value = value[start+end+1:]
+	}
 }
 
 // substitute replaces each admitted ${inputs.<role>.path|version} and

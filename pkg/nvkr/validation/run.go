@@ -89,8 +89,11 @@ type ResultTestEnvironment struct {
 }
 
 // ResultSuite records one selected suite. DocumentDigest is the SHA-256 of its
-// registration file's exact bytes. Parameters holds the values the suite
-// received, verbatim, and is omitted when it declares none.
+// registration file's exact bytes. Parameters holds the suite's resolved
+// parameter values, verbatim: those supplied or defaulted for each parameter it
+// declares, whether or not the suite ran or a command referenced them. It is
+// configuration, not evidence that a value reached a command, and is omitted
+// when the suite declares none.
 type ResultSuite struct {
 	ID             string            `json:"id"`
 	DocumentDigest string            `json:"documentDigest"`

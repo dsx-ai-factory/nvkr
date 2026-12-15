@@ -21,8 +21,9 @@ Discovery opens the directory once and reads every registration through it. Any 
 (including hidden files, other extensions and empty directories), a symlink, an invalid
 document or a registration whose `id` differs from its path fails the whole catalog. Documents are
 strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
-and merge keys, unquoted YAML timestamps such as `2026-12-15` and binary values, and multi-document
-streams fail loading; quote a date to keep it as text. Discovery neither imports source, probes Docker nor
+and merge keys, multi-document streams, and values without a JSON type, such as unquoted YAML
+timestamps like `2026-12-15`, binary values and application tags like `!custom`, fail loading;
+quote a date to keep it as text. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml
@@ -81,8 +82,9 @@ command: [go, test, ., -args, "-ginkgo.dry-run=${parameters.dryRun}", "-e2e.vers
 
 A name is a lowercase letter followed by at most 62 letters and digits, and a suite declares at
 most 64. Defaults are strings: a YAML `false`, number or unquoted date fails loading, so quote it. The empty
-string is a value, so `default: ""` is set and empty. A value or default is valid UTF-8 of at most
-4 KiB without NUL. NVKR does not interpret a value; the suite owns its meaning and validation.
+string is a value, so `default: ""` is set and empty. A value or default is printable text of at
+most 4 KiB, as an environment value is: no line break, escape or other control character, and no
+bidi control, zero-width or other format character. NVKR does not interpret a value; the suite owns its meaning and validation.
 Values are recorded and printed verbatim, so a parameter never carries a secret.
 
 `results` is optional. `interpreter` names one of the result interpreters compiled into NVKR,
@@ -132,9 +134,11 @@ that declares the name. It splits at the first `=`, so a value may contain `=` a
 `--parameters gpu=` supplies the empty string. Each suite receives only the names it declares,
 with its own defaults for those not supplied. A name no selected suite declares, a name given
 twice, an invalid name or value, a declared name with neither a value nor a default, and a value
-that leaves a command with an empty program are refused as `usage`; a refusal names the parameter
-and never repeats its value. Once references are replaced, each argument and environment binding
-must stay under 128 KiB and each command with the environment within 256 KiB, the limits a process
+that leaves a command with an empty program are refused as `usage`. A refusal never repeats a
+value: one about a name or value names the parameter, except an invalid name, which is not echoed,
+and one about a command's program or size names the suite. Once references are replaced, each
+argument and environment binding must stay under 128 KiB, counting the program's
+`--entrypoint=` prefix, and each command with the environment within 256 KiB, the limits a process
 launch accepts: values over them are refused as `usage`, and input versions over them as
 `engine-capability` before a build-first run builds.
 Selection, parameters, test-environment admission and the refusal to run as root complete before
@@ -169,8 +173,10 @@ JSON, shown here formatted and with one suite:
 ```
 
 `documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
-tested build subject. `parameters` holds the values the suite received, after defaults, verbatim;
-it is omitted when the suite declares none. Fields that were not observed are null; a suite that never started has a
+tested build subject. `parameters` holds the suite's resolved values, supplied or defaulted,
+verbatim, whether or not the suite started or a command referenced them: it is the suite's
+configuration, not evidence that a value reached a command, and is omitted when the suite declares
+none. Fields that were not observed are null; a suite that never started has a
 null `results.status` and a reason. `results.interpreter` names the interpreter that interpreted the
 output, even when a later execution error, such as changed input bytes, replaced its verdict, and is
 null when none did: the registration declares none, the command did not exit 0, or the suite

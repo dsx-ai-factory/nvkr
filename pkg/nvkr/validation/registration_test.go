@@ -277,6 +277,17 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"command-date-argument", "  - --no-print-directory\n", "  - 2026-12-15\n"},
 		{"environment-date-value", "${inputs.executable.path}", "2026-12-15"},
 		{"description-date", "description: Run upstream process contracts against a built nvkectl executable", "description: 2026-12-15"},
+		// Only tags with a JSON type are admitted; YAML reads an application tag's value as plain text.
+		{"parameter-default-application-tag", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: !custom text}"},
+		{"application-tagged-map", "timeout: 30m", "timeout: 30m\nparameters: !custom\n  kube: {}"},
+		{"application-tagged-list", "command: [go, mod, download]", "command: !custom [go, mod, download]"},
+		{"set-tagged-map", "timeout: 30m", "timeout: 30m\nparameters: !!set\n  kube: {}"},
+		// Values are printable text, as environment values are: no line break,
+		// escape, bidi control or zero-width character can reshape the record.
+		{"parameter-default-newline", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\nb\"}"},
+		{"parameter-default-escape", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\eb\"}"},
+		{"parameter-default-bidi", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\u202eb\"}"},
+		{"parameter-default-zero-width", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\u200bb\"}"},
 		{"parameter-default-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: null}"},
 		{"parameter-default-nul", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\0b\"}"},
 		{"parameter-default-long", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4097) + "}"},
@@ -327,6 +338,7 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		// Quoted, a date is text and keeps its exact spelling.
 		{"parameter-quoted-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: '2026-12-15'}"},
 		{"parameter-tagged-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: !!str 2026-12-15}"},
+		{"parameter-printable-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: 'Grüße a=b,c ${...}'}"},
 		{"parameter-without-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {}"},
 		// The empty string is a value.
 		{"parameter-empty-default", "timeout: 30m", "timeout: 30m\nparameters:\n  gpu: {default: ''}"},
@@ -421,7 +433,6 @@ func TestRegistrationsRefuseMissingRootAndCancellation(t *testing.T) {
 	catalogCode(t, err, e.CodeTimeout)
 }
 
-// registrationText returns the shipped contract rewritten for id.
 // References name declared parameters, in command, acquisition and
 // environment values alike, and may sit inside a longer value.
 func TestRegistrationParameterReferences(t *testing.T) {
@@ -476,6 +487,7 @@ func declaredParameters(n int) string {
 	return text.String()
 }
 
+// registrationText returns the shipped contract rewritten for id.
 func registrationText(t *testing.T, id string) string {
 	t.Helper()
 	return strings.Replace(string(shippedContract(t)), "id: nvke/nvkectl/contract", "id: "+id, 1)

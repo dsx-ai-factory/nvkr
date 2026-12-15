@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
@@ -153,7 +152,7 @@ func (r *Registration) validate(id string) error {
 			return usage("parameter names must be a lowercase letter followed by at most 62 letters and digits")
 		}
 		if value := r.Parameters[name].Default; value != nil && !validParameterValue(*value) {
-			return e.New(e.CodeUsage, "parameter %q default must be valid UTF-8 of at most 4096 bytes without NUL", name)
+			return e.New(e.CodeUsage, "parameter %q default must be printable text of at most 4096 bytes", name)
 		}
 	}
 	if !r.validCommand(r.Command) {
@@ -218,10 +217,11 @@ func validGoPackage(p string) bool {
 		!slices.ContainsFunc(strings.Split(p, "/"), func(element string) bool { return element == "." || element == ".." })
 }
 
-// validParameterValue admits a parameter value or default: any text that
-// can be passed as an argument and recorded, which the empty string is.
+// validParameterValue admits a parameter value or default under the policy
+// for environment values: printable text, which the empty string is, that
+// cannot reorder, hide or split what an operator reads in the record.
 func validParameterValue(value string) bool {
-	return len(value) <= 4096 && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+	return safetext.Valid(value, 4096, true)
 }
 
 // validReferences admits only ${inputs.<declared role>.path|version} and
