@@ -41,7 +41,11 @@ func verifyExecutablePayloads(ctx context.Context, closure *imageIndexClosure, e
 		}); err != nil {
 			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "checking executable image files"))
 		}
-		if err := verifyImageLayerFrom(ctx, layer, manifest.diffID, closure.open); err != nil {
+		expandedBound, err := binaryLayerExpandedBound(child.Record.Entries)
+		if err != nil {
+			return err
+		}
+		if err := verifyImageLayerWithin(ctx, layer, manifest.diffID, closure.open, expandedBound); err != nil {
 			return err
 		}
 		for _, digest := range []string{child.ManifestDigest, manifest.Config.Digest, layer.Digest} {

@@ -821,7 +821,8 @@ command or entrypoint. PublicationRoot records the `executable-index` kind and a
 binding: the aggregate Build Digest, every native Build Digest, raw-file subjects, selected executable roles
 and complete semantic file records. Media types and annotations cannot select this verifier.
 
-Publication signs and attests the index and every child manifest. Each native SBOM's OCI attachment subject
+On the signed lane, publication signs and attests the index and every child manifest. The ordinary unsigned
+GitLab profile does not sign the index or its children. Each native SBOM's OCI attachment subject
 is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
 membership and retain every platform before exposing file access. Delivery's retained-file API requires an
 explicit platform, while diagnostic `release pull` exports all platforms. Hosted qualification and native

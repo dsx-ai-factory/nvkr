@@ -440,10 +440,11 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 	return "", e.New(e.CodeEngineCapability, "raw SBOM payload %q is not an acquired Helm output", payload.ID)
 }
 
-// An indexed executable owns one exact native target per required platform.
+// An indexed executable owns one exact native target per required platform;
+// a native output owns the target named after it.
 func executableOutputOwnsTarget(output authored.DefinitionOutput, target string) bool {
-	if output.Name == target {
-		return true
+	if len(output.Platforms) == 0 {
+		return output.Name == target
 	}
 	for _, platform := range output.Platforms {
 		if target == output.Name+"/"+platform {
