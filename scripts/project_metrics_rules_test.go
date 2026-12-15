@@ -8,19 +8,21 @@ import (
 	"testing"
 )
 
-func TestProjectMetricsThresholdParity(t *testing.T) {
+func TestProjectMetricsThresholdRendering(t *testing.T) {
 	const setup = `include "project-metrics";
-		.metrics as $metrics | [limits] as $rows
-		| all(names | to_entries[]; .value as $label | $metrics[.key] as $m
+		(., (.metrics.main_red_rate.warning.consecutive_weeks = 2))
+		| .metrics as $metrics | [limits] as $rows
+		| ($metrics | keys) == (names | keys) and all(names | to_entries[]; .value as $label | $metrics[.key] as $m
 			| [$rows[] | select(startswith("| " + $label + " |")) | split("|")] as $matches
 			| ($matches | length) == 1 and $matches[0][4] == " \($m.min_n) "
 			and ($matches[0][2] | split("\u0060")[1]) ==
 				(if $m.healthy.op == "between" then "\($m.healthy.low) to \($m.healthy.high)"
 				 else "\($m.healthy.op) \($m.healthy.value)" end)
-			and ($matches[0][3] | split("\u0060")[1]) == "\($m.warning.op) \($m.warning.value)")`
+			and $matches[0][3] == (" \u0060\($m.warning.op) \($m.warning.value)\u0060" +
+				(if $m.warning.consecutive_weeks then " for \($m.warning.consecutive_weeks) weeks" else "" end) + " "))`
 	out, status := swapRun(t, swapRead(t, "../.github/project-metrics/thresholds.json"), "jq", "-L", ".", "-e", setup)
-	if status != 0 {
-		t.Fatalf("documented thresholds differ from the configuration: %s", out)
+	if status != 0 || strings.TrimSpace(out) != "true\ntrue" {
+		t.Fatalf("weekly table did not render all configured limits: %s", out)
 	}
 }
 
@@ -31,7 +33,7 @@ func TestProjectMetricsRules(t *testing.T) {
 		{healthy:{op:"<=",value:1},warning:{op:">",value:2,consecutive_weeks:2},min_n:10} as $two
 		| {healthy:{op:">=",value:0.85},warning:{op:"<",value:0.6},ratchet:{op:"<",value:0.3},min_n:4} as $debt
 		| {healthy:{op:"between",low:2,high:12},warning:{op:">",value:24},min_n:1} as $band
-		| .metrics.main_mttr_minutes as $restore
+		| {healthy:{op:"<=",value:30},warning:{op:">",value:120},min_n:1,empty_is_healthy:true} as $restore
 		| `
 	for _, tc := range []struct {
 		name, filter, want string
@@ -46,6 +48,8 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"regression", `[[0.4,7],[0.2,7]] | levels($debt)`, `["debt","regressed"]`},
 		{"no episodes", `[[null,0],[200,1]] | levels($restore)`, `["healthy","warning"]`},
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
+		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
+		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
 		{"empty skipped", `[[null,0]] | levels($two)`, `[null]`},
 		{"healthy band", `[[0.8,20],[6,20],[30,20]] | levels($band)`, `["between","healthy","warning"]`},
 		{"transition after gap", `[[3,20],[3,20],[1,4],[1,20]] | points | states($two;"none") | last |
@@ -53,7 +57,7 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"strict warning boundary", `[[1,10],[2,10],[2,10]] | levels($two)`, `["healthy","between","between"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, status := swapRun(t, swapRead(t, "../.github/project-metrics/thresholds.json"), "jq", "-L", ".", "-c", setup+tc.filter)
+			out, status := swapRun(t, "", "jq", "-L", ".", "-nc", setup+tc.filter)
 			if status != 0 || strings.TrimSpace(out) != tc.want {
 				t.Fatalf("want %s, exit %d: %s", tc.want, status, out)
 			}
@@ -62,6 +66,7 @@ func TestProjectMetricsRules(t *testing.T) {
 }
 
 func TestProjectMetricsGateSeries(t *testing.T) {
+	const canceled = `"cancelled"` //nolint:misspell // GitHub conclusion enum spelling.
 	const setup = `include "project-metrics-gate"; include "project-metrics-rules";
 		("2027-01-03T23:55:00Z"|timestamp) as $t
 		| {id:1,created_at:"2027-01-03T23:50:00Z",event:"push",head_branch:"main",jobs:2,
@@ -81,6 +86,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"Monday", `"2027-01-04T00:00:00Z"|timestamp|week_start`, `"2027-01-04"`, false},
 		{"fractional seconds", `"2027-01-03T23:55:00.123Z"|timestamp == $t`, `true`, false},
 		{"percentile", `[4,1,2,3] | percentile(75)`, "3", false},
+		{"rounded index", `[5,6,7,8,9,10,11,900] | percentile(90)`, "11", false},
 		{"empty ratio", `ratio(0;0)`, "null", false},
 		{"includes failed code gate", `$pr | timing($suite;[]) | [.code,.gate_seconds]`, `[true,720]`, false},
 		{"skipped code check", `$pr | timing($suite|.check[0].conclusion="SKIPPED";[]) | .code`, "false", false},
@@ -88,16 +94,25 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"unfinished excluded", `$pr + {conclusion:null} | timing($suite;[]) | .gate_seconds`, "null", false},
 		{"ambiguous job", `{databaseId:42,checkSuite:{checkRuns:{totalCount:3},gate:{nodes:[{},{}]},check:{nodes:[{}]}}}
 			| check_suite`, "ambiguous check suite", true},
-		{"missing gate", `$pr | timing($suite|.gate=[];[])`, "ambiguous gate", true},
+		{"code only and missing gate", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true},
+			$pr+{gate_seconds:120,code:false},($pr | timing($suite|.gate=[];[]))];[];60)
+			| .[0].pr_code_gate_minutes_p90 | [.n,.value,.p50,.all_paths_p90,.untimed]`, "[1,1,1,2,1]", false},
+		{"malformed conclusion", `$pr | timing($suite|.check=[{}];[])`, "invalid check", true},
 		{"closed across Monday", `$weeks | gate_series($t+7200;[$green,$red];[];60) | map(.main_mttr_minutes.value)`, "[20,null]", false},
 		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
 		{"overlap clamps", `[$red,$green+{done:($t-1)}] | episodes | .closed[0].minutes`, "0", false},
+		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$red,$green+{first_conclusion:` + canceled + `}];[];60)
+			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
+		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
+			| .[0].main_mttr_minutes | [.open_minutes,.over_limit]`, "[0,false]", false},
 		{"open excludes other branches", `$weeks | gate_series($t+7200;[$red,$green+{head_branch:"other"}];[];60)
 			| .[0].main_mttr_minutes | [.open,.n,.value,.over_limit]`, "[true,0,null,true]", false},
 		{"distinct queue entrants", `[$add,$add,$add+{pr:6},$remove,$remove,$remove+{pr:6,reason:"manual"},$remove+{pr:6,reason:"merge_conflict"}]
 			| queue_point("w") | [.value,.n,.ejected_prs,.ejections,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1]", false},
+		{"queue cutoff", `[{nodes:([$t-1,$t,$t+1] | map({createdAt:todateiso8601,__typename:"AddedToMergeQueueEvent"})),
+			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | length`, "1", false},
 		{"missing cursor", `{nodes:[{}],pageInfo:{hasNextPage:true}}|connection`, "invalid GraphQL", true},
 		{"unknown threshold", `[{week_start:"w"}] | evaluate({};{rate:"Rate"})`, "unknown metric", true},
 		{"empty expected series", `[{rate:{n:0,value:null}}] | evaluate({rate:{}};{rate:"Rate"})`, "empty series", true},

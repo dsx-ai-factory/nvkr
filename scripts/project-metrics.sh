@@ -17,8 +17,22 @@ metrics() {
   jq -L "$scripts" "$@" "include \"project-metrics-gate\"; include \"project-metrics\"; $filter"
 }
 
+# Requests are serial and read-only. Retry a dropped connection once,
+# discarding any partial pages before passing the response to jq.
+read_api() {
+  if ! gh api "$@" < /dev/null > "$tmp/response" 2> "$tmp/request-error"; then
+    cat "$tmp/request-error" >&2
+    case $(< "$tmp/request-error") in
+      *"unexpected EOF"*|*"connection reset"*|*"i/o timeout"*)
+        gh api "$@" < /dev/null > "$tmp/response" ;;
+      *) return 1 ;;
+    esac
+  fi
+  cat "$tmp/response"
+}
+
 list_runs() {
-  gh api --paginate "$api/workflows/$1/runs?per_page=100&created=$2" |
+  read_api --paginate "$api/workflows/$1/runs?per_page=100&created=$2" |
     metrics 'runs' -sec
 }
 
@@ -33,7 +47,7 @@ harvest() {
     jq -nc --arg day "$day" '{day:$day,run_id:null}'
     return
   fi
-  gh api --paginate "$api/runs/$run/jobs?per_page=100" | metrics 'shards[]' -ser > "$tmp/shards"
+  read_api --paginate "$api/runs/$run/jobs?per_page=100" | metrics 'shards[]' -ser > "$tmp/shards"
   gh run download "$run" -R "$repo" -p 'merge-gate-tests-*' -D "$tmp/streams"
   while read -r shard; do
     streams+=("$tmp/streams/$shard/go-test.jsonl")
@@ -54,7 +68,7 @@ check_suites() {
         gate:checkRuns(first:2,filterBy:{checkName:"gate"}){nodes{completedAt}}
         check:checkRuns(first:2,filterBy:{checkName:"check"}){nodes{conclusion}}}}}'
     done
-    gh api graphql --raw-field "query=$query }" < /dev/null |
+    read_api graphql --raw-field "query=$query }" |
       metrics '.data[] | check_suite' -ec
   done
 }
@@ -67,14 +81,14 @@ gate_runs() {
     list_runs merge-gate.yaml "$start..$end" |
       metrics '.[] | select((.event != "workflow_dispatch" and (.conclusion | verdict))
         or (.event == "push" and .head_branch == "main" and
-            (.conclusion == "timed_out" or .run_attempt > 1)))' -c
+            ((.conclusion | IN("timed_out","cancelled")) or .run_attempt > 1)))' -c
   done < "$tmp/windows" > "$tmp/runs"
 
   jq -sr 'map(.id) | range(0; length; 40) as $i | .[$i:$i+40] | join(" ")' "$tmp/runs" |
     check_suites > "$tmp/jobs"
   jq -r '.id as $id | range(1; .run_attempt) | [$id, .] | @tsv' "$tmp/runs" |
     while read -r id attempt; do
-      gh api "$api/runs/$id/attempts/$attempt" < /dev/null |
+      read_api "$api/runs/$id/attempts/$attempt" |
         jq -ec --argjson id "$id" --argjson attempt "$attempt" \
           'select(.id == $id and .run_attempt == $attempt) | {id,run_attempt,head_sha,conclusion,updated_at}'
     done > "$tmp/attempts"
@@ -84,6 +98,8 @@ gate_runs() {
 
 # Page by update time, not creation: a months-old PR can enter the queue
 # today. Page long timelines separately so a busy PR cannot lose removals.
+# Updates can move a PR across a cursor. Read each number once; a PR that
+# moved ahead of the cursor is picked up by the next weekly recomputation.
 queue_events() {
   local start cursor next number timeline query previous
   start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
@@ -97,20 +113,24 @@ queue_events() {
       pullRequests(first:50,after:$cursor,baseRefName:"main",orderBy:{field:UPDATED_AT,direction:DESC}){
         pageInfo{hasNextPage endCursor} nodes{number updatedAt '"$timeline"'}}}}'
   cursor=null
+  : > "$tmp/seen"
   while :; do
-    gh api graphql --raw-field "query=$query" --field "cursor=$cursor" |
+    read_api graphql --raw-field "query=$query" --field "cursor=$cursor" |
       metrics '.data.repository.pullRequests | connection
         | if all(.nodes[]; (.number|positive) and (.updatedAt|timestamp)) then .
-          else error("invalid pull request") end' -ec > "$tmp/prs"
+          else error("invalid pull request") end
+        | .nodes |= (unique_by(.number) | map(select(.number as $n | $seen | index($n) == null)))' \
+        -ec --slurpfile seen "$tmp/seen" > "$tmp/prs"
+    jq '.nodes[].number' "$tmp/prs" >> "$tmp/seen"
     metrics '.nodes[] | .number as $pr | .timelineItems | queue_events($pr;$start;$now)' \
       -c --argjson start "$start" --argjson now "$now" < "$tmp/prs"
     jq -r '.nodes[] | select(.timelineItems.pageInfo.hasNextPage)
       | [.number,.timelineItems.pageInfo.endCursor] | @tsv' "$tmp/prs" > "$tmp/overflow"
     while read -r number next; do
       while [[ -n $next ]]; do
-        gh api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
+        read_api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
           repository(owner:"dsx-ai-factory",name:"nvkr"){pullRequest(number:$number){'"$timeline"'}}}' \
-          --field "number=$number" --raw-field "timelineCursor=$next" < /dev/null |
+          --field "number=$number" --raw-field "timelineCursor=$next" |
           metrics '.data.repository.pullRequest.timelineItems | connection' -ec > "$tmp/more"
         metrics 'queue_events($pr;$start;$now)' -c --argjson pr "$number" \
           --argjson start "$start" --argjson now "$now" < "$tmp/more"
@@ -137,7 +157,7 @@ daily_samples() {
     jq -er '.[] | select(.head_branch == "main" and .conclusion == "success"
       and (.event == "schedule" or .event == "workflow_dispatch")) | .id' > "$tmp/producers"
   while read -r id; do
-    gh api --paginate "$api/runs/$id/artifacts?per_page=100" < /dev/null |
+    read_api --paginate "$api/runs/$id/artifacts?per_page=100" |
       metrics 'harvest_artifact | if . then [.id,.name] | @tsv else "none" end' -ser > "$tmp/artifact"
     read -r artifact name < "$tmp/artifact"
     if [[ $artifact == none ]]; then continue; fi

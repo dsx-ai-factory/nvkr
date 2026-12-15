@@ -33,7 +33,7 @@ def states($m; $in_progress):
            if $m.empty_is_healthy and $p.n == 0 and ($p.open | not) then "healthy" else null end
          elif $p.n < $m.min_n then null
          elif $breach then "breach"
-         elif $p.provisional then null
+         elif $p.provisional or $p.open then null
          elif $healthy then "healthy"
          else "between" end) as $level
       | if $level != null then

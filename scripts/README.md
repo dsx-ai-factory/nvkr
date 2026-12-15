@@ -115,9 +115,12 @@ empty on a green run and cannot identify which tests failed on earlier attempts.
 progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
 summary. The weekly job reads Actions and pull request timelines. Each week's
 JSON includes the sample counts and the last week judged for each measure.
+Percentiles use the sorted observation at zero-based index
+`round((n - 1) * p / 100)`. With eight observations, p90 is the seventh.
 
 - Gate time runs from creation to the end of the required `gate` job for
   first-attempt pull request runs with a verdict where `check` was not skipped.
+  The summary counts runs missing either named job separately from timed runs.
   Queue ejections count distinct pull requests removed for failed checks,
   divided by distinct entrants. Conflicts and manual removals appear separately.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
