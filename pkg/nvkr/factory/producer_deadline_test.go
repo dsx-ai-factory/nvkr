@@ -196,12 +196,17 @@ func TestLocalTimedBuildPreservesFailures(t *testing.T) {
 	}
 	t.Run("singly wrapped deadline", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
+			var producerErr error
 			session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(_ ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 				<-opts.Ctx.Done()
-				return nil, fmt.Errorf("collecting output: %w", opts.Ctx.Err())
+				producerErr = fmt.Errorf("collecting output: %w", opts.Ctx.Err())
+				return nil, producerErr
 			})
 			err := session.dispatch(t.Context(), plan, node)
 			assertFactoryErrorCode(t, err, e.CodeTimeout)
+			if !errors.Is(err, producerErr) {
+				t.Fatalf("lost the original producer error: %v", err)
+			}
 			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "collecting output") {
 				t.Fatalf("lost deadline cause or producer diagnostic: %v", err)
 			}
