@@ -1058,8 +1058,9 @@ one-minute producer-deadline contract change, not an adapter budget exception. B
 sysconfig, image inputs and the AMD64 patched installer each declare a 1,800-second (30-minute)
 allowance. These timed ARC builds bind to platform-matched execution classes under the timeout
 contract above. Sysconfig retains its independently pinned source; its unvendored fetch stays
-outside the disk job. An author-reported measurement of under five minutes for combined non-VM
-work supports the allowance choice without proving every future build or transfer fits it.
+outside the disk job. In main pipeline run 49368701676 (2026-12-14), each non-VM producer in the AMD64
+FDE disk job finished in under four minutes, about 19 minutes combined. This supports the allowance choice
+without proving every future build or transfer fits it.
 The AMD64 plain and FDE closures each have 18 build/acquire producers totaling 1,229 minutes
 (`359 + 5 × 30 + 12 × 60`); the internal runtime SBOM and shared completion hour bring the helper
 to 1,349 minutes. Development destination staging adds its existing one-minute writer preflight

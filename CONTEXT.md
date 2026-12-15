@@ -339,7 +339,8 @@ patched installer each declare a 1,800-second allowance. Timed ARC builds bind t
 execution class; the local Run owner enforces the same declared limit. The AMD64 helper requires
 1,349 minutes and the development job 1,410 minutes, including all 61 minutes of staging and other
 reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
-An author-reported measurement of under five minutes for combined non-VM work supports the allowance
+In main pipeline run 49368701676 (2026-12-14), each non-VM producer in the AMD64 FDE disk job finished
+in under four minutes, about 19 minutes combined, which supports the allowance
 choice (ADR-18 §8); it does not establish hosted completion or capacity. The one-minute VM deadline
 reduction also affects local selections of those recipes.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
