@@ -301,7 +301,7 @@ daemonset:
           sending_queue:
             queue_size: 8388608
       receivers:
-        filelog/kube-api-audit:
+        file_log/kube-api-audit:
           include:
             - /hostfs/var/log/kubernetes_audit/audit.log
 otelcol_image:
@@ -314,3 +314,8 @@ otel-lgtm:
   image:
     repository: registry.invalid/nktp-lgtm-image
     registry: ""
+namespace:
+  labeling:
+    image:
+      repository: registry.invalid/nktp-kubectl-image
+      registry: ""

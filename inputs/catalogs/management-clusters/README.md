@@ -22,7 +22,7 @@ the matching platform. Inventory material names refer to sibling output names.
 
 Management NKTP uses the
 `management-nktp-chart` producer and the eight `management-nktp-*-image` producers
-in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
+in the NVKE catalog, pinned independently to 0.4.0. Bind their sibling outputs as
 `management-nktp` and `management-nktp-*-image`. Release and demo NKTP is the
 NGC 0.2.0 chart that NVKE `v0.24.1` installs.
 
@@ -127,9 +127,10 @@ The NKTP catalog patch lets the chart and its locked subcharts accept a full
 `repository@sha256:digest` in their `repository` fields without adding a registry
 or tag. For these references the patched helpers ignore `global.imageRegistry`;
 change the Release publication prefix to relocate the images.
-The cleanup job uses its native repository and digest fields. The catalog
-check renders the bundle with these bindings and rejects an upstream repository
-even when its digest matches.
+The OpenTelemetry cleanup job uses its native repository and digest fields.
+NKTP's certificate cleanup and optional namespace labeling jobs use the same
+kubectl index through `namespace.labeling.image`. The catalog check renders
+the bundle and rejects an upstream repository even when its digest matches.
 
 Controller chart 0.24.1 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.

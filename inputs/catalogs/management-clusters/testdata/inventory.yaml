@@ -68,7 +68,7 @@ artifacts:
 - name: nktp
   type: chart
   reference: oci://registry.invalid/charts/nktp
-  version: 0.3.0
+  version: 0.4.0
   manifestDigest: sha256:21e2c822a5a722bbf7f39ff1dbcc07d801e44429bf120664886e0bfa41b5bd1d
   archiveDigest: sha256:c8acaaddf3bab0834dcfd9e269f6e6a74d6ad9f77c29044ceda94196ff3969d1
 - name: nktp-collector-image

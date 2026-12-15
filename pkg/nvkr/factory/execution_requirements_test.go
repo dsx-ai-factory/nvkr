@@ -63,8 +63,7 @@ func bindTestPlanExecution(t *testing.T, plan *Plan, buildIndex, irIndex, nodeIn
 
 	irNode := &plan.Builds[buildIndex].Graph.Nodes[irIndex]
 	irNode.Requirements = execution.Clone(requirements)
-	binding, err := execution.Match(
-		irNode.Requirements, plan.Environment.ExecutionClasses, matchOptionsForBuildNode(*irNode))
+	binding, err := matchBuildExecution(*irNode, plan.Environment)
 	if err != nil {
 		t.Fatal(err)
 	}

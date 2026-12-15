@@ -70,7 +70,7 @@ func TestReleaseNKTPRetainsHelmForPackaging(t *testing.T) {
 	for _, selection := range []struct {
 		component, version, dependencies, packageArgs string
 	}{
-		{"management-nktp-chart", "0.3.0", "metrics-server-3.14.0 opentelemetry-kube-stack-0.27.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0", "package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"},
+		{"management-nktp-chart", "0.4.0", "metrics-server-3.14.0 opentelemetry-kube-stack-0.28.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.21.2 nvcb-0.1.0", "package nktp --version=0.4.0 --app-version=nktp/v0.4.0 --destination=charts/"},
 	} {
 		t.Run(selection.component, func(t *testing.T) {
 			testNKTPRetainedHelm(t, selection.component, selection.version, selection.dependencies, selection.packageArgs)
@@ -201,7 +201,7 @@ fi
 			vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "{{.Arch}}", target)
 			vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "/tmp/nktp-", filepath.Join(root, "nktp-"))
 			if tc.failure == "duplicate-checksum" {
-				vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "nktp/charts/metrics-server-3.14.0.tgz", "nktp/charts/opentelemetry-kube-stack-0.27.0.tgz")
+				vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "nktp/charts/metrics-server-3.14.0.tgz", "nktp/charts/opentelemetry-kube-stack-0.28.0.tgz")
 			}
 			out, vendorErr := run(vendorCommand)
 			if tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive" {

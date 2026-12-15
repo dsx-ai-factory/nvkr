@@ -283,7 +283,7 @@ func TestRunBuiltRuntimeGroupRetainsInterveningPackaging(t *testing.T) {
 	}
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			groups, err := runtimeGroupClosure(ordered, map[string]string{"internal/runtime": platform, "chart": platform, "bundle": platform})
+			groups, _, err := runtimeGroupClosure(ordered, map[string]string{"internal/runtime": platform, "chart": platform, "bundle": platform})
 			if err != nil {
 				t.Fatal(err)
 			}

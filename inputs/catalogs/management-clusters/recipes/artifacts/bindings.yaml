@@ -115,6 +115,10 @@ images:
         repository: "/opentelemetry-kube-stack/cleanupJob/image/repository"
         digest: "/opentelemetry-kube-stack/cleanupJob/image/digest"
         clearTag: "/opentelemetry-kube-stack/cleanupJob/image/tag"
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/namespace/labeling/image/repository"
   nktp-lgtm-image:
     targets:
     - component: nktp

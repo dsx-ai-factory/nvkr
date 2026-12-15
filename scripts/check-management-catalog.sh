@@ -217,7 +217,7 @@ for config in "${configs[@]}"; do
   done
   # Keep the exact index digest but point the bundled collector back upstream.
   jq -e 'first(.[] | select(.kind == "OpenTelemetryCollector")) |
-    .spec.image |= sub("^[^@]+"; "docker.io/otel/opentelemetry-collector-k8s")' \
+    .spec.image |= sub("^[^@]+"; "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s")' \
     "$work/nktp.json" > "$work/upstream-collector.yaml"
   expect_failure 'rendered image fields are not inventory-bound' 'upstream NKTP repository' check_component_images nktp "$work/upstream-collector.yaml"
   sed '$d' "$work/resolved-components" > "$work/missing-component"

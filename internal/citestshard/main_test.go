@@ -29,7 +29,7 @@ func TestPartition(t *testing.T) {
 	for i := 0; i < 1000; i++ {
 		names = append(names, fmt.Sprintf("TestCase%d", i))
 	}
-	for _, count := range []int{1, 2, 4, 5, 8, 15} {
+	for _, count := range []int{1, 2, 4, 5, 8, 12, 15} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			seen := map[string]int{}
 			for index := 0; index < count; index++ {
@@ -96,7 +96,7 @@ func TestPackages(t *testing.T) {
 	for _, p := range packages {
 		want := 1
 		if strings.HasSuffix(p, "/factory") {
-			want = 8
+			want = 12
 		}
 		if p == "m/pkg/nvkr/lifecycle" || p == "m/pkg/nvkr/qualification" || p == "m/cmd/nvkr" {
 			want = 2
@@ -206,14 +206,14 @@ func TestMatrix(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &matrix); err != nil {
 		t.Fatal(err)
 	}
-	if len(matrix.Include) != 19 {
+	if len(matrix.Include) != 23 {
 		t.Fatalf("matrix %s", out.String())
 	}
 	n := 0
 	for _, g := range []struct {
 		name  string
 		count int
-	}{{"factory", 8}, {"lifecycle", 2}, {"qualification", 2}, {"cli", 2}, {"packages", 5}} {
+	}{{"factory", 12}, {"lifecycle", 2}, {"qualification", 2}, {"cli", 2}, {"packages", 5}} {
 		for i := 0; i < g.count; i++ {
 			if matrix.Include[n].Group != g.name || matrix.Include[n].Index != i {
 				t.Fatal("matrix mismatch")
