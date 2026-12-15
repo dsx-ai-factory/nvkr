@@ -443,6 +443,32 @@ smaller scratch-generation example. It uses one-day transfers, automatic cancell
 It does not supply the committed full-development bundle. Hosted execution, credential/pool setup and
 actual registry deletion still need a recorded external Run; local contract tests establish none of those.
 
+## Publish job failed
+
+The release qualify workflow's **Publish qualification outcomes** job sends the Run's qualification outcomes
+to the results index (ADR-31). It continues on error, so its failure never fails the Run, and it never changes
+the qualification verdict, which stays the qualify job's.
+
+To retry, re-run only the **Publish qualification outcomes** job itself within 24 hours; the index shows an
+unfinished build as running until then. It has no dependent jobs, so nothing else runs, and the qualify job
+keeps its result and report. Don't use **Re-run all jobs** or **Re-run failed jobs** only to publish: the first
+always qualifies again, and the second does when smoke or qualify failed. A re-run publishes the outcomes
+already uploaded and completes a partly published attempt. If the qualify job's outcome was lost, only running
+the qualify job again recovers it. If a re-run fails the same way, open an issue with the Run link; the job log
+names no bucket or identity.
+
+The job runs in the `nvkr-results` GitHub Environment, which holds the bucket, identity-provider and
+service-account secrets named by `qualificationResults` in `inputs/environments/github-nvke.yaml`.
+The store identity must admit the maintained `.github/workflows/nvkr-qualify-nvke.yml` workflow.
+Token exchange and dashboard readback for this workflow still require a recorded hosted Run.
+
+Publish-only retries depend on the original outcome artifacts remaining visible to the new hosted attempt.
+Local retry fixtures supply these artifacts explicitly; cross-attempt download visibility is unverified.
+A staged hosted run must qualify once, rerun only the publisher, and confirm that it downloads and publishes
+the original attempt's exact record. If a failed qualify job supplies no terminal attempt report, selection
+refuses rather than inventing an attempt identity. A publish-only retry cannot repair that missing report;
+run qualify again. A failed smoke job still permits qualify when its prerequisites finish.
+
 ## Generated and handwritten GitHub files
 
 The generator owns `.github/workflows/nvkr-run-nvke.yml` and every manifest member beneath `.github/nvkr-run-nvke/`,

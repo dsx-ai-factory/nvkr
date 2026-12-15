@@ -25,16 +25,40 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	return executeProducerWithRuntime(ctx, plan, node, runtime, jobs, stdout, stderr, run, owner, producerRuntimeAccess{
 		loadImage: owner.loadProducerImage, holdWorkspace: pipeline.HoldSourceWorkspace,
 		admitNested: admitProducerNestedBuild, produceImage: (pipeline.Local{}).ExecuteProducedImage,
+		produceRuntime:    (pipeline.Local{}).ExecuteProducedRuntime,
+		produceExecutable: (pipeline.Local{}).ExecuteProducedExecutable,
 	})
 }
 
 // Private dependencies let deadline tests reach source and tool admission without
 // fabricating a ProducedImage or requiring a native BuildKit daemon.
 type producerRuntimeAccess struct {
-	loadImage     func(context.Context, *Plan, string, string) (*pipeline.ProducedImage, error)
-	holdWorkspace func(context.Context) (*pipeline.SourceWorkspace, error)
-	admitNested   func(context.Context, *Plan, BuildPlan, ir.Node, string, pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error)
-	produceImage  func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedImage, error)
+	loadImage         func(context.Context, *Plan, string, string) (*pipeline.ProducedImage, error)
+	holdWorkspace     func(context.Context) (*pipeline.SourceWorkspace, error)
+	admitNested       func(context.Context, *Plan, BuildPlan, ir.Node, string, pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error)
+	produceImage      func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedImage, error)
+	produceRuntime    func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedRuntime, error)
+	produceExecutable func(*ir.Graph, string, string, pipeline.RunOptions) (*pipeline.ArtifactResult, *pipeline.ProducedExecutable, error)
+}
+
+// All internal launchers receive the same execution view. The original Plan
+// graph is not available here to accidentally restore consumed requirements.
+func (access producerRuntimeAccess) launchTool(tool InternalToolPlan, imageUse bool, graph *ir.Graph, opts pipeline.RunOptions) (
+	result *pipeline.ArtifactResult, image *pipeline.ProducedImage, runtime *pipeline.ProducedRuntime, executable *pipeline.ProducedExecutable, err error,
+) {
+	switch tool.Format {
+	case definition.OutputExecutable:
+		result, executable, err = access.produceExecutable(graph, tool.BuildDigest, tool.Component, opts)
+	case definition.OutputOCI:
+		if imageUse {
+			result, image, err = access.produceImage(graph, tool.BuildDigest, tool.Component, opts)
+		} else {
+			result, runtime, err = access.produceRuntime(graph, tool.BuildDigest, tool.Component, opts)
+		}
+	default:
+		err = e.New(e.CodeEngineCapability, "unsupported internal tool format %q", tool.Format)
+	}
+	return result, image, runtime, executable, err
 }
 
 func (owner *LocalRunResult) loadProducerImage(ctx context.Context, plan *Plan, name, runtime string) (*pipeline.ProducedImage, error) {
@@ -70,7 +94,7 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
-	if selectedTool && (owner == nil || tool.Format != "executable" && tool.Format != definition.OutputOCI) {
+	if selectedTool && (owner == nil || tool.Format != definition.OutputExecutable && tool.Format != definition.OutputOCI) {
 		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
 	}
 	if selectedTool {
@@ -160,12 +184,8 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 			return err
 		}
 	}
-	if selectedTool && tool.Format == definition.OutputOCI && plan.usesProducedImage(tool.Name) {
-		result, image, err = runtimeAccess.produceImage(launchGraph, build.BuildDigest, instruction.Component, opts)
-	} else if selectedTool && tool.Format == definition.OutputOCI {
-		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(launchGraph, build.BuildDigest, instruction.Component, opts)
-	} else if selectedTool {
-		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(launchGraph, build.BuildDigest, instruction.Component, opts)
+	if selectedTool {
+		result, image, producedRuntime, produced, err = runtimeAccess.launchTool(tool, plan.usesProducedImage(tool.Name), launchGraph, opts)
 	} else {
 		result, err = run(launch, opts)
 	}
