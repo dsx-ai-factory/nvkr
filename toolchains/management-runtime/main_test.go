@@ -4,12 +4,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
@@ -19,18 +22,71 @@ func TestCompilerImageMatchesCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := strings.Join(resolved.Components["management-aicr-runtime"].BuildCommand, "\n")
-	pins := regexp.MustCompile(`build-arg:GOLANG_IMAGE=([^'"\s]+@sha256:[0-9a-f]{64})['"\s]`).FindAllStringSubmatch(command, -1)
-	if len(pins) != 1 {
-		t.Fatal("expected one digest-pinned Go compiler in the management runtime build command")
-	}
+	command := resolved.Components["management-aicr-runtime"].BuildCommand
 	dockerfile, err := os.ReadFile("Dockerfile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(dockerfile), "\nARG GOLANG_IMAGE="+pins[0][1]+"\n") {
-		t.Fatalf("standalone compiler must match the management catalog: %s", pins[0][1])
+	const from = "FROM ${GOLANG_IMAGE} AS compiler"
+	source := string(dockerfile)
+	for _, arch := range []string{"amd64", "arm64"} {
+		pin := compilerBuildArg(t, command, arch)
+		for _, tc := range []struct {
+			name, source string
+			want         bool
+		}{
+			{"catalog compiler", source, true},
+			{"disconnected pin", strings.Replace(source, from, "FROM ubuntu AS compiler", 1), false},
+			{"overridden default", strings.Replace(source, from, "ARG GOLANG_IMAGE=ubuntu\n"+from, 1), false},
+		} {
+			t.Run(arch+"/"+tc.name, func(t *testing.T) {
+				// Require the global default and the compiler FROM as the first two instructions.
+				var instructions []string
+				for line := range strings.SplitSeq(tc.source, "\n") {
+					line = strings.TrimSpace(line)
+					if line != "" && !strings.HasPrefix(line, "#") {
+						instructions = append(instructions, line)
+					}
+				}
+				matches := len(instructions) >= 2 && instructions[0] == "ARG GOLANG_IMAGE="+pin && instructions[1] == from
+				if matches != tc.want {
+					t.Fatalf("compiler stage uses %s: got %t, want %t", pin, matches, tc.want)
+				}
+			})
+		}
 	}
+}
+
+// Capture the arguments passed to BuildKit, not text in comments or unexecuted shell branches.
+func compilerBuildArg(t *testing.T, command []string, arch string) string {
+	t.Helper()
+	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
+		t.Fatal("expected a management runtime shell recipe")
+	}
+	dir := t.TempDir()
+	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$@\"\n")
+	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-euc", strings.ReplaceAll(command[2], "{{.Arch}}", arch))
+	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(string(out), "\x00")
+	var pins []string
+	for i, arg := range args {
+		if pin, ok := strings.CutPrefix(arg, "build-arg:GOLANG_IMAGE="); ok && i > 0 && args[i-1] == "--opt" {
+			pins = append(pins, pin)
+		}
+	}
+	if len(pins) != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
+		t.Fatalf("expected one digest-pinned compiler, got %q", pins)
+	}
+	return pins[0]
 }
 
 func TestLauncherExit(t *testing.T) {
