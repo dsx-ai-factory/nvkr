@@ -76,14 +76,14 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	}
 	classifier := workflow.Jobs["check-paths"]
 	changes := slices.IndexFunc(classifier.Steps, func(step mergeGateStep) bool { return step.ID == "changes" })
-	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request' || github.event_name == 'merge_group'" {
-		t.Fatal("classify changes only for pull requests and combined queue commits")
+	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request'" {
+		t.Fatal("merge groups must not invoke PR path filtering")
 	}
 	for _, category := range mergeGateCategories {
 		t.Run(category, func(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
 			if category == "preflight" {
-				want = "${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name == 'push' && 'false' || steps.changes.outputs.preflight }}"
+				want = "${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name != 'pull_request' && 'false' || steps.changes.outputs.preflight }}"
 			}
 			if classifier.Outputs[category] != want {
 				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
@@ -405,6 +405,9 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				if value, ok := overrides[output]; ok {
 					outputs[output] = value
 				}
+				if output == "preflight" && (event.name == "merge group" || event.name == "push") {
+					outputs[output] = "false"
+				}
 				replacements = append(replacements, "needs.check-paths.outputs."+output, `"`+outputs[output]+`"`)
 			}
 			evaluate := strings.NewReplacer(replacements...)
@@ -430,6 +433,9 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				var selected map[string]bool
 				if err := json.Unmarshal(raw, &selected); err != nil {
 					t.Fatal(err)
+				}
+				if event.name == "merge group" && selected["nightly-preflight"] {
+					t.Fatal("the merge queue must not build the nightly toolchain")
 				}
 				if event.name == "merge group" && len(overrides) == 0 {
 					expected := newMergeGateInputs(outputs, false)

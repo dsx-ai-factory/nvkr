@@ -62,16 +62,16 @@ remove its `.nvkr/native-build/preflight-<id>` directory and use `docker image r
 on the matching `localhost/nvkr-packer-toolchain:laptop-preflight-<id>` tag
 printed by the bootstrap. `make clean` does not remove either.
 
-The merge gate checks both architectures when a pull request or combined merge
-group changes the CLI, demo, inputs, toolchains, scripts or the check itself.
-Manual gate runs include it; pushes to `main` skip it. `make ci-check` includes
-it on Linux and reports a skip on macOS.
+The merge gate checks both architectures when a pull request changes the CLI,
+demo, inputs, toolchains, scripts or the check itself. Manual gate runs include
+it. Merge groups and pushes to `main` skip it so that slow downloads cannot hold
+up the queue. `make ci-check` includes it on Linux and reports a skip on macOS.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
 check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
-mirror is slow, retry later. The test has 80 minutes, but the merge queue's
-separate check deadline can expire sooner.
+mirror is slow, retry later. The test has 80 minutes, including a minute to stop
+active work before the test binary exits.
 
 On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
 lines from the public test log. Look for the phase before the error. The times

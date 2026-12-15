@@ -49,8 +49,8 @@ name: Merge Gate
 # which means a merge that is individually clean can still break a derived
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
 # touch. The push run is that watchdog. Merge groups also check the combined
-# queue commit. Only nightly preflight is filtered in the queue and omitted
-# on push: a slow Ubuntu snapshot mirror must not block unrelated changes.
+# queue commit. Nightly preflight runs only on matching PRs and manual
+# dispatches: a cold toolchain build must not hold up the merge queue.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
@@ -98,7 +98,7 @@ jobs:
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
     outputs:
-      preflight: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name == 'push' && 'false' || steps.changes.outputs.preflight }}
+      preflight: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name != 'pull_request' && 'false' || steps.changes.outputs.preflight }}
       management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
@@ -128,12 +128,11 @@ jobs:
           matrix=$("$RUNNER_TEMP/ci-test-shard" --matrix)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-      # The action uses the PR files API or compares merge_group.base_sha
-      # with head_sha for the whole queue entry. Never diff a push against
-      # github.event.before, which may be all zeros.
+      # Use only the PR files API. Never diff a push against github.event.before,
+      # which may be all zeros.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             preflight:
@@ -1013,7 +1012,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.preflight != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 1
     steps:
       - run: echo 'Nightly build preparation not required for this event or change'
 

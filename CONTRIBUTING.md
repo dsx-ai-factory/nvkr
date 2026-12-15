@@ -141,8 +141,8 @@ run URL and tested commit in your PR.
   green `gate` check before a merge.
 - **Merge queue.** Once an administrator enables the queue for `main`, a maintainer
   explicitly adds an approved PR to it. The queue runs `gate` on the combined commit
-  with every check category enabled except nightly preflight, which runs only
-  when its inputs change. PR feedback keeps its path filters. Do not enable
+  with every check category enabled except nightly preflight. That check runs
+  on PRs that change its inputs and on manual gate dispatches. Do not enable
   auto-merge by default; queue entry remains deliberate.
 - **What to expect.** A non-trivial change stays open for at least five business days so that any maintainer can
   raise a blocking objection (lazy consensus, [GOVERNANCE.md](GOVERNANCE.md#decision-making)). A draft pull request
@@ -179,7 +179,7 @@ runner scheduling plus the full gate. This is an administrator follow-up, not a
 setting applied by the workflow. Verify the first queued PR by checking that its
 workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
 and that the queued entry merges. Confirm that each selected job succeeds and its
-skip companion is skipped, with the reverse for an unselected preflight. Retain the
+skip companion is skipped, with the reverse for nightly preflight. Retain the
 Run URL and group SHA; a green PR or push run alone does not verify the queue path.
 See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
 
