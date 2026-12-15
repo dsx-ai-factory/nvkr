@@ -12,20 +12,21 @@ import (
 	"testing"
 )
 
-// NVKE #2639 added the provisioned-provider chart after v0.25.0-rc.4, so the source
-// that packages it keeps its own commit pin until the maintained release includes it.
+// The provisioned-provider chart retains its independently reviewed commit pin.
+// Migrating its packaging stream to the maintained release is a separate change.
 const nvkeProvisionedChartSource = "nvke-provisioned-provider"
 
 // The maintained NVKE release, and the earlier release that frozen local-KVM
 // and TCG overlay copies retain until their own reviewed change. Every NVKE
-// source selects the one release, including the node image's OS and SPIRE
-// sources, which carry the optional IMDS agent packaging (NVKE PR 2419) that
-// v0.24.1 lacks. The release is a candidate tag until NVKE tags v0.25.0.
+// release source selects the one release, including the node image's OS, SPIRE
+// and OS-config sources, which carry the optional IMDS agent and the sysconfig,
+// boot and identity packages (NVKE PRs 2419, 2414, 2437 and 2442). The release
+// is a candidate tag until NVKE tags v0.25.0.
 const (
-	nvkeReleaseTag    = "v0.25.0-rc.4"
-	nvkeReleaseCommit = "1dc843d2da6e18a6357922cbc2d354f5852a2837"
-	nvkeReleaseTree   = "0257fa8a1663cf7c76bc5ae47578b43a80591645"
-	nvkeReleaseEpoch  = int64(1796738096)
+	nvkeReleaseTag    = "v0.25.0-rc.5"
+	nvkeReleaseCommit = "676e67942b206f4ab4fff02ca8f7a3a5d215850a"
+	nvkeReleaseTree   = "f53622ff93ce8ebc632a7a60f955617273ac45fb"
+	nvkeReleaseEpoch  = int64(1797293434)
 
 	nvkeFrozenTag    = "v0.23.0"
 	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
@@ -78,6 +79,13 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
 				}
 			}
+			if directory == "node-images" {
+				for _, name := range []string{"nvke-node-sysconfig", "nvke-node-boot", "nvke-node-identity"} {
+					if registry.Components[name].Source != "nvke-node-sysconfig-source" {
+						t.Fatalf("%s must select the release-aligned OS-config source", name)
+					}
+				}
+			}
 			nktpSources := 0
 			for name, source := range registry.Sources {
 				pin := lock.Pins[name]
@@ -88,14 +96,6 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
 					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
-					// The release composer ignores this extra binding. Its source
-					// predates the package, so sysconfig has an independent exact pin.
-					// Remove the exception once the release source includes the package;
-					// track its introduction at https://github.com/dsx-ai-factory/nvkr/pull/812.
-					if directory == "node-images" && name == "nvke-node-sysconfig-source" {
-						tag, commit = "311ece44506be3e38da87596a956dd5f239986eb", "311ece44506be3e38da87596a956dd5f239986eb"
-						tree, epoch = "7477a543a464a5c5e5e1970340a5e23056ffbbe8", 1796866983
-					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
 					}
@@ -135,6 +135,20 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Frozen image builds must retain the matching composer, whose fixed
+			// binding set predates the three OS configuration packages.
+			switch filepath.Base(path) {
+			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "nvidia-amd64-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
+				composer := overlay.Components["nvke-image-inputs"].Component
+				if composer == nil {
+					t.Fatal("frozen image overlay must pin its matching composer")
+				}
+				for _, binding := range []string{"nvke-node-boot", "nvke-node-identity", "nvke-node-sysconfig"} {
+					if _, ok := composer.Materials[binding]; ok {
+						t.Fatalf("older composer does not consume %s", binding)
+					}
+				}
+			}
 			// Source-role copies follow the release; frozen copies keep their reviewed pins.
 			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
 			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
@@ -163,6 +177,48 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 				}
 				if c.Tag != wantTag || c.Commit != wantCommit || c.TreeHash != wantTree || c.SourceDate != wantEpoch {
 					t.Fatalf("%s replaces the reviewed %s source identity", name, wantTag)
+				}
+			}
+		})
+	}
+}
+
+// These replacements feed the default AMD64 Definition's CLI, controller and
+// installer. A stale replacement can request a kubeadm package the image lacks,
+// even when every base catalog pin is aligned.
+func TestNVKENightlyConsumersStayReleaseAligned(t *testing.T) {
+	for _, tc := range []struct {
+		directory string
+		consumers []string
+	}{
+		{"nvke", []string{"nvke-controller-native-site", "nvkectl-native-site"}},
+		{"tools", []string{"nvke-installer-sources", "nvkectl"}},
+	} {
+		t.Run(tc.directory, func(t *testing.T) {
+			root := filepath.Join("../../../inputs/catalogs", tc.directory)
+			base, err := LoadContext(t.Context(), Dir(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			overlay, err := LoadOverlayContext(t.Context(), filepath.Join(root, "variants/nightly-go.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack, err := ApplyStack(base, overlay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.consumers {
+				c := stack.Catalog.Components[name]
+				if c.Tag != nvkeReleaseTag || c.Commit != nvkeReleaseCommit || c.TreeHash != nvkeReleaseTree || c.SourceDate != nvkeReleaseEpoch {
+					t.Fatalf("%s must select the complete reviewed NVKE identity %s", name, nvkeReleaseTag)
+				}
+				// Nightly runtime selection must be able to re-render these
+				// stamps for its frozen main commit instead of claiming rc.5.
+				for key, value := range overlay.Components[name].Component.VersionStamp {
+					if !strings.Contains(value, "{{.") {
+						t.Fatalf("%s stamp %s must retain its runtime source template", name, key)
+					}
 				}
 			}
 		})

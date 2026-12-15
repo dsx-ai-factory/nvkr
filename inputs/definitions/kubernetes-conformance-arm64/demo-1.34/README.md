@@ -1,10 +1,11 @@
-# Conformance tools for the native 1.34 demo
+# Conformance tools for the retained 1.34 diagnostic
 
 This variant keeps the existing four named ARM64 outputs and reuses the parent
 Hydrophone producer, bounded report-download patch and BusyBox image. It selects
-the Kubernetes v1.34.2 conformance suite to match the maintained demo tenant,
+the Kubernetes v1.34.2 conformance suite for the retained 1.34 diagnostic,
 with the same-minor v1.34.12 kubectl client built from source. The original
-four-output Definition remains available independently.
+four-output Definition remains available independently. The current native demo
+selects 1.37.4; this diagnostic is not its conformance selection.
 
 The suite's official image index is
 `sha256:1fd2b8043fab3e2858ec181649161a9acc592eff033f3c9be78856d7b408fc66`;
@@ -16,7 +17,7 @@ than authentication of the image's upstream build or signatures. The existing
 
 Kubectl retains upstream v1.34.12 commit
 `26c89157669bdc7e3657302bc1abde758507095b`. Its declared vendor command applies
-the parent recipe's explicit module updates and checks exact original and
+its own explicit module updates and checks exact original and
 resulting `go.mod`, `go.sum`, `go.work` and `go.work.sum` hashes. Go's module
 commands derive the dependency closure and verify it before offline workspace
 vendoring. The binary reports `v1.34.12-dirty` and the original source commit;
