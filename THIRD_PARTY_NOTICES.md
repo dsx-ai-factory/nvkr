@@ -24,7 +24,7 @@ Regenerate with `make notices`.
 |---|---|---|
 | `cel.dev/expr` | v0.25.3 | Apache-2.0 |
 | `cloud.google.com/go` | v0.123.0 | Apache-2.0 |
-| `cloud.google.com/go/auth` | v0.24.6 | Apache-2.0 |
+| `cloud.google.com/go/auth` | v0.24.7 | Apache-2.0 |
 | `cloud.google.com/go/auth/oauth2adapt` | v0.3.1 | Apache-2.0 |
 | `cloud.google.com/go/compute/metadata` | v0.10.0 | Apache-2.0 |
 | `cloud.google.com/go/iam` | v1.15.1 | Apache-2.0 |
@@ -34,18 +34,18 @@ Regenerate with `make notices`.
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric` | v0.63.0 | Apache-2.0 |
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping` | v0.63.0 | Apache-2.0 |
 | `github.com/Masterminds/semver/v3` | v3.5.0 | MIT |
-| `github.com/aws/aws-sdk-go-v2` | v1.49.1 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream` | v1.7.30 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/credentials` | v1.21.11 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.28 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/checksum` | v1.11.17 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/s3shared` | v1.20.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/s3` | v1.118.1 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.56.1 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2` | v1.50.0 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream` | v1.7.31 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/credentials` | v1.22.0 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.17 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.17 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.17 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.29 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/checksum` | v1.11.18 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.17 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/s3shared` | v1.20.17 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/s3` | v1.119.0 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.57.0 | Apache-2.0 |
 | `github.com/aws/smithy-go` | v1.30.1 | Apache-2.0 |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | MIT |
 | `github.com/cespare/xxhash/v2` | v2.3.0 | MIT |
@@ -56,7 +56,7 @@ Regenerate with `make notices`.
 | `github.com/docker/cli` | v29.7.2+incompatible | Apache-2.0 |
 | `github.com/docker/docker-credential-helpers` | v0.9.3 | MIT |
 | `github.com/dsx-ai-factory/nvke/agent` | v0.4.0 | Apache-2.0 |
-| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261214182054-f3c5fd6235bb | Apache-2.0 |
+| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261215001034-676e67942b20 | Apache-2.0 |
 | `github.com/envoyproxy/go-control-plane/envoy` | v1.40.1-0.20261014170222-9c4befd3c419 | Apache-2.0 |
 | `github.com/envoyproxy/protoc-gen-validate` | v1.3.3 | Apache-2.0 |
 | `github.com/felixge/httpsnoop` | v1.1.0 | MIT |
@@ -110,7 +110,7 @@ Regenerate with `make notices`.
 | `go.yaml.in/yaml/v2` | v2.4.5 | Apache-2.0 |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT |
 | `golang.org/x/crypto` | v0.61.0 | BSD-3-Clause |
-| `golang.org/x/mod` | v0.43.0 | BSD-3-Clause |
+| `golang.org/x/mod` | v0.44.0 | BSD-3-Clause |
 | `golang.org/x/net` | v0.65.0 | BSD-3-Clause |
 | `golang.org/x/oauth2` | v0.38.0 | BSD-3-Clause |
 | `golang.org/x/sync` | v0.25.0 | BSD-3-Clause |
@@ -118,7 +118,7 @@ Regenerate with `make notices`.
 | `golang.org/x/term` | v0.49.0 | BSD-3-Clause |
 | `golang.org/x/text` | v0.45.0 | BSD-3-Clause |
 | `golang.org/x/time` | v0.16.0 | BSD-3-Clause |
-| `google.golang.org/api` | v0.318.0 | BSD-3-Clause |
+| `google.golang.org/api` | v0.319.0 | BSD-3-Clause |
 | `google.golang.org/genproto` | v0.0.0-20261123191846-1e707ab9fbc2 | Apache-2.0 |
 | `google.golang.org/genproto/googleapis/api` | v0.0.0-20261202194610-22e8acf14972 | Apache-2.0 |
 | `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20261208174415-ec42e8b014cb | Apache-2.0 |
@@ -561,7 +561,7 @@ Apache License
 
 ## cloud.google.com/go/auth
 
-Version: v0.24.6
+Version: v0.24.7
 
 ```
 Apache License
@@ -2305,7 +2305,7 @@ THE SOFTWARE.
 
 ## github.com/aws/aws-sdk-go-v2
 
-Version: v1.49.1
+Version: v1.50.0
 
 ```
 Apache License
@@ -2523,7 +2523,7 @@ Copyright 2014-2015 Stripe, Inc.
 
 ## github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream
 
-Version: v1.7.30
+Version: v1.7.31
 
 ```
 Apache License
@@ -2733,7 +2733,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/credentials
 
-Version: v1.21.11
+Version: v1.22.0
 
 ```
 Apache License
@@ -2943,7 +2943,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/configsources
 
-Version: v1.5.16
+Version: v1.5.17
 
 ```
 Apache License
@@ -3153,7 +3153,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/endpoints/v2
 
-Version: v2.8.16
+Version: v2.8.17
 
 ```
 Apache License
@@ -3363,7 +3363,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/v4a
 
-Version: v1.5.16
+Version: v1.5.17
 
 ```
 Apache License
@@ -3573,7 +3573,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding
 
-Version: v1.13.28
+Version: v1.13.29
 
 ```
 Apache License
@@ -3783,7 +3783,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/checksum
 
-Version: v1.11.17
+Version: v1.11.18
 
 ```
 Apache License
@@ -3993,7 +3993,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/presigned-url
 
-Version: v1.14.16
+Version: v1.14.17
 
 ```
 Apache License
@@ -4203,7 +4203,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/s3shared
 
-Version: v1.20.16
+Version: v1.20.17
 
 ```
 Apache License
@@ -4413,7 +4413,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/s3
 
-Version: v1.118.1
+Version: v1.119.0
 
 ```
 Apache License
@@ -4623,7 +4623,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/sts
 
-Version: v1.56.1
+Version: v1.57.0
 
 ```
 Apache License
@@ -6020,7 +6020,7 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 ## github.com/dsx-ai-factory/nvke/release
 
-Version: v0.0.0-20261214182054-f3c5fd6235bb
+Version: v0.0.0-20261215001034-676e67942b20
 
 ```
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
@@ -14345,7 +14345,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/mod
 
-Version: v0.43.0
+Version: v0.44.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -14633,7 +14633,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## google.golang.org/api
 
-Version: v0.318.0
+Version: v0.319.0
 
 ```
 Copyright (c) 2011 Google Inc. All rights reserved.

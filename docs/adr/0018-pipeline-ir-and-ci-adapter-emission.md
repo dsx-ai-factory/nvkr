@@ -59,7 +59,7 @@ descriptive and grants no authority.
 A future provider must satisfy its evidence admission before receiving an implementation. Adapters map **job/step
 topology and artifact transport only**, never build semantics. Adding an engine is one thin adapter; adding a
 component is one catalog entry and no code. Definition v5 names each output and its exact catalog producers.
-A native output declares one concrete `platform` and derives one internal build target. An OCI aggregate declares a sorted, unique `platforms` set
+A native output declares one concrete `platform` and derives one internal build target. An OCI aggregate or executable index declares a sorted, unique `platforms` set
 and derives one native build target per member plus one image-index package output. Every native member
 retains its own producer results and evidence obligations; the aggregate binds their complete exact closure.
 No authored reusable producer group, recipe selection, criteria matcher, mixin or recipe layer participates. The BuildDigest
@@ -1598,7 +1598,7 @@ executes no producer code or signature verifier and retains a static-unqualified
 container isolation or runtime authentication. Disk observation retains its original held-owner path, and
 hosted utility jobs are unchanged.
 
-Local execution schedules the whole Run graph once in bounded ready batches, retains source receipts
+By default, local execution schedules the whole Run graph once in bounded ready batches, retains source receipts
 through `pipeline.NodeSession`, and cancels and joins pending operations on failure. Local scheduling, hosted build
 and utility steps and `factory execute-node` dispatch each exact operation through one factory ordinary-operation
 session.
@@ -1607,6 +1607,53 @@ Placement chooses only the producer runtime, workspace and whether an offline ut
 complete-Plan execute-node admission. Hosted source fetch delegates through a private factory source owner to the
 same producer primitive. Neither path converts a whole producer report into a second scheduling result model.
 Source receipts remain reusable; result slots and completeness still belong to each exact named output.
+
+`run local --native-only` opts into build-only execution on `linux/amd64` or `linux/arm64`.
+Factory validates the full unchanged Plan before computing a pure selection for the host. Invalid records in
+skipped branches still fail validation. `Plan.ExecutionFor` is the only owner of execution platform, including
+cross-target producers whose output platform differs from their toolchain platform. Classification applies in
+this order:
+
+| Class | Rule | Execution |
+|---|---|---|
+| Publication | Publish, sign, verify-publication or attest-sboms operation | Skipped; publication is disabled |
+| Foreign | Nonempty execution platform differs from the host | Skipped; reason names the required and host platforms |
+| Blocked | Otherwise eligible operation consumes an input from any skipped operation | Skipped; reason names the lexically first directly skipped input producer by ID |
+| Native | Execution platform matches the host or is empty, and no input comes from a skipped operation | Runs through the ordinary operation owner |
+
+Selection visits operations in dependency order, then sorts the returned descriptions by operation ID.
+During execution admission, host checks, runtime capability checks and
+helper preparation cover only native operations, including selected Run-built runtimes. The scheduler marks
+every other operation skipped before its first batch. Container producers still require their native runtime
+even if all utility helpers are skipped. `--native-only` keeps each producer's declared
+toolchain or Run-built runtime on its declared platform and introduces neither runtime substitution nor
+emulation. A Run-built runtime and its consumers remain in the same process. The full Plan, Build Digests
+and generated bundles do not change.
+
+Whole-Plan preparation remains separate: built-in local Environment compilation and catalog-maintenance
+`local-run` planning check every internal runtime's OCI format, supported consumer shape and declared Docker
+requirement. These static checks do not compare runtime architectures to the invoking host and cannot be
+bypassed by later native selection. For example, whole-Plan local planning refuses a package-inspection runtime
+shared by independent outputs. With an explicit Environment, native-only execution skips that consumer-shape
+check when the runtime is foreign. Full Definition and Plan validation still applies with either Environment;
+selection does not admit runtime declarations the compiler refuses.
+
+Admission returns `engine-capability` before reserving an attempt for `--publish` with this flag, non-Linux
+hosts, Plans with VM builds or disk outputs, or selections with no native producer. Fetches and tool downloads
+alone do not count as a producer. Dry-run applies these selection refusals too, then lists every operation as
+run or skipped with its reason without execution or attempt storage. After option and host admission, input
+preparation authenticates catalog pin sets before Plan-dependent selection. It may fetch sources and create
+temporary Git stores; offline preparation is deferred to
+[issue #841](https://github.com/dsx-ai-factory/nvkr/issues/841). The local summary reports the host,
+counts by class and unobserved outputs; ADR-17 §6 owns the partial record and its authority limits.
+
+Use §3's per-platform `utilityContainers` for multi-platform local checks. With a single utility platform,
+another host can execute a producer while its observation, SBOM or packaging stays foreign. Such an output is
+not observed. An aggregate that requires a missing child and any dependent package cannot complete. A foreign
+execution platform takes precedence over the blocked classification; neither the
+aggregate's declared platform set nor its required output is reduced. These selection, scheduling and record
+rules are implemented and contract-tested. Native producer execution on both architectures remains separate
+external acceptance work.
 
 Authenticated source patches are checked, applied and reverse-checked by Git in the private build snapshot.
 Each Git child uses a fixed creation mask of `022`, without changing the parent process's mask, so newly
@@ -1931,16 +1978,34 @@ signing, publication verification, release assembly) runs only NVKR's own code i
 environment. A source fetch that holds a source credential, an object publication and the explicit native
 ARC disk group above each keep their own job.
 
-An operation joins an existing job only when it has the same class, runner label and native platform,
+An ordinary operation joins an existing ordinary job only when it has the same class, runner label and native platform,
 serves the same Build target (producer) or publication route (release), and adds no prerequisite: every input comes from that
 job, from a job it already awaits, or from an independent root tool acquisition (`pipeline-tool` produced by
 `NodeAcquire` with no BuildTarget, IR instruction or inputs). Input-free operations of one Build target on
 one runner start in one job. A root tool acquisition never gains members; a job that uses the tool waits
 for it and restores it first, and a failed acquisition prevents that job. Contraction therefore cannot
 create a cycle or make one output wait for another, and the projected provider graph must remain acyclic.
-A job holds at most sixteen operations, and the sum of each operation's declared or default 60-minute budget
+An ordinary job holds at most sixteen operations, and the sum of each operation's declared or default 60-minute budget
 must fit the provider ceiling; an operation that does not fit starts a new job. Ordinary producer membership
 does not depend on adjacency in the global topological order.
+
+For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
+`run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
+A forward path follows artifact dependencies from producer to consumer. GitHub selects one job for
+each runtime-owner platform when its owners, their evidence and live-receipt consumers, and all
+intervening operations on forward paths between them fit within sixteen operations.
+
+The scheduler splits a platform's operations only when they exceed that limit. In the scheduling graph only, it links
+each owner in both directions with its evidence and the consumers of its live receipt. Ordinary artifact consumers
+gain no such links. Each strongly connected component containing an owner is indivisible and forms one
+job. This keeps intervening operations together where splitting a forward path would create a cycle
+between jobs, even though the operation graph is acyclic. One-way dependencies use ordinary artifact
+transport; receipts never cross jobs. Generation fails if an indivisible group exceeds sixteen operations.
+
+After selecting the groups, the GitHub adapter checks that all operations in each job, including intervening
+operations, share the same native platform and runner and have credential-free producer authority. Incompatible
+placement or authority fails generation; it does not trigger a split. Each runtime job shares one six-hour
+deadline across its operations, which also retain their individual timeouts.
 
 Single-platform OCI image publication operations may additionally share a release job across output
 routes when their runner, platform and publication credential reference match. A batch contains at most

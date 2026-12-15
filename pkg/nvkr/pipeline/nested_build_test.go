@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -182,54 +183,108 @@ func writeNestedFixture(t *testing.T, path, value string, mode os.FileMode) {
 }
 
 func TestNestedNamespaceProbeCancellation(t *testing.T) {
-	for _, scenario := range []string{"canceled", "deadline", "live failure"} {
+	for _, scenario := range []string{"canceled", "deadline", "probe deadline", "reauthentication deadline", "live failure", "canceled during cleanup"} {
 		t.Run(scenario, func(t *testing.T) {
+			ownDeadline := scenario == "probe deadline" || scenario == "reauthentication deadline"
+			if ownDeadline {
+				// Each case owns its runtime files, context and joined cleanup.
+				t.Parallel()
+			}
 			runtime, subject, dir := imageAdmissionRuntimeFixture(t)
 			script, err := os.ReadFile(runtime)
 			if err != nil {
 				t.Fatal(err)
 			}
-			marker := filepath.Join(dir, "probe-started")
+			probeMarker := filepath.Join(dir, "probe-started")
+			reauthMarker := filepath.Join(dir, "reauthentication-started")
+			cleanupMarker := filepath.Join(dir, "cleanup-started")
+			cleanupRelease := filepath.Join(dir, "cleanup-release")
 			command := "exec sleep 30"
 			if scenario == "live failure" {
 				command = "exit 1"
 			}
+			cleanup := "exit 0"
+			if scenario == "canceled during cleanup" {
+				command = "exit 17"
+				cleanup = fmt.Sprintf("printf ready > %q; while [ ! -e %q ]; do sleep 0.01; done; exit 0", cleanupMarker, cleanupRelease)
+			}
 			// Keep image authentication intact and signal only after the probe
 			// command starts, so cancellation cannot pass at an earlier boundary.
-			probe := fmt.Sprintf("run) printf ready > %q; %s;;\nrm|ps) exit 0;;\ncreate)", marker, command)
-			writeNestedFixture(t, runtime, strings.Replace(string(script), "run|create)", probe, 1), 0o755)
+			probe := fmt.Sprintf("run) printf ready > %q; %s;;\nrm) %s;;\nps) exit 0;;\ncreate)", probeMarker, command, cleanup)
+			probeScript := strings.Replace(string(script), "run|create)", probe, 1)
+			writeNestedFixture(t, runtime, probeScript, 0o755)
 			image, err := PrepareContainerImage(t.Context(), runtime, subject, "linux/amd64", ImageAnonymous)
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Only the deadline case waits out this budget. Allow slower process
-			// startup in the cancellation and live-failure cases.
+			if scenario == "reauthentication deadline" {
+				// Preparation succeeded; block only the later image reauthentication.
+				block := fmt.Sprintf("image) printf ready > %q; exec sleep 30;", reauthMarker)
+				writeNestedFixture(t, runtime, strings.Replace(probeScript, "image)", block, 1), 0o755)
+			}
+			// Only the caller deadline case waits out this budget. The probe's
+			// own deadline must expire while its caller is still live.
 			budget := 10 * time.Second
 			if scenario == "deadline" {
 				budget = 2 * time.Second
+			}
+			if ownDeadline {
+				budget = 30 * time.Second
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			done := make(chan struct{})
 			var probeErr error
 			go func() {
 				defer close(done)
+				if ownDeadline {
+					// Leave ample startup margin while keeping the parent live.
+					probeErr = probeNestedNamespacesWithTimeout(ctx, runtime, image, 10*time.Second)
+					return
+				}
 				probeErr = probeNestedNamespaces(ctx, runtime, image)
 			}()
-			t.Cleanup(func() { cancel(); <-done })
+			t.Cleanup(func() {
+				// Release independently bounded cleanup even after an assertion fails.
+				if err := os.WriteFile(cleanupRelease, nil, 0o600); err != nil {
+					t.Error(err)
+				}
+				cancel()
+				<-done
+			})
+			marker := probeMarker
+			if scenario == "canceled during cleanup" {
+				marker = cleanupMarker
+			}
+			if scenario == "reauthentication deadline" {
+				marker = reauthMarker
+			}
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
+		waitForProbe:
 			for {
 				if _, err := os.Stat(marker); err == nil {
 					break
 				}
 				select {
+				case <-done:
+					if _, err := os.Stat(marker); err != nil {
+						t.Fatalf("probe completed before reaching %s: %v", filepath.Base(marker), probeErr)
+					}
+					break waitForProbe
 				case <-ctx.Done():
-					t.Fatal("probe did not start before the test deadline")
+					t.Fatalf("probe did not reach %s before the test deadline", filepath.Base(marker))
 				case <-ticker.C:
 				}
 			}
 			if scenario == "canceled" {
 				cancel()
+			}
+			if scenario == "canceled during cleanup" {
+				if _, err := os.Stat(probeMarker); err != nil {
+					t.Fatalf("cleanup started without the namespace command: %v", err)
+				}
+				cancel()
+				writeNestedFixture(t, cleanupRelease, "", 0o600)
 			}
 			<-done
 			if scenario == "live failure" {
@@ -238,8 +293,31 @@ func TestNestedNamespaceProbeCancellation(t *testing.T) {
 				}
 				return
 			}
-			if code(probeErr) != e.CodeTimeout || e.ExitCode(probeErr) != 31 || !errors.Is(probeErr, ctx.Err()) {
+			if scenario == "canceled during cleanup" {
+				var exit *exec.ExitError
+				if !errors.Is(ctx.Err(), context.Canceled) || code(probeErr) != e.CodeEngineCapability ||
+					errors.Is(probeErr, context.Canceled) || !errors.As(probeErr, &exit) || exit.ExitCode() != 17 {
+					t.Fatalf("cleanup cancellation replaced the probe failure: %v; context = %v", probeErr, ctx.Err())
+				}
+				return
+			}
+			if scenario == "reauthentication deadline" {
+				if _, err := os.Stat(probeMarker); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("reauthentication deadline reached the namespace command: %v", err)
+				}
+			}
+			cause := ctx.Err()
+			if ownDeadline {
+				if cause != nil {
+					t.Fatalf("caller expired before the probe's independent deadline: %v", cause)
+				}
+				cause = ErrCommandTimedOut
+			}
+			if code(probeErr) != e.CodeTimeout || e.ExitCode(probeErr) != 31 || !errors.Is(probeErr, cause) {
 				t.Fatalf("probe lost timeout classification or cause: %v; context = %v", probeErr, ctx.Err())
+			}
+			if scenario == "deadline" && errors.Is(probeErr, ErrCommandTimedOut) {
+				t.Fatalf("caller deadline misclassified as probe timeout: %v", probeErr)
 			}
 			if !strings.Contains(probeErr.Error(), "nested-build namespace probe canceled") {
 				t.Fatalf("timeout diagnostic lost the probe name: %v", probeErr)

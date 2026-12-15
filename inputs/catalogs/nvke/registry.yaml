@@ -144,6 +144,12 @@ components:
     platforms: [linux/amd64, linux/arm64]
     outputType: tarball
     writeDir: charts
+    helm:
+      chart: .
+      images:
+        manager:
+          values:
+            digest: manager.image.digest
     sourceRecipe:
       commitVersion: 0.1.0
       artifactPath: charts/cluster-api-provider-provisioned-{{.ReleaseVersion}}.tgz
@@ -808,10 +814,10 @@ sources:
     constraint: 3.1.x
     repo: https://github.com/sigstore/cosign
     tool:
-      executablePath: cosign-linux-amd64
+      executablePath: cosign-linux-{{.Arch}}
       format: raw
-      platform: linux/amd64
-      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-amd64
+      platforms: [linux/amd64, linux/arm64]
+      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-{{.Arch}}
   nvke:
     constraint: v0.24.1
     pinSet:

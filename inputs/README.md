@@ -31,8 +31,8 @@ the move preserves each file's existing format.
 
 | Definition | Environment | Scope |
 |---|---|---|
-| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 74-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the four families, GB200 AICR bundles, the management site-capnico bundle and package-derived inventories; one Run and one Release |
-| [`definitions/nvke/nvke.composite.yaml`](definitions/nvke/nvke.composite.yaml), 63 payload outputs | [`environments/github-development.yaml`](environments/github-development.yaml) | The repository's fixed signed development bundle (`nvkr-dev.yml`) and disposable publication namespace |
+| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 75-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the four families, GB200 AICR bundles, the management site-capnico bundle and package-derived inventories; one Run and one Release |
+| [`definitions/nvke/nvke.composite.yaml`](definitions/nvke/nvke.composite.yaml), 64 payload outputs | [`environments/github-development.yaml`](environments/github-development.yaml) | The repository's fixed signed development bundle (`nvkr-dev.yml`) and disposable publication namespace |
 | Same release composite | [`environments/github-nvke-nightly.yaml`](environments/github-nvke-nightly.yaml) | Floating-source signed NVKE candidate (`nvkr-run-nvke-nightly.yml`), manual dispatch |
 | [`definitions/demo/arm64-nvidia-tcg.json`](definitions/demo/arm64-nvidia-tcg.json) | [`environments/local-arm64-tcg.json`](environments/local-arm64-tcg.json) | Local 32-output NVIDIA OVN demo |
 | [`definitions/demo/arm64-upstream-tcg.json`](definitions/demo/arm64-upstream-tcg.json) | Same local TCG Environment | Local 32-output upstream OVN diagnostic demo |
@@ -40,6 +40,7 @@ the move preserves each file's existing format.
 | [`definitions/diagnostics/os-amd64.yaml`](definitions/diagnostics/os-amd64.yaml) | [`environments/local-linux-amd64-kvm.yaml`](environments/local-linux-amd64-kvm.yaml) | Native AMD64 plain-disk diagnostic |
 | [`definitions/diagnostics/os-arm64.yaml`](definitions/diagnostics/os-arm64.yaml) | [`environments/local-linux-arm64-kvm.yaml`](environments/local-linux-arm64-kvm.yaml) | Native ARM64 plain-disk diagnostic |
 | [`definitions/diagnostics/fde-amd64.yaml`](definitions/diagnostics/fde-amd64.yaml) | [`environments/github-diagnostics.yaml`](environments/github-diagnostics.yaml) | Build-only public-bootstrap FDE diagnostic; existing branch allowlist |
+| [`definitions/diagnostics/capnico-controller-amd64.yaml`](definitions/diagnostics/capnico-controller-amd64.yaml) | [`environments/capnico-build-amd64.yaml`](environments/capnico-build-amd64.yaml) | [Native AMD64 CAPNICo source-build diagnostic](definitions/diagnostics/capnico-controller.md); hosted retention includes records and digests, not image bytes |
 | [`definitions/kubernetes-conformance-arm64/definition.yaml`](definitions/kubernetes-conformance-arm64/definition.yaml) | [`environments/local-conformance-tools-arm64.yaml`](environments/local-conformance-tools-arm64.yaml) | Local four-output ARM64 Kubernetes conformance tools; [1.34](definitions/kubernetes-conformance-arm64/demo-1.34/README.md) and [1.37](definitions/kubernetes-conformance-arm64/demo-1.37/README.md) variants use the same Environment |
 
 The native local KVM Environments retain their existing diagnostic capacity and utility pins. The

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -86,6 +87,44 @@ func TestPrepareGitHubRuntimeBundleUpdatesPinsWithoutChangingStaticContract(t *t
 				}
 			} else if err := CheckGeneratedBundle(t.Context(), root, fresh); err != nil {
 				t.Fatal("prepared bundle does not bind the fresh Plan", err)
+			}
+		})
+	}
+}
+
+func TestPrepareGitHubRuntimeBundleCollapsesSourcePins(t *testing.T) {
+	for _, policy := range []struct {
+		name   string
+		single bool
+	}{
+		{name: "runtime sources"},
+		{name: "single runtime source", single: true},
+	} {
+		t.Run(policy.name, func(t *testing.T) {
+			before := recompileGitHubStabilityPlan(t, githubRuntimePlanFixture(t), func(in *githubStabilityInputs) {
+				first, second := in.catalog.Components["containerd"], in.catalog.Components["kubelet"]
+				second.Repo = first.Repo
+				in.catalog.Components["kubelet"] = second
+				source := authored.GitHubRuntimeSource{Repository: strings.TrimSuffix(first.Repo, ".git"), Ref: "refs/heads/main"}
+				if policy.single {
+					in.environment.GitHubRuntimeSource = &source
+				} else {
+					in.environment.GitHubRuntimeSources = []authored.GitHubRuntimeSource{source}
+				}
+				in.definition.Outputs = []authored.DefinitionOutput{
+					{Name: "containerd", Format: authored.OutputExecutable, Platform: "linux/amd64", Components: []string{"containerd"}},
+					{Name: "kubelet", Format: authored.OutputExecutable, Platform: "linux/amd64", Components: []string{"kubelet"}},
+				}
+			})
+			root := t.TempDir()
+			writeGitHubRuntimeBaseline(t, root, before)
+			after := recompileGitHubStabilityPlan(t, before, func(in *githubStabilityInputs) {
+				first, second := in.catalog.Components["containerd"], in.catalog.Components["kubelet"]
+				second.Commit, second.TreeHash, second.SourceDate = first.Commit, first.TreeHash, first.SourceDate
+				in.catalog.Components["kubelet"] = second
+			})
+			if err := PrepareGitHubRuntimeBundle(t.Context(), after, root, true); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

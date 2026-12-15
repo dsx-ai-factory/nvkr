@@ -35,7 +35,7 @@ func writeLocalRunJSON(out io.Writer, prepared *lifecycle.PreparedRun, run *life
 		// Projection takes membership only from frozen names and kinds. Private
 		// paths, raw failure messages and provider diagnostics are never copied.
 		switch run.Status {
-		case lifecycle.RunPending, lifecycle.RunFailed, lifecycle.RunComplete:
+		case lifecycle.RunPending, lifecycle.RunFailed, lifecycle.RunComplete, lifecycle.RunPartial:
 			result.Status = run.Status
 		}
 		switch run.Lane {
@@ -45,6 +45,12 @@ func writeLocalRunJSON(out io.Writer, prepared *lifecycle.PreparedRun, run *life
 			return e.New(e.CodeInternal, "local Run result has an unsupported description lane")
 		}
 		result.RecordAvailable = !dryRun
+		if run.NativeSelection != nil {
+			if err := run.NativeSelection.Validate(); err != nil {
+				return err
+			}
+			result.NativeSelection = run.NativeSelection.Clone()
+		}
 		for _, observed := range run.Observed {
 			value, ok := allowed[observed.Name]
 			if !ok || value.Kind != observed.Kind || !canonical.IsDigest(observed.Digest) {

@@ -24,6 +24,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseview"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/urfave/cli/v2"
 )
@@ -337,6 +339,14 @@ func TestReleasePullJSONResult(t *testing.T) {
 			head + `"output":{"name":"tools","kind":"helm-oci","digest":"` + digest + `","buildDigest":"` + buildDigest +
 				`"},"destination":"dest","payload":"files",` +
 				`"files":[{"path":"tools.tgz","sha256":"` + fileDigest + `","size":99}],` + scope + `}`},
+		{"executable index", delivery.PulledOutput{
+			Output: publication(delivery.Output{Name: "tools", Kind: "executable", Digest: digest, BuildDigest: buildDigest,
+				ExecutableIndex: &delivery.ExecutableIndexBinding{Description: delivery.ExecutableIndexDescription{RequiredPlatforms: []string{"linux/amd64", "linux/arm64"}}}}),
+			Payload: delivery.PulledPayloadFiles,
+			Files:   []delivery.PulledFile{{Path: "linux-amd64/cli", SHA256: fileDigest, Size: 17}, {Path: "linux-arm64/cli", SHA256: fileDigest, Size: 17}}},
+			head + `"output":{"name":"tools","kind":"executable","digest":"` + digest + `","buildDigest":"` + buildDigest +
+				`","executableIndex":{"requiredPlatforms":["linux/amd64","linux/arm64"]}},"destination":"dest","payload":"files",` +
+				`"files":[{"path":"linux-amd64/cli","sha256":"` + fileDigest + `","size":17},{"path":"linux-arm64/cli","sha256":"` + fileDigest + `","size":17}],` + scope + `}`},
 		// For a disk image Output.Digest names the observed deliverable while the
 		// file record carries the raw QCOW2 digest; the two must stay distinct.
 		{"disk image", delivery.PulledOutput{
@@ -375,6 +385,59 @@ func TestReleasePullJSONResult(t *testing.T) {
 			}
 			if compact.String() != test.want {
 				t.Errorf("result mismatch\n got: %s\nwant: %s", compact.String(), test.want)
+			}
+		})
+	}
+}
+
+func TestExecutableIndexPlatformDisplays(t *testing.T) {
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	artifact := delivery.Output{Name: "tools", Kind: "executable", ExecutableIndex: &delivery.ExecutableIndexBinding{
+		Description: delivery.ExecutableIndexDescription{RequiredPlatforms: platforms},
+	}}
+	pulled := delivery.PulledOutput{Output: delivery.PublicationOutput{Output: artifact}, Payload: delivery.PulledPayloadFiles}
+	text := releasePullMessage("tools", "dest", pulled)
+	for _, platform := range platforms {
+		if !strings.Contains(text, platform) {
+			t.Fatalf("pull text omits %s: %s", platform, text)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		display commandDisplay
+	}{
+		{"pull", releasePullDisplay("tools", pulled)},
+		{"artifacts", releaseArtifactsDisplay("Artifacts", "", []lifecycle.Artifact{artifact})},
+		{"description", releaseDescriptionDisplay(releaseview.Description{Outputs: []releaseview.Output{{Name: "tools", Kind: "executable",
+			ExecutableIndex: &releaseview.ExecutableIndex{RequiredPlatforms: platforms, Children: []releaseview.ExecutableIndexChild{
+				{Platform: "linux/amd64", ManifestDigest: "manifest-a", BuildDigest: "build-a", Executables: []string{"cli"}, BuildSubjects: []releaseview.BuildSubject{{Component: "cli", Digest: "raw-a"}}},
+			}},
+		}}})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := append([]progress.Field(nil), tc.display.Fields...)
+			for _, item := range tc.display.Items {
+				fields = append(fields, item.Fields...)
+			}
+			for _, platform := range platforms {
+				found := false
+				for _, field := range fields {
+					found = found || strings.Contains(field.Value, platform)
+				}
+				if !found {
+					t.Fatalf("display omits %s: %+v", platform, fields)
+				}
+			}
+			if tc.name == "description" {
+				for _, value := range []string{"manifest-a", "build-a", "cli", "raw-a"} {
+					found := false
+					for _, field := range fields {
+						found = found || field.Value == value
+					}
+					if !found {
+						t.Fatalf("description omits %s: %+v", value, fields)
+					}
+				}
 			}
 		})
 	}

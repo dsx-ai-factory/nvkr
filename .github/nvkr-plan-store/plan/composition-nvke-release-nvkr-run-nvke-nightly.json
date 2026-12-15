@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:84457d7238fdaf67524bf9272fa5145f5c35e5fb0d9b58fce12169b522385d2a",
+  "effectiveDefinitionDigest": "sha256:a82633fb2a6530b3f0eccad0ab4020e35d3bb70fb8d3e135ca0151ce16459064",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -19,11 +19,20 @@
           "name": "capnico-chart-runtime",
           "platform": "linux/amd64",
           "result": "capnico-chart-runtime"
+        },
+        {
+          "components": [
+            "provisioned-provider-chart-runtime"
+          ],
+          "format": "oci",
+          "name": "provisioned-provider-chart-runtime",
+          "platform": "linux/amd64",
+          "result": "provisioned-provider-chart-runtime"
         }
       ],
       "kind": "Definition",
       "metadata": {
-        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with their image-bound controller chart and the reference-profile fixture as controller-profiles, and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.",
+        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with the image-bound controller and provisioned-provider charts, the controller-profiles fixture, and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.",
         "name": "nvke-core"
       },
       "outputs": [
@@ -357,6 +366,22 @@
           "format": "executable",
           "name": "operator-tools-linux-arm64",
           "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cluster-api-provider-provisioned-chart"
+          ],
+          "format": "helm-oci",
+          "helm": {
+            "images": {
+              "manager": "cluster-api-provider-provisioned"
+            }
+          },
+          "name": "provisioned-provider-chart",
+          "platform": "linux/amd64"
         }
       ],
       "sbomTool": "syft-module-tags"
@@ -961,6 +986,10 @@
     {
       "member": "nvke-disks-ubuntu24",
       "tool": "nvke-node-image-ubuntu24-arm64-runtime"
+    },
+    {
+      "member": "nvke-core",
+      "tool": "provisioned-provider-chart-runtime"
     }
   ],
   "kind": "CompositeDefinition",
@@ -970,7 +999,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:c0d39648a1a1c704b25ddd32d5baafde1c2daa896cd225aa385ac75b4bf956ee",
+      "digest": "sha256:c2685e3466269c5756ea0df496ad59aa94f3ece82c57ef29dfdb0d5e63b61700",
       "name": "nvke-core"
     },
     {
@@ -1224,6 +1253,10 @@
     {
       "member": "nvke-services",
       "output": "postgresql-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "provisioned-provider-chart"
     },
     {
       "member": "nvke-services",

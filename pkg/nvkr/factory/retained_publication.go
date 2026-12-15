@@ -57,6 +57,11 @@ func captureRetainedOrdinaryPublication(ctx context.Context, plan *Plan, artifac
 		selected = append(selected, output)
 		packages = append(packages, artifacts[output.ArtifactID])
 		builds[output.Name] = true
+		if output.ExecutableIndex != nil {
+			for _, child := range output.ExecutableIndex.Children {
+				builds[child.BuildTarget] = true
+			}
+		}
 		if output.ImageIndex != nil {
 			for _, child := range output.ImageIndex.Children {
 				builds[child.BuildTarget] = true

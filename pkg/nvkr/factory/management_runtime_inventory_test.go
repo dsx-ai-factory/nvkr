@@ -15,20 +15,8 @@ import (
 func TestManagementInventoryWithRunBuiltRuntime(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			definition, environment, stack := inventoryProducerInputs(t, platform)
-			_, _, tools := pinnedToolFactoryInputs(t, nil)
-			runtime := tools.Catalog.Components["consumer"]
-			runtime.Materials = nil
-			runtime.Platforms = []string{platform}
-			runtime.OutputType, runtime.ArtifactPath = "oci-image", "out/runtime.tar"
-			stack.Catalog.Components["runtime"] = runtime
-			definition.InternalTools = []authored.InternalTool{{Name: "runtime", Platform: platform, Format: authored.OutputOCI, Components: []string{"runtime"}, Result: "runtime"}}
-			recipe := tools.Catalog.Components["recipe"]
-			recipe.Platforms = []string{platform}
-			pin := *recipe.ToolExecutable
-			pin.Platform = platform
-			recipe.ToolExecutable = &pin
-			recipe.ToolchainImage, recipe.ToolchainTool = "", "runtime"
+			definition, environment, stack := runBuiltInventoryInputs(t, platform)
+			recipe := stack.Catalog.Components["recipe"]
 			recipe.Materials = map[string]string{"inventory": "inventory"}
 			recipe.ToolArgs = []string{"recipe", "--data", `{{.Material "inventory"}}`, "--output", "{{.Output}}/recipe.yaml"}
 			stack.Catalog.Components["recipe"] = recipe

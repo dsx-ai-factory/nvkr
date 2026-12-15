@@ -52,7 +52,7 @@ func githubDiskStepTimeoutMinutes(stage githubStage) int {
 }
 
 // githubStageTimeoutMinutes projects the producer-owned per-node timeout into
-// GitHub's whole-minute job limit. A job reserves each serial node's declared
+// GitHub's whole-minute job limit. An ordinary job reserves each serial node's declared
 // budget, or the bounded 60-minute adapter default, so co-location cannot
 // shorten any operation's time.
 func githubStageTimeoutMinutes(stage githubStage) (int, error) {
@@ -60,7 +60,8 @@ func githubStageTimeoutMinutes(stage githubStage) (int, error) {
 	// retains its own deadline; the shared bound includes all consumer uses.
 	if stage.RuntimeGroup != "" {
 		if len(stage.Nodes) > githubMaximumStageNodes {
-			return 0, e.New(e.CodeEngineCapability, "runtime group exceeds the hosted operation limit")
+			return 0, e.New(e.CodeEngineCapability, "runtime job %q on %q has %d operations, exceeding the hosted operation limit %d",
+				stage.ID, stage.RuntimeGroup, len(stage.Nodes), githubMaximumStageNodes)
 		}
 		return githubMaximumJobTimeoutMinutes, nil
 	}
@@ -202,11 +203,11 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 	if err != nil {
 		return nil, nil, err
 	}
-	runtimeGroups, err := runtimeGroupClosure(ordered, runtimeTargets)
+	runtimeGroups, err := githubRuntimeGroups(ordered, runtimeTargets)
 	if err != nil {
 		return nil, nil, err
 	}
-	runtimeStages := map[string]int{}
+	runtimeStages := map[githubRuntimeGroup]int{}
 	var stages []githubStage
 	diskStages := make(map[string]int)
 	observationStages := make(map[string]int)
@@ -233,15 +234,15 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 		if err != nil {
 			return nil, nil, err
 		}
-		if group := runtimeGroups[node.ID]; group != "" {
-			if !byAuthority || node.Platform != group || node.RunsOn != githubBootstrapRunner(node.RunsOn) || stageAuthorityFor(plan, node) != authorityProducer {
+		if group := runtimeGroups[node.ID]; group.platform != "" {
+			if !byAuthority || node.Platform != group.platform || node.RunsOn != githubBootstrapRunner(node.RunsOn) || stageAuthorityFor(plan, node) != authorityProducer {
 				return nil, nil, e.New(e.CodeEngineCapability, "runtime group requires credential-free native GitHub placement")
 			}
 			index, exists := runtimeStages[group]
 			if !exists {
 				index = len(stages)
 				runtimeStages[group] = index
-				stages = append(stages, githubStage{RuntimeGroup: group})
+				stages = append(stages, githubStage{RuntimeGroup: group.platform})
 			} else if stages[index].Nodes[0].RunsOn != node.RunsOn {
 				return nil, nil, e.New(e.CodeEngineCapability, "runtime group changes its native runner")
 			}
@@ -316,8 +317,9 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 			}
 		}
 		if stage.RuntimeGroup != "" {
-			stage.ID = githubJobID("runtime/" + stage.RuntimeGroup)
-			stage.Name = "Build runtime and execute consumers on " + stage.RuntimeGroup
+			group := runtimeGroups[stage.Nodes[0].ID]
+			stage.ID = group.jobID()
+			stage.Name = group.label(plan, stage.Nodes)
 			if _, err := githubStageTimeoutMinutes(*stage); err != nil {
 				return nil, nil, err
 			}

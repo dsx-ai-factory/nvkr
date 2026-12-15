@@ -70,7 +70,7 @@ func AttestPreparedEvidence(ctx context.Context, source, out string, attest func
 	for i, object := range root.Objects {
 		descriptor := Descriptor{MediaType: publishedManifestMediaType(object), Digest: object.DescriptorDigest, Size: object.Size, ArtifactType: object.ArtifactType}
 		if object.Evidence == nil {
-			if err := verifyDescriptor(ctx, source, descriptor, unchanged); err != nil {
+			if err := verifyOutputDescriptor(ctx, source, object, descriptor, unchanged, nil); err != nil {
 				return Result{}, err
 			}
 			if object.Output == nil {
