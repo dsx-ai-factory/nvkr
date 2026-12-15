@@ -107,8 +107,8 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 func TestGitHubPartitionNestedQuoting(t *testing.T) {
 	// The same key appears as a JSON member inside format(), as a lookup,
 	// and in the missing-worker fallback (which is not a format template).
-	const id = `a'b"\{0}${{ x }}` + "\n"
-	const key = `"a''b\"\\\u007b0\u007d$\u007b\u007b x \u007d\u007d\n"`
+	const id = `a'b"\{0}${{ secrets.QUOTED }}` + "\n"
+	const key = `"a''b\"\\\u007b0\u007d$\u007b\u007b secrets.QUOTED \u007d\u007d\n"`
 	const lookup = `[fromJSON('` + key + `')]`
 	ids := []string{id}
 	inline := map[string]string{id: id}
@@ -123,6 +123,16 @@ func TestGitHubPartitionNestedQuoting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.got != tc.want {
 				t.Fatalf("got %s, want %s", tc.got, tc.want)
+			}
+			// The encoded key must stay inside the expression as data, without
+			// hiding the reference that follows it or declaring a quoted name.
+			body := " " + tc.got + " && secrets.REAL "
+			value := "${{" + body + "}}"
+			if bodies, err := githubExpressions(value); err != nil || len(bodies) != 1 || bodies[0] != body {
+				t.Fatalf("expression bodies=%q, error=%v", bodies, err)
+			}
+			if names, err := githubPartitionSecretNames(githubYAMLString(value)); err != nil || len(names) != 1 || names[0] != "REAL" {
+				t.Fatalf("secret names=%v, error=%v", names, err)
 			}
 		})
 	}
