@@ -32,10 +32,17 @@ func TestNotices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"| `example.test/a` | v1.2.3 | Apache-2.0 |", "| `example.test/z` | v2.0.0 | MIT |", "Synthetic copyright — preserved.", "NOTICE:\n\n```\nSynthetic nested NOTICE.\n```"} {
+	for _, want := range []string{"| `example.test/a` | Apache-2.0 |", "| `example.test/z` | MIT |", "Synthetic copyright — preserved.", "NOTICE:\n\n```\nSynthetic nested NOTICE.\n```"} {
 		if !strings.Contains(baseline, want) {
 			t.Fatalf("missing %q in %s", want, baseline)
 		}
+	}
+	updated, err := generate(t.Context(), "example.test/a\tv1.2.4\t"+dir+"\n"+second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated != baseline {
+		t.Fatal("changing only the module version changed the notices")
 	}
 	for _, linked := range []string{second + first, first + second + first, second + second + first} {
 		got, err := generate(t.Context(), linked)
