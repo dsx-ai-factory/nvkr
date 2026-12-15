@@ -72,7 +72,8 @@ func TestNightlyPreflight(t *testing.T) {
 	// Keep repeated checks separate from each other and the nightly attempt.
 	build.AttemptPrefix = fmt.Sprintf("preflight-%d", time.Now().UnixNano())
 	runner := Runner{Env: env, Progress: build.Progress, output: build.Progress, privateCaptureStdout: true}
-	if err := prepareDefaultNativeBuild(ctx, runner, &build, platform); err != nil {
+	// Recompile both plans within the remaining test budget, even on a warm builder.
+	if err := prepareDefaultNativeBuild(ctx, runner, &build, platform, 0); err != nil {
 		t.Fatal(err)
 	}
 }

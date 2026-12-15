@@ -71,7 +71,9 @@ Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
 check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
 mirror is slow, retry later. The test has 80 minutes, including a minute to stop
-active work before the test binary exits.
+active work before the test binary exits. Preflight compiles both plans within
+that shared budget, even with a warm Buildx cache. The full nightly still limits
+each plan compilation to two minutes.
 
 On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
 lines from the public test log. Look for the phase before the error. The times

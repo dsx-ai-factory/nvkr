@@ -171,7 +171,7 @@ func buildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 		cfg.Definition, cfg.Environment = prepared.Definition, prepared.Environment
 	}
 	if nativeDefault {
-		if err := prepareDefaultNativeBuild(ctx, runner, &cfg, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
+		if err := prepareDefaultNativeBuild(ctx, runner, &cfg, runtime.GOOS+"/"+runtime.GOARCH, 2*time.Minute); err != nil {
 			return BuiltInputs{}, err
 		}
 	}
