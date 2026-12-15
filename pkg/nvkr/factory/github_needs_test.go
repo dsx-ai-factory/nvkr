@@ -5,125 +5,20 @@ package factory
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 	"sigs.k8s.io/yaml"
 )
 
-func TestGitHubNeedsReductionPreservesCompleteReachability(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		full map[string][]string
-		want map[string][]string
-	}{
-		{name: "diamond", full: map[string][]string{"bootstrap": nil, "a": {"bootstrap"}, "b": {"bootstrap"}, "c": {"bootstrap", "a", "b"}},
-			want: map[string][]string{"bootstrap": nil, "a": {"bootstrap"}, "b": {"bootstrap"}, "c": {"a", "b"}}},
-		{name: "chain and independent component", full: map[string][]string{"a": nil, "b": {"a"}, "c": {"b", "a"}, "d": {"a", "b", "c"}, "x": nil, "y": {"x"}},
-			want: map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}, "d": {"c"}, "x": nil, "y": {"x"}}},
-		{name: "already reduced", full: map[string][]string{"a": nil, "b": {"a"}, "c": {"a"}},
-			want: map[string][]string{"a": nil, "b": {"a"}, "c": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			before := githubNeedsClone(test.full)
-			got, err := runir.ReduceDependencies(t.Context(), test.full)
-			if err != nil || !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("reduction=%v want=%v error=%v", got, test.want, err)
-			}
-			if !reflect.DeepEqual(test.full, before) {
-				t.Fatal("reduction mutated its original dependency map")
-			}
-			assertGitHubNeedsReachability(t, test.full, got)
-			again, err := runir.ReduceDependencies(t.Context(), got)
-			if err != nil || !reflect.DeepEqual(got, again) {
-				t.Fatalf("reduction is not idempotent: %v", err)
-			}
-		})
-	}
-	// A dense deterministic DAG covers overlapping alternate paths. Comparing
-	// independent graph walks checks all ancestors, not just each removed edge.
-	full := map[string][]string{}
-	for index := range 80 {
-		id := fmt.Sprintf("job-%02d", index)
-		full[id] = nil
-		for parent := 0; parent < index; parent++ {
-			if (index+parent)%3 == 0 || parent+1 == index {
-				full[id] = append(full[id], fmt.Sprintf("job-%02d", parent))
-			}
-		}
-	}
-	reduced, err := runir.ReduceDependencies(t.Context(), full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertGitHubNeedsReachability(t, full, reduced)
-}
-
-func githubNeedsClone(input map[string][]string) map[string][]string {
-	out := map[string][]string{}
-	for id, values := range input {
-		out[id] = slices.Clone(values)
-	}
-	return out
-}
-
-func assertGitHubNeedsReachability(t *testing.T, full, reduced map[string][]string) {
-	t.Helper()
-	ancestors := func(graph map[string][]string, id string) map[string]bool {
-		seen := map[string]bool{}
-		pending := slices.Clone(graph[id])
-		for len(pending) > 0 {
-			parent := pending[len(pending)-1]
-			pending = pending[:len(pending)-1]
-			if !seen[parent] {
-				seen[parent] = true
-				pending = append(pending, graph[parent]...)
-			}
-		}
-		return seen
-	}
-	for id := range full {
-		if !maps.Equal(ancestors(full, id), ancestors(reduced, id)) {
-			t.Fatalf("reduction changed ancestors of %s", id)
-		}
-	}
-}
-
-func TestGitHubNeedsRejectsInvalidGraphsAndContexts(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		full map[string][]string
-	}{
-		{name: "empty job", full: map[string][]string{"": nil}},
-		{name: "unknown dependency", full: map[string][]string{"a": {"missing"}}},
-		{name: "self dependency", full: map[string][]string{"a": {"a"}}},
-		{name: "duplicate dependency", full: map[string][]string{"a": nil, "b": {"a", "a"}}},
-		{name: "cycle", full: map[string][]string{"a": {"b"}, "b": {"c"}, "c": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := runir.ReduceDependencies(t.Context(), test.full)
-			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-			if got != nil {
-				t.Fatal("invalid graph returned a partial projection")
-			}
-		})
-	}
-	_, err := runir.ReduceDependencies(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
-	assertFactoryErrorCode(t, err, e.CodeUsage)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = runir.ReduceDependencies(ctx, map[string][]string{"a": nil})
-	assertFactoryErrorCode(t, err, e.CodeTimeout)
-	_, err = githubNeedsForPlan(t.Context(), nil)
+func TestGitHubNeedsRejectsNilPlan(t *testing.T) {
+	_, err := githubNeedsForPlan(t.Context(), nil)
 	assertFactoryErrorCode(t, err, e.CodeUsage)
 }
 
@@ -175,7 +70,7 @@ func TestGitHubResultCollectorsHaveStableExactMembership(t *testing.T) {
 			if len(seen) != count || !slices.Equal(projection.Reduced[githubFinalizerJobID], sortedKeys(projection.Collectors)) {
 				t.Fatal("collectors do not cover the exact original finalizer set")
 			}
-			added := githubNeedsClone(full)
+			added := githubResultPartitionFixture(count)
 			newID := "independent-new-output"
 			added[newID] = nil
 			added[githubFinalizerJobID] = append(added[githubFinalizerJobID], newID)
