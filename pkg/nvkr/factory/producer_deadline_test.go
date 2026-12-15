@@ -151,6 +151,9 @@ func TestLocalTimedBuildDispatch(t *testing.T) {
 			if !called || !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("producer deadline not enforced: %v", err)
 			}
+			if strings.Count(err.Error(), context.DeadlineExceeded.Error()) != 1 {
+				t.Fatalf("expected the bare deadline error exactly once: %v", err)
+			}
 		})
 	}
 }
@@ -164,16 +167,21 @@ func TestLocalTimedBuildPreservesFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		expired bool
+		joined  bool
 		code    e.Code
 	}{
-		{"before deadline", false, e.CodeVerifyFailed},
-		{"after deadline", true, e.CodeTimeout},
+		{"before deadline", false, false, e.CodeVerifyFailed},
+		{"after deadline", true, false, e.CodeTimeout},
+		{"deadline joined with failures", true, true, e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(_ ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 					if tc.expired {
 						<-opts.Ctx.Done()
+					}
+					if tc.joined {
+						return nil, errors.Join(opts.Ctx.Err(), failure)
 					}
 					return nil, failure
 				})

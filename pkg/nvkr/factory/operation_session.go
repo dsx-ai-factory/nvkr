@@ -178,7 +178,11 @@ func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node 
 				defer cancel()
 				err := run(bounded)
 				if timeout := classifyContext(bounded, nil); timeout != nil {
-					// Preserve the timeout code and any producer or cleanup failures.
+					// Only the bare context error is redundant. A wrapper or join
+					// can carry additional producer or cleanup failures.
+					if err == bounded.Err() {
+						return timeout
+					}
 					return joinFactoryCleanupError(timeout, err, "timed producer")
 				}
 				return err
