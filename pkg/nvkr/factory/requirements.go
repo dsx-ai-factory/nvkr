@@ -27,9 +27,12 @@ func timedBuild(instruction ir.Node) bool {
 // Environment shape does not identify the route. Hosted admission rejects
 // these builds independently, even without an explicit runner selection.
 func localTimedBuild(plan *Plan, instruction ir.Node) bool {
+	return allowsLocalBuildTimeout(plan) && timedBuild(instruction)
+}
+
+func allowsLocalBuildTimeout(plan *Plan) bool {
 	env := &plan.Environment
-	return env.GitLab == nil && env.Tekton == nil && env.GitHubARC == "" && len(env.GitHubRunners) == 0 &&
-		timedBuild(instruction)
+	return env.GitLab == nil && env.Tekton == nil && env.GitHubARC == "" && len(env.GitHubRunners) == 0
 }
 
 func rejectUnsupportedNodeRequirements(node Node, adapter string) error {
@@ -152,6 +155,14 @@ func rejectUnsupportedPlanRequirements(plan *Plan, adapter string) error {
 // local VM dispatcher must still consume AdmitLocalVMBuild before resolving a
 // driver or touching its toolchain.
 func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
+	refuse := func(kind, name string) error {
+		if !allowsLocalBuildTimeout(plan) {
+			return e.New(e.CodeEngineCapability, "%s cannot enforce execution requirements for %s %q", adapter, kind, name)
+		}
+		return e.New(e.CodeEngineCapability,
+			"%s cannot enforce execution requirements for %s %q; ordinary builds support only buildRequirements.timeoutSeconds from 1 to %d seconds within the bound class limit",
+			adapter, kind, name, maxProducerTimeoutSeconds)
+	}
 	selected := make(map[string]map[string]struct{})
 	for _, node := range plan.Graph.Nodes {
 		if node.Kind == NodeBuild {
@@ -165,8 +176,7 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 		}
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil || instruction.BuilderType != ir.BuilderVMImage {
-			return e.New(e.CodeEngineCapability,
-				"%s cannot enforce execution requirements for node %q", adapter, node.ID)
+			return refuse("node", node.ID)
 		}
 	}
 	for _, build := range plan.Builds {
@@ -185,8 +195,7 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 					continue
 				}
 				if node.Requirements != nil {
-					return e.New(e.CodeEngineCapability,
-						"%s cannot enforce execution requirements for node %q", adapter, node.ID)
+					return refuse("node", node.ID)
 				}
 			}
 		}
@@ -195,8 +204,7 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 				continue
 			}
 			if _, ok := admitted[component.Name]; !ok {
-				return e.New(e.CodeEngineCapability,
-					"%s cannot enforce execution requirements for component %q", adapter, component.Name)
+				return refuse("component", component.Name)
 			}
 		}
 	}

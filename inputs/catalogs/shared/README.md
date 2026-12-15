@@ -7,7 +7,7 @@ for each consumer and `make workflows-check` after changing a shared declaration
 
 | Owner | Declarations | Consumers |
 |---|---|---|
-| [build-actions](build-actions.yaml) | `checkout`, `download-artifact`, `setup-go`, `upload-artifact` | `nvke` |
+| [build-actions](build-actions.yaml) | `checkout`, `download-artifact`, `google-auth`, `setup-go`, `upload-artifact` | `nvke`, `nvidia-workload-identity` |
 | [capnico](capnico.yaml) | `capnico` | `capnico`, `nvke` |
 | [controller-profiles](controller-profiles.yaml) | `nvke-profiles` | `nvke` |
 | [installer-tools](installer-tools.yaml) | `clusterctl`, `helm-linux` (source and component), `kind`, `kubectl`, `oras` | `tools` |
@@ -33,7 +33,7 @@ For example, a domain registry one directory below `catalogs/` can select the sh
 ```yaml
 imports:
   - path: ../shared/build-actions.yaml
-    sha256: 89919dde5a129554223e63b23d9ac4f610e9c9a0e369fe8ab188b3f13575723b
+    sha256: 9b03582303c0ee5f475c61f8e8fd2c755e1c1e70bba3434160bc412b832fbd51
     sources:
       checkout: checkout
 ```

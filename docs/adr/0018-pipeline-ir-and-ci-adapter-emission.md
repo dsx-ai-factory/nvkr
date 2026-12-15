@@ -1921,7 +1921,10 @@ existing production and development retention remains unchanged. The production 
 unsigned qualification outcome (ADR-17 §4) otherwise retains seven days. It is uploaded
 as `nvkr-qualification-outcome-<run>-<attempt>` for any result except a canceled job (`!cancelled()`), and
 the job output `outcome-written` reports whether the command wrote it. The upload is best effort and never
-fails the job. In a public repository anyone who can read the repository can download the artifact while it
+fails the job. When the Environment declares `qualificationResults`, the job also reports `qualify-attempt`,
+and the workflow gains the ADR-31 publish job. It requests OIDC only for the results store, in its own GitHub
+Environment, and receives no registry credential. Any errored outcome it
+builds is uploaded as `nvkr-qualification-outcome-<run>-<attempt>-built` with the same retention. In a public repository anyone who can read the repository can download the artifact while it
 is kept, so redaction, not retention, protects it. Provider cancellation or runner loss can
 prevent finalization. Release finalizers have a dedicated two-hour job budget for bootstrap, bounded
 carrier acquisition/restoration, complete-release authentication and record uploads; the fifteen-minute
@@ -2018,8 +2021,9 @@ intervening operations on forward paths between them fit within sixteen operatio
 The scheduler splits a platform's runtime group only when that group exceeds sixteen operations.
 In the scheduling graph only, it links each owner in both directions with its evidence and the consumers
 of its live receipt. Ordinary artifact consumers gain no such links. Each strongly connected component
-containing an owner is indivisible and forms one job. This keeps intervening operations together where
-splitting a forward path would create a cycle between jobs, even though the operation graph is acyclic.
+containing an owner is indivisible. This keeps intervening operations together where splitting a forward
+path would create a cycle between jobs, even though the operation graph is acyclic. When the scheduler
+splits the runtime group, it assigns each such component its own job.
 One-way dependencies use ordinary artifact transport; receipts never cross jobs. Generation fails if an
 indivisible group exceeds sixteen operations.
 
