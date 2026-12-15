@@ -56,10 +56,11 @@ Examples of representing our community include using an official e-mail
 address, posting via an official social media account, or acting as an
 appointed representative at an online or offline event.
 
-In NVKR, community spaces include issues, pull requests, code reviews and
-discussions. Good-faith technical disagreements and decisions to decline a
-change are outside the scope of enforcement. Harassment or abuse during
-those exchanges is still in scope.
+NVKR community spaces include GitHub issues, pull requests, code reviews,
+discussions and [the `#nvke` channel on the DSX AI Factory Slack](SUPPORT.md#how-to-get-help).
+Good-faith technical disagreements and decisions to decline a change are
+outside the scope of enforcement. Harassment or abuse during those exchanges
+is still in scope.
 
 ## Enforcement
 
@@ -67,15 +68,15 @@ Report unacceptable behavior privately to **GitHub_Conduct@nvidia.com**.
 Describe what happened and include relevant links if you can. Do not open a
 public issue.
 
-Community leaders follow these steps for NVKR reports:
+If NVIDIA refers a report to NVKR maintainers, they aim to acknowledge it
+within 3 business days of receiving the referral. This target does not apply
+to NVIDIA's mailbox or to the time it takes to resolve a report.
 
-1. Acknowledge the report within 3 business days of receipt. This deadline
-   covers the first response, not resolution.
-2. Investigate promptly and fairly. Review the evidence and ask those
-   involved for context as needed. Leaders with a conflict of interest
-   must step aside.
-3. Apply the [enforcement guidelines](#enforcement-guidelines) if a violation
-   occurred. Tell the reporter the outcome to the extent privacy permits.
+Community leaders investigate reports promptly and fairly. They review the
+evidence and ask those involved for context as needed. Leaders with a conflict
+of interest must step aside. If a violation occurred, community leaders apply
+the [enforcement guidelines](#enforcement-guidelines). They tell the reporter
+the outcome to the extent privacy permits.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident. See [MAINTAINERS.md](MAINTAINERS.md) for maintainer

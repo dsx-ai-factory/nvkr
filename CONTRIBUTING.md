@@ -133,9 +133,8 @@ You may use AI tools, but you are responsible for every change you submit.
 Review the full diff, test the result and make sure you have the right to
 contribute it under Apache-2.0 before you sign off.
 
-In the PR's implementation notes, say which parts used AI assistance and how
-you checked them. Describe the work without crediting an agent. Do not add
-`Co-Authored-By` trailers or agent attribution to commits or pull requests.
+No AI disclosure is required. Do not add `Co-Authored-By` trailers or
+agent attribution to commits or pull requests.
 AI-assisted changes require the same human code-owner review and CI checks
 as any other change. An automated review cannot replace that approval.
 
@@ -320,12 +319,13 @@ for triage, priority ownership, and Discussions routing.
 
 ### Issue priority
 
-During weekly triage, maintainers use GitHub's **Priority** field, not custom
-labels, to communicate issue priority. If the field is unavailable, they record
-the decision in an issue comment. The impact you select on the issue form
-informs that decision but does not set priority.
+During [weekly triage](docs/github-issue-pr-management.md#weekly-triage),
+maintainers use the issue's **Priority** field, not custom labels, to
+communicate priority. If the field is unavailable or you cannot see it,
+maintainers share the decision in an issue comment. The impact you select
+on the issue form informs that decision but does not set priority.
 
 Maintainers weigh how many users are affected, how often the problem occurs,
 whether a workaround exists and whether it blocks a release. To request a
-priority change, comment on the issue with new evidence, such as a failing
-reproduction or a workaround that no longer works.
+priority change, comment on the issue with new evidence, such as the number
+of affected users or a workaround that no longer works.

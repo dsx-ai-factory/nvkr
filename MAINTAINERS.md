@@ -19,7 +19,8 @@ maintainers are.
 All three maintainers share responsibility for the [six project areas](GOVERNANCE.md#areas-of-ownership):
 definitions, catalog and evidence; the core engine; the CLI; toolchains; supply chain and CI;
 and documentation and design records. [CODEOWNERS](.github/CODEOWNERS) names all three
-as reviewers for the management cluster check, image values and rendering scripts.
+as reviewers for the management cluster checks, image values scripts and render
+contract filter.
 
 Service accounts (for example `svcsectool`) are not maintainers. See
 [GOVERNANCE.md](GOVERNANCE.md#maintainer-roster).

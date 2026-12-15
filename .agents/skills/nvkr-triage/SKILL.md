@@ -119,8 +119,9 @@ on retarget edits. See the management guide for validation and retry behavior.
 
 Never create, rename, or delete repository labels. List any unavailable label
 under **Labels this needs** and leave the dependent operation unapplied. Do not
-add priority labels. The reporter's impact choice informs
-triage but does not assign priority.
+add priority labels. For priority requests, follow [weekly triage](../../../docs/github-issue-pr-management.md#weekly-triage).
+The issue's Priority field is separate from Projects. Leave priority decisions
+to maintainers; a reporter's impact choice does not authorize a field edit or comment.
 
 Give every candidate one verdict:
 

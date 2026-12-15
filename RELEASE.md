@@ -142,9 +142,10 @@ a binary asset is expected for source-only delivery.
 
 ## Backport policy
 
-Before 1.0, only `main` receives ongoing bug fixes and security patches.
-NVKR maintains no long-term support branches. Once a new source release
-ships, earlier releases are end of life and receive no backports.
+Before 1.0, bug fixes and security patches target `main`. The only backports
+are [maintainer-approved hotfixes](#hotfixes-and-recovery) for the latest
+source release. Once a new release ships, earlier releases reach end of life
+and receive no backports. NVKR maintains no long-term support branches.
 
 ## Hotfixes and recovery
 
