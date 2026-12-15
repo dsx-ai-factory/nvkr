@@ -336,7 +336,7 @@ func parseGitHubCollectedProviderResults(ctx context.Context, raw string, expect
 	if err := githubCarrierContext(ctx); err != nil {
 		return nil, err
 	}
-	if err := validateGitHubCollectorMembers(expected, collectors); err != nil {
+	if err := runir.ValidateMembers(expected, collectors); err != nil {
 		return nil, err
 	}
 	budget := &githubProviderBudget{}
@@ -365,10 +365,6 @@ func parseGitHubCollectedProviderResults(ctx context.Context, raw string, expect
 		}
 	}
 	return results, githubCarrierContext(ctx)
-}
-
-func validateGitHubCollectorMembers(expected []string, collectors map[string][]string) error {
-	return runir.ValidateMembers(expected, collectors)
 }
 
 func validateGitHubCollectorStatuses(raw string, leaves map[string]githubProviderJob) error {
