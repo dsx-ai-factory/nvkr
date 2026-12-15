@@ -90,13 +90,14 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 
 	// Public rendering rejects invalid names before emission. Exercise the
 	// job validator separately so it must compare the encoded operand.
-	plan.Environment.Publication.ObjectStores[0].S3.RoleRef = "github:Publish'Role"
+	const roleRef = "github:Publish'Role"
+	plan.Environment.Publication.ObjectStores[0].S3.RoleRef = roleRef
 	rejected, err := RenderGitHub(t.Context(), plan)
 	assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
 	if rejected != nil {
 		t.Fatal("invalid role emitted a workflow")
 	}
-	job.Env["NVKR_S3_ROLE_ARN"] = "${{ vars['Publish''Role'] }}"
+	job.Env["NVKR_S3_ROLE_ARN"] = githubVariableExpression(roleRef)
 	if err := validateObjectPublicationJob(plan, node, stage, job); err != nil {
 		t.Fatal(err)
 	}
