@@ -204,7 +204,12 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 				executorCommand := githubRunnerCommand(plan, "run-runtime", "stage", id)
 				count := 0
 				for i, step := range job.Steps {
-					if strings.TrimSpace(step.Run) != executorCommand {
+					if command := strings.TrimSpace(step.Run); command != executorCommand {
+						for other := range shards {
+							if other != id && command == githubRunnerCommand(plan, "run-runtime", "stage", other) {
+								t.Fatalf("%s: invokes runtime executor for shard %s", id, other)
+							}
+						}
 						if step.ID == "run-runtime" {
 							t.Fatalf("%s: run-runtime step has the wrong command", id)
 						}
