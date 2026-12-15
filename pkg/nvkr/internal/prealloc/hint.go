@@ -4,7 +4,7 @@
 // Package prealloc bounds speculative allocations for growable collections.
 package prealloc
 
-// At most 64 KiB of string headers on 64-bit platforms.
+// maxHint limits the initial request in map entries or slice elements, not bytes.
 const maxHint = 4096
 
 // Hint sums lengths up to maxHint for use as a slice capacity or map hint,
