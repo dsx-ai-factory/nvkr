@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"runtime"
+	"time"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -163,8 +164,22 @@ func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node 
 				owner = session.placement.owner
 			}
 		}
-		return executeProducer(ctx, plan, node, session.placement.runtime, session.placement.jobs,
-			session.stdout, session.stderr, session.placement.producer, owner)
+		run := func(ctx context.Context) error {
+			return executeProducer(ctx, plan, node, session.placement.runtime, session.placement.jobs,
+				session.stdout, session.stderr, session.placement.producer, owner)
+		}
+		if session.placement.local && node.Kind == NodeBuild {
+			_, instruction, err := plan.producerInstruction(node)
+			if err != nil {
+				return err
+			}
+			if localTimedBuild(plan, instruction) {
+				bounded, cancel := context.WithTimeout(ctx, time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second)
+				defer cancel()
+				return classifyContext(bounded, run(bounded))
+			}
+		}
+		return run(ctx)
 	}
 	_, artifacts := planIndex(plan)
 	if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
