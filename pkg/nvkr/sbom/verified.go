@@ -14,14 +14,13 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/dsx-ai-factory/nvkr/internal/releaseasset"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -176,7 +175,7 @@ func validatedResolvedComponents(snapshot *buildgraph.Resolved) ([]catalog.Named
 	sort.Slice(components, func(i, j int) bool { return components[i].Name < components[j].Name })
 	previousName := ""
 	for index, component := range components {
-		if !canonicalText(component.Name) {
+		if !cyclonedx.CanonicalText(component.Name) {
 			return nil, e.New(e.CodeInvalidCatalog,
 				"verified SBOM component %q has a non-canonical name", component.Name)
 		}
@@ -419,7 +418,7 @@ func verifyExternalEvidence(ctx context.Context, component catalog.NamedComponen
 			missing = append(missing, item.typeName)
 			continue
 		}
-		if !canonicalText(item.ref) {
+		if !cyclonedx.CanonicalText(item.ref) {
 			return nil, nil, e.New(e.CodeUnverifiedRef,
 				"prebuilt component %q has a non-canonical external %s reference", component.Name, item.typeName)
 		}
@@ -861,18 +860,6 @@ func snapshotResolved(resolved *buildgraph.Resolved) (*buildgraph.Resolved, erro
 		return nil, e.Wrap(e.CodeInternal, err, "restoring resolved build snapshot for verified SBOM")
 	}
 	return &snapshot, nil
-}
-
-func canonicalText(value string) bool {
-	if value == "" || !utf8.ValidString(value) || strings.TrimSpace(value) != value {
-		return false
-	}
-	for _, r := range value {
-		if unicode.IsControl(r) {
-			return false
-		}
-	}
-	return true
 }
 
 func cloneBOM(bom *BOM) *BOM {

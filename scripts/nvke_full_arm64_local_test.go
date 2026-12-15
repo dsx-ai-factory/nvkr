@@ -714,7 +714,7 @@ func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 				t.Fatalf("maintained input groups: %d", len(scopes))
 			}
 			for _, scope := range scopes {
-				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions) == 0 {
+				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions)+len(scope.Overlay.Components) == 0 {
 					t.Fatalf("incomplete scope: %+v", scope)
 				}
 			}

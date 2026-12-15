@@ -262,7 +262,6 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				t.Fatal("index carries a binary path annotation")
 			}
 			for i, d := range wire.Manifests {
-
 				var manifest ociManifest
 				if err := decodeExecutableBlob(context.Background(), index.storage.closure, d.Descriptor, &manifest); err != nil {
 					t.Fatal(err)
@@ -287,7 +286,6 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 					t.Fatal("child identity differs from index")
 				}
 				semantic, _ := description.Children[i].Record.Digest()
-
 				if d.Annotations["dev.nvkr.semantic.digest"] != semantic {
 					t.Fatal("missing semantic binding")
 				}
@@ -654,7 +652,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -733,12 +731,20 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 				if kind == "trailing tar" {
 					raw.WriteString("hidden")
 				}
-				if kind == "truncated" {
-					return raw.Bytes()[:600]
+				if kind == "truncated header" {
+					// Entry 1's header starts after entry 0's 1024-byte padded record.
+					return raw.Bytes()[:1200]
+				}
+				if kind == "truncated body" {
+					return raw.Bytes()[:512+int(expected.Children[0].Record.Entries[0].Size)/2]
 				}
 				return raw.Bytes()
 			})
-			requireExecutableCode(t, verifyExecutableIndex(context.Background(), index.storage.closure, expected), e.CodeVerifyFailed)
+			err := verifyExecutableIndex(context.Background(), index.storage.closure, expected)
+			requireExecutableCode(t, err, e.CodeVerifyFailed)
+			if kind == "truncated header" && !strings.Contains(err.Error(), "reading binary-bundle tar layer: unexpected EOF") {
+				t.Fatalf("header truncation was refused for another reason: %v", err)
+			}
 		})
 	}
 }

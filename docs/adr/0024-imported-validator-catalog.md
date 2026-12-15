@@ -120,36 +120,34 @@ nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<a
 ```
 
 A suite may also read run-scoped parameters: values only the suite interprets, such as how far an end-to-end run
-goes, the Kubernetes version it installs or the OS image it boots. Its registration declares each name its
+goes, whether it is a dry run, or the Kubernetes version it installs. Its registration declares each name its
 commands read, with an optional default, and `--parameters <name>=<value>`, repeatable, supplies the values for
-one invocation. NVKE's site controller suite, for example, reads these as environment variables of its
-qualification script and assembles its own `-e2e.versions` from them and the bound versions:
+one invocation. A reference may sit inside a longer argument. NVKE's site controller suite, for example, takes its
+run-scoped values as its own test flags, one of which lists several versions:
 
 ```yaml
 parameters:
   stage: {default: full}
   dryRun: {default: "false"}
   kube: {}
-  osImageAmd64Url: {}
-  osImageBootloaderAmd64Url: {}
-environment:
-  SITE_STAGE: ${parameters.stage}
-  DRY_RUN: ${parameters.dryRun}
-  KUBERNETES_VERSION: ${parameters.kube}
-  OS_IMAGE_AMD64: ${parameters.osImageAmd64Url}
-  OS_IMAGE_BOOTLOADER_AMD64: ${parameters.osImageBootloaderAmd64Url}
-  SITE_NVKE_CONTROLLER_VERSION: ${inputs.controller.version}
-  CLI_VERSION: ${inputs.cli.version}
+command:
+  - go
+  - test
+  - .
+  - -args
+  - -ginkgo.dry-run=${parameters.dryRun}
+  - -e2e.site-stage=${parameters.stage}
+  # The suite's other required versions are omitted here.
+  - -e2e.versions=controller=${inputs.controller.version},cli=${inputs.cli.version},kube=${parameters.kube}
 ```
 
 ```sh
-nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parameters kube=1.36 \
-  --parameters osImageAmd64Url="$URL" --parameters osImageBootloaderAmd64Url="$LOADER_URL" nvke/e2e/site
+nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parameters kube=1.36 nvke/e2e/site
 ```
 
 A flag splits at its first `=`, so a value may contain `=` and commas, and `--parameters gpu=` supplies the empty
 string. Values and defaults are strings, and the empty string is a value: a name given an empty value, or declared
-with `default: ""`, is set and empty, because suites such as NVKE's tell an empty name from an unset one. A name is
+with `default: ""`, is set and empty, because a suite may give the empty string a meaning of its own. A name is
 a lowercase letter followed by at most 62 letters and digits, and a value or default holds no NUL byte and at most
 4 KiB. A default that breaks those rules or is not a string, such as YAML `false`, fails loading as
 `invalid-catalog`. A name no selected suite declares, a name given twice, a value that breaks those rules, and a

@@ -42,6 +42,36 @@ func stagedDiskEnvironment() map[string]string {
 	}
 }
 
+// Only presence booleans enter this early check. Credential bytes remain scoped
+// to the destination writer, after the producer has completed.
+const githubDiskStagePreflightMinutes = 1
+
+func stagedDiskPreflight() githubStep {
+	return githubStep{ID: "check-stage-writer", Name: "Check disk staging writer availability", TimeoutMinutes: githubDiskStagePreflightMinutes,
+		Env: map[string]string{
+			"NVKR_STAGE_WRITER_PRESENT": "${{ secrets." + development.StageWriteSecret + " != '' }}",
+			"NVKR_STAGE_USER_PRESENT":   "${{ vars." + development.StageWriteUserVariable + " != '' }}",
+		},
+		Run: `set -eu
+if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+  echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+  exit 1
+fi`,
+	}
+}
+
+func writeStagedDiskPreflight(out io.Writer) {
+	step := stagedDiskPreflight()
+	fmt.Fprintf(out, "      - name: %s\n        id: %s\n        timeout-minutes: %d\n        env:\n", step.Name, step.ID, step.TimeoutMinutes)
+	for _, key := range sortedKeys(step.Env) {
+		fmt.Fprintf(out, "          %s: %s\n", key, yamlSingle(step.Env[key]))
+	}
+	fmt.Fprintln(out, "        run: |-")
+	for _, line := range strings.Split(step.Run, "\n") {
+		fmt.Fprintf(out, "          %s\n", line)
+	}
+}
+
 // StageGitHubDisk admits only the development ARC route and pushes its exact
 // preparation in a separate fixed credential step, after producer execution.
 func StageGitHubDisk(ctx context.Context, plan *Plan, output string, options GitHubStepOptions) error {

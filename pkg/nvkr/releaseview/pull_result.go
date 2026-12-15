@@ -29,7 +29,12 @@ type PullOutput struct {
 	Arch string `json:"arch,omitempty"`
 	// ImageIndex mirrors release browse: an aggregate image lists every
 	// platform it declares under imageIndex.requiredPlatforms.
-	ImageIndex *PullImageIndex `json:"imageIndex,omitempty"`
+	ImageIndex      *PullImageIndex      `json:"imageIndex,omitempty"`
+	ExecutableIndex *PullExecutableIndex `json:"executableIndex,omitempty"`
+}
+
+type PullExecutableIndex struct {
+	RequiredPlatforms []string `json:"requiredPlatforms"`
 }
 
 type PullImageIndex struct {

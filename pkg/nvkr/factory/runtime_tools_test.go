@@ -364,9 +364,29 @@ func testRuntimeComposite(t *testing.T, definition authored.Definition, environm
 }
 
 func testRuntimeAlongsideARC(t *testing.T, runtimePlan *Plan) {
+	for _, inRun := range []bool{false, true} {
+		name := "static disk runtime"
+		if inRun {
+			name = "in-Run disk runtime"
+		}
+		t.Run(name, func(t *testing.T) { testRuntimeAlongsideDisk(t, runtimePlan, inRun) })
+	}
+}
+
+func testRuntimeAlongsideDisk(t *testing.T, runtimePlan *Plan, inRun bool) {
 	t.Helper()
 	platform := runtimePlan.InternalTools[0].Platform
 	disk := arcTestPlan(t, platform)
+	if inRun {
+		_, produced := internalRuntimePlanFixture(t, platform)
+		image := disk.CatalogSnapshot.Components["image"]
+		image.ToolchainImage, image.ToolchainImages, image.ToolchainFromRun = "", nil, true
+		disk.CatalogSnapshot.Components["image"] = image
+		disk.CatalogSnapshot.Components["helper"] = produced.CatalogSnapshot.Components["helper"]
+		disk.Definition.InternalTools = produced.Definition.InternalTools
+		disk.Definition.Outputs[0].RuntimeTools = produced.Definition.Outputs[0].RuntimeTools
+		disk.Environment.ToolchainAccess.PublicRoots = uniqueSorted(append(disk.Environment.ToolchainAccess.PublicRoots, produced.Environment.ToolchainAccess.PublicRoots...))
+	}
 	cat := disk.CatalogSnapshot
 	cat.Components = maps.Clone(cat.Components)
 	maps.Copy(cat.Components, runtimePlan.CatalogSnapshot.Components)
@@ -375,7 +395,8 @@ func testRuntimeAlongsideARC(t *testing.T, runtimePlan *Plan) {
 		t.Fatal(err)
 	}
 	definition := disk.Definition.Clone()
-	definition.InternalTools = runtimePlan.Definition.Clone().InternalTools
+	definition.InternalTools = append(definition.InternalTools, runtimePlan.Definition.Clone().InternalTools...)
+	slices.SortFunc(definition.InternalTools, func(a, b authored.InternalTool) int { return strings.Compare(a.Name, b.Name) })
 	definition.Outputs = append(definition.Outputs, runtimePlan.Definition.Clone().Outputs...)
 	slices.SortFunc(definition.Outputs, func(a, b authored.DefinitionOutput) int { return strings.Compare(a.Name, b.Name) })
 	environment := disk.Environment.Clone()
@@ -385,9 +406,15 @@ func testRuntimeAlongsideARC(t *testing.T, runtimePlan *Plan) {
 		t.Fatal(err)
 	}
 	plan.DefinitionPath, plan.EnvironmentPath = "definition.yaml", "environment.yaml"
-	stages, _, err := githubStages(plan)
+	stages, jobs, err := githubStages(plan)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if inRun {
+		diskJob := jobs["node-image/build-image"]
+		if diskJob == "" || jobs["internal/inspector/build-helper"] != diskJob || jobs["internal/runtime/build-runtime"] == diskJob {
+			t.Fatal("disk and management runtimes lost their distinct original job owners")
+		}
 	}
 	runtimeGroups, diskGroups := 0, 0
 	for _, stage := range stages {

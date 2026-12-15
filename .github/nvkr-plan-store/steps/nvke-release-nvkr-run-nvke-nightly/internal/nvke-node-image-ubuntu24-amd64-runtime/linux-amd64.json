@@ -1,0 +1,146 @@
+{
+  "buildDigest": "sha256:53573cb6cc6cd962821e762efb848acb68fc89e920c64ec9197188c1dea2fbac",
+  "components": [
+    "nvkr-packer-runtime"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "nvkr-output/runtime.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@d5e812810517.sh"
+          },
+          "nvkr-packer-runtime",
+          "amd64",
+          "native"
+        ],
+        "component": "nvkr-packer-runtime",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796950222"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nvkr-packer-runtime",
+        "kind": "build",
+        "needs": [
+          "fetch-source-d10113fa8570c5f57db68714f6e03550f92ea32863d995de626113640a80f4dc"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "patches": [
+          {
+            "content": "diff --git a/toolchains/nvkr-packer/Dockerfile b/toolchains/nvkr-packer/Dockerfile\nindex c956e78d..b6b9a1c3 100644\n--- a/toolchains/nvkr-packer/Dockerfile\n+++ b/toolchains/nvkr-packer/Dockerfile\n@@ -126,7 +126,6 @@ ARG ORAS_BINARY_SHA256\n # Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.\n RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \\\n     . /tmp/nvkr-ubuntu-sources.sh; \\\n-    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \"$@\"; do status=$?; [ \"$attempt\" -lt 3 ] || return \"$status\"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2; sleep \"$((attempt * 15))\"; attempt=$((attempt + 1)); done; }; \\\n     printf '%s\\n' 'Acquire::https::CaInfo \"/etc/ssl/certs/ca-certificates.crt\";' \\\n       >/etc/apt/apt.conf.d/99bootstrap-ca \\\n     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\\n' 'Acquire::https::CaInfo \"/run/secrets/nvkr_ca_bundle\";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \\\n@@ -208,7 +207,6 @@ COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certif\n # Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.\n RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \\\n     . /tmp/nvkr-ubuntu-sources.sh; \\\n-    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \"$@\"; do status=$?; [ \"$attempt\" -lt 3 ] || return \"$status\"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2; sleep \"$((attempt * 15))\"; attempt=$((attempt + 1)); done; }; \\\n \tcase \"${TARGETARCH}\" in \\\n \t  amd64|arm64) ;; \\\n \t  *) echo \"unsupported target architecture: ${TARGETARCH}\" >&2; exit 1 ;; \\\ndiff --git a/toolchains/nvkr-packer/ubuntu-sources.sh b/toolchains/nvkr-packer/ubuntu-sources.sh\nindex 0806c061..a7ea1576 100644\n--- a/toolchains/nvkr-packer/ubuntu-sources.sh\n+++ b/toolchains/nvkr-packer/ubuntu-sources.sh\n@@ -50,9 +50,24 @@ nvkr_ubuntu_sources() {\n     esac\n }\n \n+# APT bounds connection/data inactivity, allowing slow transfers to progress.\n+# Retry the complete command after APT exhausts its per-file acquisition retries.\n+# The runtime producer deadline remains the total wall-clock backstop.\n+apt_get() {\n+    attempt=1\n+    until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get \\\n+        -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 \"$@\"; do\n+        status=$?\n+        [ \"$attempt\" -lt 3 ] || return \"$status\"\n+        printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2\n+        sleep \"$((attempt * 15))\"\n+        attempt=$((attempt + 1))\n+    done\n+}\n+\n # Mirror diagnostics can repeat secret paths. Capture the complete retry loop\n # only when a mirror secret is mounted; public sources retain APT diagnostics.\n-nvkr_ubuntu_apt() {\n+nvkr_ubuntu_apt_output() {\n     if [ ! -e /run/secrets/nvkr_ubuntu_snapshot_base ]; then\n         apt_get \"$@\"\n         return $?\n@@ -65,3 +80,16 @@ nvkr_ubuntu_apt() {\n     fi\n     return \"${apt_status}\"\n }\n+\n+# Fixed operation names and numeric observations only: never log arguments or\n+# source locations here. These markers remain visible with a mirror secret.\n+nvkr_ubuntu_apt() (\n+    case \"$1\" in update|install) step=$1 ;; *) echo 'unsupported APT step' >&2; exit 2 ;; esac\n+    started=$(date +%s)\n+    printf 'APT step=%s event=start elapsed_seconds=0 exit_status=pending\\n' \"$step\" >&2\n+    result=0\n+    nvkr_ubuntu_apt_output \"$@\" || result=$?\n+    elapsed=$(($(date +%s) - started))\n+    printf 'APT step=%s event=end elapsed_seconds=%s exit_status=%s\\n' \"$step\" \"$elapsed\" \"$result\" >&2\n+    exit \"$result\"\n+)\n",
+            "name": "patches/apt-stall.patch",
+            "sha256": "sha256:a2e2757b6121f6b5f308566cc386edcd918068a83d3ab9bed6d8882fa340d6ac"
+          }
+        ],
+        "platform": "linux/amd64",
+        "sourceCommit": "9207c15db3f0df36427ed26c0a40ad9f4bda62cf",
+        "sourceDest": "source-d10113fa8570c5f57db68714f6e03550f92ea32863d995de626113640a80f4dc",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "4b1992ae4b213d0b40ee8a16c69b7cb9a3df861d",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
+        "version": "9207c15db3f0df36427ed26c0a40ad9f4bda62cf",
+        "workdir": "/src",
+        "writeDir": "nvkr-output"
+      },
+      {
+        "commit": "9207c15db3f0df36427ed26c0a40ad9f4bda62cf",
+        "dest": "source-d10113fa8570c5f57db68714f6e03550f92ea32863d995de626113640a80f4dc",
+        "id": "fetch-source-d10113fa8570c5f57db68714f6e03550f92ea32863d995de626113640a80f4dc",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+        "treeHash": "4b1992ae4b213d0b40ee8a16c69b7cb9a3df861d",
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nvkr-packer-runtime"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "internal/nvke-node-image-ubuntu24-amd64-runtime",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "nvkr-packer-runtime",
+      "artifactPath": "nvkr-output/runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-ec",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@d5e812810517.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "native"
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "9207c15db3f0df36427ed26c0a40ad9f4bda62cf",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "patches": [
+        {
+          "content": "diff --git a/toolchains/nvkr-packer/Dockerfile b/toolchains/nvkr-packer/Dockerfile\nindex c956e78d..b6b9a1c3 100644\n--- a/toolchains/nvkr-packer/Dockerfile\n+++ b/toolchains/nvkr-packer/Dockerfile\n@@ -126,7 +126,6 @@ ARG ORAS_BINARY_SHA256\n # Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.\n RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \\\n     . /tmp/nvkr-ubuntu-sources.sh; \\\n-    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \"$@\"; do status=$?; [ \"$attempt\" -lt 3 ] || return \"$status\"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2; sleep \"$((attempt * 15))\"; attempt=$((attempt + 1)); done; }; \\\n     printf '%s\\n' 'Acquire::https::CaInfo \"/etc/ssl/certs/ca-certificates.crt\";' \\\n       >/etc/apt/apt.conf.d/99bootstrap-ca \\\n     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\\n' 'Acquire::https::CaInfo \"/run/secrets/nvkr_ca_bundle\";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \\\n@@ -208,7 +207,6 @@ COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certif\n # Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.\n RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \\\n     . /tmp/nvkr-ubuntu-sources.sh; \\\n-    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \"$@\"; do status=$?; [ \"$attempt\" -lt 3 ] || return \"$status\"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2; sleep \"$((attempt * 15))\"; attempt=$((attempt + 1)); done; }; \\\n \tcase \"${TARGETARCH}\" in \\\n \t  amd64|arm64) ;; \\\n \t  *) echo \"unsupported target architecture: ${TARGETARCH}\" >&2; exit 1 ;; \\\ndiff --git a/toolchains/nvkr-packer/ubuntu-sources.sh b/toolchains/nvkr-packer/ubuntu-sources.sh\nindex 0806c061..a7ea1576 100644\n--- a/toolchains/nvkr-packer/ubuntu-sources.sh\n+++ b/toolchains/nvkr-packer/ubuntu-sources.sh\n@@ -50,9 +50,24 @@ nvkr_ubuntu_sources() {\n     esac\n }\n \n+# APT bounds connection/data inactivity, allowing slow transfers to progress.\n+# Retry the complete command after APT exhausts its per-file acquisition retries.\n+# The runtime producer deadline remains the total wall-clock backstop.\n+apt_get() {\n+    attempt=1\n+    until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get \\\n+        -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 \"$@\"; do\n+        status=$?\n+        [ \"$attempt\" -lt 3 ] || return \"$status\"\n+        printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$((attempt * 15))\" >&2\n+        sleep \"$((attempt * 15))\"\n+        attempt=$((attempt + 1))\n+    done\n+}\n+\n # Mirror diagnostics can repeat secret paths. Capture the complete retry loop\n # only when a mirror secret is mounted; public sources retain APT diagnostics.\n-nvkr_ubuntu_apt() {\n+nvkr_ubuntu_apt_output() {\n     if [ ! -e /run/secrets/nvkr_ubuntu_snapshot_base ]; then\n         apt_get \"$@\"\n         return $?\n@@ -65,3 +80,16 @@ nvkr_ubuntu_apt() {\n     fi\n     return \"${apt_status}\"\n }\n+\n+# Fixed operation names and numeric observations only: never log arguments or\n+# source locations here. These markers remain visible with a mirror secret.\n+nvkr_ubuntu_apt() (\n+    case \"$1\" in update|install) step=$1 ;; *) echo 'unsupported APT step' >&2; exit 2 ;; esac\n+    started=$(date +%s)\n+    printf 'APT step=%s event=start elapsed_seconds=0 exit_status=pending\\n' \"$step\" >&2\n+    result=0\n+    nvkr_ubuntu_apt_output \"$@\" || result=$?\n+    elapsed=$(($(date +%s) - started))\n+    printf 'APT step=%s event=end elapsed_seconds=%s exit_status=%s\\n' \"$step\" \"$elapsed\" \"$result\" >&2\n+    exit \"$result\"\n+)\n",
+          "name": "patches/apt-stall.patch",
+          "sha256": "sha256:a2e2757b6121f6b5f308566cc386edcd918068a83d3ab9bed6d8882fa340d6ac"
+        }
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+      "sourceDateEpoch": 1796950222,
+      "tag": "9207c15db3f0df36427ed26c0a40ad9f4bda62cf",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "4b1992ae4b213d0b40ee8a16c69b7cb9a3df861d",
+      "writeDir": "nvkr-output"
+    }
+  ]
+}

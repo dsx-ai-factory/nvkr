@@ -113,7 +113,11 @@ func main() {
 			os.Exit(1)
 		}
 		if mode == "signal" {
-			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			// SIGTERM runs through Go's asynchronous handler and can lose to
+			// main returning. Force a kernel signal exit for this status fixture.
+			if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+				panic(err)
+			}
 			// Delivery is asynchronous; returning here could exit 0 before the signal lands.
 			time.Sleep(time.Minute)
 		}

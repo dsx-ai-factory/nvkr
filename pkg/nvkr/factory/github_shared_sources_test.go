@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -31,31 +32,53 @@ func TestGitHubSourceSeedsRejectUnknownPlatforms(t *testing.T) {
 }
 
 func TestGitHubSourceSeedsRequireExactPins(t *testing.T) {
-	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree"} {
-		t.Run(scenario, func(t *testing.T) {
-			first := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: "https://example.invalid/source", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
-			second := first
-			want := true
-			switch scenario {
-			case "different vendor":
-				second.VendorCmd = []string{"different-vendor"}
-				second.VendorImage = "registry.example/vendor@sha256:" + strings.Repeat("c", 64)
-			case "different repository":
-				second.Repo, want = "https://example.invalid/other", false
-			case "different commit":
-				second.Commit, want = strings.Repeat("c", 40), false
-			case "different tree":
-				second.TreeHash, want = strings.Repeat("c", 40), false
+	const repo = "https://github.com/example/source"
+	fetch := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: repo, Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
+	otherVendor, otherRepo, otherCommit, otherTree, suffixed := fetch, fetch, fetch, fetch, fetch
+	otherVendor.VendorCmd = []string{"different-vendor"}
+	otherVendor.VendorImage = "registry.example/vendor@sha256:" + strings.Repeat("c", 64)
+	otherRepo.Repo = "https://github.com/example/other"
+	otherCommit.Commit = strings.Repeat("c", 40)
+	otherTree.TreeHash = strings.Repeat("c", 40)
+	suffixed.Repo += ".git"
+
+	floating := definition.GitHubRuntimeSource{Repository: repo, Ref: "refs/heads/main"}
+	unrelated := definition.GitHubRuntimeSource{Repository: otherRepo.Repo, Ref: "refs/heads/main"}
+	for _, test := range []struct {
+		name          string
+		first, second ir.Node
+		single        *definition.GitHubRuntimeSource
+		sources       []definition.GitHubRuntimeSource
+		want          bool
+	}{
+		{name: "same closure", first: fetch, second: fetch, want: true},
+		{name: "different vendor", first: fetch, second: otherVendor, want: true},
+		{name: "different repository", first: fetch, second: otherRepo},
+		{name: "different commit", first: fetch, second: otherCommit},
+		{name: "different tree", first: fetch, second: otherTree},
+		{name: "same floating pin", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{floating}},
+		{name: "same floating pin with git suffix", first: suffixed, second: suffixed, sources: []definition.GitHubRuntimeSource{floating}},
+		{name: "second frozen repository", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{unrelated, floating}},
+		{name: "single frozen repository", first: fetch, second: fetch, single: &floating},
+		{name: "other frozen repository", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{unrelated}, want: true},
+		{name: "other single frozen repository", first: fetch, second: fetch, single: &unrelated, want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := &Plan{
+				Environment: definition.Environment{GitHubRuntimeSource: test.single, GitHubRuntimeSources: test.sources},
+				Builds: []BuildPlan{
+					{Name: "a", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{test.first}}},
+					{Name: "b", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{test.second}}},
+				},
 			}
-			plan := &Plan{Builds: []BuildPlan{{Name: "a", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{first}}}, {Name: "b", Graph: &ir.Graph{Platform: "linux/amd64", Nodes: []ir.Node{second}}}}}
 			nodes := []Node{{ID: "a/fetch", Kind: NodeFetch, BuildTarget: "a", IRNode: "fetch"}, {ID: "b/fetch", Kind: NodeFetch, BuildTarget: "b", IRNode: "fetch"}}
 			seeds, err := githubSourceSeeds(plan, nodes)
 			if err != nil {
 				t.Fatal(err)
 			}
 			seed, shared := seeds["b/fetch"]
-			if shared != want || shared && seed.ID != "a/fetch" {
-				t.Fatalf("seed = %+v, shared = %t, want %t", seed, shared, want)
+			if shared != test.want || shared && seed.ID != "a/fetch" {
+				t.Fatalf("seed = %+v, shared = %t, want %t", seed, shared, test.want)
 			}
 		})
 	}
@@ -162,6 +185,12 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 			continue
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
+		if instruction.ProducedToolchain != nil {
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatal("in-Run runtime source escaped its original job owner")
+			}
+			continue
+		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			t.Fatal(err)
@@ -221,8 +250,8 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		t.Fatal("fixture does not share source and vendor work")
 	}
 	// Require fewer than half as many fetch jobs as logical fetches, including
-	// independently acquired prepared sources. This catches lost sharing without
-	// coupling the bound to unrelated operation jobs.
+	// independently acquired prepared sources and vendors retained in their
+	// original disk runtime jobs, without coupling to unrelated operation jobs.
 	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
 		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}

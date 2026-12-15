@@ -27,7 +27,6 @@ import (
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
@@ -215,54 +214,35 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 	}
 }
 
-// Run-time S3 access is read only after the Plan, host, signer and inspection request are admitted,
+// Run-time S3 access is read only after the Plan, host and signer are admitted,
 // and the executor is present for that admission.
 func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 	for _, key := range []string{LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable, LocalS3CAFileVariable} {
 		t.Setenv(key, "")
 	}
 	// The S3 identity is missing, so reading it first would return a trust error.
-	for _, stage := range []string{"route", "inspection", "per-output inspection"} {
-		t.Run(stage, func(t *testing.T) {
-			refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic %s refusal", stage)
-			executor := false
-			deps := localExecutionDependencies{
-				admitLocal: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) error {
-					executor = options.ObjectPublication != nil
-					if stage == "route" {
-						return refused
-					}
-					return nil
-				},
-				admitInspection: func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error {
-					if stage == "per-output inspection" {
-						t.Fatal("per-output Run reached inspection admission")
-					}
-					return refused
-				},
-				runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
-					t.Fatal("refused Run reached the factory")
-					return nil, nil
-				},
-				writeRecordState: func(context.Context, string, *Run) (bool, error) {
-					t.Fatal("refused Run wrote a record")
-					return false, nil
-				},
-				beginDiskCommit: func(string) (*diskAttemptTransaction, error) { t.Fatal("refused Run began a commit"); return nil, nil },
-			}
-			prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
-			options := LocalOptions{Publish: true, AttemptsRoot: t.TempDir(), DiskInspection: &sbom.DiskInspectionRuntime{}}
-			if stage == "per-output inspection" {
-				prepared.plan.Environment.Publication.Mode = "per-output-v1"
-				_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
-				assertCodeIs(t, err, nvkrerr.CodeEngineCapability, "publishing per-output local Run")
-				return
-			}
-			_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
-			if !errors.Is(err, refused) || !executor {
-				t.Fatalf("local Run returned %v with executor %t; want the %s refusal first", err, executor, stage)
-			}
-		})
+	refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic route refusal")
+	executor := false
+	deps := localExecutionDependencies{
+		admitLocal: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) error {
+			executor = options.ObjectPublication != nil
+			return refused
+		},
+		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+			t.Fatal("refused Run reached the factory")
+			return nil, nil
+		},
+		writeRecordState: func(context.Context, string, *Run) (bool, error) {
+			t.Fatal("refused Run wrote a record")
+			return false, nil
+		},
+		beginDiskCommit: func(string) (*diskAttemptTransaction, error) { t.Fatal("refused Run began a commit"); return nil, nil },
+	}
+	prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
+	options := LocalOptions{Publish: true, AttemptsRoot: t.TempDir()}
+	_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
+	if !errors.Is(err, refused) || !executor {
+		t.Fatalf("local Run returned %v with executor %t; want the route refusal first", err, executor)
 	}
 }
 

@@ -18,9 +18,9 @@ import (
 // commit contains #2419. Other releases and explicitly frozen overlay
 // selections remain independent.
 const (
-	nvkeIMDSCommit = "677260d9b5853aa9c196a2a2364cfbbd9bb0f897"
-	nvkeIMDSTree   = "04f5e56e8de30c11ac11c91a7c611c01e350432a"
-	nvkeIMDSEpoch  = int64(1797008597)
+	nvkeOSConfigCommit = "677260d9b5853aa9c196a2a2364cfbbd9bb0f897"
+	nvkeOSConfigTree   = "04f5e56e8de30c11ac11c91a7c611c01e350432a"
+	nvkeOSConfigEpoch  = int64(1797008597)
 )
 
 // NVKE #2639 added the provisioned-provider chart after v0.24.1.
@@ -98,7 +98,7 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					// Remove this exact source-name exception once an NVKE rc includes
 					// https://github.com/dsx-ai-factory/nvke/pull/2442, which contains #2419.
 					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source", "nvke-node-sysconfig-source"}, name) {
-						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+						tag, commit, tree, epoch = nvkeOSConfigCommit, nvkeOSConfigCommit, nvkeOSConfigTree, nvkeOSConfigEpoch
 					}
 					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: constraint=%q tagPrefix=%q pin=%+v", name, tag, source.Constraint, source.TagPrefix, pin)
@@ -139,6 +139,20 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Frozen image builds must retain the matching composer, whose fixed
+			// binding set predates the three OS configuration packages.
+			switch filepath.Base(path) {
+			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "nvidia-amd64-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
+				composer := overlay.Components["nvke-image-inputs"].Component
+				if composer == nil {
+					t.Fatal("frozen image overlay must pin its matching composer")
+				}
+				for _, binding := range []string{"nvke-node-boot", "nvke-node-identity", "nvke-node-sysconfig"} {
+					if _, ok := composer.Materials[binding]; ok {
+						t.Fatalf("older composer does not consume %s", binding)
+					}
+				}
+			}
 			// Source-role copies follow the release; frozen copies keep their reviewed pins.
 			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
 			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
@@ -160,19 +174,19 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 					continue
 				}
 				wantTag, wantCommit, wantTree, wantEpoch := tag, commit, tree, epoch
-				// Remove this nvke-os source binding exception once an NVKE rc includes
-				// https://github.com/dsx-ai-factory/nvke/pull/2419.
+				// Remove this three-source OS-config binding exception once an NVKE rc includes
+				// https://github.com/dsx-ai-factory/nvke/pull/2442, which contains #2419.
 				if filepath.Base(path) == "diagnostic-arm64-kvm.yaml" && name == "nvke-node-image-diagnostic" {
-					wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+					wantTag, wantCommit, wantTree, wantEpoch = nvkeOSConfigCommit, nvkeOSConfigCommit, nvkeOSConfigTree, nvkeOSConfigEpoch
 				}
 				if filepath.Base(path) == "ubuntu24.json" {
 					// These source-bound copies follow nvke-os. DOCA keeps its
 					// own source pin, and frozen overlays keep their reviewed pins.
 					// Remove this exception once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					// https://github.com/dsx-ai-factory/nvke/pull/2442, which contains #2419.
 					switch name {
 					case "nvke-agent", "nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64":
-						wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+						wantTag, wantCommit, wantTree, wantEpoch = nvkeOSConfigCommit, nvkeOSConfigCommit, nvkeOSConfigTree, nvkeOSConfigEpoch
 					}
 				}
 				if c.Tag != wantTag || c.Commit != wantCommit || c.TreeHash != wantTree || c.SourceDate != wantEpoch {

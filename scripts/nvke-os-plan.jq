@@ -18,11 +18,6 @@ def disk_root:
     select(.kind == "build" and .builderType == "vm-image") | .component] |
   if length == 1 then .[0] else error("expected exactly one disk root") end;
 
-def toolchain_overlay($arch; $from; $to; $digest; $components):
-  {apiVersion:"nvkr.dev/catalog-overlay/v3", kind:"CatalogOverlay",
-   name:("nvke-os-local-toolchain-" + $arch), requiresCatalogDigest:$digest,
-   toolchainSubstitutions:[{arch:$arch, from:$from, to:$to, components:$components}]};
-
 # Relocate authored references and attach factory-compiled, predecessor-bound overlays.
 def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
   def relocate: if startswith("/") then error("local demo catalog references must be repository-relative")
@@ -30,11 +25,21 @@ def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
   def locate: .base |= relocate | if .overlays then .overlays |= map(relocate) else . end;
   .catalog |= locate |
   .catalog as $default |
+  [.outputs[].runtimeTools // {} | .[]] as $previous_tools |
   .outputs |= map(.name as $name |
     if .catalog then .catalog |= locate else .catalog = $default end |
+    [$scopes[] | select(.outputs | index($name)) | .overlay.components // {} | keys[]] as $replaced |
+    if .runtimeTools then .runtimeTools |= with_entries(select(.key as $key | $replaced | index($key) | not)) else . end |
+    if .runtimeTools == {} then del(.runtimeTools) else . end |
     .catalog.overlays = ((.catalog.overlays // []) +
       [$scopes | to_entries[] | select(.value.outputs | index($name)) |
-        "./toolchain-attempt" + (if .key == 0 then "" else "-" + (.key | tostring) end) + ".json"]));
+        "./toolchain-attempt" + (if .key == 0 then "" else "-" + (.key | tostring) end) + ".json"])) |
+  [.outputs[].runtimeTools // {} | .[]] as $current_tools |
+  if .internalTools then
+    .internalTools |= map(select(.name as $name | (($previous_tools | index($name) | not) or ($current_tools | index($name)))) |
+      if .catalog then .catalog |= locate else . end) |
+    if .internalTools == [] then del(.internalTools) else . end
+  else . end;
 
 # Conservatively recognize the NVKE project path before enforcing the one exact
 # transport URL served by the private-source handoff. This lexical diagnostic

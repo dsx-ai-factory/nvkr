@@ -88,6 +88,9 @@ func admitGitHubRequirements(plan *Plan, adapter string) error {
 // Capability checks are shared with in-process helpers. Image routes are
 // admitted separately so a local image ID never becomes a hosted pull target.
 func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
+	if err := admitRuntimeImageRuntime(plan); err != nil {
+		return err
+	}
 	if PerOutputPublication(plan) {
 		for _, name := range sortedKeys(plan.Targets) {
 			target := plan.Targets[name]
@@ -160,37 +163,14 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			}
 			// Production inputs use transportable immutable OCI references, never
 			// an inherited local image-store ID.
-			if !strings.Contains(instruction.Toolchain, "@sha256:") {
+			if instruction.ProducedToolchain == nil && !strings.Contains(instruction.Toolchain, "@sha256:") {
 				return e.New(e.CodeUnpinnedInput, "ARC disk toolchain requires a published native OCI digest")
-			}
-			if githubDiskInspectionRequired(plan, build.Name) {
-				_, profile, err := diskPublicationInspectionProfile(build, plan.Environment)
-				if err != nil {
-					return err
-				}
-				if err := requireProductionDiskScratch(profile); err != nil {
-					return err
-				}
-				if err := validateSelectedDiskScanner(plan, platform, profile.ScannerDigest); err != nil {
-					return err
-				}
 			}
 			disks++
 		}
 	}
 	if disks == 0 {
 		return deny()
-	}
-	var evidenceOutputs []LifecycleOutputPlan
-	for _, output := range plan.LifecycleOutputs {
-		if output.Kind == PackageDiskImage && !GitHubDiskBuildOnly(plan) {
-			evidenceOutputs = append(evidenceOutputs, output)
-		}
-	}
-	if len(evidenceOutputs) != 0 {
-		if _, err := admitDiskEvidenceBuilds(plan, evidenceOutputs); err != nil {
-			return err
-		}
 	}
 	for _, node := range plan.Graph.Nodes {
 		if node.Requirements != nil {
@@ -201,7 +181,7 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 }
 
 func githubDiskOutput(plan *Plan, node Node) string {
-	if plan.Environment.GitHubARC != "native-kvm-v1" {
+	if plan.Environment.GitHubARC != "native-kvm-v1" && len(plan.Environment.PackageInspectionProfiles) == 0 {
 		return ""
 	}
 	if tool, internal := plan.internalToolForTarget(node.BuildTarget); internal && node.Kind != NodeFetch {
@@ -211,6 +191,10 @@ func githubDiskOutput(plan *Plan, node Node) string {
 		}
 	}
 	for _, output := range plan.LifecycleOutputs {
+		if output.Kind == PackageDebian && plan.Definition.SBOMTool != "" && len(plan.Environment.PackageInspectionProfiles) != 0 &&
+			output.Name == node.BuildTarget && (node.IRNode != "" && node.Kind != NodeFetch || node.Kind == NodeVerify || node.Kind == NodeSBOM) {
+			return output.Name
+		}
 		if output.Kind == PackageDiskImage && PerOutputPublication(plan) &&
 			node.ID == "package/"+outputPublicationPackage(output.Name) &&
 			node.Kind == NodePackage && node.PackageKind == PackageOCI && node.Network == ir.NetworkNone {
@@ -219,7 +203,8 @@ func githubDiskOutput(plan *Plan, node Node) string {
 		if (output.Name != node.BuildTarget && node.ID != "package/"+output.Name) || output.Kind != PackageDiskImage {
 			continue
 		}
-		if node.IRNode != "" && node.Kind != NodeFetch || node.Kind == NodeVerify || node.Kind == NodeSBOM || node.Kind == NodePackage {
+		_, runtimeVendor := plan.runtimeToolForNode(node)
+		if node.IRNode != "" && (node.Kind != NodeFetch || runtimeVendor) || node.Kind == NodeVerify || node.Kind == NodeSBOM || node.Kind == NodePackage {
 			return output.Name
 		}
 	}
@@ -230,9 +215,13 @@ func githubDiskOutput(plan *Plan, node Node) string {
 // Until use-instance scheduling exists, a hosted tool must have one native disk
 // consumer; sharing it across independent groups fails admission explicitly.
 func internalToolDiskOutput(plan *Plan, tool InternalToolPlan) (string, error) {
-	if plan.Environment.GitHubARC != "native-kvm-v1" {
+	if plan.Environment.GitHubARC != "native-kvm-v1" && len(plan.Environment.PackageInspectionProfiles) == 0 {
 		return "", e.New(e.CodeEngineCapability, "internal tools require an original native grouped executor")
 	}
+	return internalToolOutput(plan, tool)
+}
+
+func internalToolOutput(plan *Plan, tool InternalToolPlan) (string, error) {
 	selected := ""
 	uses := 0
 	for _, node := range plan.Graph.Nodes {
@@ -240,16 +229,29 @@ func internalToolDiskOutput(plan *Plan, tool InternalToolPlan) (string, error) {
 			continue
 		}
 		uses++
-		if node.Kind != NodeSBOM || node.Platform != tool.Platform {
+		matched := false
+		if tool.Format == "oci" {
+			selectedTool, ok := plan.runtimeToolForNode(node)
+			if !ok || selectedTool != tool {
+				return "", e.New(e.CodeEngineCapability, "runtime image has an unsupported consumer")
+			}
+		} else if node.Kind != NodeSBOM || node.Platform != tool.Platform {
 			return "", e.New(e.CodeEngineCapability, "internal tool has an unsupported hosted consumer")
 		}
 		for _, output := range plan.LifecycleOutputs {
-			if output.Name == node.BuildTarget && output.Kind == PackageDiskImage {
+			if output.Name == node.BuildTarget && (output.Kind == PackageDiskImage || output.Kind == PackageDebian) {
+				matched = true
+				if selected != "" && selected != output.Name {
+					return "", e.New(e.CodeEngineCapability, "internal tool cannot cross independent output jobs")
+				}
 				selected = output.Name
 			}
 		}
+		if !matched {
+			return "", e.New(e.CodeEngineCapability, "internal tool consumer has no declared output")
+		}
 	}
-	if uses != 1 || selected == "" {
+	if uses == 0 || (tool.Format != "oci" && uses != 1) || selected == "" {
 		return "", e.New(e.CodeEngineCapability, "internal tool %q requires one native disk consumer per hosted execution", tool.Name)
 	}
 	return selected, nil

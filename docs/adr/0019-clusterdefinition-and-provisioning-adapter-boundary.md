@@ -64,14 +64,14 @@ to a decoded legacy description.
 
 ### Internal tools are required Run artifacts
 
-**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. Native hosted
-inspection currently requires one disk consumer and its tool production in the same original owner;
-other consumers, composite tool merging and cross-job capability transport remain deferred. It grants
+**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. Native runtime
+production and its selected disk or Debian consumers share the same original owner. Cross-job
+capability transport remains deferred. This grants
 no qualified execution, reproduction or new publication capability.
 
 A Run may require catalog-produced tools that are consumed during execution but are not delivered.
 These are ordinary pinned component producers with an internal role, not named product outputs or
-another public lifecycle object. The same contract covers an inspection executable, a released static
+another public lifecycle object. The same contract covers a scanner, a released static
 tool such as crane or nfpm, and a built VM runtime image. Each uses its existing producer and pin
 contracts; its internal role does not excuse dependency, license, SBOM or provenance requirements.
 
@@ -168,6 +168,6 @@ not retained as an unused product interface. No external provisioning or runtime
 Internal-tool acceptance must cover failed and missing producers, wrong architecture, changed helper
 bytes, changed runtime images, mutable-path substitution, incorrect consumer binding, graph cycles,
 and incomplete cross-job evidence. Tests must show that internal-tool failures prevent Run completion
-and that successful internal tools never enlarge Release or publication membership. Executable injection
-must preserve non-root, network-disabled execution, read-only subjects, scratch bounds, cancellation and
-the consuming owner's exact receipts. Native execution evidence is separate from these contract tests.
+and that successful internal tools never enlarge Release or publication membership. Runtime consumption
+and package scanning must preserve the admitted sandbox, network policy, subject access, scratch bounds,
+cancellation and the consuming owner's exact receipts. Native execution evidence is separate from these contract tests.

@@ -36,6 +36,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		Platforms:              append([]string(nil), raw.Platforms...),
 		FromSource:             raw.FromSource,
 		BuilderType:            raw.BuilderType,
+		BuildKitProfile:        raw.BuildKitProfile,
 		BuildNetwork:           raw.BuildNetwork,
 		ToolchainTool:          raw.ToolchainTool,
 		Flake:                  raw.Flake,
@@ -97,7 +98,9 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		c.ToolchainImage = src.ToolchainImage
 	}
 	c.ToolchainImages = src.ToolchainImagesByArch
+	c.ToolchainFromRun = src.ToolchainFromRun
 	if raw.ToolchainImage != "" {
+		c.ToolchainFromRun = false
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
 	}

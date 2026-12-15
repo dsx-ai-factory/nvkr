@@ -13,13 +13,14 @@ import (
 func TestQualificationDiskEvidenceReflectsSignedMode(t *testing.T) {
 	for _, test := range []struct{ mode, want string }{
 		{sbom.DiskBuildProvenance, DiskEvidenceDescriptionBuildProvenance},
-		{sbom.DiskInstalledPackages, DiskEvidenceDescriptionPackages},
-		{"", DiskEvidenceDescriptionStrict},
+		{sbom.DiskGuestInventory, DiskEvidenceDescriptionGuestInventory},
+		{"installed-packages-v1", ""},
+		{"", ""},
 		{"invented", ""},
 	} {
 		t.Run(test.mode, func(t *testing.T) {
 			got, err := qualificationDiskEvidence(test.mode)
-			if test.mode == "invented" {
+			if test.want == "" {
 				assertCode(t, err, e.CodeVerifyFailed)
 			} else if err != nil {
 				t.Fatal(err)

@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -295,7 +294,7 @@ func releaseBrowsePayloadFixture(t *testing.T, arch string) browsePayloadFixture
 		}
 		output := delivery.Output{Name: outputName, Kind: kind, Digest: descriptor.Digest, BuildDigest: build, Components: []string{component}}
 		if kind == "disk-image" {
-			output.Disk = &delivery.DiskOutput{PayloadDigest: payloadDigest, Producer: "disk-producer", Component: component,
+			output.Disk = &delivery.DiskOutput{EvidenceMode: sbom.DiskGuestInventory, PayloadDigest: payloadDigest, Producer: "disk-producer", Component: component,
 				Format: "qcow2", Encryption: "none", Size: int64(len(payload)), PlanDigest: build, Outcome: "succeeded"}
 			fixture.diskConfig = manifest.Config.Digest.String()
 			fixture.diskConfigBytes = readBrowseBlob(t, layout, fixture.diskConfig)
@@ -314,21 +313,14 @@ func releaseBrowsePayloadFixture(t *testing.T, arch string) browsePayloadFixture
 		if err != nil {
 			t.Fatal(err)
 		}
-		bom, err = sbom.ForSubject(bom, payloadDigest, "build-output", payloadDigest)
+		if kind == "disk-image" {
+			report := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"fixture-installed-package","version":"1"}]}`)
+			bom, err = sbom.ForDiskGuestInventory(bom, payloadDigest, report, build)
+		} else {
+			bom, err = sbom.ForSubject(bom, payloadDigest, "build-output", payloadDigest)
+		}
 		if err != nil {
 			t.Fatal(err)
-		}
-		if kind == "disk-image" {
-			bom.Metadata.Component.Type = "operating-system"
-			bom.Metadata.Component.BOMRef = "artifact:" + strings.TrimPrefix(payloadDigest, "sha256:")
-			dependency := "pkg:generic/fixture-installed-package@1"
-			bom.Components = []sbom.Component{{Type: "library", Name: "fixture-installed-package", Version: "1", PURL: dependency, BOMRef: dependency}}
-			bom.Dependencies = []sbom.Dependency{{Ref: bom.Metadata.Component.BOMRef, DependsOn: []string{dependency}}}
-			bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: "disk-reconciled/v1"})
-			for _, key := range []string{"nvkr:dependencyScannerDigest", "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
-				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: build})
-			}
-			sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
 		}
 		semantic, err := bom.Digest()
 		if err != nil {

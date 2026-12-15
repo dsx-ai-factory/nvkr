@@ -15,9 +15,10 @@ import (
 // ComputeInternalToolSBOM computes descriptions in the selected offline utility
 // container. It cannot restore production, retain completion, or consume a tool.
 // The original grouped Run admits the launch and records validated completion
-// only after this child returns successfully.
-func ComputeInternalToolSBOM(ctx context.Context, plan *Plan, nodeID string, stdout io.Writer) error {
-	node, err := admitExecutionNode(ctx, plan, nodeID)
+// only after this child returns successfully. local is set when that Run is a
+// local Run.
+func ComputeInternalToolSBOM(ctx context.Context, plan *Plan, nodeID string, local bool, stdout io.Writer) error {
+	node, err := admitExecutionNode(ctx, plan, nodeID, local)
 	if err != nil {
 		return err
 	}

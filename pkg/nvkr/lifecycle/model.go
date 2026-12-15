@@ -69,6 +69,7 @@ const (
 	DiskEvidenceStrict          DiskEvidenceRequirement = "strict"
 	DiskEvidencePackages        DiskEvidenceRequirement = "packages"
 	DiskEvidenceBuildProvenance DiskEvidenceRequirement = sbom.DiskBuildProvenance
+	DiskEvidenceGuestInventory  DiskEvidenceRequirement = sbom.DiskGuestInventory
 )
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
@@ -109,17 +110,18 @@ type GitLabInvocation struct {
 // Run joins frozen expectations to observations without deriving requirements
 // from success. Plans and node reports are inspectable internal records.
 type Run struct {
-	SchemaVersion     string           `json:"schemaVersion"`
-	Attempt           string           `json:"attempt"`
-	DefinitionDigest  string           `json:"definitionDigest"`
-	EnvironmentDigest string           `json:"environmentDigest"`
-	PlanDigest        string           `json:"planDigest"`
-	Lane              string           `json:"lane"`
-	Status            string           `json:"status"`
-	Expected          []requiredOutput `json:"expected"`
-	Observed          []Artifact       `json:"observed,omitempty"`
-	Failure           *runFailure      `json:"failure,omitempty"`
-	ContentSubject    string           `json:"contentSubject,omitempty"`
+	SchemaVersion     string                              `json:"schemaVersion"`
+	Attempt           string                              `json:"attempt"`
+	DefinitionDigest  string                              `json:"definitionDigest"`
+	EnvironmentDigest string                              `json:"environmentDigest"`
+	PlanDigest        string                              `json:"planDigest"`
+	Lane              string                              `json:"lane"`
+	Status            string                              `json:"status"`
+	Expected          []requiredOutput                    `json:"expected"`
+	Observed          []Artifact                          `json:"observed,omitempty"`
+	Failure           *runFailure                         `json:"failure,omitempty"`
+	ContentSubject    string                              `json:"contentSubject,omitempty"`
+	NativeSelection   *factory.NativeSelectionDescription `json:"nativeSelection,omitempty"`
 	// GitLab is descriptive finalizer metadata, not serialized provider authority.
 	GitLab *GitLabInvocation `json:"gitlab,omitempty"`
 
@@ -130,21 +132,19 @@ type Run struct {
 	// after every provider job succeeded. They are descriptive locators for
 	// consumers to pin, never selected-artifact receipts (ADR-20).
 	BootInventories []factory.BootInventoryLocator `json:"bootInventories,omitempty"`
-	// Diagnostic inventories are returned only by this live execution. JSON
-	// cannot restore them, and they grant no live or full-SBOM authority.
-	diskInventories []factory.DiskInstalledInventoryDescription
 }
 
 type requiredOutput struct {
-	Derived          *derivedoutput.Binding  `json:"derived,omitempty"`
-	ImageIndex       *factory.ImageIndexPlan `json:"imageIndex,omitempty"`
-	Name             string                  `json:"name"`
-	Kind             string                  `json:"kind"`
-	ArtifactID       string                  `json:"artifactId"`
-	MemberArtifactID string                  `json:"memberArtifactId"`
-	BuildDigest      string                  `json:"buildDigest"`
-	Components       []string                `json:"components"`
-	ComponentResults []string                `json:"componentResults"`
+	ExecutableIndex  *factory.ExecutableIndexPlan `json:"executableIndex,omitempty"`
+	Derived          *derivedoutput.Binding       `json:"derived,omitempty"`
+	ImageIndex       *factory.ImageIndexPlan      `json:"imageIndex,omitempty"`
+	Name             string                       `json:"name"`
+	Kind             string                       `json:"kind"`
+	ArtifactID       string                       `json:"artifactId"`
+	MemberArtifactID string                       `json:"memberArtifactId"`
+	BuildDigest      string                       `json:"buildDigest"`
+	Components       []string                     `json:"components"`
+	ComponentResults []string                     `json:"componentResults"`
 }
 
 type runFailure struct {
@@ -189,7 +189,11 @@ func (policy VerificationPolicy) Validate() error {
 		}
 	}
 	switch policy.MinimumDiskEvidence {
-	case "", DiskEvidenceStrict, DiskEvidencePackages, DiskEvidenceBuildProvenance:
+	case "", DiskEvidenceBuildProvenance, DiskEvidenceGuestInventory:
+	case DiskEvidenceStrict:
+		if policy.Lane != LaneQualified {
+			return e.New(e.CodeTrustPolicyMissing, "strict out-of-band disk evidence is retired")
+		}
 	default:
 		return e.New(e.CodeTrustPolicyMissing, "minimum disk evidence %q is unsupported", policy.MinimumDiskEvidence)
 	}

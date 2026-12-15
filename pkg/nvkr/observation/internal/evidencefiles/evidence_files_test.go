@@ -42,6 +42,30 @@ func evidenceTempDir(t *testing.T) string {
 	return path
 }
 
+func TestCheckOutputDirDoesNotCreateAndWriteRechecks(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		t.Run(map[bool]string{false: "existing parent", true: "missing parent"}[nested], func(t *testing.T) {
+			parent := evidenceTempDir(t)
+			root := filepath.Join(parent, "output")
+			if nested {
+				root = filepath.Join(parent, "missing", "output")
+			}
+			if err := CheckOutputDir(t.Context(), root); err != nil {
+				t.Fatal(err)
+			}
+			requireEntries(t, parent)
+			if err := os.MkdirAll(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenEvidenceFiles(t.Context(), root, 1024); err == nil {
+				t.Fatal("creation ignored destination planted after check")
+			} else {
+				requireCoded(t, err, e.CodeWriteConflict)
+			}
+		})
+	}
+}
+
 func openWriter(t *testing.T, root string, maxPayloadBytes int64) *EvidenceFiles {
 	t.Helper()
 	files, err := OpenEvidenceFiles(context.Background(), root, maxPayloadBytes)

@@ -97,15 +97,19 @@ type Catalog struct {
 // DefinitionOutput is a named artifact slot frozen before a run. Components
 // selects exact outputs of one build; format selects the standard envelope.
 type DefinitionOutput struct {
-	Derived    *derivedoutput.Selection `json:"derived,omitempty"`
-	Name       string                   `json:"name"`
-	Platform   string                   `json:"platform,omitempty"`
-	Platforms  []string                 `json:"platforms,omitempty"`
-	Catalog    *Catalog                 `json:"catalog,omitempty"`
-	Components []string                 `json:"components,omitempty"`
-	Format     string                   `json:"format"`
-	APT        *APTOutput               `json:"apt,omitempty"`
-	Helm       *HelmOutput              `json:"helm,omitempty"`
+	// RuntimeTools binds exact producer components to required in-Run OCI tools.
+	// These are build inputs, not Environment overrides or delivery members.
+	RuntimeTools map[string]string        `json:"runtimeTools,omitempty"`
+	Derived      *derivedoutput.Selection `json:"derived,omitempty"`
+	Name         string                   `json:"name"`
+	Platform     string                   `json:"platform,omitempty"`
+	Platforms    []string                 `json:"platforms,omitempty"`
+	Catalog      *Catalog                 `json:"catalog,omitempty"`
+	Components   []string                 `json:"components,omitempty"`
+	Format       string                   `json:"format"`
+	APT          *APTOutput               `json:"apt,omitempty"`
+	Helm         *HelmOutput              `json:"helm,omitempty"`
+	Imager       *ImagerOutput            `json:"imager,omitempty"`
 }
 
 // HelmOutput maps chart image slots to named OCI outputs. Repository locations
@@ -155,20 +159,21 @@ type Environment struct {
 	// GitHubCarrier selects the explicit job-token carrier policy; omission
 	// preserves dedicated storage credentials and the unlinked package policy.
 	GitHubCarrier string `json:"githubCarrier,omitempty"`
-	// DiskEvidence selects the NVKE producer-evidence contract; empty requires deep inspection.
+	// DiskEvidence selects the disk evidence contract; empty selects build provenance.
 	DiskEvidence string `json:"diskEvidence,omitempty"`
 	// DiskEvidenceOverrides selects an explicit evidence contract for an exact disk output.
 	DiskEvidenceOverrides map[string]string `json:"diskEvidenceOverrides,omitempty"`
 	// GitHubDispatchBranches adds exact branch names to default-branch manual execution.
-	GitHubDispatchBranches []string                         `json:"githubDispatchBranches,omitempty"`
-	APIVersion             string                           `json:"apiVersion"`
-	Kind                   string                           `json:"kind"`
-	Metadata               Metadata                         `json:"metadata"`
-	RunsOn                 string                           `json:"runsOn,omitempty"`
-	ExecutionClasses       []execution.Class                `json:"executionClasses,omitempty"`
-	DiskInspectionProfiles map[string]DiskInspectionProfile `json:"diskInspectionProfiles,omitempty"`
-	UtilityContainer       string                           `json:"utilityContainer"`
-	UtilityPlatform        string                           `json:"utilityPlatform"`
+	GitHubDispatchBranches []string          `json:"githubDispatchBranches,omitempty"`
+	APIVersion             string            `json:"apiVersion"`
+	Kind                   string            `json:"kind"`
+	Metadata               Metadata          `json:"metadata"`
+	RunsOn                 string            `json:"runsOn,omitempty"`
+	ExecutionClasses       []execution.Class `json:"executionClasses,omitempty"`
+
+	PackageInspectionProfiles map[string]PackageInspectionProfile `json:"packageInspectionProfiles,omitempty"`
+	UtilityContainer          string                              `json:"utilityContainer"`
+	UtilityPlatform           string                              `json:"utilityPlatform"`
 	// UtilityContainers enables native output utilities with an exhaustive platform map.
 	// UtilityPlatform still selects release and aggregate operations.
 	UtilityContainers map[string]string `json:"utilityContainers,omitempty" yaml:"utilityContainers,omitempty"`
@@ -227,6 +232,8 @@ type NativeToolchain struct {
 }
 
 type Runtime struct {
+	// BuildKitProfiles independently allows versioned rootless inner-build privileges.
+	BuildKitProfiles    []string                   `json:"buildKitProfiles,omitempty"`
 	NativeToolchains    map[string]NativeToolchain `json:"nativeToolchains,omitempty"`
 	PodmanStorageDriver PodmanStorageDriver        `json:"podmanStorageDriver,omitempty"`
 	Runtime             string                     `json:"runtime,omitempty"`
@@ -295,6 +302,9 @@ func (definition Definition) Validate() error {
 	previous := ""
 	outputs := make(map[string]bool, len(definition.Outputs))
 	for _, output := range definition.Outputs {
+		if err := definition.validateRuntimeTools(output); err != nil {
+			return err
+		}
 		if !namePattern.MatchString(output.Name) || output.Name <= previous || outputs[output.Name] {
 			return e.New(e.CodeInvalidCatalog, "definition output %q is invalid, repeated, empty, or has an invalid platform", output.Name)
 		}
@@ -306,6 +316,9 @@ func (definition Definition) Validate() error {
 		}
 		if output.Format != OutputExecutable && output.Format != OutputOCI && output.Format != OutputAPT && output.Format != OutputHelm && output.Format != OutputBundle && output.Format != OutputDiskImage && output.Format != OutputDebianPackage {
 			return e.New(e.CodeInvalidCatalog, "definition output %q has unsupported format %q", output.Name, output.Format)
+		}
+		if err := output.validateImager(); err != nil {
+			return err
 		}
 		if output.Format == OutputHelm {
 			if len(output.Components) != 1 {
@@ -471,14 +484,13 @@ func (environment Environment) Validate() error {
 	if err := execution.ValidateClasses(environment.ExecutionClasses); err != nil {
 		return err
 	}
-	profilePlatforms := make([]string, 0, len(environment.DiskInspectionProfiles))
-	for platform := range environment.DiskInspectionProfiles {
-		profilePlatforms = append(profilePlatforms, platform)
+	packagePlatforms := make([]string, 0, len(environment.PackageInspectionProfiles))
+	for platform := range environment.PackageInspectionProfiles {
+		packagePlatforms = append(packagePlatforms, platform)
 	}
-	sort.Strings(profilePlatforms)
-	for _, platform := range profilePlatforms {
-		profile := environment.DiskInspectionProfiles[platform]
-		if err := profile.Validate(platform); err != nil {
+	sort.Strings(packagePlatforms)
+	for _, platform := range packagePlatforms {
+		if err := environment.PackageInspectionProfiles[platform].Validate(platform); err != nil {
 			return err
 		}
 	}
@@ -676,6 +688,9 @@ func (profile Runtime) validate() error {
 		return e.New(e.CodeEngineCapability, "runtime.toolchainRegistry is retired; declare exact runtime.imageLocations source/repository bindings")
 	}
 	if err := validateImageLocations(profile.ImageLocations); err != nil {
+		return err
+	}
+	if err := execution.ValidateBuildKitProfiles(profile.BuildKitProfiles); err != nil {
 		return err
 	}
 	if profile.BuildNetworkPolicy != "" && profile.BuildNetworkPolicy != BuildNetworkOfflineOnly &&

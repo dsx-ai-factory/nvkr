@@ -339,10 +339,10 @@ func TestAuthenticateRegistryRejectsMissingOrCorruptEvidence(t *testing.T) {
 
 func TestAuthenticateRegistryEnforcesDiskEvidenceMinimum(t *testing.T) {
 	// The pure policy matrix covers every evidence mode. These two transport
-	// cases retain strict acceptance and producer-only rejection without a
+	// cases retain guest-inventory acceptance and producer-only rejection without a
 	// Cartesian product of architecture and encryption.
 	for _, tc := range []struct{ arch, mode, encryption string }{
-		{"amd64", "", "none"},
+		{"amd64", string(DiskEvidenceGuestInventory), "none"},
 		{"arm64", string(DiskEvidenceBuildProvenance), "luks2"},
 	} {
 		t.Run(tc.arch+"/"+tc.encryption+"/"+tc.mode, func(t *testing.T) {
@@ -350,12 +350,12 @@ func TestAuthenticateRegistryEnforcesDiskEvidenceMinimum(t *testing.T) {
 			fixture := newAuthenticityRegistryFixture(t, layout)
 			consumer, _, workspace := fixture.consumer(t)
 			policy := authenticityRegistryPolicy()
-			policy.MinimumDiskEvidence = DiskEvidenceStrict
+			policy.MinimumDiskEvidence = DiskEvidenceGuestInventory
 			authenticated, err := consumer.Authenticate(t.Context(), fixture.reference, policy)
-			if tc.mode != "" {
+			if tc.mode != string(DiskEvidenceGuestInventory) {
 				assertCode(t, err, e.CodeGateUnmet)
 				if authenticated != nil {
-					t.Fatal("producer-only disk passed strict evidence policy")
+					t.Fatal("producer-only disk passed guest inventory evidence policy")
 				}
 			} else {
 				if err != nil {

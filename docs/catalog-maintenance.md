@@ -42,29 +42,31 @@ tag prefix and constraint text and resolve the same release identity. Their modu
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
 
-The IMDS integration pins the node-images catalog's `nvke-os` and
-`nvke-spire-agent-source` to exact merged commit `643e5eb773a5d9834564089461403e1c16f37b64`.
-Their authored release constraints remain unchanged. Routine bumping refuses
-commit-mode pins; moving either source requires explicit `catalog pin --commit`
-or `catalog pin --tag` intent before resuming release-family maintenance.
+The IMDS integration and OS configuration packages pin the node-images catalog's three-source group,
+`nvke-os`, `nvke-spire-agent-source` and `nvke-node-sysconfig-source`, to exact merged commit
+[`677260d9b5853aa9c196a2a2364cfbbd9bb0f897`](https://github.com/dsx-ai-factory/nvke/commit/677260d9b5853aa9c196a2a2364cfbbd9bb0f897),
+the NVKE `main` commit that merged the last of the three packages (nvke#2442). Their authored release
+constraints remain unchanged. Routine bumping refuses commit-mode pins; moving these sources requires
+explicit `catalog pin --commit` or `catalog pin --tag` intent before resuming release-family maintenance.
+The alignment test and OS-plan gate require all three source pins to share the same commit and tree.
 
 The node-image OS configuration packages (`nvke-node-sysconfig`, `nvke-node-boot` and `nvke-node-identity`)
-share one `nvke-node-sysconfig-source` pin at
-[`677260d9b5853aa9c196a2a2364cfbbd9bb0f897`](https://github.com/dsx-ai-factory/nvke/commit/677260d9b5853aa9c196a2a2364cfbbd9bb0f897),
-the NVKE `main` commit that merged the last of the three packages (nvke#2442). The sysconfig producer runs the
-package's packaging script and checks the package count, name, architecture and version. The boot and identity
-producers run each package's `make debs`. Every producer emits a deterministic archive containing only the
-Debian package, because the composer rejects the flat apt index. The source stays outside the release
-family until the release source includes these packages. Nightly source selection freezes these producers
-with the other NVKE source producers.
+share the `nvke-node-sysconfig-source` pin. The sysconfig producer runs the package's packaging script and
+checks the package count, name, architecture and version. The boot and identity producers run each package's
+`make debs`. Every producer emits a deterministic archive containing only the Debian package, because the
+composer rejects the flat apt index. The package source stays outside the 20-role release family until the
+release source includes these packages. Nightly source selection freezes these producers with the other
+NVKE source producers.
 
-Both architectures bind that archive as `nvke-node-sysconfig`. Older composers at the retained
-[`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L265),
-[`v0.24.1` pin](https://github.com/dsx-ai-factory/nvke/blob/9261977adfa370f69f818b064e8071af3af3016e/os-image/packer/scripts/compose-image-inputs.py#L265)
-and [IMDS source pin](https://github.com/dsx-ai-factory/nvke/blob/643e5eb773a5d9834564089461403e1c16f37b64/os-image/packer/scripts/compose-image-inputs.py#L265)
-iterate only their fixed `ARCHIVE_BINDINGS`, which omits sysconfig. They do not enumerate the materials
-directory, so the extra binding does not enter their image-input archive or change their provisioning
-behavior. The separate package source pin avoids trying to build a recipe absent from those older trees.
+Both architectures bind the three archives as `nvke-node-sysconfig`, `nvke-node-boot` and
+`nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/677260d9b5853aa9c196a2a2364cfbbd9bb0f897/os-image/packer/scripts/compose-image-inputs.py#L21)
+stages and requires exactly one Debian package for each binding. Older composers at the retained
+[`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L21)
+and [DOCA adaptation pin](https://github.com/dsx-ai-factory/nvke/blob/82c8b7e8a3d4fa0ca301cb8eead4a6abea043755/os-image/packer/scripts/compose-image-inputs.py#L21)
+iterate only five fixed `ARCHIVE_BINDINGS` and ignore all three OS-config bindings. The frozen TCG and
+local-KVM overlays therefore pair the v0.23.0 image with its v0.23.0 composer and omit those unsupported
+bindings; their Definitions and runtime mappings retain only the consumed material closure. The DOCA adaptation also omits them while it retains its older composer. These older composers
+continue staging the loose configuration files consumed by their matching provisioning scripts.
 
 In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
 independent `nvke-provisioned-provider` source. The maintained v0.24.1 release predates
@@ -103,12 +105,11 @@ running owner checks; qualification directories reject files outside their decla
 The maintained Ubuntu24 overlay's six NVKE producer copies also follow explicit source roles in
 `node-images`. Their complete packaging, patch, vendoring and toolchain declarations remain
 authored in the overlay maintenance policy; source pin values come from the named catalog producers.
-The agent package's version uses the selected tag. Native toolchain substitutions and all maintained
-overlay predecessor bindings regenerate through the overlay owner. Previously approved TCG/local-KVM
+The agent package's version uses the selected tag. All maintained overlay predecessor bindings
+regenerate through the overlay owner. Previously approved TCG/local-KVM
 source pins and the independent OVN replacement cohorts retain their selections.
-Toolchain substitutions retain the [candidate exception records](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/toolchain-maintenance.md#record-candidate-exceptions)
-in `inputs/policies/toolchain-maintenance/<preparation-run-id>.json`; that owner defines their exact-image scope,
-candidate-only limits and expiry.
+Packer runtime producers are selected by each disk Definition and built during the Run.
+There is no separate native-image publication, exception record or packer-native repin workflow.
 
 ## Policy and source roles
 
@@ -207,9 +208,9 @@ The migration retains existing output membership. Its remaining copies have expl
 
 | Copy or consumer | Disposition |
 |---|---|
-| `node-images/variants/nvidia-tcg.json` | Generated from `ovn-nvidia`; its distinct node-image producer remains explicitly frozen in the maintenance input. |
+| `node-images/variants/nvidia-tcg.json` | Generated from `ovn-nvidia`; its matching image composer and distinct node-image producer remain explicitly frozen in the maintenance input. |
 | `node-images/variants/upstream-tcg.json` | Generated from `ovn-upstream`, after NVIDIA TCG. A NVIDIA bump updates its predecessor binding while preserving its upstream pin. |
-| `node-images/variants/nvidia-local-kvm.json`, `upstream-local-kvm.json` | Their existing complete node-image replacements stay frozen; only dependent predecessor bindings are regenerated. |
+| `node-images/variants/nvidia-local-kvm.json`, `upstream-local-kvm.json` | Their complete node-image and matching composer replacements stay frozen; dependent predecessor bindings are regenerated. |
 | `node-images/variants/native-nvidia.json` | Generated from the three OVN producers in `node-images`; the release catalog owns their maintained `nvke-*` package contract and source pins. |
 | Diagnostic node-image producers in `node-images` | Retain distinct packaging contracts while following the shared family source pins. |
 | Controller profile package streams and deployment requests | Remain downstream-owned selections. Integration checks require the selected profile stream to match its producer; coordinate a stream change explicitly. |
@@ -391,8 +392,10 @@ A `local-run` candidate runs `run local` with the candidate Definition and Envir
 every required output.
 
 For `local-run`, the shared factory owner first checks the complete Plan's static local capabilities,
-without probing the rendering host. A hosted-only Environment is rejected before workflow output or pin
-mutation. Workflow generation also admits the complete product Run through its actual GitHub renderer.
+including internal runtimes' OCI format, supported consumers and declared Docker requirements, without
+probing the rendering host. Runtime architecture matching is deferred to execution. A hosted-only Environment
+is rejected before workflow output or pin mutation. Workflow generation also admits the complete product Run
+through its actual GitHub renderer.
 
 `local-run` uses the existing local executor on the generic hosted Linux runner, with no dry-run and no
 publication flag. All named outputs remain required. Unsupported VM capabilities, unavailable architecture

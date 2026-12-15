@@ -4,8 +4,10 @@
 package catalogmaintenance
 
 import (
+	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -55,13 +57,21 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 	selected := map[string]bool{}
 	count := 0
 	for _, member := range config.Family.Catalogs {
+		sources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir(filepath.Join("../../..", member.Catalog)))
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, source := range member.Sources {
+			declaration, ok := sources[source]
+			if !ok || declaration.PinnedBy != "" || declaration.Constraint == "" {
+				t.Fatalf("family source %s/%s requires an existing independent root and release constraint", member.Catalog, source)
+			}
 			selected[member.Catalog+":"+source] = true
 			count++
 		}
 	}
-	if count != 21 {
-		t.Fatalf("source roles=%d, want 21", count)
+	if count != 20 {
+		t.Fatalf("source roles=%d, want 20", count)
 	}
 	for _, tc := range []struct {
 		source   string
@@ -72,6 +82,8 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 		{"inputs/catalogs/nvke:nvke-cli-local-site", true},
 		{"inputs/catalogs/nvke:nvke-controller", true},
 		{"inputs/catalogs/node-images:nvke-os", true},
+		{"inputs/catalogs/node-images:nvke-node-config-source", false},
+		{"inputs/catalogs/node-images:nvke-node-sysconfig-source", false},
 		{"inputs/catalogs/nvke:nvke-controller-helm", false},
 		{"inputs/catalogs/nvke:management-nktp", false},
 		{"inputs/catalogs/nvke:nvke-controller-helm-nightly-site", false},

@@ -33,6 +33,14 @@ func (graph ArtifactGraph) Validate() error {
 				return err
 			}
 		}
+		if node.ExecutableIndex != nil {
+			if node.Kind != NodePackage || node.PackageKind != PackageBinaryBundle || node.ImageIndex != nil || !strings.HasPrefix(node.ID, "package/") {
+				return e.New(e.CodeInvalidCatalog, "executable index requirements on another package operation")
+			}
+			if err := node.ExecutableIndex.ValidateFor(strings.TrimPrefix(node.ID, "package/"), "", nil); err != nil {
+				return err
+			}
+		}
 		producer := node.IRNode != ""
 		if producer {
 			if node.BuildTarget == "" || (node.Kind != NodeFetch && node.Kind != NodeBuild && node.Kind != NodeAcquire) {
@@ -91,7 +99,7 @@ func (graph ArtifactGraph) Validate() error {
 				}
 			}
 			if node.Network == ir.NetworkNone && node.Kind != NodeBuild &&
-				(node.Container == "" || node.Platform == "") {
+				(node.Container == "" && !(node.Kind == NodeSBOM && len(node.InternalTools) == 1) || node.Platform == "") {
 				return e.New(e.CodeEngineCapability,
 					"artifact graph isolated node %q lacks exact utility container/platform execution inputs", node.ID)
 			}

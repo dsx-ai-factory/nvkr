@@ -82,9 +82,34 @@ func TestDependencyInventoryRejectsFalseClaims(t *testing.T) {
 	}
 }
 
+func TestRetiredDiskInspectionMethodsRejectConstructionAndReadback(t *testing.T) {
+	for _, method := range []string{"disk-content/v1", "disk-reconciled/v1"} {
+		t.Run(method, func(t *testing.T) {
+			base := dependencySubject(t)
+			components := []Component{{Type: "library", Name: "fixture", Version: "1"}}
+			pin := "sha256:" + strings.Repeat("b", 64)
+			bom, err := WithDependencies(base, components, method, pin)
+			assertDependencyCode(t, err, e.CodeUnsupported)
+			if bom != nil {
+				t.Fatal("retired method returned evidence")
+			}
+			bom, err = WithDependencies(base, components, "syft-cyclonedx/v1", pin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range bom.Metadata.Props {
+				if bom.Metadata.Props[i].Name == "nvkr:dependencyInspection" {
+					bom.Metadata.Props[i].Value = method
+				}
+			}
+			assertDependencyCode(t, bom.Validate(), e.CodeUnsupported)
+		})
+	}
+}
+
 func TestDependencyMethodsKeepDiskInventorySemanticsScoped(t *testing.T) {
 	for _, subjectType := range []string{"application", "container", "operating-system"} {
-		for _, method := range []string{"helm-manifests/v1", "syft-cyclonedx/v1", "disk-content/v1", "disk-reconciled/v1"} {
+		for _, method := range []string{"helm-manifests/v1", "syft-cyclonedx/v1", DiskGuestInventoryMethod} {
 			for _, componentType := range []string{"library", "file"} {
 				t.Run(subjectType+"/"+method+"/"+componentType, func(t *testing.T) {
 					base := dependencySubject(t)
@@ -94,7 +119,7 @@ func TestDependencyMethodsKeepDiskInventorySemanticsScoped(t *testing.T) {
 						component.Hashes = []Hash{{Alg: "SHA-256", Content: strings.Repeat("c", 64)}}
 					}
 					want := e.Code("")
-					if method == "disk-reconciled/v1" && subjectType != "operating-system" || componentType == "file" && method != "disk-reconciled/v1" && method != "disk-content/v1" {
+					if method == DiskGuestInventoryMethod && subjectType != "operating-system" || componentType == "file" {
 						want = e.CodeVerifyFailed
 					}
 					bom, err := WithDependencies(base, []Component{component}, method, "sha256:"+strings.Repeat("b", 64))
@@ -113,7 +138,7 @@ func TestDependencyMethodsKeepDiskInventorySemanticsScoped(t *testing.T) {
 					}
 					// Serialized/caller-modified descriptions must encounter the
 					// same gate, not just the document-construction helper.
-					if method == "disk-reconciled/v1" {
+					if method == DiskGuestInventoryMethod {
 						bom.Metadata.Component.Type = "application"
 						assertDependencyCode(t, bom.Validate(), e.CodeVerifyFailed)
 					} else if componentType == "file" {
@@ -131,7 +156,7 @@ func TestDependencyMethodsKeepDiskInventorySemanticsScoped(t *testing.T) {
 }
 
 func TestDiskMethodsRequirePerArtifactSubjectOnSerializedAggregate(t *testing.T) {
-	for _, method := range []string{"disk-content/v1", "disk-reconciled/v1"} {
+	for _, method := range []string{DiskGuestInventoryMethod} {
 		t.Run(method, func(t *testing.T) {
 			resolved, digest := resolveCP(t)
 			bom := fromBuild(resolved, digest, nil)

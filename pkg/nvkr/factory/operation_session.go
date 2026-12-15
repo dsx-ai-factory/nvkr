@@ -45,6 +45,8 @@ type operationPlacement struct {
 	// owned selects operations the opening Run already admitted with its whole
 	// Plan; every other in-process operation passes admitOperation first.
 	owned func(*Plan, Node) bool
+	// local admits in-Run tools with the local Run's rules; false elsewhere.
+	local bool
 }
 
 type operationRoute string
@@ -97,7 +99,7 @@ func (session *operationSession) execute(ctx context.Context, node Node) error {
 	}
 	if route == routeAdmitted {
 		var err error
-		if node, err = admitOperation(ctx, plan, node.ID); err != nil {
+		if node, err = admitOperation(ctx, plan, node.ID, session.placement.local); err != nil {
 			return err
 		}
 	}
@@ -105,9 +107,10 @@ func (session *operationSession) execute(ctx context.Context, node Node) error {
 }
 
 // admitOperation validates the complete Plan and one exact operation for
-// execution in this process without an owning Run.
-func admitOperation(ctx context.Context, plan *Plan, nodeID string) (Node, error) {
-	node, err := admitExecutionNode(ctx, plan, nodeID)
+// execution in this process without an owning Run. local is set only for an
+// operation its local Run launched.
+func admitOperation(ctx context.Context, plan *Plan, nodeID string, local bool) (Node, error) {
+	node, err := admitExecutionNode(ctx, plan, nodeID, local)
 	if err != nil {
 		return Node{}, err
 	}

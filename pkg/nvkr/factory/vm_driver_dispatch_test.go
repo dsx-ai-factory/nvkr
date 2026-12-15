@@ -744,7 +744,8 @@ func TestLocalVMAdmissionPrecedesRuntimePreparationAndNodeWork(t *testing.T) {
 				t.Fatalf("failed local VM unexpectedly wrote run record: %v", err)
 			}
 			if resolver.calls != 1 || resolver.session == nil || resolver.plan == nil ||
-				resolver.config.Runtime != plan.Environment.RuntimeBinary() || !resolver.executor.closed {
+				resolver.config.Runtime != plan.Environment.RuntimeBinary() || resolver.config.Owner == nil ||
+				!resolver.config.DeferProduced || !resolver.executor.closed {
 				t.Fatalf("VM resolver lifecycle = %#v", resolver)
 			}
 		})

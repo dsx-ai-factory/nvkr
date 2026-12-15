@@ -53,7 +53,7 @@ func TestGitHubUploadsHaveBoundedRetention(t *testing.T) {
 						kind, want = "record", "7"
 					case step.With["path"] == "nvkr-exec" || strings.HasPrefix(step.With["path"], "nvkr-exec\n"):
 						kind = "helper"
-					case step.Name == "Retain inspection diagnostics" || step.Name == "Upload failed Packer diagnostics":
+					case step.Name == "Upload failed Packer diagnostics":
 						kind, want = "diagnostic", "1"
 					}
 					if test.handoffDays == "14" {
@@ -71,7 +71,7 @@ func TestGitHubUploadsHaveBoundedRetention(t *testing.T) {
 			if counts["helper"] == 0 || counts["carrier"] == 0 || counts["record"] != 1 {
 				t.Fatalf("missing required upload families: %v", counts)
 			}
-			if test.diagnostics && counts["diagnostic"] != 2 {
+			if test.diagnostics && counts["diagnostic"] != 1 {
 				t.Fatalf("disk fixture omits diagnostic uploads: %v", counts)
 			}
 		})

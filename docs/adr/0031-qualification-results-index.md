@@ -86,6 +86,10 @@ credential; they write through a create-only store interface. The object-store S
 the release CLI and is not shipped. A dependency boundary test keeps the SDK, its client libraries and gRPC out
 of `cmd/nvkr` and both packages.
 
+ADR-29 permits client-go `rest` in the release CLI for bounded observation reads. The cloud SDK
+remains excluded. `golang.org/x/oauth2` is allowed only through client-go and its own internal imports;
+other release dependencies must not import it directly.
+
 ### 6. Errors identify nothing internal
 
 The bucket name comes from the job environment, set from a GitHub Environment secret. Every error is coded,

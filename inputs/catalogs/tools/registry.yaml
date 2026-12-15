@@ -579,7 +579,19 @@ sources:
     - |
       cd cli
       export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
-      pins="$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../management-engine/go.mod ../management-engine/go.sum)"
+      # Follow the CLI's local replace lines; Go validates the module file during download.
+      local_modules="$(awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^\/\//) break; if ($i == "=>") { if (i == NF || $(i+1) !~ /^\.\.\/[A-Za-z0-9._\/-]+$/) { print "unsupported CLI replace target at " FILENAME ":" NR > "/dev/stderr"; exit 1 } print $(i+1) } } }' go.mod)"
+      test -n "$local_modules" || { echo 'CLI has no local replace targets' >&2; exit 1; }
+      set -- go.mod go.sum
+      while IFS= read -r module; do
+        set -- "$@" "$module/go.mod"
+        if test -e "$module/go.sum"; then
+          set -- "$@" "$module/go.sum"
+        fi
+      done <<EOF
+      $local_modules
+      EOF
+      pins="$(sha256sum "$@")"
       timeout --kill-after=10s 540s go mod download
       printf '%s\n' "$pins" | sha256sum --quiet -c -
       GOPROXY=off timeout --kill-after=10s 60s go mod verify
@@ -611,7 +623,7 @@ sources:
     constraint: v0.24.1
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
+      arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
     vendorCommand:
     - bash
     - -euc

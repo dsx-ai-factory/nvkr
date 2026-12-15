@@ -5,6 +5,7 @@ package factory
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,24 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"sigs.k8s.io/yaml"
 )
+
+func TestStagedDiskPreflightChecksPresenceOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, writer, user string
+		success            bool
+	}{
+		{"present", "true", "true", true}, {"missing writer", "false", "true", false}, {"missing user", "true", "false", false}, {"unset", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := exec.CommandContext(t.Context(), "sh", "-c", stagedDiskPreflight().Run)
+			command.Env = []string{"NVKR_STAGE_WRITER_PRESENT=" + tc.writer, "NVKR_STAGE_USER_PRESENT=" + tc.user}
+			raw, err := command.CombinedOutput()
+			if (err == nil) != tc.success {
+				t.Fatalf("presence check: %v: %s", err, raw)
+			}
+		})
+	}
+}
 
 func TestStagedDiskReferenceBindsOutputAndAttempt(t *testing.T) {
 	plan := developmentPublicationPlan(t, arcTestPlan(t, "linux/amd64"), "ghcr.io/example/nvkr/development")
@@ -103,7 +122,7 @@ func TestStagedDiskDevelopmentGraph(t *testing.T) {
 }
 
 func TestStagedDiskRejectsWorkflowTampering(t *testing.T) {
-	for _, scenario := range []string{"missing", "writer", "OIDC", "early", "producer credential", "optional", "wrong ID", "wrong command"} {
+	for _, scenario := range []string{"missing", "writer", "OIDC", "early", "producer credential", "optional", "wrong ID", "wrong command", "missing preflight", "late preflight", "preflight secret", "optional preflight"} {
 		t.Run(scenario, func(t *testing.T) {
 			plan := developmentPublicationPlan(t, arcTestPlan(t, "linux/amd64"), "ghcr.io/example/nvkr/development")
 			bundle, err := RenderGitHub(t.Context(), plan)
@@ -122,7 +141,7 @@ func TestStagedDiskRejectsWorkflowTampering(t *testing.T) {
 				}
 			}
 			job := document.Jobs[stage.ID]
-			push, run := -1, -1
+			push, run, preflight := -1, -1, -1
 			for i, step := range job.Steps {
 				if step.ID == "stage-disk" {
 					push = i
@@ -130,11 +149,22 @@ func TestStagedDiskRejectsWorkflowTampering(t *testing.T) {
 				if step.ID == "run-disk" {
 					run = i
 				}
+				if step.ID == "check-stage-writer" {
+					preflight = i
+				}
 			}
-			if push < 0 || run < 0 {
+			if push < 0 || run < 0 || preflight < 0 {
 				t.Fatal("missing disk steps")
 			}
 			switch scenario {
+			case "missing preflight":
+				job.Steps = append(job.Steps[:preflight], job.Steps[preflight+1:]...)
+			case "late preflight":
+				job.Steps[preflight], job.Steps[run] = job.Steps[run], job.Steps[preflight]
+			case "preflight secret":
+				job.Steps[preflight].Env = stagedDiskEnvironment()
+			case "optional preflight":
+				job.Steps[preflight].ContinueOnError = true
 			case "missing":
 				job.Steps = append(job.Steps[:push], job.Steps[push+1:]...)
 			case "writer":

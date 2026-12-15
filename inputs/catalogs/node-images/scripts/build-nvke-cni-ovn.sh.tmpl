@@ -32,6 +32,30 @@ ovnkube-single-node-zone:
   ovnkubeSingleNodeZoneOvnHost:
     image: *built_image
 EOF
+# NVKE #2605 (commit 2b72df43), cni-ovn/bundle.sh: isolated workers
+# host cluster-manager because their control-plane hosts register no Node.
+# NVKE owns these values but only exposes them inside its full image builder.
+# Keep this literal override in sync until NVKE exposes a chart-only assembly.
+cat >"$charts/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml" <<'EOF'
+ovnkube-control-plane:
+  replicas: 2
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: node-role.kubernetes.io/control-plane
+            operator: DoesNotExist
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: name
+            operator: In
+            values:
+            - ovnkube-control-plane
+        topologyKey: kubernetes.io/hostname
+EOF
 for kind in charts images; do
   root="$out/$kind"
   cat >"$root/DEBIAN/control" <<EOF
@@ -86,6 +110,13 @@ for kind in charts images; do
   dpkg-deb --root-owner-group --uniform-compression -Zxz -z6 --build "$root" \
     "$out/debs/nvke-cni-ovn-${kind}-${stream}_${revision}_{{.Arch}}.deb"
 done
+# Inspect the built Debian payload, not just its staging directory.
+(
+  set -o pipefail
+  dpkg-deb --fsys-tarfile "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" \
+    | tar -xOf - ./etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml \
+    | cmp "$charts/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml" -
+)
 packages=("$out/debs"/*.deb)
 test "${#packages[@]}" -eq 2
 test -f "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb"

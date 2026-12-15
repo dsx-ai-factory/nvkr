@@ -76,6 +76,8 @@ type PackerConfig struct {
 	BuildLogDirectoryVariable string               `json:"buildLogDirectoryVariable,omitempty"`
 	HTTPDirectoryVariable     string               `json:"httpDirectoryVariable,omitempty"`
 	AcquisitionArchive        string               `json:"acquisitionArchive,omitempty"`
+	GuestSBOMFile             string               `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding       string               `json:"guestScannerBinding,omitempty"`
 	Variables                 []PackerVariable     `json:"variables,omitempty"`
 }
 
@@ -193,7 +195,11 @@ type Node struct {
 	// BuilderType selects the from-source build substrate (oci-hermetic | nix,
 	// ADR-10). It is a build-semantic input, so it participates in buildDigest; the
 	// runner dispatches on it and records the observed engineClass for verify.
-	BuilderType string `json:"builderType,omitempty"`
+	BuilderType     string `json:"builderType,omitempty"`
+	BuildKitProfile string `json:"buildKitProfile,omitempty"`
+	// BuildKitProfileGrant is the compiler's matched Environment policy. Both
+	// request and grant enter Build identity; neither substitutes for a probe.
+	BuildKitProfileGrant string `json:"buildKitProfileGrant,omitempty"`
 	// Tool names the catalog tool a pinned-tool build runs. Artifact carries its
 	// release URL as transport, Digest its executable digest and ExecutableArchive
 	// its archive digest and member; together they bind the shared tool/<name>
@@ -208,6 +214,9 @@ type Node struct {
 	FlakeOutput     string `json:"flakeOutput,omitempty"`
 	FlakeLockDigest string `json:"flakeLockDigest,omitempty"`
 	Toolchain       string `json:"toolchain,omitempty"` // OCI image pinned by @sha256: digest
+	// ProducedToolchain replaces a prebuilt image with a separately selected
+	// logical Build. Its observed image digest belongs to Run evidence only.
+	ProducedToolchain *ProducedToolchain `json:"producedToolchain,omitempty"`
 	// ToolchainPlatform is the identity-bearing host platform used to select a
 	// VM toolchain or the explicit local Mac executable cross-build toolchain.
 	// It is distinct from Platform, which describes the guest/output payload.

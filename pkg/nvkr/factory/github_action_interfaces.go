@@ -466,16 +466,7 @@ func githubAttemptUploadName(name, path string) (string, bool) {
 	if base == "nvkr-qualification" && path == githubQualificationHandoffPath {
 		return base, true
 	}
-	output, ok := strings.CutPrefix(base, "nvkr-inspection-")
-	if !ok || output == "" || path != ".nvkr/diagnostics/inspection/"+output+".jsonl" {
-		return "", false
-	}
-	for _, character := range output {
-		if !((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-') {
-			return "", false
-		}
-	}
-	return base, true
+	return "", false
 }
 
 func githubInterfaceBindInput(original, call, arguments, inputs *yamlv3.Node, expression string) error {

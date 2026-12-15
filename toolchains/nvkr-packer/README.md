@@ -1,7 +1,7 @@
 # Direct-Packer toolchain image
 
-This directory defines the OCI toolchain consumed by NVKR's local direct-Packer
-executor. The default host-platform images contain Packer 1.16.2, the QEMU plugin 1.1.8,
+This directory defines the runtime built inside each maintained disk job and used
+by local direct-Packer diagnostics. The default host-platform images contain Packer 1.16.2, the QEMU plugin 1.1.8,
 QEMU for both supported guest architectures, AMD64 and ARM64 UEFI firmware, `qemu-img`,
 `ssh-keygen`, Python, `tar`, a shell and the core utilities used by the NVKE
 Packer project. It also contains Go 1.27.5, crane 0.22.1, nfpm 2.48.0,
@@ -36,7 +36,19 @@ The November 9 source refresh selects snapshot `20261109T000000Z` and current
 Ubuntu 26.04 and download-helper indexes. Both architectures' release archives
 were checked against upstream checksum files and their executable hashes were
 measured from those archives. These are source inputs for a fresh preparation;
-existing consumer image pins and license/security approval gates remain unchanged.
+runtime image bytes are measured separately in each Run.
+
+The in-Run runtime catalog applies `patches/apt-stall.patch` to the pinned source
+for normal and nightly builds. APT uses 60-second HTTP/HTTPS connection and data
+inactivity timeouts with five retries per failed file. Progressing downloads can
+outlive that interval; there is no whole-command cutoff. The existing outer loop
+retains three attempts with 15/30-second backoffs and preserves the final status.
+The 3,600-second runtime producer deadline remains the total backstop, including
+package configuration, which APT's transport timeouts do not cover. Fixed start/end
+lines identify update or install, elapsed seconds and exit status without printing
+arguments or mirror locations. Mirror APT output remains suppressed. This catalog
+patch is not applied by the direct local build helper; local builds use the source
+helper unchanged.
 
 The AMD64 demo launcher, also used by `nvkr-nightly.yml`, selects `--nightly` with
 `--diagnostic-local`. Its `nightly-packer.lock.json` pins Packer 1.15.4 and QEMU
@@ -46,8 +58,8 @@ The archive hashes were checked against the official release checksum files and
 the executable hashes measured from those archives. This selection changes only
 Packer and its plugin; all other image inputs still come from `toolchain.lock.json`.
 It requires native AMD64 diagnostic validation and keeps the observed image ID
-bound to the attempt. Default native maintenance and ARM64 builds retain their
-existing pins. Check the nightly inputs without building with
+bound to the attempt. The maintained runtime catalog selects the corresponding
+locked Packer versions. Check the nightly inputs without building with
 `toolchains/nvkr-packer/build.sh --nightly --arch amd64 --check`.
 
 Build and validate one local host architecture. The runtime check proves the
@@ -95,7 +107,7 @@ It travels through a BuildKit secret and keeps the locked timestamp.
 See [Ubuntu sources](../README.md#ubuntu-sources-for-native-toolchains) for URL limits and identity scope.
 `NVKR_UBUNTU_SOURCE=archive` is an emergency, non-reproducible local mode.
 It requires `--diagnostic-local` and refuses `--nightly` or a mirror override.
-Its image carries `dev.nvkr.toolchain.ubuntu-source=archive` and native maintenance refuses it.
+Its image carries `dev.nvkr.toolchain.ubuntu-source=archive`.
 It must not be used for release or production.
 
 ```sh
@@ -118,8 +130,10 @@ execution pin. The local Docker wrapper freezes the exact observed image ID
 into an attempt-specific catalog overlay before compiling the Plan; NVKR
 rechecks that ID before execution. This binds loaded image bytes to the attempt Plan, not toolchain provenance,
 and does not make the image an approved
-maintained toolchain. The separate [maintenance workflow](../../docs/toolchain-maintenance.md)
-requires reviewed per-image candidate exceptions before publishing retained native archives.
+maintained toolchain. Maintained disk Definitions instead build this Dockerfile through
+rootless BuildKit inside each disk job and load the observed image into that job's daemon.
+The selected runtime Build is a logical dependency; its archive, manifest and config
+digests are authenticated observations of that Run.
 `images` remains `null` because a local image ID is not an OCI repository
 digest. The build command fails if a rebuilt image differs from its recorded
 runtime-specific local ID.
@@ -139,21 +153,22 @@ The developer launcher uses this returned ID directly, without resolving the
 build tag again. Image structure and identity also come from one inspection
 result before validation, so a retag cannot change the validated subject.
 
-After license approval and a vulnerability scan, the exact external publication
-sequence is:
+Maintained Definitions select this source through an internal runtime Build.
+Each disk job builds and loads its own image; its computed manifest and config
+digests admit execution. There is no separate runtime publication or pin-refresh workflow.
 
-```sh
-IMAGE_REPOSITORY='<approved-registry>/nvkr-packer-toolchain'
-IMAGE_TAG=nvke-726f7694-amd64
-toolchains/nvkr-packer/build.sh --arch amd64 --tag "${IMAGE_REPOSITORY}:${IMAGE_TAG}"
-docker push "${IMAGE_REPOSITORY}:${IMAGE_TAG}"
-crane digest "${IMAGE_REPOSITORY}:${IMAGE_TAG}"
-```
-
-Record the resulting `${IMAGE_REPOSITORY}@sha256:...` under `images.amd64`,
-then sign, attach the SBOM and read the digest back through the approved
-registry workflow before selecting it from a maintained catalog. Do not use the
-mutable tag as the catalog pin.
+The runtime catalog's explicit BuildKit arguments and the local build helper both follow
+`toolchain.lock.json` (and `nightly-packer.lock.json` for the nightly Packer/plugin pair).
+When changing locks or Dockerfile sources, update those authored arguments, advance the runtime
+source pin, and regenerate the dependent Plans together. The catalog contract test checks arguments,
+platform and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
+helper and both locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
+when available; shallow checkouts need public source access for a bounded fetch into test scratch.
+Review the source diff at the selected commit before accepting the generated identities.
+The former scheduled native-image refresh is retired. Dependency and vulnerability review must
+continue through normal source-lock maintenance: review Go, upstream tool archives and Ubuntu
+snapshot fixes for both architectures. Rebuilding unchanged locks does not acquire security fixes;
+there is currently no automated weekly reminder.
 
 The Packer executable remains an external subprocess under the repository's
 license policy; it is not linked into `nvkr`. The image preserves the release
@@ -162,17 +177,14 @@ copyright records remain under `/usr/share/doc`; the Go BSD-3-Clause, crane
 Apache-2.0 and nfpm MIT texts are retained with the toolchain notices.
 
 This repository does not record NVIDIA approval to redistribute Packer under
-BUSL-1.1 or a completed vulnerability review of this image. The source may be
-reviewed and built locally, but the image must not be published, selected by a
-maintained catalog, or represented as an approved NVIDIA toolchain until both
-reviews are recorded by the owning process. Keeping the image digests null in
-the lock records that the source is not ready for maintained catalog use; the
-required review remains an organizational publication gate, not a technical
-control implemented by this source lock.
+BUSL-1.1 or a completed vulnerability review of this image. Building and using the
+runtime inside a job does not establish organizational redistribution approval.
+The null repository image digests record that this lock does not select a
+published runtime. Organizational review remains separate from technical admission.
 
 The [October 6 candidate record](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-native-arc.md#candidate-publication-exception)
 records the user's explicit exception for four measured native images used only by NVKE.
-That exception permits the candidate overlay; it does not mark these general review gates approved.
+The former candidate overlay is retired; the record does not mark general review gates approved.
 
 This source and a successful container build prove only the toolchain layout.
 They do not prove an NVKE QCOW2 bake, bootability, publication, pipeline
@@ -200,11 +212,13 @@ classic store before building; create a builder with
 A cross-build does not supply native execution proof. A rebuilt image differing from
 a recorded runtime-specific local pin must be investigated; do not overwrite or bypass the check.
 Preparation neither pushes nor signs an image, writes a source lock, or supplies an approved repository digest.
-The native preparation script/workflow can retain exact image archives and measurements for a separately
-authorized publication owner.
 
 The local Go launcher and ARM64 shell adapter use `local-bindings.json` to declare compatible
-catalog names, exact predecessor pins, architectures and explicit component sets. The factory binds
+catalog names, exact predecessor pins or in-Run runtime Build digests and components,
+architectures and explicit component sets. `fromRun` rules require an explicit
+`runtimeProducers` compatibility list; a different valid producer is rejected before
+replacement. Refresh those identities from the compiled native and nightly diagnostic
+Definitions when changing the runtime recipe, after reviewing compatibility. The factory binds
 those selectors to each compiled catalog digest and selected output. Output names, disk counts,
 equal image strings and shared catalogs do not extend component membership. Add an explicit binding
 when another compatible producer group needs this image; unknown local IDs and unclassified image
@@ -217,14 +231,17 @@ all named outputs, catalog digests, Build Digests and image consumers against th
 These are local diagnostic checks. They do not supply hosted release evidence or demonstrate a
 successful NVKE image bake.
 
-Consume a reviewed published native image through the catalog's existing `toolchainSubstitutions` contract:
-bind the exact predecessor catalog digest, native `arch`, existing `from` pin, measured `to` pin and sorted
-explicit component set. For each NVKE disk, the nine source-map consumers are `nvke-agent`, `nvke-cni-calico`,
-`nvke-cni-ovn`, `nvke-image-inputs`, `nvke-kubeadm-distro`, `nvke-node-image`, `nvke-patched-installer-iso`,
-`nvke-spire-agent` and `ovn-kubernetes-chart`. Preserve `ovn-kube-ubuntu`'s independent BuildKit override.
-An upstream index tag or inherited local ID cannot replace the selected native publication pin.
-After publication, read back the exact repository reference's native descriptor, for example
-`crane digest --platform linux/arm64 '<repository>@sha256:<digest>'`, with the matching platform.
+Maintained disk outputs bind runtime consumers through `runtimeTools` and a native
+internal OCI producer. The original Run owns its archive, Docker load and consumer
+use. Independent BuildKit and compatibility-toolchain selections remain explicit.
+Closing the Run revokes its production capability and releases the held archive; it does not delete
+the loaded image from Docker. Content-addressed images can be shared, and post-Run boot diagnostics
+still use the observed image ID. Hosted jobs rely on disposable daemons. On a persistent local daemon,
+the operator must remove unused runtime images by their observed IDs after Runs and diagnostics finish.
+Local diagnostic substitution removes only the replaced runtime dependencies and
+does not grant Darwin admission to the maintained in-Run runtime route.
+An already static consumer is skipped only when its prior native Packer bundle and
+Mac host selection authenticate through the existing native bundle owner.
 
 The source lock's historical `validatedNVKE` commit is not validation of the capture-enabled NVKE source.
 The [NVKE README](../../inputs/definitions/nvke/README.md) owns current source selections, candidate exceptions

@@ -398,6 +398,38 @@ func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 	}
 }
 
+func TestLoadSnapshotFileErrorsDoNotExposeContent(t *testing.T) {
+	const marker = "token123SECRET"
+	markedRow := strings.ReplaceAll(rowObserved, "kube-system", marker)
+	tests := []struct {
+		name, body, secret string
+	}{
+		{"kind", strings.Replace(fixtureHeader, "kind: Snapshot", "kind: "+marker, 1), marker},
+		{"apiVersion", strings.Replace(fixtureHeader, "aicr.run/v1", marker, 1), marker},
+		{"coverage", imagesSubtype(marker, rowObserved), marker},
+		{"container type", imagesSubtype("complete", strings.Replace(rowObserved, "container-type: regular", "container-type: "+marker, 1)), marker},
+		{"status", imagesSubtype("complete", strings.Replace(rowObserved, "status: observed", "status: "+marker, 1)), marker},
+		{"duplicate namespace", imagesSubtype("complete", markedRow+markedRow), marker},
+		{"duplicate pod", imagesSubtype("complete", strings.Repeat(strings.Replace(rowObserved, "pod: b-pod", "pod: "+marker, 1), 2)), marker},
+		{"duplicate container", imagesSubtype("complete", strings.Repeat(strings.Replace(rowObserved, "container: main", "container: "+marker, 1), 2)), marker},
+		{"malformed document", "kind: [" + marker, marker},
+		{"malformed subtype", strings.Replace(imagesSubtype("complete", rowObserved), "coverage: complete", "coverage: ["+marker+"]", 1), marker},
+		{"invalid digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+marker, 1)), marker},
+		{"image ID without digest", imagesSubtype("complete", strings.Replace(rowObserved, "docker-pullable://registry.example/team/app@"+digestA, marker, 1)), marker},
+		{"mismatched digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+digestB, 1)), digestB},
+		{"mismatched image digest", imagesSubtype("complete", strings.Replace(rowObserved, "runtime-digest: "+digestA, "runtime-digest: "+digestB, 1)), digestA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadSnapshotFile(context.Background(), write(t, "snapshot.yaml", tt.body))
+			wantCode(t, err, nvkrerrors.CodeUnsupported)
+			if strings.Contains(err.Error(), tt.secret) {
+				t.Errorf("error exposed snapshot content: %s", err)
+			}
+		})
+	}
+}
+
 func TestLoadSnapshotFileRejectsNonStringJSON(t *testing.T) {
 	doc := func(requested string) string {
 		return `{"apiVersion":"aicr.run/v1","kind":"Snapshot","measurements":[{"type":"K8s","subtypes":[` +
