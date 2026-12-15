@@ -50,12 +50,12 @@ inputs, test origin, image, cleanup and report. The record gains no field for a 
 The ValidationResult moves to `nvkr.dev/validation-result/v2`. It gains `metadata`, an optional map of string keys to
 string values that whoever produces a result can use to record facts about the run that the schema does not model. It
 holds at most 16 entries, keys of 1 to 64 characters from lowercase letters, digits, `.`, `_`, `-` and `/`, and values
-of at most 256 bytes of text without control characters. `validators run` takes each entry from a repeated
-`--metadata` flag as `<key>=<value>`, and refuses an entry without `=` or a repeated key. `metadata` carries no
-authority. The publisher reads one key, `target`, and refuses a result whose value is absent or differs from the
-selected target's id, since several targets of one plan can share a suite id. A target id of more than 256 bytes
-cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any work. The publisher also
-refuses a result that is not `v2`.
+of 1 to 256 bytes of valid UTF-8 text without control characters (Unicode category Cc). `validators run` takes each
+entry from a repeated `--metadata` flag as `<key>=<value>`, and refuses an entry without `=`, with an empty value or a
+repeated key. `metadata` carries no authority. The publisher reads one key, `target`, and refuses a result whose value
+is absent or differs from the selected target's id, since several targets of one plan can share a suite id. A target
+id of more than 256 bytes cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any
+work. The publisher also refuses a result that is not `v2`.
 
 The target's executor decides what the result must hold. `resultspublish` keeps a table of the result fields each
 executor requires, may omit or null, and must omit, keyed by the executor names in ADR-32 section 4:
@@ -65,12 +65,14 @@ executor requires, may omit or null, and must omit, keyed by the executor names 
 | `validators` | Every field ADR-24 defines for a suite NVKR bound and ran, and `metadata.target` | `results.reason`, `results.testReport`, a null `results.interpreter` and the fields ADR-24 allows to be null | Nothing |
 | `nvke-e2e-gotest` | `schemaVersion`, `id`, the overall `status`, `build.run` as null, `metadata.target`, and one suite with the target's suite id, `execution.state` of `completed`, `execution.startedAt`, `execution.finishedAt` and `results.status` | `execution.termination`, `execution.exitCode`, `results.reason` and `results.testReport` | `testEnvironment`, `documentDigest`, `inputs`, `testOrigin`, `executionImage`, `cleanup` and `results.interpreter` |
 
-A success with no report is valid for both executors. The omitted fields describe what NVKR bound and observed, and
-NVKR runs nothing for `nvke-e2e-gotest`. The plan target already holds the inputs that executor requires, and its test
-origin when it has one, so its result does not repeat them. For `nvke-e2e-gotest`, an `execution.state` of `completed`
-means the executor's run ended, including when the tests never ran. A result cannot choose weaker rules for itself,
-and an `nvke-e2e-gotest` result cannot claim that NVKR bound a Run. A target of an executor that has no entry in that
-table is refused with `CodeUnsupported` before any work.
+A success with no report is valid for `nvke-e2e-gotest` and for `validators` without the `junit-xml/v1` interpreter.
+The omitted fields describe what NVKR bound and observed, and NVKR runs nothing for `nvke-e2e-gotest`. The plan target
+already holds the inputs that executor requires, and its test origin when it has one, so its result does not repeat
+them. For `nvke-e2e-gotest`, an `execution.state` of `completed` means the executor's run ended, including when the
+tests never ran. The decoder tells an absent field from a null one. `build.run` must be present and null for
+`nvke-e2e-gotest`, and a field in the must-omit column is refused when it is present, even as null. A result cannot
+choose weaker rules for itself, and an `nvke-e2e-gotest` result cannot claim that NVKR bound a Run. A target of an
+executor that has no entry in that table is refused with `CodeUnsupported` before any work.
 
 The board's verdict is the result's overall `status`. Whoever writes an `nvke-e2e-gotest` result states it.
 `passed` means the tests ran, at least one test executed (Ginkgo's `-ginkgo.fail-on-empty`, for example) and the
@@ -164,10 +166,12 @@ replaced by one `-` and a leading or trailing `-` removed, since an id such as
 one without the planner's `e2e/` prefix. The tab is the suite's id slugged the same way, since a suite id such as
 `nvke/nvkectl/contract` holds slashes. A slug that is empty or not a path segment is refused.
 
-Two targets whose dashboard and tab slug alike share a TestGrid tab. A workflow author avoids this by supplying
-distinct dashboard names.
+Two targets whose dashboard and tab slug alike share a TestGrid tab, and each publishes its own build. A workflow
+author avoids sharing by supplying distinct dashboard names.
 
-The build name is the suite's finish time in zero-padded nanoseconds, the run id and the attempt. The finish time
+The build name is the suite's finish time in zero-padded nanoseconds, the run id, the attempt and the first 8 hex
+characters of the SHA-256 of the target's id, so two targets that share a tab and finish at the same recorded time get
+different builds. The finish time
 leads because TestGrid reads builds in lexical name order and skips any name below the newest one it has read.
 `started.json` carries the suite's start in seconds and `finished.json` its finish. The finish time comes from the
 result. The run id, the run attempt and the repository come from the job's environment. Running the job again is a new
@@ -249,8 +253,8 @@ with `if: always()`, so a failed or errored run is published too. The executor's
 builds the helper from the same commit. The plan reaches the job as an artifact of the run (ADR-32 keeps a plan inside
 the run that made it), and the result and the report are files the job wrote. The job uploads the result and the
 original report as artifacts of the run, also with `if: always()`, so they outlive the job. The step uses a
-short-lived OIDC identity and takes the bucket name from `NVKR_RESULTS_BUCKET`. A retry of the step writes only what
-is missing.
+short-lived OIDC identity and takes the bucket name from `NVKR_RESULTS_BUCKET`. A retry of the step within the same
+job attempt writes only what is missing.
 
 Publishing from this job puts the bucket identity in the same job as the suite's code, which can use it. The identity
 can create objects under every dashboard admitted for its publisher, so suite code could forge or pre-empt a build in
@@ -288,12 +292,17 @@ None of the following exists. Each is required before this decision can be accep
   suite id, is refused. So are a `canceled` result and a result whose suite never started, and a target id of more
   than 256 bytes.
 - `metadata` is accepted at 16 entries, 64-character keys and 256-byte values, and refused one past each, with a
-  control character, with an entry without `=` and with a repeated key. A result that is not `v2` is refused.
+  control character, with invalid UTF-8, with an empty value, with an entry without `=` and with a repeated key,
+  both by `validators run` and by the publisher's decoder. A result that is not `v2` is refused.
 - An overall status that differs from the suite's status, and a `passed` status with a nonzero exit code, are refused
   for `nvke-e2e-gotest`, and so is a `failed` status with an exit code of zero, while an omitted exit code is
-  accepted. A `validators` result whose cleanup failed is refused as `passed`.
-- An `nvke-e2e-gotest` result that holds a bound Run, inputs, a test origin, an image or a cleanup state is refused,
-  and so is a `validators` result that lacks one of them. A success with no report is accepted for both.
+  accepted. A `validators` result whose cleanup failed is refused as `passed`. One whose suite passed and cleanup
+  completed but whose Run release failed has the overall status `execution-error` and is accepted, which shows that
+  the overall and suite statuses need not match for `validators`.
+- An `nvke-e2e-gotest` result with an explicit null `build.run` is accepted, and one with the field absent is refused.
+  A result that holds a bound Run, inputs, a test origin, an image or a cleanup state, even as null, is refused, and
+  so is a `validators` result that lacks one of them. A success with no report is accepted for `nvke-e2e-gotest` and
+  for `validators` without `junit-xml/v1`.
 - A report whose digest or length differs from the result, and a path that leaves the reports directory or is a
   symlink, are refused before any write.
 - A `passed` result whose report the `junit-xml/v1` interpreter would fail is refused: a failing case, a counted
@@ -308,11 +317,14 @@ None of the following exists. Each is required before this decision can be accep
   write.
 - A failure message of 140 bytes or more is summarized in its `message` attribute and the full text kept in the
   element text. A report with nothing to rewrite is uploaded unchanged.
-- A retry after a partial publish writes only the missing objects. A different object at an existing path fails as
-  `CodeImmutableViolation`.
-- The same inputs and attempt compute the same build name, and a changed attempt computes another.
+- A retry within the same attempt after a partial publish writes only the missing objects. A different object at an
+  existing path fails as `CodeImmutableViolation`.
+- The same inputs and attempt compute the same build name, and a changed attempt computes another. Two targets in one
+  attempt with the same dashboard, tab and finish time compute different names.
 - Without `--dashboard` the dashboard is the slug of the target's id. A supplied name, and a derived dashboard or tab,
   that is empty, overlong or not a path segment is refused.
+- A result published with two plans that share a target and a suite is accepted with each plan's `release`, which
+  states the limitation above.
 - The built subcommand publishes an emitted target and its result through the local helper, and its `finished.json`
   metadata holds `sha`, `source_run`, `qualifier_run`, `lane`, `run_url`, `status` and `release`.
 - The `cmd/nvkr` and `resultspublish` dependency tests still exclude the object-store SDK.
@@ -332,6 +344,11 @@ None of the following exists. Each is required before this decision can be accep
   then a `validators` tab shows a verdict and no test rows.
 - A dashboard that equals a qualification dashboard, together with a tab that equals one of its Definition names, puts
   validation builds in a qualification tab, with `lane: none` beside `pipeline-attested`. Nothing detects this.
+- A job re-run is a new attempt and publishes a new build. It does not complete a build that an earlier attempt left
+  without `finished.json`, which stays unfinished and is eventually shown as failed.
+- The `release` key comes from the plan the caller names, and the publisher ties a result to that plan only by the
+  target id and the suite. Two plans with the same target and suite can label one result with another release. The
+  plan and the result are unauthenticated, so this is a limitation and not a provenance guarantee.
 - A build published after TestGrid has read a newer one in the same tab can stay hidden, because TestGrid skips names
   below the newest it has read. A run that finishes earlier but publishes later is not shown.
 - A publishing job can create objects under every dashboard admitted for its identity, so suite code could forge or
@@ -343,8 +360,8 @@ None of the following exists. Each is required before this decision can be accep
   result's bound inputs, test origin or environment with the target's. A local Run and a published release have
   different identities (ADR-32), and two derivations of the test origin exist.
 - The publisher does not detect secrets in a report. The plan, the result and the attempt are unauthenticated.
-- The publisher reads only the `testsuite`, `testcase`, `failure`, `error` and `skipped` elements. Other content is
-  uploaded unchanged and not interpreted.
+- The publisher reads only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements. Other
+  content is uploaded unchanged and not interpreted.
 
 ## Consequences
 
