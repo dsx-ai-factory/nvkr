@@ -275,8 +275,18 @@ func TestOSPlanOSConfigRequiresReleaseSource(t *testing.T) {
 						for name, pin := range pins.Exceptions {
 							pin.Commit = strings.Repeat("a", 40)
 							pins.Exceptions[name] = pin
+							for _, consumer := range graph.Nodes {
+								if consumer.Kind != ir.KindBuild || !slices.Contains(pin.Components, consumer.Component) {
+									continue
+								}
+								for i := range graph.Nodes {
+									fetch := &graph.Nodes[i]
+									if fetch.Kind == ir.KindFetch && fetch.Dest == consumer.SourceDest {
+										fetch.Commit = pin.Commit
+									}
+								}
+							}
 						}
-						source.Commit = strings.Repeat("a", 40)
 					case "other consumer":
 						source.Commit = strings.Repeat("a", 40)
 					case "missing exception":

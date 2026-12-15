@@ -58,10 +58,16 @@ so they are built once in the artifact Run. `run` consumes explicitly
 selected completed Runs. `e2e` calls those same stages in sequence. NVKR owns
 builds, acquisition, observation and artifact verification; NVKE owns bootstrap,
 site deployment and tenant operations. All hosts derive the Kubernetes version
-from the selected NVKE source’s shipped site-spec template. The current source
-selects 1.36.3; site package installation, bootstrap, tenant creation, node checks
-and conformance use that selection. The conformance Definition selects the
-matching 1.36.3 suite image and tools.
+from the selected installer source's shipped site-spec template. The base tools
+catalog's [rc.5 installer](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/cli/internal/bootstrap/sitespec/template.yaml#L35)
+selects 1.37.4, including the default ARM64 Linux and Mac tool selections.
+The default AMD64 Definition uses the `nightly-go` overlay's v0.24.1 installer,
+which still selects 1.36.3. Site package installation, bootstrap, tenant creation
+and node checks follow the selected installer. Conformance retains the 1.36.3
+suite image and source-built kubectl: these match the v0.24.1 installer's version,
+but differ by one minor from rc.5's 1.37.4 selection. A successful conformance run
+against that rc.5 selection is not established. This change retains the
+conformance pins; the default AMD64 Definition does not select conformance.
 
 Site installation adds a controller startup probe through the source installer's
 Helm extension point so migrations can finish before HTTP liveness checks start.

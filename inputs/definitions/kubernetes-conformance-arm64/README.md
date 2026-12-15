@@ -41,7 +41,20 @@ when a source, patch, dependency or toolchain pin changes. The commands below ar
 reproduction procedures, not a recorded acceptance result for either architecture
 or for hosted publication.
 
-The shared native demo selects the `kubernetes-conformance/images-1.36` catalog for its Kubernetes 1.36.3 suite image and `kubernetes-conformance/kubectl` for matching source-built clients on both hosts. Its site and tenant version comes from the selected NVKE installer template. The older `demo-1.34` selection and the `kubernetes-conformance/images` catalog retain their original diagnostic scope; they do not establish a match for the current native demo. The `demo-1.37` selection pairs the staged Kubernetes 1.37.2 suite with the same kubectl (see its README); it is not part of the native demo.
+The shared native demo selects the `kubernetes-conformance/images-1.36` catalog
+for its Kubernetes 1.36.3 suite image and `kubernetes-conformance/kubectl` for
+source-built 1.36.3 clients. Its site and tenant version comes from the selected
+NVKE installer template. The base tools catalog's rc.5 installer selects 1.37.4
+on the default ARM64 Linux and Mac paths, so the retained suite and kubectl are
+one minor behind that cluster selection. Conformance success against 1.37.4 is
+not established. The default AMD64 path's `nightly-go` overlay instead retains
+the v0.24.1 installer and its 1.36.3 selection, but that Definition does not
+select conformance. See the [installer selections](../../../docs/local-nvke-demo.md#native-linux-and-mac-path).
+The conformance pins are unchanged. The older `demo-1.34` selection and the
+`kubernetes-conformance/images` catalog retain their original diagnostic scope;
+they do not establish a match for the current native demo. The `demo-1.37`
+selection pairs the staged Kubernetes 1.37.2 suite with the same kubectl (see
+its README); it is not part of the native demo.
 
 The image references preserve the original local diagnostic suite selection.
 They are acquired without upstream evidence (`evidence: none`) and retain their

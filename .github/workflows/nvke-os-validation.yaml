@@ -304,13 +304,13 @@ jobs:
           }
           catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .candidate-inputs)"
           pin="$(bin/nvkr catalog inspect --format json --catalog "${catalog_dir}" --source nvke-os)"
-          # Non-exempt producers must retain the trusted workflow's release pin.
+          # All NVKE producers must retain the trusted workflow's release pin.
           trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
           release_pin="$(bin/nvkr catalog inspect --format json \
             --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
-          # Remove the nvke-os and nvke-spire-agent-source exceptions; tracked in
-          # https://github.com/dsx-ai-factory/nvkr/issues/839.
-          # Sysconfig, which also builds the boot and identity packages, shares the release tag.
+          # `exceptions` retains the source-role membership map for OS, SPIRE and
+          # OS-config producers. All three entries must match the trusted release
+          # commit and tree; membership grants no alternate revision.
           exceptions='{}'
           for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
             source_pin="$(bin/nvkr catalog inspect --format json --components \

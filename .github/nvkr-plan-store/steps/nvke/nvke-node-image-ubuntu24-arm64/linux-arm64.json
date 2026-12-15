@@ -1,13 +1,13 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:ad6f9438c71b600134ea494d911bd169522d22dd7e474b659849eb305e0add7a",
+      "inputCatalogDigest": "sha256:320ffce41a3a1d08c93828a4c65ece8a5f34ca94eafce66191ff6b4a9d984321",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:22adce9e575936233e3bf00cf02b6b2c5ce388ce7da6f26bb6e82b50b22c5b3f",
-      "overlayDigest": "sha256:ecb3dcb32904a038f48c7204c276203b241d97369e2e25fe760aa5955976794b"
+      "outputCatalogDigest": "sha256:9c41913c4127712dbc13284cd3081128efd8007c98e5162edf7a14df9ed3d258",
+      "overlayDigest": "sha256:a12af4811e85a252e92d7e9554fb5d13b9331bb64fd6ee9dbe67052fd8d33431"
     }
   ],
-  "buildDigest": "sha256:d34a94f5f1defcbff73f9cab795c0b021f00b04e7e04036a5308032c5eaf9733",
+  "buildDigest": "sha256:8fb31a8c0dd9a70109c445881dff616807fc5c123269529bf4468bf977d0134e",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -539,7 +539,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@57d605984893.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@daed5fc4f0c5.sh"
           }
         ],
         "component": "nvke-kubeadm-distro",
@@ -1828,7 +1828,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@117488647731.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@0bc96d4bfdbc.sh"
         }
       ],
       "builderType": "oci-hermetic",

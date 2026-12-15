@@ -51,8 +51,17 @@ tags, but a constraint that names exactly one pre-release version selects that t
 --all nvke` and the daily refresh keep resolving to it and report no change. To move the family to
 another candidate, change all the constraints together and pin each family source with
 `catalog pin --tag` (this is how `v0.25.0-rc.5` was applied), then run `catalog pin-artifacts --all`
-for the catalogs that hold prebuilt images and regenerate the overlays and bundles. Once NVKE tags a
-stable `v0.25.0`, change the constraints to that tag.
+for the catalogs that hold prebuilt images. Align the management controller chart
+version in its registry, both overlays and test inventory with the selected NVKE
+chart, and align both kubeadm-distro producers' version lists and their independent
+test inventory with the pinned source's Makefile `K8S_VERSIONS`. Check that every
+selected Kubernetes version has a lock file for both amd64 and arm64. With a local
+Git repository containing the new pinned NVKE commit, run
+`NVKR_TEST_NVKE_SOURCE=/path/to/nvke go test ./pkg/nvkr/catalog -run TestKubeadmDistroVersionsMatchPinnedSource -count=1`.
+This opt-in source check uses exact Git objects and Make; ordinary catalog tests
+stay offline. Regenerate the overlays and bundles and run
+`make management-catalog-check`. Once NVKE tags a stable `v0.25.0`, change the
+constraints to that tag.
 
 The node-image OS configuration packages (`nvke-node-sysconfig`, `nvke-node-boot` and `nvke-node-identity`)
 share the `nvke-node-sysconfig-source` pin. The sysconfig producer runs the package's packaging script and
