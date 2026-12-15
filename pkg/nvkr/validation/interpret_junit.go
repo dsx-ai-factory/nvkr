@@ -128,7 +128,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 	}
 	var stack []string
 	var current *junitCase
-	roots, cases, passed := 0, 0, 0
+	roots, cases, passed, tokens := 0, 0, 0, 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return verdict{}, err
@@ -140,9 +140,16 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 		if err != nil {
 			return failed("malformed JUnit report")
 		}
+		tokens++
 		switch t := token.(type) {
 		case xml.Directive:
 			return failed("malformed JUnit report")
+		case xml.ProcInst:
+			// The decoder passes a declaration anywhere; XML allows one, first,
+			// and reserves every other target spelled xml. Other instructions are not results.
+			if strings.EqualFold(t.Target, "xml") && tokens != 1 {
+				return failed("malformed JUnit report")
+			}
 		case xml.CharData:
 			switch {
 			case len(stack) == 0 && strings.Trim(string(t), xmlSpace) != "":

@@ -255,10 +255,11 @@ namespaces: a namespaced root is not a JUnit report, and a namespaced element be
 whether or not its prefix is declared, while namespaced attributes, such as a schema location, are
 ignored. `failures` and `errors` may be left out of `<testsuites>` and `<testsuite>`, but when
 present must be non-negative integers; other attributes, such as `tests`, are not checked. A UTF-8
-byte-order mark may precede the document, and XML whitespace (space, tab, carriage return and line
-feed) may surround the root. A report that breaks any of these rules, or has a document type
-declaration, an unknown entity, a repeated attribute, a second root or other text outside the root,
-is malformed, which fails the suite.
+byte-order mark may precede the document, followed by at most one XML declaration (`<?xml ...?>`),
+which must come first; other processing instructions are ignored. XML whitespace (space, tab,
+carriage return and line feed) may surround the root. A report that breaks any of these rules, or has
+a document type declaration, an unknown entity, a repeated attribute, a second root or other text
+outside the root, is malformed, which fails the suite.
 
 The suite fails when a test case has a `<failure>` or an `<error>`, when a `<testsuites>` or
 `<testsuite>` counts failures or errors, when there is no test case, or when no test passed. A test

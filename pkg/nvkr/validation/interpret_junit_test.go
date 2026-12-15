@@ -117,6 +117,9 @@ func TestJUnitXMLReadsGinkgoReports(t *testing.T) {
 }
 
 // junitReport wraps test cases in one suite of a testsuites document.
+// bareReport is a passing report without an XML declaration.
+const bareReport = `<testsuites><testsuite name="s">` + passingCase + `</testsuite></testsuites>`
+
 func junitReport(cases ...string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>` + "\n<testsuites>\n<testsuite name=\"s\">\n" +
 		strings.Join(cases, "\n") + "\n</testsuite>\n</testsuites>\n"
@@ -169,6 +172,16 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		{"other-root", `<html>` + passingCase + `</html>`, "not a JUnit report"},
 		{"second-root", junitReport(passingCase) + junitReport(passingCase), "malformed JUnit report"},
 		{"trailing-text", junitReport(passingCase) + "PASS\n", "malformed JUnit report"},
+		// A declaration is allowed once, first, after an optional byte-order mark; other instructions are not results.
+		{"no-declaration", bareReport, ""},
+		{"declaration-after-bom", "\xEF\xBB\xBF" + `<?xml version="1.0"?>` + bareReport, ""},
+		{"instructions", `<?xml-stylesheet href="s.xsl"?>` + strings.Replace(bareReport, "<testsuite ", `<?producer note?><testsuite `, 1), ""},
+		{"declaration-twice", `<?xml version="1.0"?>` + junitReport(passingCase), "malformed JUnit report"},
+		{"declaration-after-root", junitReport(passingCase) + `<?xml version="1.0"?>`, "malformed JUnit report"},
+		{"declaration-in-suite", junitReport(`<?xml version="1.0"?>`, passingCase), "malformed JUnit report"},
+		{"declaration-after-space", " " + `<?xml version="1.0"?>` + bareReport, "malformed JUnit report"},
+		{"declaration-after-comment", `<!-- c --><?xml version="1.0"?>` + bareReport, "malformed JUnit report"},
+		{"reserved-target-case", bareReport + `<?XML version="1.0"?>`, "malformed JUnit report"},
 		{"doctype", `<!DOCTYPE testsuites [<!ENTITY x "y">]>` + junitReport(passingCase), "malformed JUnit report"},
 		{"unknown-entity", junitReport(testcase("TestPasses", "<system-out>&x;</system-out>")), "malformed JUnit report"},
 		{"testsuites-in-suite", `<testsuites><testsuite name="s"><testsuites><testsuite name="t">` + passingCase + `</testsuite></testsuites></testsuite></testsuites>`, "malformed JUnit report"},
