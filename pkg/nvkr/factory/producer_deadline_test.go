@@ -299,6 +299,14 @@ func TestLocalTimedRuntimeLauncher(t *testing.T) {
 	d, env, stack := runtimeInventoryInputs(t, "linux/amd64")
 	env.GitHubRunners = nil
 	env.ExecutionClasses = testExecutionClasses()
+	// The launcher needs the producing component, not the tool name.
+	const toolName = "runtime-tool"
+	d.InternalTools[0].Name = toolName
+	for _, name := range []string{"recipe", "consumer"} {
+		consumer := stack.Catalog.Components[name]
+		consumer.ToolchainTool = toolName
+		stack.Catalog.Components[name] = consumer
+	}
 	producer := stack.Catalog.Components["runtime"]
 	producer.BuildRequirements = &execution.Requirements{TimeoutSeconds: 600}
 	stack.Catalog.Components["runtime"] = producer
@@ -317,12 +325,12 @@ func TestLocalTimedRuntimeLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := planNode(plan, "internal/runtime/build-runtime")
+	node := planNode(plan, "internal/"+toolName+"/build-runtime")
 	build, original, err := plan.producerInstruction(node)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if use := recipe.ToolchainProducer; use == nil || use.Name != "runtime" ||
+	if use := recipe.ToolchainProducer; use == nil || use.Name != toolName ||
 		use.Component != original.Component || use.BuildDigest != build.BuildDigest || plan.usesProducedImage(use.Name) {
 		t.Fatalf("recipe must consume the selected runtime, not a disk image: %+v", use)
 	}
