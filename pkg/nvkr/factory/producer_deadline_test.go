@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,6 +19,53 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
+
+func TestLocalTimedBuildLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seconds uint64
+		want    string
+	}{
+		{"one hour", 3600, ""},
+		{"over one hour", 3601, "node"},
+		{"over class limit", 60, "node"},
+		{"component without admitted node", 3601, "component"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := buildOnlyPlan(t, "ubuntu-24.04")
+			node := plan.Graph.Nodes[bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: tc.seconds})]
+			build, instruction, err := plan.producerInstruction(node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Exercise each admission boundary independently of Plan validation.
+			name := instruction.ID
+			switch tc.name {
+			case "over class limit":
+				instruction.ExecutionBinding.Class.MaxTimeoutSeconds = tc.seconds - 1
+			case "component without admitted node":
+				name = instruction.Component
+				for i := range build.Graph.Nodes {
+					if build.Graph.Nodes[i].ID == instruction.ID {
+						build.Graph.Nodes[i].Requirements = nil
+					}
+				}
+			}
+			err = rejectUnsupportedLocalPlanRequirements(plan, "local")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), tc.want+` "`+name+`"`) ||
+				!strings.Contains(err.Error(), "only buildRequirements.timeoutSeconds from 1 to 3600 seconds within the bound class limit") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 func TestLocalTimedBuildDispatch(t *testing.T) {
 	plan := buildOnlyPlan(t, "ubuntu-24.04")
