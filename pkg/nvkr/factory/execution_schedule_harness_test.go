@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 // The scheduling harness measures partition layouts over real maintained
@@ -51,8 +52,8 @@ type harnessOp struct {
 type harnessGraph struct {
 	name        string
 	partitioned bool // the Environment enables partitioning
-	model       *executionGraph
-	layout      executionPartitioning
+	model       *runir.DAG
+	layout      runir.Partitioning
 	deps        map[string][]string
 	ops         map[string]harnessOp
 }
@@ -125,7 +126,7 @@ func harnessGraphFor(t *testing.T, name string, plan *Plan) harnessGraph {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps, err := model.dependencies(t.Context())
+	deps, err := model.Dependencies(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +240,7 @@ func harnessDepthLayout(graph harnessGraph, _ map[string]float64, _ map[string]i
 
 // harnessAdoptedLayout is the generator's production grouping.
 func harnessAdoptedLayout(graph harnessGraph, _ map[string]float64, _ map[string]int) ([][]string, error) {
-	partitions, err := partitionGitHubJobs(context.Background(), graph.deps, graph.layout)
+	partitions, err := runir.PartitionJobs(context.Background(), graph.deps, graph.layout)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +529,7 @@ func harnessAdmit(t *testing.T, graph harnessGraph, groups [][]string) error {
 			all = append(all, []string{id})
 		}
 	}
-	return graph.model.validatePartitions(t.Context(), all)
+	return graph.model.ValidatePartitions(t.Context(), all)
 }
 
 const harnessFinding = "docs/execution-partition-scheduling.md"

@@ -143,6 +143,7 @@ func TestLocalVendoringFetchDeadlineProducedToolchain(t *testing.T) {
 							loaded, held, executed := false, false, false
 							runtimeName := filepath.Join(t.TempDir(), "docker") // Deliberately absent: stop before Git or daemon work.
 							access := producerRuntimeAccess{
+								admitNested: admitProducerNestedBuild,
 								loadImage: func(_ context.Context, gotPlan *Plan, tool, binary string) (*pipeline.ProducedImage, error) {
 									loaded = true
 									want, ok := plan.runtimeToolForNode(selected)

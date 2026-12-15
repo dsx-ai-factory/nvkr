@@ -94,26 +94,14 @@ func TestGitHubCollectedProviderResultsRejectInexactReports(t *testing.T) {
 	}
 }
 
-func TestGitHubCollectedProviderMembershipRequiresExactPartition(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		leaves     []string
-		collectors map[string][]string
-	}{
-		{"duplicate leaf", []string{"a", "a"}, map[string][]string{"collector": {"a"}}},
-		{"empty leaf", []string{""}, map[string][]string{"collector": {""}}},
-		{"unknown member", []string{"a"}, map[string][]string{"collector": {"other"}}},
-		{"duplicate member", []string{"a"}, map[string][]string{"collector": {"a", "a"}}},
-		{"shared member", []string{"a"}, map[string][]string{"collector-a": {"a"}, "collector-b": {"a"}}},
-		{"empty collector", []string{"a"}, map[string][]string{"collector": {}}},
-		{"empty name", []string{"a"}, map[string][]string{"": {"a"}}},
-		{"collector leaf collision", []string{"a", "b"}, map[string][]string{"a": {"b"}}},
-		{"uncollected member", []string{"a", "b"}, map[string][]string{"collector": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := parseGitHubCollectedProviderResults(t.Context(), "{}", test.leaves, test.collectors)
-			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-		})
+func TestGitHubCollectedProviderResultsRejectIncompletePartition(t *testing.T) {
+	// The report matches its collector, but the collector omits a planned job.
+	collectors := map[string][]string{"collector": {"a"}}
+	raw := carrierTestJSON(t, collectorTestReports(t, collectors, nil))
+	got, err := parseGitHubCollectedProviderResults(t.Context(), raw, []string{"a", "b"}, collectors)
+	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+	if got != nil {
+		t.Fatalf("incomplete partition returned partial results: %v", got)
 	}
 }
 
