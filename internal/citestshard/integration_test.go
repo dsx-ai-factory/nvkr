@@ -19,10 +19,15 @@ const factoryFixture = `package fixture
 import("fmt";"os";"testing")
 func TestExact(t *testing.T){t.Parallel();t.Run("child",func(t *testing.T){t.Parallel();if os.Getenv("NVKR_SHARD_FIXTURE_FAIL")=="1"{t.Fatal("injected shard failure")}})}
 func TestExactSuffix(t *testing.T){}
+func TestMatrix0(t *testing.T){}
 func TestMatrix1(t *testing.T){}
 func TestMatrix2(t *testing.T){}
 func TestMatrix3(t *testing.T){}
+func TestMatrix4(t *testing.T){}
+func TestMatrix5(t *testing.T){}
+func TestMatrix6(t *testing.T){}
 func TestMatrix7(t *testing.T){}
+func TestMatrix21(t *testing.T){}
 func Example(){fmt.Println("example ran")
 // Output: example ran
 }
@@ -49,7 +54,7 @@ func terminalTests(t *testing.T, log string) map[[3]string]int {
 	return counts
 }
 
-// All nineteen real shards must produce exactly the same top-level results as
+// All twenty-three real shards must produce exactly the same top-level results as
 // ordinary go test, including examples, fuzz seeds, parallel tests and subtests.
 func TestRealMatrix(t *testing.T) {
 	root := t.TempDir()
@@ -101,8 +106,8 @@ func TestRealMatrix(t *testing.T) {
 		t.Fatalf("baseline %s %v", diagnostics.String(), err)
 	}
 	expected := terminalTests(t, baseline)
-	if len(expected) != 19 {
-		t.Fatalf("expected 19 targets: %v", expected)
+	if len(expected) != 24 {
+		t.Fatalf("expected 24 targets: %v", expected)
 	}
 	for key, n := range expected {
 		if key[2] != "pass" || n != 1 {
@@ -145,7 +150,11 @@ func TestRealMatrix(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected failure passed")
 	}
-	want := map[[3]string]int{{"example.com/shardfixture/pkg/nvkr/factory", "TestExact", "fail"}: 1}
+	// TestMatrix5 shares a shard with TestExact to exercise a multi-name -run expression.
+	want := map[[3]string]int{
+		{"example.com/shardfixture/pkg/nvkr/factory", "TestExact", "fail"}:   1,
+		{"example.com/shardfixture/pkg/nvkr/factory", "TestMatrix5", "pass"}: 1,
+	}
 	if !reflect.DeepEqual(terminalTests(t, failed), want) || !strings.Contains(failed, "injected shard failure") {
 		t.Fatalf("failure output: %s", failed)
 	}

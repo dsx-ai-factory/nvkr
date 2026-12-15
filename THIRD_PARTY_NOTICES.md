@@ -46,7 +46,7 @@ Regenerate with `make notices`.
 | `github.com/aws/aws-sdk-go-v2/service/internal/s3shared` | v1.20.17 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/s3` | v1.119.0 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/sts` | v1.57.0 | Apache-2.0 |
-| `github.com/aws/smithy-go` | v1.30.1 | Apache-2.0 |
+| `github.com/aws/smithy-go` | v1.31.0 | Apache-2.0 |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | MIT |
 | `github.com/cespare/xxhash/v2` | v2.3.0 | MIT |
 | `github.com/cncf/xds/go` | v0.0.0-20260202195803-dba9d589def2 | Apache-2.0 |
@@ -56,7 +56,7 @@ Regenerate with `make notices`.
 | `github.com/docker/cli` | v29.7.2+incompatible | Apache-2.0 |
 | `github.com/docker/docker-credential-helpers` | v0.9.3 | MIT |
 | `github.com/dsx-ai-factory/nvke/agent` | v0.4.0 | Apache-2.0 |
-| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261215001034-676e67942b20 | Apache-2.0 |
+| `github.com/dsx-ai-factory/nvke/release` | v0.0.0-20261215024822-ee31e0e9313e | Apache-2.0 |
 | `github.com/envoyproxy/go-control-plane/envoy` | v1.40.1-0.20261014170222-9c4befd3c419 | Apache-2.0 |
 | `github.com/envoyproxy/protoc-gen-validate` | v1.3.3 | Apache-2.0 |
 | `github.com/felixge/httpsnoop` | v1.1.0 | MIT |
@@ -4833,7 +4833,7 @@ Apache License
 
 ## github.com/aws/smithy-go
 
-Version: v1.30.1
+Version: v1.31.0
 
 ```
 Apache License
@@ -6020,7 +6020,7 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 ## github.com/dsx-ai-factory/nvke/release
 
-Version: v0.0.0-20261215001034-676e67942b20
+Version: v0.0.0-20261215024822-ee31e0e9313e
 
 ```
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.

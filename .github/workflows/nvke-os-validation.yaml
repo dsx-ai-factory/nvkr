@@ -308,8 +308,8 @@ jobs:
           trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
           release_pin="$(bin/nvkr catalog inspect --format json \
             --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
-          # Remove the nvke-os and nvke-spire-agent-source exceptions once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Remove the nvke-os and nvke-spire-agent-source exceptions; tracked in
+          # https://github.com/dsx-ai-factory/nvkr/issues/839.
           # Sysconfig has an independent pin until the release source includes its package.
           exceptions='{}'
           for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
@@ -519,10 +519,10 @@ jobs:
           test -n "$source_rows"
           git init .trusted/nvke
           selected_ref="$NVKE_REF"
-          # The checked closure contains the release and the temporary IMDS pin.
-          # Keep each exact commit reachable through the credential-free clone.
-          # Remove this exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Keep each distinct admitted source commit reachable through the
+          # credential-free clone: the release, the sysconfig pin and, when it
+          # differs, the IMDS exception pair. Remove the IMDS exception;
+          # tracked in https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r NVKE_REF tree; do
             [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
             timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
@@ -554,8 +554,8 @@ jobs:
           git -C .handoff/nvke remote remove origin
           test "$(git -C .handoff/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .handoff/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Remove the multi-pin exception; tracked in
+          # https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .handoff/nvke rev-parse "$commit^{tree}")" = "$tree"
             git -C .handoff/nvke update-ref "refs/heads/nvkr-$commit" "$commit"
@@ -642,8 +642,8 @@ jobs:
           tar -xf .trusted-transfer/nvke-source.tar -C .trusted
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception once an NVKE rc includes
-          # https://github.com/dsx-ai-factory/nvke/pull/2419.
+          # Remove the multi-pin exception; tracked in
+          # https://github.com/dsx-ai-factory/nvkr/issues/839.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
           done <<<"$source_rows"

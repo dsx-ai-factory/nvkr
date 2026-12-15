@@ -80,11 +80,11 @@ uncommitted checkout bytes; omit it for canonical remote fetch. Compilation can
 require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
-The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.24.1` at
-`9261977adfa370f69f818b064e8071af3af3016e`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
+The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.25.0-rc.4` at
+`1dc843d2da6e18a6357922cbc2d354f5852a2837`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
 agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
-selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
-input contract. NVKE `v0.24.1` declares NKTP 0.2.0 from NGC; the demos record that
+selects the same release, which contains the optional IMDS
+input contract. NVKE `v0.25.0-rc.4` declares NKTP 0.2.0 from NGC; the demos record that
 chart's pinned archive as their `nktp` output through the NVKE pin set instead of building one.
 The deploy step does not install that output: `nvke-deploy.sh` fetches NKTP from the repository
 and version in the installer's `deploy/nico/nktp/release.yaml` over the network, and nothing
@@ -105,8 +105,8 @@ packages and demo tenant select stream `2.4.0`. Packer still consumes staged
 materials; it does not fetch the fork or compile OVN. A fresh bake and tenant
 acceptance are separate gates from compiling this selection.
 
-The shared OS catalog pins its base OS and SPIRE sources to
-`643e5eb773a5d9834564089461403e1c16f37b64`; the explicit local/TCG overrides retain
+The shared OS catalog pins its base OS and SPIRE sources to the same NVKE
+`v0.25.0-rc.4` release; the explicit local/TCG overrides retain
 the release baseline described above. The SPIRE adapter requests Debian revision `5`
 with the source-built WLI v1.15.0 IMDS agent and checks package control fields and
 the packaged executable's bytes. The selected SPIRE pin contains the optional-input

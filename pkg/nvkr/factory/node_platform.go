@@ -91,7 +91,7 @@ func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string, local bo
 	if err := rejectUnsupportedRuntimeStorage(plan, "factory execute-node"); err != nil {
 		return Node{}, err
 	}
-	if err := admitExecuteNodeRequirements(plan, nodeID); err != nil {
+	if err := admitExecuteNodeRequirements(plan, nodeID, local); err != nil {
 		return Node{}, err
 	}
 	for _, node := range plan.Graph.Nodes {

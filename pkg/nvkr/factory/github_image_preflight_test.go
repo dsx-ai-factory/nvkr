@@ -11,6 +11,7 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/imagepreflight"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 func TestGitHubImagePreflightGatesProducerFanout(t *testing.T) {
@@ -57,7 +58,7 @@ func TestGitHubImagePreflightGatesProducerFanout(t *testing.T) {
 					if !slices.Contains(projection.Full[stage.ID], id) {
 						t.Fatalf("stage %s bypasses %s", stage.ID, id)
 					}
-					if stage.executionCondition() == executionAfterCompletion && !slices.Contains(projection.Reduced[stage.ID], id) {
+					if stage.executionCondition() == runir.AfterCompletion && !slices.Contains(projection.Reduced[stage.ID], id) {
 						t.Fatal("completion stage lost explicit reader-success dependency")
 					}
 				}
@@ -203,7 +204,7 @@ func TestGitHubImagePreflightCompletionCondition(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := githubYAMLMap("if", githubYAMLString(githubCompletionCondition(plan, ids)), "steps", githubYAMLMap())
-	job, err := projectGitHubPartitionJob(plan, "verification", source, ids, nil, executionAfterCompletion)
+	job, err := projectGitHubPartitionJob(plan, "verification", source, ids, nil, runir.AfterCompletion)
 	if err != nil {
 		t.Fatal(err)
 	}

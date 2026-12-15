@@ -4,11 +4,12 @@
 package lifecycle
 
 import (
-	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -30,35 +31,19 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		change func(*Definition, *Environment)
-		want   e.Code
+		change func(*Environment)
 	}{
-		{"valid", func(_ *Definition, _ *Environment) {}, ""},
-		{"unknown scanner", func(d *Definition, _ *Environment) { d.SBOMTool = "missing-scanner" }, e.CodeUnpinnedSource},
-		{"arm64 scanner", func(_ *Definition, v *Environment) { v.UtilityPlatform = "linux/arm64" }, ""},
-		{"arm64 signer", func(_ *Definition, v *Environment) {
+		{"valid", func(*Environment) {}},
+		{"arm64 scanner", func(v *Environment) { v.UtilityPlatform = "linux/arm64" }},
+		{"arm64 signer", func(v *Environment) {
 			v.UtilityPlatform = "linux/arm64"
 			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
-		}, ""},
-		{"signer missing platform", func(d *Definition, v *Environment) {
-			// cosign-module-tags supports ARM64; cosign is pinned only for AMD64.
-			d.CosignTool = "cosign"
-			v.UtilityPlatform = "linux/arm64"
-			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
-		}, e.CodeEngineCapability},
-		{"missing signer selection", func(d *Definition, v *Environment) {
-			d.CosignTool = ""
-			v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
-		}, e.CodeTrustPolicyMissing},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, v := definition, environment
-			tc.change(&d, &v)
-			plan, err := Compile(context.Background(), definitionPath, d, environmentPath, v, "test")
-			if tc.want != "" {
-				assertCode(t, err, tc.want)
-				return
-			}
+			tc.change(&v)
+			plan, err := Compile(t.Context(), definitionPath, d, environmentPath, v, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,17 +93,58 @@ func TestCatalogToolsAndDerivedPublication(t *testing.T) {
 			}
 		})
 	}
+
+	type inputs struct {
+		definition  Definition
+		environment Environment
+	}
+	baseline := func() inputs {
+		d, v := definition, environment
+		// Exclude the scanner so only the signer can report a missing pin.
+		d.SBOMTool = ""
+		// Unlike cosign-module-tags, cosign is pinned only for linux/amd64.
+		d.CosignTool = "cosign"
+		v.Signing = &Signing{Mode: "cosign", Identity: "builder", Issuer: "issuer"}
+		return inputs{d, v}
+	}
+	compile := func(in inputs) error {
+		_, err := Compile(t.Context(), definitionPath, in.definition, environmentPath, in.environment, "test")
+		return err
+	}
+	if err := testutil.CheckGuards(baseline, compile, []testutil.GuardCase[inputs]{
+		{Name: "unknown scanner", Change: func(in *inputs) { in.definition.SBOMTool = "missing-scanner" },
+			Code: e.CodeUnpinnedSource, Detail: `selected catalog tool "missing-scanner" has no pin`},
+		{Name: "signer missing platform", Change: func(in *inputs) { in.environment.UtilityPlatform = "linux/arm64" },
+			Code: e.CodeEngineCapability, Detail: "tool has no pinned executable for linux/arm64"},
+		{Name: "missing signer selection", Change: func(in *inputs) { in.definition.CosignTool = "" },
+			Code: e.CodeTrustPolicyMissing, Detail: "requires Definition.cosignTool"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestEnvironmentRejectsRemovedAuthoringFields(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/examples/nvke-module-tags/environment-local.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(document string) error {
+		p := filepath.Join(t.TempDir(), "environment.yaml")
+		if err := os.WriteFile(p, []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadEnvironment(t.Context(), p)
+		return err
+	}
+	var cases []testutil.GuardCase[string]
 	for _, field := range []string{"tools: {}", "destinations: {}", "publish: {}", "sbomTool: syft"} {
-		t.Run(field, func(t *testing.T) {
-			p := filepath.Join(t.TempDir(), "environment.yaml")
-			if err := os.WriteFile(p, []byte("apiVersion: nvkr.dev/environment/v1\nkind: Environment\n"+field+"\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			_, err := LoadEnvironment(t.Context(), p)
-			assertCode(t, err, e.CodeInvalidCatalog)
+		name, _, _ := strings.Cut(field, ":")
+		cases = append(cases, testutil.GuardCase[string]{
+			Name: name, Change: func(doc *string) { *doc += "\n" + field + "\n" },
+			Code: e.CodeInvalidCatalog, Detail: "parsing environment", CauseDetail: `unknown field "` + name + `"`,
 		})
+	}
+	if err := testutil.CheckGuards(func() string { return string(raw) }, load, cases); err != nil {
+		t.Fatal(err)
 	}
 }

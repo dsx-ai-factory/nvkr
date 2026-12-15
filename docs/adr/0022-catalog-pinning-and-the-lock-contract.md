@@ -296,7 +296,10 @@ are forced to the C locale for deterministic classification.
   moving one requires explicit `pin --commit` or `pin --tag` intent, not a routine
   automatic conversion to the newest release tag.
 - `catalog bump --catalog <catalog> [--all] [source...]` — resolve the newest tag matching each selected source's
-  `constraint` (e.g. `1.32.x`). `--all` selects independent roots and visits each explicitly nested set once.
+  `constraint` (e.g. `1.32.x`). A range or a stable constraint resolves only stable tags. A constraint that names
+  exactly one pre-release version (e.g. `v0.25.0-rc.4`) selects that tag and no other, so a source reviewed onto a
+  release candidate resolves to it again on every bump and refresh instead of failing. `--all` selects independent
+  roots and visits each explicitly nested set once.
 - `catalog pin-artifacts --catalog <catalog> [--all] [component...]` — resolve the complete declared architecture
   set of prebuilt digests through the existing URL or image acquisition path.
 

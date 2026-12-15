@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Image identities come exclusively from these NVKR producer declarations/pins.
-# Paths and formats describe NKTP 0.3.0 and its locked subcharts.
+# Paths and formats describe NKTP 0.4.0 and its locked subcharts.
 images:
   - catalog: nvke
     component: management-nktp-collector-image
@@ -43,6 +43,11 @@ images:
     component: management-nktp-node-exporter-image
     valuesPath: [node-exporter, image]
     format: digest
+    registryField: true
+  - catalog: nvke
+    component: management-nktp-kubectl-image
+    valuesPath: [namespace, labeling, image]
+    format: tag-digest
     registryField: true
   - catalog: runtime-dependencies
     component: spire-test-busybox-image

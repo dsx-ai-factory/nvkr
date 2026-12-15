@@ -441,6 +441,8 @@ future qualified publication needs an authenticated commit protocol before expos
   errors, and marshals through the canonical codec (ADR-01). `client/v1` composes those owners; `main` must not
   own a competing schema, verifier, receipt constructor, or policy decision. Remaining multi-step command
   orchestration is migration debt tracked independently rather than declared absent.
+  `factory` derives the hosted execution graph from the Plan. `internal/runir` owns its scheduling
+  and result accounting, not a serialized schema or execution authority.
 
 `testresults` owns output descriptions, wrapper validation and deterministic serialization in lane
 **none (descriptive)**. [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)
@@ -457,7 +459,9 @@ points at qualification evidence and the release manifest by digest; it adds no 
 receipt or authority. `resultspublish` owns the ADR-31 results index: the bucket layout, the TestGrid
 projection and the create-only publishing protocol, in the same lane. It writes through a store interface, holds
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
-part of the release CLI.
+part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
+`resultspublish` projection for validation results. `validationplan` would own decoding a plan and `validation`
+decoding a ValidationResult. None of these exists yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 
