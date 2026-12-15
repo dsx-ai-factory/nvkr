@@ -26,12 +26,34 @@ func TestLocalTimedBuildDispatch(t *testing.T) {
 	if err := rejectUnsupportedLocalPlanRequirements(plan, "local"); err != nil {
 		t.Fatal(err)
 	}
+	var utility string
 	for _, candidate := range plan.Graph.Nodes {
 		if candidate.Kind == NodeSBOM {
-			if _, err := admitExecutionNode(t.Context(), plan, candidate.ID, true); err != nil {
+			utility = candidate.ID
+			break
+		}
+	}
+	if utility == "" {
+		t.Fatal("missing SBOM utility")
+	}
+	for _, tc := range []struct {
+		name, id string
+		local    bool
+		allowed  bool
+	}{
+		{"local utility", utility, true, true},
+		{"standalone utility", utility, false, false},
+		{"local producer outside Run", node.ID, true, false},
+		{"standalone producer", node.ID, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := admitExecutionNode(t.Context(), plan, tc.id, tc.local)
+			if !tc.allowed {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil {
 				t.Fatal(err)
 			}
-		}
+		})
 	}
 	for _, earlier := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
@@ -131,6 +153,19 @@ func TestLocalTimedDiskAndRuntimeLaunch(t *testing.T) {
 	}
 }
 
+func TestLocalTimedBuildMatchesDarwinHost(t *testing.T) {
+	env, err := definition.LoadEnvironment(t.Context(), "../../../inputs/environments/local-native-mac.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := ir.Node{Kind: ir.KindBuild, BuilderType: ir.BuilderOCIHermetic, Platform: "linux/arm64",
+		Requirements: &execution.Requirements{TimeoutSeconds: 60}}
+	binding, err := matchBuildExecution(build, env)
+	if err != nil || binding == nil || binding.Class.HostPlatform != execution.HostPlatformDarwinARM64 {
+		t.Fatalf("expected local Darwin host for timed Linux build: %v, %v", binding, err)
+	}
+}
+
 func TestProducerLaunchRejectsUnsupportedRequirementsUnderShortDeadline(t *testing.T) {
 	plan := buildOnlyPlan(t, "ubuntu-24.04")
 	node := plan.Graph.Nodes[bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: 60})]
@@ -140,7 +175,7 @@ func TestProducerLaunchRejectsUnsupportedRequirementsUnderShortDeadline(t *testi
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	for _, tc := range []string{"VM", "resources", "non-disk ARC", "class limit"} {
+	for _, tc := range []string{"VM", "resources", "non-disk ARC", "Tekton", "hosted runners", "class limit"} {
 		t.Run(tc, func(t *testing.T) {
 			p, n := *plan, instruction
 			switch tc {
@@ -150,6 +185,10 @@ func TestProducerLaunchRejectsUnsupportedRequirementsUnderShortDeadline(t *testi
 				n.Requirements = testExecutionRequirements()
 			case "non-disk ARC":
 				p.Environment.GitHubARC = "native-kvm-v1"
+			case "Tekton":
+				p.Environment.Tekton = &definition.TektonExecution{}
+			case "hosted runners":
+				p.Environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04"}
 			case "class limit":
 				n.ExecutionBinding = execution.CloneBinding(n.ExecutionBinding)
 				n.ExecutionBinding.Class.MaxTimeoutSeconds = 59
