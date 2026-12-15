@@ -583,6 +583,7 @@ the lifecycle owner and the same domain modules. A facade alone does not dischar
 | Authored input admission | `definition` | Strictly decode and validate Definition/Environment, own their canonical identity and independent copies |
 | Public lifecycle | `lifecycle` | Freeze attempts from complete plans, persist outcomes, expose Run and Release views; delegate authority |
 | Compilation and execution | `factory` | Compile authored inputs into complete plans; render and execute the same operations with one producer instruction; observe typed payloads against exact planned producers |
+| Hosted execution graph | `internal/runir` | Validate job dependencies, scheduling conditions, partition membership and reported outcomes |
 | Diagnostic checks | `validation`, `conformance`, `testresults` | Explicit selection and profile dispatch, local suite/harness capture and descriptive outputs; no qualification authority (ADR-16 §6) |
 | Plan inspection | `planview` | Validate through factory, retain immutable descriptive snapshots, render linked graphs and compare named Plan fields without granting execution or evidence authority |
 | Producer execution | `pipeline` | Shared producer launcher, source snapshots, runtime observations, artifact-byte verification and provider transport |
@@ -957,7 +958,7 @@ calculation, then let the generation owner reconstruct the GitHub bundle. Expand
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
 migration; [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
-owns the worker files under the bundle's ownership manifest. Factory's provider-independent execution graph owns operation membership,
+owns the worker files under the bundle's ownership manifest. The provider-independent execution graph in `internal/runir` owns operation membership,
 success/completion conditions, recovery prerequisites, partition validation and exact outcome accounting;
 GitHub renders the typed model rather than deriving scheduling semantics from YAML. Local equivalence contracts cover
 failure and cancellation; full-product provider recovery and qualification remain unproven (ADR-18 §8).

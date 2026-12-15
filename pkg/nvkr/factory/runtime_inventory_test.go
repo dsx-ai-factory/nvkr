@@ -202,8 +202,11 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 					t.Fatalf("%s: runner %s, timeout %d", id, job.RunsOn, job.TimeoutMinutes)
 				}
 				count := 0
-				for _, step := range job.Steps {
+				for i, step := range job.Steps {
 					if step.ID == "run-runtime" {
+						if id == recipeJob && i <= restore {
+							t.Fatalf("recipe job %q must restore inputs before running the runtime executor", id)
+						}
 						if step.TimeoutMinutes != 360 || step.Run != githubRunnerCommand(plan, "run-runtime", "stage", id) {
 							t.Fatalf("%s: wrong runtime executor or timeout", id)
 						}
