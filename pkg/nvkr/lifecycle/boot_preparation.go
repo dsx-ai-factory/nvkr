@@ -15,7 +15,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
@@ -41,7 +40,7 @@ func PrepareBootInputs(plan *factory.Plan) (*BootInputExpectation, error) {
 	}
 	expectation := &BootInputExpectation{exact: exact, selection: plan.Environment.Publication.BootSelection.Clone(),
 		repositories: map[string]string{}, preparation: map[string]delivery.BootPhaseRequest{}, final: map[string]delivery.BootPhaseRequest{}}
-	for _, name := range selectedBootNames(expectation.selection) {
+	for _, name := range expectation.selection.OutputNames() {
 		target, exists := plan.Targets["output-"+name]
 		if !exists || target.Kind != factory.TargetOCI {
 			return nil, e.New(e.CodePipelineDrift, "selected output lacks its compiled OCI repository")
@@ -60,18 +59,6 @@ func PrepareBootInputs(plan *factory.Plan) (*BootInputExpectation, error) {
 		expectation.preparation[destination.Name], expectation.final[destination.Name] = prepare, final
 	}
 	return expectation, nil
-}
-
-func selectedBootNames(selection definition.BootSelection) []string {
-	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
-	for _, disk := range selection.Disks {
-		names = append(names, disk.Output)
-	}
-	for _, imager := range selection.Imagers {
-		names = append(names, imager.Output)
-	}
-	slices.Sort(names)
-	return names
 }
 
 type PreparedBootAsset struct {
@@ -203,7 +190,7 @@ func (consumer *Consumer) prepareBootAssets(ctx context.Context, expectation *Bo
 				PlanDigest: prepared.PlanDigest, PolicyDigest: policyDigest, Invocation: invocation, Selection: expectation.selection.Clone(), Destination: request.Destination}
 			proofs := map[string]bool{}
 			var proofBytes int64
-			for _, name := range selectedBootNames(expectation.selection) {
+			for _, name := range expectation.selection.OutputNames() {
 				reference := references[name]
 				publication, err := consumer.materialize(ctx, reference)
 				if err != nil {

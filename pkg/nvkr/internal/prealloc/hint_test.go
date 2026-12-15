@@ -24,6 +24,7 @@ func TestHint(t *testing.T) {
 		{"below cap", []int{maxHint - 2, 1}, maxHint - 1},
 		{"at cap", []int{maxHint - 1, 1}, maxHint},
 		{"above cap", []int{maxHint - 1, 2}, maxHint},
+		{"documented cap", []int{4097}, 4096},
 		{"max int", []int{math.MaxInt}, maxHint},
 		{"sum overflow", []int{1, math.MaxInt}, maxHint},
 		{"pair overflow", []int{math.MaxInt/2 + 1, math.MaxInt/2 + 1}, maxHint},

@@ -13,7 +13,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -34,18 +33,6 @@ type BootDestinationPlan struct {
 	FinalReadBytes       int64  `json:"finalReadBytes"`
 }
 
-func bootSelectedNames(selection definition.BootSelection) []string {
-	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
-	for _, disk := range selection.Disks {
-		names = append(names, disk.Output)
-	}
-	for _, imager := range selection.Imagers {
-		names = append(names, imager.Output)
-	}
-	slices.Sort(names)
-	return names
-}
-
 func deriveBootPublicationPlan(plan *Plan) (*BootPublicationPlan, error) {
 	if plan.Environment.Publication == nil || plan.Environment.Publication.BootSelection == nil {
 		return nil, nil
@@ -54,7 +41,7 @@ func deriveBootPublicationPlan(plan *Plan) (*BootPublicationPlan, error) {
 	if err := selection.ValidateOutputs(plan.Definition.Outputs); err != nil {
 		return nil, err
 	}
-	names := bootSelectedNames(*selection)
+	names := selection.OutputNames()
 	// Original roots each have index/manifest/config and two proof bundles.
 	// Each selected output adds manifest/config and descriptor proofs; reserve
 	// both aggregate and local copies, without assuming byte sharing. Native
@@ -122,7 +109,7 @@ func addBootPublicationDataflow(plan *Plan, destination definition.ObjectStoreDe
 	}
 	target := "object-" + destination.Name
 	inputs := []string{"tool/" + plan.Definition.CosignTool}
-	for _, name := range bootSelectedNames(*selection) {
+	for _, name := range selection.OutputNames() {
 		route := outputPublicationRoute(name)
 		for _, prefix := range []string{"metadata/", "publication/", "signature/", "predicate/", "verification/"} {
 			input := prefix + route
