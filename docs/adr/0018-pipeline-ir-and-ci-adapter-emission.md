@@ -1978,7 +1978,7 @@ signing, publication verification, release assembly) runs only NVKR's own code i
 environment. A source fetch that holds a source credential, an object publication and the explicit native
 ARC disk group above each keep their own job.
 
-An ordinary operation joins an existing job only when it has the same class, runner label and native platform,
+An ordinary operation joins an existing ordinary job only when it has the same class, runner label and native platform,
 serves the same Build target (producer) or publication route (release), and adds no prerequisite: every input comes from that
 job, from a job it already awaits, or from an independent root tool acquisition (`pipeline-tool` produced by
 `NodeAcquire` with no BuildTarget, IR instruction or inputs). Input-free operations of one Build target on
@@ -1989,14 +1989,19 @@ An ordinary job holds at most sixteen operations, and the sum of each operation'
 must fit the provider ceiling; an operation that does not fit starts a new job. Ordinary producer membership
 does not depend on adjacency in the global topological order.
 
-For Run-built runtimes (ADR-34 §6), each named producer, its evidence and every use of its live receipt
-must share one credential-free native process. GitHub keeps one job per platform when these operations
-and all operations on paths between them fit within sixteen operations. Otherwise it schedules each
-indivisible group separately: treating operations that share a receipt as mutually dependent, each
-strongly connected component containing a runtime owner forms one job. This keeps intervening work on
-return paths with its owner. One-way dependencies use ordinary artifact transport; receipts never cross
-jobs. A group larger than sixteen operations fails generation. Each runtime job shares one six-hour
-deadline across its operations, which also retain their individual timeouts.
+For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
+`run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
+All operations in the job, including intervening operations, must share the same native platform and
+runner and have credential-free producer authority. Incompatible placement fails generation.
+
+GitHub groups a platform's runtime operations and the forward dependency paths between them in one job
+when they fit within sixteen operations. Above that limit, the scheduler links each owner, its evidence
+and its consumers in both directions for scheduling only. Each strongly connected component containing
+an owner forms one job. This keeps intervening operations together where splitting a forward path would
+create a cycle between jobs, even though the operation graph is acyclic. One-way dependencies use ordinary
+artifact transport; receipts never cross jobs. Generation fails if an indivisible group exceeds sixteen
+operations. Each runtime job shares one six-hour deadline across its operations, which also retain their
+individual timeouts.
 
 Single-platform OCI image publication operations may additionally share a release job across output
 routes when their runner, platform and publication credential reference match. A batch contains at most
