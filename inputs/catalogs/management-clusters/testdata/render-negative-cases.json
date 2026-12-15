@@ -100,6 +100,26 @@
     "mutation": "(.nktp[] | select(.metadata.name == \"nktp-gateway-logs\") | .spec.config.exporters.otlp_grpc.endpoint) = \"wrong:4317\""
   },
   {
+    "label": "site audit path on unused receiver",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.receivers) |= (.[\"filelog/kube-api-audit\"] = .[\"file_log/kube-api-audit\"] | .[\"file_log/kube-api-audit\"].include = [\"/hostfs/var/log/kubernetes/audit/audit.log\"])"
+  },
+  {
+    "label": "logs pipeline uses an object instead of a receiver list",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.service.pipelines.logs.receivers) = {primary: \"file_log/kube-api-audit\"}"
+  },
+  {
+    "label": "audit receiver moved to another logs pipeline",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.service.pipelines) |= (.logs.receivers -= [\"file_log/kube-api-audit\"] | .[\"logs/other\"].receivers = [\"file_log/kube-api-audit\"])"
+  },
+  {
+    "label": "large-target Prometheus receiver uses chart default body size limit",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-large-target-metrics\") | .spec.config.receivers.prometheus.config.global.body_size_limit) = \"1GiB\""
+  },
+  {
+    "label": "large-target Prometheus receiver disconnected from metrics pipeline",
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-large-target-metrics\") | .spec.config.service.pipelines.metrics.receivers) -= [\"prometheus\"]"
+  },
+  {
     "label": "cluster env moved to other collector",
     "mutation": "(.nktp[] | select(.metadata.name == \"nktp-watchdog\") | .spec.env) |= map(select(.name != \"K8S_CLUSTER_NAME\")) | (.nktp[] | select(.metadata.name == \"nktp-cluster-events\") | .spec.env) += [{name:\"K8S_CLUSTER_NAME\",value:\"management-site\"}]"
   },

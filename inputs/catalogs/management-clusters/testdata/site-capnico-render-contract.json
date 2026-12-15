@@ -818,6 +818,17 @@
       "kind": "OpenTelemetryCollector",
       "name": "nktp-daemonset",
       "namespace": "nktp",
+      "receiverOverrides": [
+        {
+          "pipeline": "logs",
+          "receiver": "file_log/kube-api-audit",
+          "settings": {
+            "include": [
+              "/hostfs/var/log/kubernetes_audit/audit.log"
+            ]
+          }
+        }
+      ],
       "sidecars": [
         {
           "clusterEnv": [],
@@ -917,6 +928,15 @@
       "kind": "OpenTelemetryCollector",
       "name": "nktp-large-target-metrics",
       "namespace": "nktp",
+      "receiverOverrides": [
+        {
+          "pipeline": "metrics",
+          "receiver": "prometheus",
+          "settings": {
+            "body_size_limit": "64MiB"
+          }
+        }
+      ],
       "sidecars": [
         {
           "clusterEnv": [],
