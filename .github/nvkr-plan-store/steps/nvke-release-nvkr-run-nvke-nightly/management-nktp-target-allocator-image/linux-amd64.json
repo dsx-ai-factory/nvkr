@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:70c34578bd1ab877ff8d03fce14039ded0a25a53b1a78c6a80bbaaf4d9fab121",
+  "buildDigest": "sha256:e6251cd306792bdeae42aa388a76da7cbe8387a69049f0c7ae482fda92322069",
   "components": [
     "management-nktp-target-allocator-image"
   ],
@@ -15,7 +15,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.3.0"
+        "version": "0.4.0"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-target-allocator-image",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -52,8 +52,8 @@
         "imageParentDigest": "sha256:a5cf679c8b8522ab84543902116f138c3b84795952e31dc056cfb5c945dc8698"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
-      "tag": "nktp/v0.3.0"
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
     }
   ]
 }

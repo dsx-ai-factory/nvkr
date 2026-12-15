@@ -1,17 +1,17 @@
 {
-  "buildDigest": "sha256:fe3217075743e19ca377fad912f888a7e056d49f2a3fab6b93b3321bc830ad19",
+  "buildDigest": "sha256:133eb33d2020616a11d4d7c8b85ae41bd0b697461ca98e551abee40835e419e8",
   "components": [
     "management-nktp-chart"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifactPath": "charts/nktp-0.3.0.tgz",
+        "artifactPath": "charts/nktp-0.4.0.tgz",
         "builderType": "oci-hermetic",
         "command": [
           "sh",
           "-euc",
-          ".nvkr-tools/helm package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"
+          ".nvkr-tools/helm package nktp --version=0.4.0 --app-version=nktp/v0.4.0 --destination=charts/"
         ],
         "component": "management-nktp-chart",
         "env": [
@@ -45,7 +45,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1795038721"
+            "value": "1797031683"
           },
           {
             "name": "TZ",
@@ -55,38 +55,38 @@
         "id": "build-management-nktp-chart",
         "kind": "build",
         "needs": [
-          "fetch-source-dd85b9ed9bbb2bf389dd30a7417971d17f39fd4533198a384beadff3002f4003"
+          "fetch-source-eb3b4a463ac6fdefd45429c05327a688a9eeee87d81e2e441429f52f241b6ee2"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
-        "sourceDest": "source-dd85b9ed9bbb2bf389dd30a7417971d17f39fd4533198a384beadff3002f4003",
+        "sourceCommit": "216ee7c852dbce2308bd487255688e5db723509a",
+        "sourceDest": "source-eb3b4a463ac6fdefd45429c05327a688a9eeee87d81e2e441429f52f241b6ee2",
         "sourceReadOnly": true,
-        "sourceTreeHash": "db8d9552d9cf8852a24d7b321d6f970848a6430c",
+        "sourceTreeHash": "984a8fcbaefc15e95a45f3a48d517df139c98d77",
         "toolchain": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-        "vendorSpecDigest": "sha256:968a33f872478b5e96366a9c5e788ae2eec4d7a2193d71d262d05ffd3dfadc15",
-        "version": "0.3.0",
+        "vendorSpecDigest": "sha256:1fb4db3a4e662e45ef3531cc284ffa3bed2cfb18c7c7e9421a8ca298207dfa89",
+        "version": "0.4.0",
         "workdir": "/src",
         "writeDir": "charts"
       },
       {
-        "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
-        "dest": "source-dd85b9ed9bbb2bf389dd30a7417971d17f39fd4533198a384beadff3002f4003",
-        "id": "fetch-source-dd85b9ed9bbb2bf389dd30a7417971d17f39fd4533198a384beadff3002f4003",
+        "commit": "216ee7c852dbce2308bd487255688e5db723509a",
+        "dest": "source-eb3b4a463ac6fdefd45429c05327a688a9eeee87d81e2e441429f52f241b6ee2",
+        "id": "fetch-source-eb3b4a463ac6fdefd45429c05327a688a9eeee87d81e2e441429f52f241b6ee2",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-        "treeHash": "db8d9552d9cf8852a24d7b321d6f970848a6430c",
+        "treeHash": "984a8fcbaefc15e95a45f3a48d517df139c98d77",
         "vendorCmd": [
           "sh",
           "-euc",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@161e2b920893.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@71e480a5cd06.sh"
           }
         ],
         "vendorImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-        "vendorSpecDigest": "sha256:968a33f872478b5e96366a9c5e788ae2eec4d7a2193d71d262d05ffd3dfadc15"
+        "vendorSpecDigest": "sha256:1fb4db3a4e662e45ef3531cc284ffa3bed2cfb18c7c7e9421a8ca298207dfa89"
       },
       {
         "id": "verify",
@@ -104,14 +104,14 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-chart",
-      "artifactPath": "charts/nktp-0.3.0.tgz",
+      "artifactPath": "charts/nktp-0.4.0.tgz",
       "buildCommand": [
         "sh",
         "-euc",
-        ".nvkr-tools/helm package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"
+        ".nvkr-tools/helm package nktp --version=0.4.0 --app-version=nktp/v0.4.0 --destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": true,
       "outputType": "tarball",
       "platforms": [
@@ -119,7 +119,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
+      "sourceDateEpoch": 1797031683,
       "sourceRecipe": {
         "artifactPath": "charts/nktp-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -129,14 +129,14 @@
         ],
         "commitVersion": "0.3.0"
       },
-      "tag": "nktp/v0.3.0",
+      "tag": "nktp/v0.4.0",
       "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-      "treeHash": "db8d9552d9cf8852a24d7b321d6f970848a6430c",
+      "treeHash": "984a8fcbaefc15e95a45f3a48d517df139c98d77",
       "vendorCommand": [
         "sh",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@e664aff56903.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@11b0d9c712f5.sh"
         }
       ],
       "writeDir": "charts"

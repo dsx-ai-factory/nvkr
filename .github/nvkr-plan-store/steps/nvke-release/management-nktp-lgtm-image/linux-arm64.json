@@ -1,21 +1,21 @@
 {
-  "buildDigest": "sha256:352b73efea08d73ed4fd59208bfbb4faa63690df9948b9d7645cfacc0d916b90",
+  "buildDigest": "sha256:3b92fbe1576461805dceffda25c89e7d97f9fd829b66776e7ef776f37e42fc72",
   "components": [
     "management-nktp-lgtm-image"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifact": "grafana/otel-lgtm:0.41.0",
+        "artifact": "grafana/otel-lgtm:0.42.0",
         "component": "management-nktp-lgtm-image",
-        "digest": "sha256:2eaa85712929a46b996769ac62cce63eca92e999fd0d2590cdfc2344631b9980",
+        "digest": "sha256:3a9ef361c4ecf7ab59f86e212cc3f1e24da14aa767204f8e2b689e83d1de7a79",
         "id": "pull-management-nktp-lgtm-image",
-        "imageParentDigest": "sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6",
+        "imageParentDigest": "sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1",
         "kind": "pull",
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.3.0"
+        "version": "0.4.0"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-lgtm-image",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -42,18 +42,18 @@
       ],
       "prebuilt": {
         "digests": {
-          "amd64": "sha256:f6bbca33a4ffc36f496f74df0866eaed1814ca9f6cd6e3ac1e1490427c2afdef",
-          "arm64": "sha256:2eaa85712929a46b996769ac62cce63eca92e999fd0d2590cdfc2344631b9980"
+          "amd64": "sha256:543e6e6f818e05fac825929cfb724c4a5b0f86b6836e205418a351083c2c1a20",
+          "arm64": "sha256:3a9ef361c4ecf7ab59f86e212cc3f1e24da14aa767204f8e2b689e83d1de7a79"
         },
         "evidence": {
           "none": true
         },
-        "image": "grafana/otel-lgtm:0.41.0",
-        "imageParentDigest": "sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6"
+        "image": "grafana/otel-lgtm:0.42.0",
+        "imageParentDigest": "sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
-      "tag": "nktp/v0.3.0"
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
     }
   ]
 }

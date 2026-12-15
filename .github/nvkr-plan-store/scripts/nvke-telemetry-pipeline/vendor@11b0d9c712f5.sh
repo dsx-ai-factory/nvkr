@@ -1,4 +1,4 @@
-target_arch=amd64
+target_arch={{.Arch}}
 case "$target_arch" in amd64|arm64) ;; *) echo 'Unsupported Helm target architecture' >&2; exit 1 ;; esac
 case "$(uname -m)" in
   x86_64) arch=amd64; digest=c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
@@ -20,8 +20,8 @@ timeout --kill-after=10s 120s .nvkr-tools/helm dependency build nktp --skip-refr
 printf '%s\n' "$pins" | sha256sum -c -
 printf '%s\n' \
   'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
-  '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
-  'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
+  '71ae665fbe907ba24cbae439a1115ac1815dc0e1fb736b416250ee6c12958d3a  nktp/charts/opentelemetry-kube-stack-0.28.0.tgz' \
+  'da85320ab95cb1253c1cef087920c88de7219df1241602c319a5038f629af42d  nktp/charts/prometheus-blackbox-exporter-11.21.2.tgz' \
   '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
   > /tmp/nktp-dependency-checksums.txt
 # Chart.lock is the pinned Helm-generated name/repository/version list.

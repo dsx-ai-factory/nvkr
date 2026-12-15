@@ -134,17 +134,17 @@ func TestManagementNativeToolPinsPreserveReleaseBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := lock.Pins["management-aicr"]
-	if original.Tag != "v1.4.0" || len(original.Tools) != 2 {
-		t.Fatal("expected original two-platform AICR release")
+	if original.Tag != "v1.5.0" || len(original.Tools) != 2 {
+		t.Fatal("expected reviewed two-platform AICR release")
 	}
-	if original.Commit != "6760b116fb73b2f09c283179dbbcefd032d26949" || original.TreeHash != "17f209a57710798cac7e6fd838a47b07fba8719b" || original.GoVersion != "1.27.4" || original.SourceDateEpoch != 1796081882 {
-		t.Fatal("shared tool changed the existing source release")
+	if original.Commit != "aefcc3d2fd72a6d5b64dae35682c8f12be917a7e" || original.TreeHash != "5c3aa291dec06c63bea5c99349b39de6ca38e37c" || original.GoVersion != "1.27.5" || original.SourceDateEpoch != 1797280417 {
+		t.Fatal("shared tool changed the reviewed source release")
 	}
 	for i, expected := range []struct{ arch, archive, executable string }{
-		{"amd64", "b427d9054733b36bb077f66475189e2a3e94a9fcb58adac1d06041ae06fe1792", "240affa338f5b6db256c84139eb0f56fc943ec669b61aa00b75eb0008d3da073"},
-		{"arm64", "3f0ac0bdefbab0b97eba2e66ed5a121f7d1c57dafac69e5cf9abbf3cf1b3be9e", "02796e6102920903379b1b192471baed7827aa82283112f0dadbb46e16348033"},
+		{"amd64", "df25c148e8d175e83cde3b8cc406881033837a718264d3d7d6e3a2c8b2582188", "b81d47956fef48e81a91a0be0ef2335a1b2c382b39caa2fd77f1a25f9c73ba30"},
+		{"arm64", "5aebe1193c0b0d85daa3466d46e48e62c2638751e335b0045ed8cbbd0a9b0e86", "24c741788402e093e4b2db1f00e21b00ac224f87eda6f5578385802390a276b4"},
 	} {
-		want := tool{Platform: "linux/" + expected.arch, URL: "https://github.com/NVIDIA/aicr/releases/download/v1.4.0/aicr_1.4.0_linux_" + expected.arch + ".tar.gz", Format: "tar-gzip", ExecutablePath: "aicr", ArchiveDigest: "sha256:" + expected.archive, ExecutableDigest: "sha256:" + expected.executable}
+		want := tool{Platform: "linux/" + expected.arch, URL: "https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_" + expected.arch + ".tar.gz", Format: "tar-gzip", ExecutablePath: "aicr", ArchiveDigest: "sha256:" + expected.archive, ExecutableDigest: "sha256:" + expected.executable}
 		if !reflect.DeepEqual(original.Tools[i], want) {
 			t.Fatalf("shared tool changed %s release bytes or transport", expected.arch)
 		}

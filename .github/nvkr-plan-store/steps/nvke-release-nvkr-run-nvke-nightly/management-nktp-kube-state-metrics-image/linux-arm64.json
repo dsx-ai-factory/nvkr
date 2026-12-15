@@ -1,21 +1,21 @@
 {
-  "buildDigest": "sha256:e9612d6b2b2425739b3470fc42aec6885c66854139ff924e280ae0e8c82606d1",
+  "buildDigest": "sha256:245bb0091d0b8afd63b425eff2ec0c1c24d9162a76b0855d40bc6fbf690ca13b",
   "components": [
     "management-nktp-kube-state-metrics-image"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifact": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0",
+        "artifact": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0",
         "component": "management-nktp-kube-state-metrics-image",
-        "digest": "sha256:92b46557c71ecac53825772e4827dbcd9fca876b1950060f8fb2f2ef0d7a27af",
+        "digest": "sha256:081d17a6630eb64d5e0a8bc1a59c703032f6469154b7e9849f0ba58014cdc4e5",
         "id": "pull-management-nktp-kube-state-metrics-image",
-        "imageParentDigest": "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b",
+        "imageParentDigest": "sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
         "kind": "pull",
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.3.0"
+        "version": "0.4.0"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-kube-state-metrics-image",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -42,18 +42,18 @@
       ],
       "prebuilt": {
         "digests": {
-          "amd64": "sha256:01171220c7c059afc85034ffe687bfe7249e41c0cc46fbe9a5128503ceee3016",
-          "arm64": "sha256:92b46557c71ecac53825772e4827dbcd9fca876b1950060f8fb2f2ef0d7a27af"
+          "amd64": "sha256:bf09d9eb888c7d1245005957b2749e8ae6418fc47c65c1ad0683ffc44752628f",
+          "arm64": "sha256:081d17a6630eb64d5e0a8bc1a59c703032f6469154b7e9849f0ba58014cdc4e5"
         },
         "evidence": {
           "none": true
         },
-        "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0",
-        "imageParentDigest": "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0",
+        "imageParentDigest": "sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
-      "tag": "nktp/v0.3.0"
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
     }
   ]
 }

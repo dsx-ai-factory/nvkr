@@ -10,7 +10,8 @@ metadata:
 sources:
   management-aicr:
     repo: https://github.com/NVIDIA/aicr
-    constraint: v1.4.0
+    constraint: v1.5.0
+    tagPrefix: v
     tool:
       format: tar-gzip
       platforms:

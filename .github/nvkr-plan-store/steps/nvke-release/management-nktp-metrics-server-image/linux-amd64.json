@@ -1,21 +1,21 @@
 {
-  "buildDigest": "sha256:b01c7adb4d6c4fc93b93be42feae582606bc7e6693ef4b7f648e51aadc367ccc",
+  "buildDigest": "sha256:3d6ebf1802dcefa40eef587af98e37f04c9bd67c29087055624894a2a68263fa",
   "components": [
     "management-nktp-metrics-server-image"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifact": "registry.k8s.io/metrics-server/metrics-server:v0.9.0",
+        "artifact": "registry.k8s.io/metrics-server/metrics-server:v0.9.1",
         "component": "management-nktp-metrics-server-image",
-        "digest": "sha256:25d291fde59974547bac6f07fa9d6cf6f5bedd1f19d60c893311c5e741e0a42f",
+        "digest": "sha256:4dbfba731a021437b4cab5ba2092569edbd898030c27d10c6ec85e03b63789f6",
         "id": "pull-management-nktp-metrics-server-image",
-        "imageParentDigest": "sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0",
+        "imageParentDigest": "sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b",
         "kind": "pull",
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.3.0"
+        "version": "0.4.0"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-metrics-server-image",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -42,18 +42,18 @@
       ],
       "prebuilt": {
         "digests": {
-          "amd64": "sha256:25d291fde59974547bac6f07fa9d6cf6f5bedd1f19d60c893311c5e741e0a42f",
-          "arm64": "sha256:d0341e07a1cf2b751e684cba68e2a0c62d3c5d2d23501fd67dc384d517ec65de"
+          "amd64": "sha256:4dbfba731a021437b4cab5ba2092569edbd898030c27d10c6ec85e03b63789f6",
+          "arm64": "sha256:4d400733c584c16d8208f565572e33114f3b8149bb6eb36d4712406be6065944"
         },
         "evidence": {
           "none": true
         },
-        "image": "registry.k8s.io/metrics-server/metrics-server:v0.9.0",
-        "imageParentDigest": "sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+        "image": "registry.k8s.io/metrics-server/metrics-server:v0.9.1",
+        "imageParentDigest": "sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
-      "tag": "nktp/v0.3.0"
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
     }
   ]
 }

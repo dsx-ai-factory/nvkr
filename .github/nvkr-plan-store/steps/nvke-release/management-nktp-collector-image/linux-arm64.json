@@ -1,21 +1,21 @@
 {
-  "buildDigest": "sha256:3ed74a208cf1ee421775e94a69c3268a404d52230da84389f8286339cebeaafd",
+  "buildDigest": "sha256:13ffb3e8f9a177bf3b124fb82a6e0b6a5ff91fd5c4a879b25f44c7b20deea443",
   "components": [
     "management-nktp-collector-image"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifact": "otel/opentelemetry-collector-k8s:0.164.0",
+        "artifact": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.166.0",
         "component": "management-nktp-collector-image",
-        "digest": "sha256:d02f91eae487d99cfad338ca4a7d12ac108c9dd18e8c3a80950d70dceabd87ec",
+        "digest": "sha256:719d2420dfb91478e42ebf7c1cdf2e7690ed643a8e9a643253978ef73d995f56",
         "id": "pull-management-nktp-collector-image",
-        "imageParentDigest": "sha256:8f7e5aaac0302f090164d5f9c14e4437d8037c5aaa2d025fc3ad74c1922602eb",
+        "imageParentDigest": "sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7",
         "kind": "pull",
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.3.0"
+        "version": "0.4.0"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "management-nktp-collector-image",
-      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -42,18 +42,18 @@
       ],
       "prebuilt": {
         "digests": {
-          "amd64": "sha256:25510edb4dff3810d3dd7542db4d396ce0d870b2f57d32c93a8dcd6dde2677b6",
-          "arm64": "sha256:d02f91eae487d99cfad338ca4a7d12ac108c9dd18e8c3a80950d70dceabd87ec"
+          "amd64": "sha256:d06d1a26c43e1a4f3ed72e02c653966ff17e64f6f424968dd8de1a117fa4e757",
+          "arm64": "sha256:719d2420dfb91478e42ebf7c1cdf2e7690ed643a8e9a643253978ef73d995f56"
         },
         "evidence": {
           "none": true
         },
-        "image": "otel/opentelemetry-collector-k8s:0.164.0",
-        "imageParentDigest": "sha256:8f7e5aaac0302f090164d5f9c14e4437d8037c5aaa2d025fc3ad74c1922602eb"
+        "image": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.166.0",
+        "imageParentDigest": "sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
-      "sourceDateEpoch": 1795038721,
-      "tag": "nktp/v0.3.0"
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
     }
   ]
 }
