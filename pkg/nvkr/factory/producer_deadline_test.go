@@ -29,11 +29,14 @@ func TestLocalTimedBuildLimits(t *testing.T) {
 		{"one hour", 3600, ""},
 		{"over one hour", 3601, "node"},
 		{"over class limit", 60, "node"},
+		{"non-local environment", 60, "node"},
+		{"ordinary Plan node with requirements", 60, "node"},
 		{"component without admitted node", 3601, "component"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := buildOnlyPlan(t, "ubuntu-24.04")
-			node := plan.Graph.Nodes[bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: tc.seconds})]
+			index := bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: tc.seconds})
+			node := plan.Graph.Nodes[index]
 			build, instruction, err := plan.producerInstruction(node)
 			if err != nil {
 				t.Fatal(err)
@@ -43,6 +46,11 @@ func TestLocalTimedBuildLimits(t *testing.T) {
 			switch tc.name {
 			case "over class limit":
 				instruction.ExecutionBinding.Class.MaxTimeoutSeconds = tc.seconds - 1
+			case "non-local environment":
+				plan.Environment.GitHubARC = "native-kvm-v1"
+			case "ordinary Plan node with requirements":
+				name = node.ID
+				plan.Graph.Nodes[index].Requirements = execution.Clone(instruction.Requirements)
 			case "component without admitted node":
 				name = instruction.Component
 				for i := range build.Graph.Nodes {
@@ -59,8 +67,14 @@ func TestLocalTimedBuildLimits(t *testing.T) {
 				return
 			}
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-			if !strings.Contains(err.Error(), tc.want+` "`+name+`"`) ||
-				!strings.Contains(err.Error(), "only buildRequirements.timeoutSeconds from 1 to 3600 seconds within the bound class limit") {
+			if !strings.Contains(err.Error(), `cannot enforce execution requirements for `+tc.want+` "`+name+`"`) {
+				t.Fatal(err)
+			}
+			if tc.name == "non-local environment" {
+				if strings.Contains(err.Error(), "timeoutSeconds") {
+					t.Fatalf("non-local refusal advertised local timeout support: %v", err)
+				}
+			} else if !strings.Contains(err.Error(), "only buildRequirements.timeoutSeconds from 1 to 3600 seconds within the bound class limit") {
 				t.Fatal(err)
 			}
 		})
