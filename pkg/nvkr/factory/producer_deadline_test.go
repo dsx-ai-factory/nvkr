@@ -141,6 +141,38 @@ func TestLocalTimedBuildDispatch(t *testing.T) {
 	}
 }
 
+func TestLocalTimedBuildPreservesFailures(t *testing.T) {
+	plan := buildOnlyPlan(t, "ubuntu-24.04")
+	node := plan.Graph.Nodes[bindFirstTestPlanExecution(t, plan, &execution.Requirements{TimeoutSeconds: 60})]
+	producer := e.New(e.CodeVerifyFailed, "producer failed")
+	cleanup := errors.New("closing material failed")
+	failure := joinFactoryCleanupError(producer, cleanup, "producer cleanup")
+	for _, tc := range []struct {
+		name    string
+		expired bool
+		code    e.Code
+	}{
+		{"before deadline", false, e.CodeVerifyFailed},
+		{"after deadline", true, e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(_ ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+					if tc.expired {
+						<-opts.Ctx.Done()
+					}
+					return nil, failure
+				})
+				err := session.dispatch(t.Context(), plan, node)
+				assertFactoryErrorCode(t, err, tc.code)
+				if errors.Is(err, context.DeadlineExceeded) != tc.expired || !errors.Is(err, producer) || !errors.Is(err, cleanup) {
+					t.Fatalf("lost producer, cleanup or deadline cause: %v", err)
+				}
+			})
+		})
+	}
+}
+
 func TestLocalTimedDiskAndRuntimeLaunch(t *testing.T) {
 	t.Chdir("../../..")
 	const dPath = "inputs/definitions/diagnostics/os-amd64.yaml"

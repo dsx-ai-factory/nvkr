@@ -176,7 +176,12 @@ func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node 
 			if localTimedBuild(plan, instruction) {
 				bounded, cancel := context.WithTimeout(ctx, time.Duration(instruction.Requirements.TimeoutSeconds)*time.Second)
 				defer cancel()
-				return classifyContext(bounded, run(bounded))
+				err := run(bounded)
+				if timeout := classifyContext(bounded, nil); timeout != nil {
+					// Preserve the timeout code and any producer or cleanup failures.
+					return joinFactoryCleanupError(timeout, err, "timed producer")
+				}
+				return err
 			}
 		}
 		return run(ctx)
