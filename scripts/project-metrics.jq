@@ -3,6 +3,7 @@
 
 include "project-metrics-gate";
 include "project-metrics-rules";
+include "project-metrics-flow";
 
 def midnight: . + "T00:00:00Z" | fromdateiso8601;
 def weeks:
@@ -124,6 +125,8 @@ def weekly($now; $gate; $harvests; $drop):
           .ci_top_level_tests != null and .ci_top_level_tests * 100 < $prev * (100 - $drop))];
 
 def names: {
+  pr_cycle_hours_p75:"PR cycle p75 (business hours)",
+  repair_rate_14d:"Share of changes repaired",
   pr_code_gate_minutes_p90:"Code PR gate p90 (min)",
   merge_queue_pr_ejection_rate:"Queue ejection rate",
   main_red_rate:"Main first-attempt failure rate",
@@ -132,29 +135,34 @@ def names: {
   ci_skipped_test_share:"Top-level tests skipped"
 };
 
-def report($now; $gate; $harvests; $queue):
+def report($now; $gate; $harvests; $queue; $merged; $changes; $blame):
   . as $cfg
   | if (.alerting.burn_in_weeks | positive_integer | not)
        or (.rules.main_red_open_episode_minutes.value | positive_integer | not)
     then error("invalid reporting rules") else . end
   | weekly($now; $gate; $harvests; .rules.ci_top_level_tests_max_drop_pct.value)
   | gate_series($now; $gate; $queue; $cfg.rules.main_red_open_episode_minutes.value)
+  | flow_series($now; $cfg.parameters; $merged; $changes; $blame)
   | evaluate($cfg.metrics; names)
   | map(.burn_in_weeks = $cfg.alerting.burn_in_weeks);
 
 def display: if . == null then "—" else tostring end;
 def reading:
-  (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)" else "" end);
+  (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)"
+                      elif .provisional then " (provisional)" else "" end);
 
 def overview:
   sort_by(.week_start) as $weeks
   | "## Project metrics", "",
-  "Report only. Burn-in: \($weeks[-1].burn_in_weeks) full weeks. Values are ratios unless marked in minutes.", "",
+  "Report only. Burn-in: \($weeks[-1].burn_in_weeks) full weeks. Values are ratios unless marked in hours or minutes.", "",
   "| Measure | Week of \($weeks[-2].week_start) | n | State | Previous | Judged week | Four full weeks, oldest first | In progress |",
   "| --- | ---: | ---: | --- | --- | --- | --- | ---: |",
   (names | to_entries[] | .key as $key | $weeks[-2][$key] as $p
    | "| \(.value) | \($p|reading) | \($p.n) | \($p.state|display)\(if $p.changed then " (changed)" else "" end) | " +
      "\($p.previous_state|display) | \($p.judged_week|display) | \([$weeks[-5:-1][][$key]|reading]|join(" / ")) | \($weeks[-1][$key]|reading) |"),
+  "", ($weeks[-2] | "Creation to merge p75: \(.pr_cycle_hours_p75.calendar_from_creation_p75|display) calendar hours. " +
+    "Repaired within \(.repair_rate_14d.window_days) days: \(.repair_rate_14d.repaired) of \(.repair_rate_14d.n). " +
+    "Provisional weeks can raise a warning but cannot clear one."),
   "", ($weeks[-2].pr_code_gate_minutes_p90 |
     "Last full week: code gate p50 \(.p50|display) min; all paths p90 \(.all_paths_p90|display) min; " +
     "runs missing a named job: \(.untimed); canceled pushes: \($weeks[-2].main_red_rate.canceled)."),

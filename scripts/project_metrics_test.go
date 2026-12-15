@@ -200,11 +200,13 @@ case "$*" in
     mkdir -p "$9/merge-gate-tests-cli-0"
     printf '%s\n' '{"Action":"skip","Package":"p","Test":"TestA"}' '{"Action":"pass","Package":"p","Elapsed":1}' > "$9/merge-gate-tests-cli-0/go-test.jsonl" ;;
   *pullRequests*cursor=null)
-    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z",
+      "createdAt":"2026-12-28T17:00:00Z","mergedAt":"2027-01-03T04:00:00Z","author":{"__typename":"User"},"ready":{"nodes":[{"createdAt":"2027-01-01T21:00:00Z"}]},
+      "timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
   *pullRequests*cursor=next)
     echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"stop"},"nodes":[
       {"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}},
-      {"number":6,"updatedAt":"2026-01-01T00:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
+      {"number":6,"updatedAt":"2026-01-01T00:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
   *timelineCursor=older)
     echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}}}}}' ;;
   'api graphql '*checkSuite*)
@@ -237,6 +239,7 @@ esac
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HARVEST", root)
 	t.Setenv("METRICS_AS_OF", "2027-01-04T10:23:00Z")
+	metricsHistory(t)
 	if out, status := swapRun(t, "", "bash", "project-metrics.sh", "harvest", root); status != 0 {
 		t.Fatalf("harvest: %s", out)
 	}
@@ -248,6 +251,16 @@ esac
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
 		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
+		}
+	})
+	t.Run("unknown main ref fails before API calls", func(t *testing.T) {
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "called")
+		t.Setenv("UNEXPECTED_CALL", marker)
+		t.Setenv("METRICS_MAIN_REF", "refs/heads/absent")
+		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "NVKR-E-VERIFY-FAILED") {
+			t.Fatalf("expected history error before API calls: exit %d: %s", status, out)
 		}
 	})
 	for _, tc := range []struct {
@@ -275,6 +288,8 @@ esac
 				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
+				!strings.Contains(out, "| PR cycle p75 (business hours) | 6 | 1 |") ||
+				!strings.Contains(out, "| Share of changes repaired | 0.5 (provisional) | 2 |") ||
 				!strings.Contains(out, "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |") ||
 				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {

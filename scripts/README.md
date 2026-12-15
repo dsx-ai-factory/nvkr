@@ -112,12 +112,25 @@ without a green push has no sample, not a zero skip rate. `tests_top_fail` and
 empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
-progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
-summary. The weekly job reads Actions and pull request timelines. Each week's
+progress into a fresh directory. It needs full Git history and a current
+`origin/main`. In a fork, fetch the upstream branch first and set
+`METRICS_MAIN_REF=refs/remotes/upstream/main` when running the command.
+`DIR/public/summary.txt` is the Markdown job summary. Each week's
 JSON includes the sample counts and the last week judged for each measure.
 Percentiles use the sorted observation at zero-based index
 `round((n - 1) * p / 100)`. With eight observations, p90 is the seventh.
 
+- Cycle time counts business hours from the first ready-for-review event
+  (or creation if there was none) to merge for pull requests from user
+  accounts. The business window starts on the configured UTC weekdays and
+  can extend past midnight. The summary also shows calendar time from creation.
+- The repair rate counts `feat`, `fix`, `refactor`, `perf` and `revert`
+  commits on main that touch authored code. It excludes Go tests, fixtures,
+  documents and generated files. A later `fix` or `revert` must replace or
+  delete lines from the original commit within the repair window. Git blame
+  identifies the last writer of those lines. An insertion alone does not count.
+  Until the window closes for the whole week, the rate is provisional. A high
+  rate can count toward a warning, but a low one cannot clear it.
 - Gate time runs from creation to the end of the required `gate` job for
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs.
