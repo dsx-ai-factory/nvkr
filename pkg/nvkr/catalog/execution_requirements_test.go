@@ -5,12 +5,74 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
+
+func TestTimeoutOnlyBuildRequirementsDecode(t *testing.T) {
+	for _, tc := range []struct {
+		name, request string
+		want          uint64
+		code          nvkrerr.Code
+	}{
+		{"one", "{timeoutSeconds: 1}", 1, ""},
+		{"ten minutes", "{timeoutSeconds: 600}", 600, ""},
+		{"one hour", "{timeoutSeconds: 3600}", 3600, ""},
+		{"factory owns ceiling", "{timeoutSeconds: 3601}", 3601, ""},
+		{"empty", "{}", 0, nvkrerr.CodeInvalidCatalog},
+		{"zero", "{timeoutSeconds: 0}", 0, nvkrerr.CodeInvalidCatalog},
+		{"unknown", "{timeoutSeconds: 600, future: 1}", 0, nvkrerr.CodeInvalidCatalog},
+		{"negative", "{timeoutSeconds: -1}", 0, nvkrerr.CodeInvalidCatalog},
+		{"fractional", "{timeoutSeconds: 1.5}", 0, nvkrerr.CodeInvalidCatalog},
+		{"string", `{timeoutSeconds: "600"}`, 0, nvkrerr.CodeInvalidCatalog},
+		{"null", "{timeoutSeconds: null}", 0, nvkrerr.CodeInvalidCatalog},
+		{"overflow", "{timeoutSeconds: 18446744073709551616}", 0, nvkrerr.CodeInvalidCatalog},
+		{"maximum uint64", "{timeoutSeconds: 18446744073709551615}", 0, nvkrerr.CodeInvalidCatalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := fmt.Sprintf(`apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+sources:
+  source:
+    repo: https://example.test/source
+    toolchainImage: %s
+components:
+  artifact:
+    platforms: [linux/amd64]
+    fromSource: true
+    source: source
+    outputType: raw
+    buildRequirements: %s
+    buildCommand: [make]
+    writeDir: out
+    artifactPath: out/artifact
+`, goodImage, tc.request)
+			lock := fmt.Sprintf(`apiVersion: nvkr.dev/lock/v1
+kind: PinLock
+pins:
+  source:
+    tag: v1.0.0
+    commit: %s
+    treeHash: %s
+    sourceDateEpoch: 1733939955
+`, goodCommit, goodTree)
+			cat, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: []byte(lock)})
+			if tc.code != "" {
+				if catalogErrorCode(err) != tc.code {
+					t.Fatalf("error=%v, want %s", err, tc.code)
+				}
+				return
+			}
+			if err != nil || cat.Components["artifact"].BuildRequirements.TimeoutSeconds != tc.want {
+				t.Fatalf("catalog=%+v, error=%v", cat, err)
+			}
+		})
+	}
+}
 
 func TestBuildRequirementsLoadStrictlyAndAffectCatalogIdentity(t *testing.T) {
 	registry := `apiVersion: nvkr.dev/catalog/v3

@@ -70,6 +70,8 @@ func (plan Plan) executionForProducer(node Node) (Node, error) {
 		}
 	case ir.KindPull:
 		node.Network = ir.NetworkDefault
+		node.Requirements = execution.Clone(instruction.Requirements)
+		node.ExecutionBinding = execution.CloneBinding(instruction.ExecutionBinding)
 	case ir.KindBuild:
 		node.Network = instruction.Network
 		node.Container = instruction.Toolchain

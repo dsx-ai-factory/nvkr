@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -88,20 +89,8 @@ func admitGitHubRequirements(plan *Plan, adapter string) error {
 // Capability checks are shared with in-process helpers. Image routes are
 // admitted separately so a local image ID never becomes a hosted pull target.
 func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
-	if err := admitRuntimeImageRuntime(plan); err != nil {
+	if err := admitSharedRuntimeRequirements(plan, adapter); err != nil {
 		return err
-	}
-	if PerOutputPublication(plan) {
-		for _, name := range sortedKeys(plan.Targets) {
-			target := plan.Targets[name]
-			if plan.Environment.GitHubDevelopment {
-				if target.CredentialRef != development.WriteCredentialRef {
-					return e.New(e.CodeEngineCapability, "%s development target %q requires its fixed scoped writer credential", adapter, name)
-				}
-			} else if target.CredentialRef != "" && target.CredentialRef != "github:GITHUB_TOKEN" && target.CredentialRef != ProductionRegistryWriteCredential {
-				return e.New(e.CodeEngineCapability, "%s per-output target %q requires the job-scoped GITHUB_TOKEN or fixed production read/write credentials", adapter, name)
-			}
-		}
 	}
 	if plan.Environment.GitHubARC == "" {
 		if err := rejectUnsupportedPlanRequirements(plan, adapter); err != nil {
@@ -126,8 +115,10 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 	}
 	disks := 0
 	for _, build := range plan.Builds {
+		requests := make(map[string]*execution.Requirements, len(build.ResolvedComponents))
 		for _, component := range build.ResolvedComponents {
-			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage {
+			requests[component.Name] = component.BuildRequirements
+			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage && !producerTimeoutOnly(component.BuildRequirements) {
 				return deny()
 			}
 		}
@@ -136,7 +127,16 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			if instruction.BuilderType == ir.BuilderPinnedTool && (instruction.ToolchainProducer == nil || runtimeTargets[build.Name] != build.Platform) {
 				return e.New(e.CodeEngineCapability, "%s native ARC disk route does not admit pinned-tool producer %q", adapter, instruction.Component)
 			}
-			if instruction.Requirements == nil && instruction.BuilderType != ir.BuilderVMImage {
+			if instruction.BuilderType != ir.BuilderVMImage {
+				request := requests[instruction.Component]
+				if instruction.Requirements == nil && instruction.ExecutionBinding == nil &&
+					(request == nil || instruction.Kind != ir.KindBuild && instruction.Kind != ir.KindPull) {
+					continue
+				}
+				if !producerTimeoutOnly(instruction.Requirements) || instruction.ExecutionBinding != nil ||
+					!execution.Equal(instruction.Requirements, request) || !selectedNativeDiskProducer(plan, build, instruction) {
+					return deny()
+				}
 				continue
 			}
 			if instruction.Kind != ir.KindBuild || instruction.BuilderType != ir.BuilderVMImage ||
@@ -178,6 +178,62 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 		}
 	}
 	return nil
+}
+
+// Shared runtime and credential checks apply before route-specific requirement admission.
+func admitSharedRuntimeRequirements(plan *Plan, adapter string) error {
+	if err := admitRuntimeImageRuntime(plan); err != nil {
+		return err
+	}
+	if PerOutputPublication(plan) {
+		for _, name := range sortedKeys(plan.Targets) {
+			target := plan.Targets[name]
+			if plan.Environment.GitHubDevelopment {
+				if target.CredentialRef != development.WriteCredentialRef {
+					return e.New(e.CodeEngineCapability, "%s development target %q requires its fixed scoped writer credential", adapter, name)
+				}
+			} else if target.CredentialRef != "" && target.CredentialRef != "github:GITHUB_TOKEN" && target.CredentialRef != ProductionRegistryWriteCredential {
+				return e.New(e.CodeEngineCapability, "%s per-output target %q requires the job-scoped GITHUB_TOKEN or fixed production read/write credentials", adapter, name)
+			}
+		}
+	}
+	return nil
+}
+
+// This exception tightens an existing producer allowance; it grants no host,
+// resource, capability or class selection. Compare the entire declared shape.
+func producerTimeoutOnly(request *execution.Requirements) bool {
+	return request != nil && request.TimeoutSeconds >= 1 &&
+		request.TimeoutSeconds <= githubDefaultStageTimeoutMinutes*60 &&
+		execution.TimeoutOnly(request)
+}
+
+func selectedNativeDiskProducer(plan *Plan, build BuildPlan, instruction ir.Node) bool {
+	if !containsString(build.Components, instruction.Component) {
+		return false
+	}
+	kind := ""
+	switch instruction.Kind {
+	case ir.KindBuild:
+		kind = NodeBuild
+	case ir.KindPull:
+		kind = NodeAcquire
+	default:
+		return false
+	}
+	for _, node := range plan.Graph.Nodes {
+		if node.BuildTarget != build.Name || node.IRNode != instruction.ID ||
+			node.ID != build.Name+"/"+instruction.ID || node.Kind != kind {
+			continue
+		}
+		group := githubDiskOutput(plan, node)
+		for _, output := range plan.LifecycleOutputs {
+			if output.Name == group && output.Kind == PackageDiskImage {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func githubDiskOutput(plan *Plan, node Node) string {

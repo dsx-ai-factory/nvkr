@@ -5,6 +5,7 @@ package factory
 
 import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -27,8 +28,17 @@ func admitExecuteNodeRequirements(plan *Plan, nodeID string) error {
 		if plan.Environment.GitHubARC != "" || len(plan.Environment.GitHubRunners) > 0 {
 			return admitGitHubRequirements(plan, adapter)
 		}
-		if err := admitSharedExecutionRequirements(plan, adapter); err != nil {
-			return err
+		if hasLocalVMBuild(plan) {
+			if err := admitSharedExecutionRequirements(plan, adapter); err != nil {
+				return err
+			}
+		} else {
+			if err := admitSharedRuntimeRequirements(plan, adapter); err != nil {
+				return err
+			}
+			if err := rejectUnsupportedLocalPlanRequirements(plan, adapter); err != nil {
+				return err
+			}
 		}
 		_, err := plan.imageUses("local")
 		return err
@@ -113,7 +123,8 @@ func rejectUnsupportedPlanRequirements(plan *Plan, adapter string) error {
 }
 
 // rejectUnsupportedLocalPlanRequirements keeps ordinary requirement-bearing
-// nodes closed while allowing vm-image requirements to reach the dedicated
+// nodes closed except unbound timeout-only producers (enforced by pipeline.ExecNode),
+// while allowing vm-image requirements to reach the dedicated
 // single-use host-admission boundary. It grants no execution authority: the
 // local VM dispatcher must still consume AdmitLocalVMBuild before resolving a
 // driver or touching its toolchain.
@@ -136,6 +147,10 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 		}
 	}
 	for _, build := range plan.Builds {
+		requests := make(map[string]*execution.Requirements, len(build.ResolvedComponents))
+		for _, component := range build.ResolvedComponents {
+			requests[component.Name] = component.BuildRequirements
+		}
 		selectedNodes := selected[build.Name]
 		vmComponents := make(map[string]struct{})
 		if build.Graph != nil {
@@ -150,14 +165,16 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 					vmComponents[node.Component] = struct{}{}
 					continue
 				}
-				if node.Requirements != nil {
+				if (node.Requirements != nil || node.ExecutionBinding != nil) &&
+					!(producerTimeoutOnly(node.Requirements) && node.ExecutionBinding == nil &&
+						execution.Equal(node.Requirements, requests[node.Component])) {
 					return e.New(e.CodeEngineCapability,
 						"%s cannot enforce execution requirements for node %q", adapter, node.ID)
 				}
 			}
 		}
 		for _, component := range build.ResolvedComponents {
-			if component.BuildRequirements == nil {
+			if component.BuildRequirements == nil || producerTimeoutOnly(component.BuildRequirements) {
 				continue
 			}
 			if _, ok := vmComponents[component.Name]; !ok {

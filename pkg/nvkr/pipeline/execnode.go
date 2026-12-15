@@ -14,6 +14,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -31,6 +32,15 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, err
 	}
 	if err := n.Validate(); err != nil {
+		return nil, err
+	}
+	if execution.TimeoutOnly(n.Requirements) && n.ExecutionBinding == nil {
+		// A deadline grants no host capability. Enforce it before runtime
+		// acquisition, launch and collection; an earlier owner deadline wins.
+		var cancel context.CancelFunc
+		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, time.Duration(n.Requirements.TimeoutSeconds)*time.Second)
+		defer cancel()
+	} else if err := rejectUnsupportedExecutionRequirements([]ir.Node{n}, "exec-node"); err != nil {
 		return nil, err
 	}
 	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
@@ -83,9 +93,6 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if opts.SourceSeed != nil && opts.SourceWorkspace == nil {
 		return nil, e.New(e.CodeEngineCapability, "shared source requires its held source workspace")
-	}
-	if err := rejectUnsupportedExecutionRequirements([]ir.Node{n}, "exec-node"); err != nil {
-		return nil, err
 	}
 	if n.BuilderType == ir.BuilderPinnedTool && !opts.Launch {
 		return nil, e.New(e.CodeEngineCapability, "pinned-tool build %q requires launched execution", n.ID)

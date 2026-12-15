@@ -877,10 +877,22 @@ acquisition prevents that job. The root tool acquisition never gains members. A 
 a source credential and an object publication keep their own jobs; the explicit ARC
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
 The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
-class ceiling. With the sysconfig material's full default hour, their helper budget is 1,379 minutes;
-the development job totals 1,440 minutes including all provider, cleanup, diagnostic and destination
-staging reserves (ADR-18 §8). This one-minute deadline reduction is an input contract change and applies
-to the same recipes in local native selections; it is not operational evidence that bakes fit the bound.
+class ceiling. Boot, identity, sysconfig, image inputs and the AMD64 patched installer each declare
+a timeout-only 30-minute allowance. The AMD64 helper requires 1,349 minutes and the development
+job requires 1,410 minutes including all 61 minutes of provider, cleanup, diagnostic and destination
+staging reserves, below the unchanged 1,440-minute ceiling. ARM64 retains the patched-installer hour:
+its helper/job totals are 1,379/1,440 minutes. Non-VM work measured on a successful main pipeline run
+supports the declarations (ADR-18 §8). The one-minute VM deadline reduction is an input
+contract change and applies to the same recipes in local native selections; it is not operational
+evidence that bakes fit the bound.
+On the native GitHub disk route, selected non-VM producers may tighten their default hour with
+a timeout-only declaration of 1 through 3600 seconds, subject to existing catalog restrictions.
+This grants no execution class or host capability. The helper bounds the whole operation,
+including retries; the stage sums exact seconds before rounding and retains all existing reserves
+and the 1440-minute ceiling (ADR-18 §8).
+Local Run and execute-node routes also admit these timeout-only declarations without an execution
+class. The shared pipeline executor enforces the deadline before runtime preparation, launch and
+collection; earlier caller deadlines win. Other non-VM requirement shapes remain rejected.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.

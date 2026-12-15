@@ -96,7 +96,7 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	for _, component := range resolved.Components {
 		selected[component.Name] = true
 	}
-	if err := bindBuildExecution(graph, selected, environment.ExecutionClasses); err != nil {
+	if err := bindBuildExecution(graph, selected, environment); err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "build cannot satisfy execution requirements")
 	}
 	return graph, nil

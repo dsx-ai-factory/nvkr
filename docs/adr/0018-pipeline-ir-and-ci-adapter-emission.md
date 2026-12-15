@@ -1045,19 +1045,47 @@ proof, nor a measurement of remaining provider-job time. Near the ceiling, slow 
 carrier transfers can exhaust the shared reserves; fifteen minutes is an allowance, not evidence that those
 transfers fit. Runner capacity and transfer headroom require separate operational evidence.
 
+On the GitHub `native-kvm-v1` disk route, a selected non-VM build or acquire producer may
+carry only `buildRequirements.timeoutSeconds`, from 1 through 3600 seconds inclusive.
+Existing catalog and builder restrictions still apply: catalog authoring remains limited to
+from-source build producers; this exception does not add a prebuilt/acquire authoring path.
+The helper enforces the bound around the whole producer operation, including retries, and the
+disk stage charges exact seconds before rounding the complete job budget. Omission retains
+the 60-minute charge; a present empty or zero request is rejected. The request must match the
+selected build IR and its disk-group producer reference. It grants no runner, resource,
+device, or execution-class capability and receives no execution binding. Fetches, utility
+operations, unrelated jobs, and independently supplied scheduler requirements remain excluded.
+VM class ceilings, the shared reserve, provider headroom, and the 1440-minute job ceiling
+are unchanged.
+Local Run and execute-node routes also admit selected non-VM build producers with exactly
+these timeout-only requests (1 through 3600 seconds), without an execution binding. The shared
+pipeline executor enforces the deadline before runtime preparation, launch and collection,
+retaining the requirement in the instruction; earlier caller deadlines win. Other non-VM
+requirement shapes, capacity requests and class bindings remain rejected on local routes.
+This exception admits no other hosted provider route.
+
 The maintained NVKE native plain and FDE producers declare a 359-minute (21,540-second) VM deadline,
 instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` contract. This is a
-one-minute producer-deadline contract change, not an adapter budget exception. The sysconfig material
-keeps its own default 60-minute Build allowance and its independently pinned source; its unvendored
-fetch stays outside the disk job. All other material/runtime producer allowances and the shared completion
-hour remain unchanged. With that closure, the helper budget is 1,379 minutes. Development destination
-staging adds its existing one-minute writer preflight and 35-minute push allowance to the 25 minutes
-of provider, cleanup and failure-diagnostic reserves: the complete job is exactly 1,440 minutes.
-Without destination staging it is 1,404 minutes. The class ceiling remains 360 minutes; the authored
-producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
-selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
+one-minute producer-deadline contract change, not an adapter budget exception. Boot, identity,
+sysconfig, image inputs and the AMD64 patched installer each declare a timeout-only 1,800-second
+(30-minute) allowance. Sysconfig retains its independently pinned source; its unvendored fetch
+stays outside the disk job. The declarations are supported by non-VM work measured on a successful
+main pipeline run: combined non-VM work took under five minutes in a 38-minute AMD64 FDE disk job
+that included a 33-minute VM build. This measurement supports the allowance choice without proving
+every future build or transfer fits it.
+The AMD64 FDE closure's 18 build/acquire producers total 1,229 minutes
+(`359 + 5 × 30 + 12 × 60`); the internal runtime SBOM and shared completion hour bring the helper
+to 1,349 minutes. The AMD64 plain selection has the same budget.
+Development destination staging adds its existing one-minute writer preflight and 35-minute push
+allowance to the 25 minutes of provider, cleanup and failure-diagnostic reserves: all 61 minutes
+remain reserved, giving a 1,410-minute job, 30 below the unchanged 1,440-minute ceiling.
+Without destination staging the job is 1,374 minutes. ARM64 retains its patched installer's
+default hour, so its helper is 1,379 minutes and its staged/unstaged jobs are 1,440/1,404 minutes.
+The class ceiling remains 360 minutes; the authored producer deadline wins. These same four native recipes
+feed the Ubuntu 24 variants and local native selections; alternative TCG recipes retain their existing
+deadlines. A build that needs the removed
 minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
-transfers fit these bounds. There is no timeout-only non-VM requirement admission or receipt handoff
+transfers fit these bounds. Timeout-only non-VM admission does not introduce receipt handoff
 between jobs; a different scheduling contract requires its own design and evidence.
 
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads

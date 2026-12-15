@@ -5,6 +5,7 @@ package factory
 
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -63,20 +64,32 @@ func selectVMHostPlatforms(components []catalog.NamedComponent, guestPlatform st
 // bindBuildExecution deterministically selects an Environment execution class
 // for every selected build that declares requirements. Ordinary builders do not
 // infer a host platform from their target/toolchain platform; VM-specific hard
-// constraints are derived by matchOptionsForBuildNode.
-func bindBuildExecution(graph *ir.Graph, selected map[string]bool, classes []execution.Class) error {
+// constraints are derived by matchOptionsForBuildNode. Native disk and local timeout-only
+// declarations retain their requirement without selecting a class.
+func bindBuildExecution(graph *ir.Graph, selected map[string]bool, environment authored.Environment) error {
 	for index := range graph.Nodes {
 		node := &graph.Nodes[index]
 		if node.Kind != ir.KindBuild || !selected[node.Component] {
 			continue
 		}
-		binding, err := execution.Match(node.Requirements, classes, matchOptionsForBuildNode(*node))
+		binding, err := buildExecutionBinding(*node, environment)
 		if err != nil {
 			return err
 		}
 		node.ExecutionBinding = binding
 	}
 	return nil
+}
+
+// Native disk and local timeout declarations do not select an execution class.
+// Complete adapter admission separately checks the selected producer route.
+func buildExecutionBinding(node ir.Node, environment authored.Environment) (*execution.Binding, error) {
+	local := environment.GitHubARC == "" && len(environment.GitHubRunners) == 0 &&
+		environment.RunsOn == "" && environment.Tekton == nil && environment.GitLab == nil
+	if (local || environment.GitHubARC == "native-kvm-v1") && node.BuilderType != ir.BuilderVMImage && producerTimeoutOnly(node.Requirements) {
+		return nil, nil
+	}
+	return execution.Match(node.Requirements, environment.ExecutionClasses, matchOptionsForBuildNode(node))
 }
 
 // validateExecutionBindings recomputes selection from exact catalog requirements
@@ -120,8 +133,7 @@ func (plan Plan) validateExecutionBindings() (map[string]ir.Node, error) {
 					return nil, e.New(e.CodePipelineDrift,
 						"build %q build node %q changes its catalog execution requirements", build.Name, node.ID)
 				}
-				expectedBinding, matchErr := execution.Match(
-					node.Requirements, plan.Environment.ExecutionClasses, matchOptionsForBuildNode(node))
+				expectedBinding, matchErr := buildExecutionBinding(node, plan.Environment)
 				if matchErr != nil {
 					return nil, e.Wrap(e.CodeEngineCapability, matchErr,
 						"build %q build node %q has no admitted execution class", build.Name, node.ID)
