@@ -133,11 +133,11 @@ func TestManagementNativeToolPinsPreserveReleaseBytes(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &lock); err != nil {
 		t.Fatal(err)
 	}
-	original := lock.Pins["management-aicr"]
-	if original.Tag != "v1.5.0" || len(original.Tools) != 2 {
+	reviewed := lock.Pins["management-aicr"]
+	if reviewed.Tag != "v1.5.0" || len(reviewed.Tools) != 2 {
 		t.Fatal("expected reviewed two-platform AICR release")
 	}
-	if original.Commit != "aefcc3d2fd72a6d5b64dae35682c8f12be917a7e" || original.TreeHash != "5c3aa291dec06c63bea5c99349b39de6ca38e37c" || original.GoVersion != "1.27.5" || original.SourceDateEpoch != 1797280417 {
+	if reviewed.Commit != "aefcc3d2fd72a6d5b64dae35682c8f12be917a7e" || reviewed.TreeHash != "5c3aa291dec06c63bea5c99349b39de6ca38e37c" || reviewed.GoVersion != "1.27.5" || reviewed.SourceDateEpoch != 1797280417 {
 		t.Fatal("shared tool changed the reviewed source release")
 	}
 	for i, expected := range []struct{ arch, archive, executable string }{
@@ -145,7 +145,7 @@ func TestManagementNativeToolPinsPreserveReleaseBytes(t *testing.T) {
 		{"arm64", "5aebe1193c0b0d85daa3466d46e48e62c2638751e335b0045ed8cbbd0a9b0e86", "24c741788402e093e4b2db1f00e21b00ac224f87eda6f5578385802390a276b4"},
 	} {
 		want := tool{Platform: "linux/" + expected.arch, URL: "https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_" + expected.arch + ".tar.gz", Format: "tar-gzip", ExecutablePath: "aicr", ArchiveDigest: "sha256:" + expected.archive, ExecutableDigest: "sha256:" + expected.executable}
-		if !reflect.DeepEqual(original.Tools[i], want) {
+		if !reflect.DeepEqual(reviewed.Tools[i], want) {
 			t.Fatalf("shared tool changed %s release bytes or transport", expected.arch)
 		}
 	}
