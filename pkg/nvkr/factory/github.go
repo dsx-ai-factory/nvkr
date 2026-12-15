@@ -360,7 +360,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			env["NVKR_S3_ROLE_ARN"] = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+			env["NVKR_S3_ROLE_ARN"] = githubVariableExpression(destination.S3.RoleRef)
 			if owner := objectBucketOwnerExpression(destination); owner != "" {
 				env[ObjectBucketOwnerEnv] = owner
 			}
@@ -1060,7 +1060,7 @@ func githubDispatchCondition(plan *Plan) string {
 	}
 	refs := []string{"github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"}
 	for _, branch := range plan.Environment.GitHubDispatchBranches {
-		refs = append(refs, "github.ref == 'refs/heads/"+branch+"'")
+		refs = append(refs, "github.ref == "+githubExpressionString("refs/heads/"+branch))
 	}
 	return "github.event_name == 'workflow_dispatch' && (" + strings.Join(refs, " || ") + ")"
 }

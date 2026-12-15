@@ -9,8 +9,8 @@ This file lists modules linked into those four binaries. Tools invoked as
 separate processes (the Go and GCC toolchains, `cosign`, `syft`, and `docker`)
 are not linked and are not covered here.
 
-For exact module versions, see `go.mod`, `demos/nvke/go.mod`, and `go.sum`
-at the same commit.
+For the versions of the linked modules, see the `go list -deps` queries in
+`scripts/gen-notices.sh` at the same commit.
 
 The License column in the Summary is a best-effort SPDX guess from each
 license's opening text; the reproduced license and NOTICE text below it is the
