@@ -60,12 +60,16 @@ func (r *fakeRun) WriteExecutableMember(_ context.Context, output, member, platf
 	if r.memberErr != nil {
 		return lifecycle.ExecutableMemberDescription{}, r.memberErr
 	}
-	if maxBytes < int64(len(r.payload)) {
+	payload, ok := r.payloads[member]
+	if !ok {
+		payload = r.payload
+	}
+	if maxBytes < int64(len(payload)) {
 		return lifecycle.ExecutableMemberDescription{}, e.New(e.CodeEngineCapability, "selected executable member exceeds its byte limit")
 	}
-	size, err := destination.Write(r.payload)
+	size, err := destination.Write(payload)
 	return lifecycle.ExecutableMemberDescription{Output: output, Member: member, Platform: platform,
-		PayloadDigest: payloadDigest(r.payload), Size: int64(size)}, err
+		PayloadDigest: payloadDigest(payload), Size: int64(size)}, err
 }
 
 // fakeExecutor stands in for source import and container execution, which

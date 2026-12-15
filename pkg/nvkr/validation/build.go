@@ -114,9 +114,6 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
-			if producer.Output != input.Output {
-				return nil, e.New(e.CodeVerifyFailed, "suite %q input %q: planned output differs from %q", suite.ID, role, input.Output)
-			}
 			version, err := admitProducer(suite.Registration, role, producer)
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)

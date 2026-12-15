@@ -133,7 +133,10 @@ func (r *Registration) validate(id string) error {
 	if len(r.Inputs) == 0 || len(r.Inputs) > 64 {
 		return usage("registration requires 1..64 input roles")
 	}
-	for role, input := range r.Inputs {
+	// Roles, parameters and bindings are checked in name order, so a catalog
+	// names the same refusal on every load.
+	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
+		input := r.Inputs[role]
 		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || !validText(input.Component) || !validText(input.Format) {
 			return usage("invalid registration input role")
 		}
@@ -180,8 +183,13 @@ func (r *Registration) validate(id string) error {
 			return e.New(e.CodeUsage, "invalid environment binding %q", name)
 		}
 	}
-	// A version is the value of the build stamp the role names; without one it has no meaning.
-	values := slices.Concat(r.Command, slices.Collect(maps.Values(r.Environment)))
+	// A version is the value of the build stamp the role names; without one it
+	// has no meaning. Values are visited in command, environment-name and
+	// acquisition order.
+	values := slices.Clone(r.Command)
+	for _, name := range slices.Sorted(maps.Keys(r.Environment)) {
+		values = append(values, r.Environment[name])
+	}
 	if r.Acquisition != nil {
 		values = append(values, r.Acquisition.Command...)
 	}

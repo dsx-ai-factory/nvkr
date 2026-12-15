@@ -66,7 +66,11 @@ any number of times. `path` stands for the staged input's path inside the test c
 `version` for the value of the build stamp the input's `versionStamp` names, as rendered for the
 bound build, and a parameter for the value the invocation gave it. A registration that references a
 role's `version` must name its `versionStamp`; binding refuses a component without that stamp as
-`verify-failed`. Each reference is replaced as plain text in one pass before the container starts,
+`verify-failed`. A role reads exactly the stamp it names: the shipped nvkectl suites name
+`NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION` must be
+rebuilt, or tested with a replacement catalog that names that stamp. A replacement catalog written
+before `versionStamp` existed, whose registrations read a version, fails to load until each such
+role names its stamp, such as `versionStamp: NVKECTL_VERSION` for nvkectl. Each reference is replaced as plain text in one pass before the container starts,
 so substituted text is never expanded again; `command` is an argument vector with no shell
 evaluation, so a substituted value stays inside its argument. Any other `${` text, including a
 literal `${`, fails loading. `acquisition.command` may

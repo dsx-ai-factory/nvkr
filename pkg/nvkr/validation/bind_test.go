@@ -9,8 +9,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +21,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 var (
@@ -32,13 +36,17 @@ var (
 type fakeRun struct {
 	description    lifecycle.LocalDiagnosticDescription
 	descriptionErr error
-	producers      map[string]*factory.TestInputProducer
-	producerErr    error
-	closes         int
-	closeErr       error
-	onClose        func()
-	// payload is the executable member streamed to the executor.
+	// producers is keyed by output, or by output/component where one output
+	// packages several components.
+	producers   map[string]*factory.TestInputProducer
+	producerErr error
+	closes      int
+	closeErr    error
+	onClose     func()
+	// payload is the executable member streamed to the executor, unless
+	// payloads holds one for the member.
 	payload    []byte
+	payloads   map[string][]byte
 	memberErr  error
 	members    []string
 	operations int
@@ -49,11 +57,14 @@ type fakeRun struct {
 func (r *fakeRun) Description() (lifecycle.LocalDiagnosticDescription, error) {
 	return r.description, r.descriptionErr
 }
-func (r *fakeRun) Producer(output, _ string) (*factory.TestInputProducer, error) {
+func (r *fakeRun) Producer(output, component string) (*factory.TestInputProducer, error) {
 	if r.producerErr != nil {
 		return nil, r.producerErr
 	}
-	inputs, ok := r.producers[output]
+	inputs, ok := r.producers[output+"/"+component]
+	if !ok {
+		inputs, ok = r.producers[output]
+	}
 	if !ok {
 		return nil, e.New(e.CodeUsage, "Plan has no build of output")
 	}
@@ -203,6 +214,7 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"producer-not-found", func(r *fakeRun) { delete(r.producers, "nvkectl") }, e.CodeVerifyFailed},
 		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
+		{"producer-component-differs", func(r *fakeRun) { r.producers["nvkectl"].Component = "other" }, e.CodeVerifyFailed},
 		// The shipped suites pass the version in their environment; a launch cannot carry this one.
 		{"version-too-long", func(r *fakeRun) {
 			r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes)}
@@ -323,6 +335,83 @@ func TestBindRoutesTestOriginAndImageToTheirRoles(t *testing.T) {
 	}
 	if suite.Image != fixtureImage {
 		t.Fatalf("image did not come from the executable role: %s", suite.Image)
+	}
+}
+
+// Two roles can take different members of one bundle: each binds its own
+// component's subject, producer and version, and stages its own member.
+func TestBindAndStageMembersOfOneBundle(t *testing.T) {
+	root := registrationFixture(t)
+	raw := bytes.Replace(shippedContract(t), []byte("inputs:\n"), []byte("inputs:\n"+
+		"  helm: {output: operator-tools, component: helm, format: executable, versionStamp: HELM_VERSION}\n"+
+		"  kubectl: {output: operator-tools, component: kubectl, format: executable, versionStamp: KUBECTL_VERSION}\n"), 1)
+	raw = bytes.Replace(raw, []byte("environment:\n"), []byte("environment:\n"+
+		"  HELM: ${inputs.helm.path}\n  HELM_V: ${inputs.helm.version}\n  KUBECTL: ${inputs.kubectl.path}\n  KUBECTL_V: ${inputs.kubectl.version}\n"), 1)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run, opened := fixtureRun(), []string{}
+	run.payload = fixturePayload
+	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.payloads = map[string][]byte{"helm": []byte("helm payload"), "kubectl": []byte("kubectl payload")}
+	tools := fixtureOutput()
+	tools.Name, tools.Components = "operator-tools", []string{"helm", "kubectl"}
+	tools.BuildSubjects = []delivery.BuildSubject{{Component: "helm", Digest: payloadDigest(run.payloads["helm"])},
+		{Component: "kubectl", Digest: payloadDigest(run.payloads["kubectl"])}}
+	run.description.Outputs = append(run.description.Outputs, tools)
+	for _, component := range []string{"helm", "kubectl"} {
+		producer := *run.producers["nvkectl"]
+		producer.Output, producer.Component = "operator-tools", component
+		producer.VersionStamps = map[string]string{strings.ToUpper(component) + "_VERSION": "v-" + component}
+		run.producers["operator-tools/"+component] = &producer
+	}
+
+	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	suite := bound.Suites()[0]
+	for _, component := range []string{"helm", "kubectl"} {
+		input := suite.Inputs[component]
+		if input.Output != "operator-tools" || input.Component != component || input.Digest != payloadDigest(run.payloads[component]) ||
+			input.Version != "v-"+component {
+			t.Fatalf("role %s bound %+v", component, input)
+		}
+	}
+
+	fake := &fakeExecutor{t: t}
+	staged := map[string]string{}
+	fake.during = func(command pipeline.IsolatedCommand) {
+		if !command.Offline {
+			return
+		}
+		for _, input := range command.Inputs {
+			raw, err := os.ReadFile(input.Source)
+			if err != nil {
+				t.Error(err)
+			}
+			staged[input.Target] = string(raw)
+		}
+		for name, want := range map[string]string{"HELM_V": "v-helm", "KUBECTL_V": "v-kubectl",
+			"HELM": "/inputs/helm/operator-tools", "KUBECTL": "/inputs/kubectl/operator-tools"} {
+			if got, _ := environmentValue(command.Environment, name); got != want {
+				t.Errorf("%s = %q, want %q", name, got, want)
+			}
+		}
+	}
+	if _, err := bound.execute(t.Context(), suite.ID, ExecuteOptions{WorkspaceRoot: t.TempDir(), Stdout: io.Discard}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if staged["/inputs/helm/operator-tools"] != "helm payload" || staged["/inputs/kubectl/operator-tools"] != "kubectl payload" {
+		t.Fatalf("members not staged per role: %v", staged)
+	}
+	slices.Sort(run.members)
+	if want := []string{"nvkectl nvkectl linux/arm64", "operator-tools helm linux/arm64", "operator-tools kubectl linux/arm64"}; !slices.Equal(run.members, want) {
+		t.Fatalf("members streamed %v, want %v", run.members, want)
 	}
 }
 

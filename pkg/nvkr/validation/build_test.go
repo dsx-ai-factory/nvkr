@@ -29,7 +29,10 @@ type fakeBuild struct {
 }
 
 func (b *fakeBuild) Producer(output, component string) (*factory.TestInputProducer, error) {
-	inputs, ok := b.producers[output]
+	inputs, ok := b.producers[output+"/"+component]
+	if !ok {
+		inputs, ok = b.producers[output]
+	}
 	if !ok {
 		return nil, e.New(e.CodeUsage, "Plan has no build of output")
 	}
@@ -98,6 +101,7 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		{"output-not-in-plan", func(b *fakeBuild) { delete(b.producers, "nvkectl") }, e.CodeUsage},
 		{"platform-not-declared", func(b *fakeBuild) { b.producers["nvkectl"].Platform = "linux/riscv64" }, e.CodeEngineCapability},
 		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
+		{"producer-component-differs", func(b *fakeBuild) { b.producers["nvkectl"].Component = "other" }, e.CodeVerifyFailed},
 		// Selection admits CLI recipe variants; the declared component must still match.
 		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
 		// Role requirements and the named version stamp are checked from the Plan before building.

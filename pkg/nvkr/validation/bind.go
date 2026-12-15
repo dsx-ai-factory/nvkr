@@ -211,7 +211,7 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		}
 		producers[key] = producer
 	}
-	if producer.Output != input.Output || producer.BuildDigest != selected.BuildDigest || producer.Platform != platform {
+	if producer.BuildDigest != selected.BuildDigest || producer.Platform != platform {
 		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q differs from its Plan producer", input.Output)
 	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
@@ -224,6 +224,9 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 // version: the value of the build stamp its versionStamp names, or empty.
 func admitProducer(r Registration, role string, producer *factory.TestInputProducer) (string, error) {
 	input := r.Inputs[role]
+	if producer.Output != input.Output || producer.Component != input.Component {
+		return "", e.New(e.CodeVerifyFailed, "Plan producer differs from output %q component %q", input.Output, input.Component)
+	}
 	if producer.Format != input.Format {
 		return "", e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, producer.Format, input.Format)
 	}

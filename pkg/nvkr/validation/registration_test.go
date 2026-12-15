@@ -180,8 +180,8 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"id-invalid", "id: nvke/nvkectl/contract", "id: NVKE/nvkectl/contract"},
 		{"description-missing", "description: Run upstream process contracts against a built nvkectl executable\n", ""},
 		{"description-unsafe", "description: Run upstream process contracts against a built nvkectl executable\n", "description: \"Run\\u0007upstream\"\n"},
-		{"inputs-missing", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n", ""},
-		{"inputs-empty", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n", "inputs: {}\n"},
+		{"inputs-missing", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n    versionStamp: NVKECTL_VERSION\n", ""},
+		{"inputs-empty", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n    versionStamp: NVKECTL_VERSION\n", "inputs: {}\n"},
 		{"role-name", "  executable:\n    output", "  Executable:\n    output"},
 		{"output-missing", "    output: nvkectl\n", ""},
 		{"component-missing", "    component: nvkectl\n", ""},
@@ -313,6 +313,14 @@ func TestRegistrationFieldValidation(t *testing.T) {
 			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1))
 			_, err := LoadRegistrations(t.Context(), root)
 			catalogCode(t, err, e.CodeUsage)
+			// Each case must reach a registration rule: a replacement that no longer
+			// fits the fixture would otherwise pass on a YAML syntax error.
+			if strings.Contains(err.Error(), "decoding validation document") {
+				t.Fatalf("refused as invalid YAML, not by a rule: %v", err)
+			}
+			if rule, ok := refusalRules[tc.name]; ok && !strings.Contains(err.Error(), rule) {
+				t.Fatalf("expected refusal for %q, got %v", rule, err)
+			}
 		})
 	}
 }
@@ -336,6 +344,12 @@ func TestRegistrationDocumentRefusalsNameTheirPlace(t *testing.T) {
 			catalogMessage(t, err, e.CodeUsage, tc.place)
 		})
 	}
+}
+
+// refusalRules pins the rule for refusal cases another rule could also catch.
+var refusalRules = map[string]string{
+	"inputs-missing": "registration requires 1..64 input roles",
+	"inputs-empty":   "registration requires 1..64 input roles",
 }
 
 func TestRegistrationOptionalFields(t *testing.T) {
@@ -642,6 +656,30 @@ func TestRegistrationEnvironmentRefusalDeterministic(t *testing.T) {
 	for range 20 {
 		_, err := LoadRegistrations(t.Context(), root)
 		catalogMessage(t, err, e.CodeUsage, `binding "A"`)
+	}
+}
+
+// Refusals about input roles name the same role on every load: roles in name
+// order, and version references in command, environment-name and acquisition
+// order.
+func TestRegistrationRoleRefusalsDeterministic(t *testing.T) {
+	roles := "inputs:\n" +
+		"  zeta: {output: z, component: z, format: executable%s}\n" +
+		"  alpha: {output: a, component: a, format: executable%s}\n"
+	for _, tc := range []struct{ name, roles, environment, rule string }{
+		{"invalid-stamp", fmt.Sprintf(roles, ", versionStamp: bad-stamp", ", versionStamp: bad-stamp"), "", `input role "alpha" versionStamp`},
+		{"version-without-stamp", fmt.Sprintf(roles, "", ""), "  A: ${inputs.zeta.version}\n  B: ${inputs.alpha.version}\n", `input role "zeta" version`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := bytes.Replace(shippedContract(t), []byte("inputs:\n"), []byte(tc.roles), 1)
+			raw = bytes.Replace(raw, []byte("environment:\n"), []byte("environment:\n"+tc.environment), 1)
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			for range 20 {
+				_, err := LoadRegistrations(t.Context(), root)
+				catalogMessage(t, err, e.CodeUsage, tc.rule)
+			}
+		})
 	}
 }
 

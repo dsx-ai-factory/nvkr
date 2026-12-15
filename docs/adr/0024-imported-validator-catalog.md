@@ -67,7 +67,11 @@ starts, without shell evaluation, so substituted text is never expanded again; a
 Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
 interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
-unknown, and changing a field's meaning needs a new API version.
+unknown, and changing a field's meaning needs a new API version once a release contains `v1`. No release does
+yet, so `v1` registrations built from `main` may still change incompatibly, and each such change is listed here.
+So far there is one: `${inputs.<role>.version}` once meant the producer's expected version, read from nvkectl's
+own version stamps, and now means the value of the stamp the role's `versionStamp` names, which a registration
+that reads the version must declare (§3).
 
 ### 2. Discover registrations by repository, suite group and suite
 
@@ -121,7 +125,9 @@ in the Run's Plan, for any component: an executable input's bundle must package 
 execute mode, by the packager's own rule; the test origin's role must be built from source and the execution
 image's role in a pinned container toolchain. A role's version is the value of the build stamp its `versionStamp` names,
 as rendered for the bound build; a registration that reads a role's version must name one, and a bound component
-without that stamp is refused as `verify-failed`. Build-first checks the same from the compiled Plan before
+without that stamp is refused as `verify-failed`. A role reads exactly the stamp it names, with no alias: the
+shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
+pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the compiled Plan before
 building. An existing Run must be a local Run with
 captured inputs: the default `run local` captures them, and a Run with an explicit `--environment` needs
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;
