@@ -248,21 +248,27 @@ With `junit-xml/v1`, the standard output is passed through and not interpreted. 
 reads the named report from `/reports` without following a link, up to 256 MiB. A missing report
 fails the suite; one that is not a regular file, is larger or cannot be read is an execution error.
 
-The report must be one `<testsuites>` or `<testsuite>` document. Suites may nest, test cases sit
-directly in suites, and `<failure>`, `<error>` and `<skipped>` sit directly in test cases. Other
-elements, such as `<properties>` and `<system-out>`, are output and are not read. JUnit has no
-namespaces: a namespaced root is not a JUnit report, and a namespaced element below it is malformed
-whether or not its prefix is declared, while namespaced attributes, such as a schema location, are
-ignored. `failures` and `errors` may be left out of `<testsuites>` and `<testsuite>`, but when
-present must be non-negative integers; other attributes, such as `tests`, are not checked. A UTF-8
-byte-order mark may precede the document, followed by at most one XML declaration (`<?xml ...?>`),
-which must come first; other processing instructions are ignored. XML whitespace (space, tab,
-carriage return and line feed) may surround the root. A report that breaks any of these rules, or has
-a document type declaration, an unknown entity, a repeated attribute, a second root or other text
-outside the root, is malformed, which fails the suite.
+The report must be one `<testsuites>` or `<testsuite>` document. `<testsuite>` may nest in
+`<testsuites>` or another `<testsuite>`, `<testcase>` must be a direct child of a `<testsuite>`, and
+`<failure>`, `<error>` and `<skipped>` must be direct children of a `<testcase>`. Other elements, such
+as `<properties>` and `<system-out>`, are output: their content is not interpreted, but it is still
+checked against these rules, so a result element or test case anywhere else is malformed. JUnit has no
+namespaces: a namespaced root is not a JUnit report, a namespaced element below it is malformed whether
+or not its prefix is declared, and a prefix bound to no namespace (`xmlns:x=""`) is malformed, while
+resetting the default namespace (`xmlns=""`) is allowed. Namespaced attributes, such as a schema
+location, are ignored, even one whose local name is `name`, `message`, `failures` or `errors`.
+`failures` and `errors` may be left out of `<testsuites>` and `<testsuite>`, but when present must be
+non-negative integers; other attributes, such as `tests`, are not checked. A UTF-8 byte-order mark may
+precede the document, followed by at most one XML declaration, spelled `<?xml ...?>` in lowercase, which
+must come first; any other instruction whose target is `xml` in any case is malformed, and other
+processing instructions are ignored. XML whitespace (space, tab, carriage return and line feed) may
+surround the root. A report that breaks any of these rules, or has a document type declaration, an
+unknown entity, a repeated attribute, a second root or other text outside the root, is malformed, which
+fails the suite.
 
 The suite fails when a test case has a `<failure>` or an `<error>`, when a `<testsuites>` or
-`<testsuite>` counts failures or errors, when there is no test case, or when no test passed. A test
+`<testsuite>` reports a nonzero `failures` or `errors` count (zero passes), when there is no test case,
+or when no test passed. A test
 is a test case whose name is not blank and is not one of Ginkgo's suite nodes (`[BeforeSuite]`,
 `[SynchronizedBeforeSuite]`, `[AfterSuite]`, `[SynchronizedAfterSuite]`, `[ReportBeforeSuite]`,
 `[ReportAfterSuite]`, `[DeferCleanup (Suite)]` or `[DeferOnFailure (Suite)]`), and it passes when it
@@ -270,10 +276,12 @@ has no `<failure>`, `<error>` or `<skipped>`. A suite node that passes is not a 
 report whose specs all skipped has none, but one that fails or errors fails the suite like any test
 case.
 
-A skipped test, including a Ginkgo pending spec, does not fail the suite. It is counted and recorded
-with its `message`, or, when it has none, with its text, including the text of elements nested in
-it. A test case that also has a `<failure>` or an `<error>` fails the suite and is not recorded as
-skipped, and a skipped suite node or test case with a blank name is neither counted nor recorded.
+A skipped test, including a Ginkgo pending spec, does not fail the suite. It is counted, and its
+reason is taken from its `<skipped>` element: the `message` attribute, or, when it has none, the
+element's text, including the text of elements nested in it. Only the first 64 skipped tests are
+recorded with their names and reasons, so `skippedCount` can exceed the recorded list. A test case that
+also has a `<failure>` or an `<error>` fails the suite and is neither counted nor recorded as skipped,
+and a skipped suite node or test case with a blank name is neither counted nor recorded.
 
 Ginkgo's own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite
 that filters specs should write a report of only the specs it selected, as NVKE's site controller

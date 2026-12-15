@@ -182,6 +182,8 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		{"declaration-after-space", " " + `<?xml version="1.0"?>` + bareReport, "malformed JUnit report"},
 		{"declaration-after-comment", `<!-- c --><?xml version="1.0"?>` + bareReport, "malformed JUnit report"},
 		{"reserved-target-case", bareReport + `<?XML version="1.0"?>`, "malformed JUnit report"},
+		{"reserved-target-case-first", `<?XML version="1.0"?>` + bareReport, "malformed JUnit report"},
+		{"reserved-target-mixed-case-first", `<?Xml version="1.0"?>` + bareReport, "malformed JUnit report"},
 		{"doctype", `<!DOCTYPE testsuites [<!ENTITY x "y">]>` + junitReport(passingCase), "malformed JUnit report"},
 		{"unknown-entity", junitReport(testcase("TestPasses", "<system-out>&x;</system-out>")), "malformed JUnit report"},
 		{"testsuites-in-suite", `<testsuites><testsuite name="s"><testsuites><testsuite name="t">` + passingCase + `</testsuite></testsuites></testsuite></testsuites>`, "malformed JUnit report"},
@@ -217,9 +219,18 @@ func TestJUnitXMLDecidesStructure(t *testing.T) {
 		{"namespaced-result", junitReport(testcase("TestPasses", `<x:error xmlns:x="urn:x"/>`)), "malformed JUnit report"},
 		{"undeclared-prefix", junitReport(testcase("TestPasses", `<x:failure/>`)), "malformed JUnit report"},
 		{"undeclared-prefix-output", junitReport(testcase("TestPasses", `<x:detail/>`)), "malformed JUnit report"},
-		// Namespaced attributes, such as a schema location, are not read.
+		// XML forbids binding a prefix to no namespace; the decoder would read
+		// x:testcase as an unqualified test case. Resetting the default is allowed.
+		{"empty-prefix-binding", `<testsuites><testsuite name="s" xmlns:x="">` + passingCase + `<x:testcase name="TestOther"/></testsuite></testsuites>`, "malformed JUnit report"},
+		{"empty-prefix-binding-unused", `<testsuites xmlns:x=""><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, "malformed JUnit report"},
+		{"default-namespace-reset", `<testsuites xmlns=""><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, ""},
+		{"prefix-bound-to-namespace", `<testsuites xmlns:x="urn:x"><testsuite name="s">` + passingCase + `</testsuite></testsuites>`, ""},
+		// Namespaced attributes, such as a schema location, are not read, even
+		// those whose local name the interpreter reads unqualified.
 		{"namespaced-attribute", `<testsuites><testsuite name="s" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ` +
 			`xsi:noNamespaceSchemaLocation="report.xsd">` + passingCase + `</testsuite></testsuites>`, ""},
+		{"namespaced-count", `<testsuites xmlns:x="urn:x"><testsuite name="s" x:failures="1" x:errors="1">` + passingCase + `</testsuite></testsuites>`, ""},
+		{"namespaced-case-name", junitReport(`<testcase xmlns:x="urn:x" x:name="TestNamed"/>`), "no passing test"},
 		// Unqualified elements other than results are output, even inside a case.
 		{"other-element-in-case", junitReport(testcase("TestPasses", `<detail><system-out>x</system-out></detail>`)), ""},
 	} {
@@ -236,9 +247,11 @@ func TestJUnitXMLRecordsSkips(t *testing.T) {
 		got := interpretJUnit(t, junitReport(passingCase,
 			testcase("TestMessage", `<skipped message="needs a GPU">ignored text</skipped>`),
 			testcase("TestText", `<skipped>  no message  </skipped>`),
-			testcase("TestBare", `<skipped/>`)))
-		want := []SkippedTest{{Name: "TestMessage", Reason: "needs a GPU"}, {Name: "TestText", Reason: "no message"}, {Name: "TestBare"}}
-		if got.reason != "" || !reflect.DeepEqual(got.skipped, want) || got.skippedCount != 3 {
+			testcase("TestBare", `<skipped/>`),
+			// A namespaced message is not the message.
+			testcase("TestQualified", `<skipped xmlns:x="urn:x" x:message="other">its text</skipped>`)))
+		want := []SkippedTest{{Name: "TestMessage", Reason: "needs a GPU"}, {Name: "TestText", Reason: "no message"}, {Name: "TestBare"}, {Name: "TestQualified", Reason: "its text"}}
+		if got.reason != "" || !reflect.DeepEqual(got.skipped, want) || got.skippedCount != 4 {
 			t.Fatalf("got %+v", got)
 		}
 	})

@@ -89,7 +89,7 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 // malformed or not a JUnit report when it is not one <testsuites> or
 // <testsuite> document of unqualified elements, with test cases within suites,
 // each failure, error and skip directly in its test case, and no attribute
-// repeated. A test case counts as a test only when it has a name other than
+// repeated or prefix bound to no namespace. A test case counts as a test only when it has a name other than
 // spaces and is not one of Ginkgo's suite nodes; a passing test is one with
 // neither a failure, an error nor a skip.
 // Skipped tests do not fail the report; each is counted, and the first
@@ -97,7 +97,7 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 // error rather than a verdict, even after a rejection was found. A report says
 // nothing about the tests it left out, so completeness stays unknown.
 func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
-	// Nothing is read after cancellation, not even the byte-order mark.
+	// If already canceled, return before reading the byte-order mark.
 	if err := ctx.Err(); err != nil {
 		return verdict{}, err
 	}
@@ -145,9 +145,10 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 		case xml.Directive:
 			return failed("malformed JUnit report")
 		case xml.ProcInst:
-			// The decoder passes a declaration anywhere; XML allows one, first,
-			// and reserves every other target spelled xml. Other instructions are not results.
-			if strings.EqualFold(t.Target, "xml") && tokens != 1 {
+			// The decoder passes a declaration anywhere and in any case; XML
+			// allows one lowercase declaration, first, and reserves every other
+			// target spelled xml. Other instructions are not results.
+			if strings.EqualFold(t.Target, "xml") && (t.Target != "xml" || tokens != 1) {
 				return failed("malformed JUnit report")
 			}
 		case xml.CharData:
@@ -159,7 +160,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				current.collectSkipText = current.skipText.Len() < maxSkipTextBytes
 			}
 		case xml.StartElement:
-			if repeatsAttribute(t) {
+			if forbiddenAttributes(t) {
 				return failed("malformed JUnit report")
 			}
 			name, parent := t.Name.Local, ""
@@ -289,14 +290,17 @@ func isJUnitTest(name string) bool {
 	return name != "" && !ginkgoSuiteNode.MatchString(name)
 }
 
-// repeatsAttribute reports whether an element names one attribute twice, which
-// XML forbids but the decoder accepts. It is linear in the attributes.
-func repeatsAttribute(element xml.StartElement) bool {
-	if len(element.Attr) < 2 {
-		return false
-	}
+// forbiddenAttributes reports whether an element has attributes XML forbids
+// but the decoder accepts: one attribute named twice, or a prefix bound to no
+// namespace (xmlns:x=""), which the decoder would resolve to unqualified names.
+// The default namespace may still be reset with xmlns="". It is linear in the
+// attributes.
+func forbiddenAttributes(element xml.StartElement) bool {
 	seen := make(map[xml.Name]struct{}, len(element.Attr))
 	for _, a := range element.Attr {
+		if a.Name.Space == "xmlns" && a.Value == "" {
+			return true
+		}
 		if _, ok := seen[a.Name]; ok {
 			return true
 		}
