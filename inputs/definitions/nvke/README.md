@@ -280,7 +280,7 @@ retain their source-owned index digests as well as the selected native child pin
 actual parent-to-child membership before using the native image.
 
 OS assembly, the base agent and SPIRE packaging select the merged NVKE optional-input implementation at
-`643e5eb773a5d9834564089461403e1c16f37b64`. Calico, kubeadm and DOCA OVS acquisition select NVKE `v0.24.1` at
+`677260d9b5853aa9c196a2a2364cfbbd9bb0f897`. Calico, kubeadm and DOCA OVS acquisition select NVKE `v0.24.1` at
 `9261977adfa370f69f818b064e8071af3af3016e`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
 `3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
 image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.

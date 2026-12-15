@@ -57,6 +57,9 @@ outputs:
       nvke-cni-ovn-diagnostic: nvke-node-image-arm64-runtime
       nvke-doca-ovs: nvke-node-image-arm64-runtime
       nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
+      nvke-node-boot: nvke-node-image-arm64-runtime
+      nvke-node-identity: nvke-node-image-arm64-runtime
+      nvke-node-sysconfig: nvke-node-image-arm64-runtime
       nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
       nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
       nvke-patched-installer-iso: nvke-node-image-arm64-runtime

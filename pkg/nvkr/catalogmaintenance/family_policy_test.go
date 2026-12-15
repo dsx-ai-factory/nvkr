@@ -82,7 +82,6 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 		{"inputs/catalogs/nvke:nvke-cli-local-site", true},
 		{"inputs/catalogs/nvke:nvke-controller", true},
 		{"inputs/catalogs/node-images:nvke-os", true},
-		{"inputs/catalogs/node-images:nvke-node-config-source", false},
 		{"inputs/catalogs/node-images:nvke-node-sysconfig-source", false},
 		{"inputs/catalogs/nvke:nvke-controller-helm", false},
 		{"inputs/catalogs/nvke:management-nktp", false},
