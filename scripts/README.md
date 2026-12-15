@@ -107,18 +107,24 @@ matrix entry without rebuilding the product suite.
 With `gh` authenticated for read access to the upstream repository, run
 `make metrics-harvest METRICS_OUT="$(mktemp -d)"` to summarize yesterday's last
 green push to main. The daily workflow keeps this summary for 90 days. A day
-without a green push has no sample, not a zero skip rate.
+without a green push has no sample, not a zero skip rate. `tests_top_fail` and
+`failures` describe only the downloaded streams. They are normally zero and
+empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
 progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
 summary. It pools top-level skips across the sampled days and counts a green
-rerun only if an earlier attempt failed or timed out. The rates are informational;
-missing required data fails collection. `make test-ci-tools` exercises the
-collector without contacting GitHub.
+rerun only if an earlier attempt failed or timed out. If a completed UTC day had
+a green push but no test sample, the summary marks that week's skip share
+incomplete and counts the missing days. This includes days before the first
+harvest. The rates are informational. Failed requests, malformed data and a
+whole series without observations fail collection. `make test-ci-tools`
+exercises the collector without contacting GitHub.
 
 `make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
 Merge Gate with a local base commit. Pull requests cannot increase the number
-of report-only steps, even if the count is below the configured ceiling.
+of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
+in [thresholds.json](../.github/project-metrics/thresholds.json) to the remaining count.
 
 ## CLI artifact validation baseline
 

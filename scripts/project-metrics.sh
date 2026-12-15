@@ -43,27 +43,23 @@ harvest() {
 }
 
 # Batch check suites to stay within the workflow token's hourly request
-# budget. A missing resource or truncated suite is not a run with zero jobs.
+# budget. A missing resource is not a run with zero jobs.
 check_suites() {
   local ids id query
   while read -r ids; do
     query='query {'
     for id in $ids; do
       query+=" r$id:resource(url:\"https://github.com/$repo/actions/runs/$id\"){... on WorkflowRun{databaseId"
-      query+=' checkSuite{checkRuns(first:100){totalCount nodes{name conclusion startedAt completedAt}}}}}'
+      query+=' checkSuite{checkRuns(first:1){totalCount}}}}'
     done
     gh api graphql --raw-field "query=$query }" < /dev/null |
-      jq -ec '.data[] | .checkSuite.checkRuns as $checks
-        | if ($checks.nodes | type == "array") and ($checks.nodes | length) == $checks.totalCount
-          and all($checks.nodes[]; .name | type == "string")
-          then {id:.databaseId, jobs:$checks.nodes} else error("incomplete check suite") end'
+      jq -ec '.data[] | {id:.databaseId, jobs:.checkSuite.checkRuns.totalCount}'
   done
 }
 
 gate_runs() {
   local start end id attempt
-  metrics '$now | weeks[] | midnight as $start |
-    [($start|todateiso8601), ([$now, $start+604799]|min|todateiso8601)] | @tsv' \
+  metrics '$now | run_windows | @tsv' \
     -nr --argjson now "$now" > "$tmp/windows"
   while read -r start end; do
     list_runs merge-gate.yaml "$start..$end" |
@@ -83,37 +79,35 @@ gate_runs() {
 }
 
 daily_samples() {
-  local start id
+  local start end id artifact name
   start=$(metrics '$now | weeks[0]' -nr --argjson now "$now")
-  # Artifact names alone do not identify the producing workflow. Intersect
-  # them with successful runs of this workflow on main, newest first.
-  list_runs project-metrics.yml "%3E%3D$start&branch=main&status=success" > "$tmp/producers"
-  gh api --paginate "$api/artifacts?name=project-metrics-ci-tests&per_page=100" |
-    metrics 'pages(.artifacts)
-      | map(if .name == "project-metrics-ci-tests" and (.workflow_run.id | positive)
-            then .workflow_run.id else error("invalid harvest artifact") end) as $ids
-      | $producers[0] | map(select(.head_branch == "main" and .conclusion == "success"
-          and (.event == "schedule" or .event == "workflow_dispatch"))
-          | select(.id as $id | $ids | index($id)))
-      | sort_by(.created_at, .id) | reverse[] | .id' -ser --slurpfile producers "$tmp/producers" \
-    > "$tmp/harvests"
+  end=$(jq -nr --argjson t "$now" '$t|todateiso8601')
+  # Scope artifact lookups to successful producers on main. The same
+  # workflow also runs weekly, so not every producer has a daily artifact.
+  list_runs project-metrics.yml "${start}T00:00:00Z..$end&branch=main&status=success" |
+    jq -er '.[] | select(.head_branch == "main" and .conclusion == "success"
+      and (.event == "schedule" or .event == "workflow_dispatch")) | .id' > "$tmp/producers"
   while read -r id; do
-    gh run download "$id" -R "$repo" -n project-metrics-ci-tests -D "$tmp/$id" < /dev/null
-    metrics 'if length == 1 then .[0] | daily else error("expected one harvest") end' \
-      -sec < "$tmp/$id/ci-test-daily.json"
-  done < "$tmp/harvests" |
-    metrics 'map(select(.day >= $start and .day < ($now|day))) | unique_by(.day)' \
+    gh api --paginate "$api/runs/$id/artifacts?per_page=100" < /dev/null |
+      metrics 'harvest_artifact | if . then [.id,.name] | @tsv else "none" end' -ser > "$tmp/artifact"
+    read -r artifact name < "$tmp/artifact"
+    if [[ $artifact == none ]]; then continue; fi
+    gh run download "$id" -R "$repo" -n "$name" -D "$tmp/$id" < /dev/null
+    metrics 'if length == 1 then {artifact_id:$id, sample:(.[0] | daily)} else error("expected one harvest") end' \
+      -sec --argjson id "$artifact" < "$tmp/$id/ci-test-daily.json"
+  done < "$tmp/producers" |
+    metrics 'latest_samples | map(select(.day >= $start and .day < ($now|day)))' \
       -sec --arg start "$start" --argjson now "$now"
 }
 
 collect() {
   local week
+  mkdir "$out/public"
   gate_runs > "$tmp/gate.json"
   daily_samples > "$tmp/daily.json"
   metrics 'weekly($now; $gate[0]; $daily[0]; .rules.ci_top_level_tests_max_drop_pct.value)[]' \
     -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile daily "$tmp/daily.json" \
     < "$scripts/../.github/project-metrics/thresholds.json" > "$tmp/series"
-  mkdir "$out/public"
   jq -r .week_start "$tmp/series" > "$tmp/weeks"
   while read -r week; do
     jq -e --arg week "$week" 'select(.week_start == $week)' "$tmp/series" > "$out/public/$week.json"

@@ -39,16 +39,20 @@ func TestProjectMetricsHarvest(t *testing.T) {
 }
 
 func TestProjectMetricsSeries(t *testing.T) {
+	const canceled = `"cancelled"` //nolint:misspell // GitHub conclusion enum spelling.
 	const setup = `include "project-metrics";
 		("2027-01-04T10:23:00Z" | fromdateiso8601) as $now
 		| {id:1,event:"pull_request",created_at:"2027-01-01T00:00:00Z",run_attempt:3,
 		   head_sha:"a",conclusion:"success"} as $r
-		| [{id:1,jobs:[{name:"gate"}]}] as $j
+		| [{id:1,jobs:101}] as $j
 		| [{id:1,run_attempt:1,head_sha:"a",conclusion:"action_required"},
-		   {id:1,run_attempt:2,head_sha:"a",conclusion:"cancelled"}] as $a
+		   {id:1,run_attempt:2,head_sha:"a",conclusion:` + canceled + `}] as $a
+		| ($r + {head_sha:("a"*40),head_branch:"feature",status:"completed"}) as $run
+		| {id:9,expired:false,name:"project-metrics-ci-tests-2"} as $artifact
 		| {day:"2027-01-03",run_id:2,tests_top:100,tests_top_skip:5,tests_top_fail:0,
 		   failures:[],package_seconds_sum:3} as $d
 		| ($r + {jobs:1,earlier_failed:true}) as $g
+		| ($g + {event:"push",head_branch:"main"}) as $push
 		| `
 	for _, tc := range []struct {
 		name, expr, want string
@@ -56,6 +60,14 @@ func TestProjectMetricsSeries(t *testing.T) {
 	}{
 		{"last green main", `[$r+{id:3,event:"push",head_branch:"main"}, $r+{id:4,event:"push",head_branch:"other"}, $r+{id:1,event:"push",head_branch:"main"}] | last_green.id`, "3", false},
 		{"idle day", `[$r] | last_green`, "null", false},
+		{"pending approval", `[{total_count:1,workflow_runs:[$run+{status:"action_required",conclusion:null}]}]|runs|map(select(.conclusion|verdict))`, "[]", false},
+		{"deleted fork", `[{total_count:1,workflow_runs:[$run+{head_branch:null}]}]|runs|.[0].conclusion`, `"success"`, false},
+		{"unknown status", `[{total_count:1,workflow_runs:[$run+{status:"unknown",conclusion:null}]}]|runs`, "invalid workflow", true},
+		{"bad branch type", `[{total_count:1,workflow_runs:[$run+{head_branch:4}]}]|runs`, "invalid workflow", true},
+		{"disjoint days", `[$now|run_windows] | [length, .[-2][1], .[-1][]]`, `[36,"2027-01-03T23:59:59Z","2027-01-04T00:00:00Z","2027-01-04T10:23:00Z"]`, false},
+		{"latest unexpired", `[{total_count:3,artifacts:[$artifact,$artifact+{id:10,expired:true},$artifact+{id:8,name:"project-metrics-ci-tests-1"}]}]|harvest_artifact.name`, `"project-metrics-ci-tests-2"`, false},
+		{"weekly producer", `[{total_count:1,artifacts:[$artifact+{name:"project-metrics"}]}]|harvest_artifact`, "null", false},
+		{"duplicate day", `[{sample:$d,artifact_id:3},{sample:($d+{run_id:1}),artifact_id:2}]|latest_samples|map(.run_id)`, "[2]", false},
 		{"missing page", `[{total_count:2,workflow_runs:[$r]}]|runs`, "incomplete", true},
 		{"missing suite", `[$r]|gate_facts([];$a)`, "missing check suite", true},
 		{"approval and cancel", `[$r]|gate_facts($j;$a)|.[0].earlier_failed`, "false", false},
@@ -65,7 +77,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"missing first", `[$r]|gate_facts($j;$a[1:])`, "invalid earlier", true},
 		{"unknown conclusion", `[$r]|gate_facts($j;$a|.[0].conclusion="unknown")`, "invalid earlier", true},
 		{"year boundary and exclusions", `weekly($now;[$g,$g+{conclusion:"failure"},$g+{jobs:0},
-			$g+{event:"workflow_dispatch"},$g+{conclusion:"cancelled"}];[$d];5)[-2].rerun_to_green_rate`,
+			$g+{event:"workflow_dispatch"},$g+{conclusion:` + canceled + `}];[$d];5)[-2].rerun_to_green_rate`,
 			`{"week_start":"2026-12-28","value":0.5,"n":2,"reruns_to_green":1}`, false},
 		{"pooled not averaged", `weekly($now;[$g];[$d,$d+{day:"2027-01-02",run_id:3,tests_top:900}];5)[-2].ci_skipped_test_share.value`, "0.01", false},
 		{"empty week", `weekly($now;[$g];[$d];5)[-3].ci_skipped_test_share.value`, "null", false},
@@ -74,7 +86,15 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"no runs", `weekly($now;[];[$d];5)`, "empty gate", true},
 		{"no tests", `weekly($now;[$g];[{day:$d.day,run_id:null}];5)`, "empty gate", true},
 		{"invalid skips", `weekly($now;[$g];[$d+{tests_top_skip:101}];5)`, "invalid daily", true},
-		{"missed harvest", `weekly($now;[$g+{event:"push",head_branch:"main"}];[$d+{day:"2026-12-31"}];5)`, "missing daily", true},
+		{"one missing day across five reports", `[range(5) as $i
+			| weekly($now+$i*604800;[$push,$push+{id:2}];[$d+{day:"2026-12-31"}];5)[-2-$i]
+			| [.rerun_to_green_rate.n,.ci_skipped_test_share.value,.ci_skipped_test_share.missing_days,.ci_skipped_test_share.incomplete]]
+			| unique`, `[[2,0.05,1,true]]`, false},
+		{"gap visible in summary", `weekly($now;[$push];[$d];5) | scorecard`, `0.05 (incomplete) | 1 | 1 |`, false},
+		{"no sample this week", `weekly($now;[$push];[$d+{day:"2026-12-27"}];5)[-2].ci_skipped_test_share
+			| [.value,.missing_days,.incomplete]`, `[null,1,true]`, false},
+		{"today not missing", `weekly($now;[$push+{created_at:($now|todateiso8601)}];[$d];5)[-1].ci_skipped_test_share.missing_days`, `0`, false},
+		{"quiet days not missing", `weekly($now;[$g];[$d];5)[-2].ci_skipped_test_share.incomplete`, `false`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, status := swapRun(t, "", "jq", "-L", ".", "-nc", setup+tc.expr)
@@ -86,29 +106,76 @@ func TestProjectMetricsSeries(t *testing.T) {
 }
 
 func TestProjectMetricsGate(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "false")
 	const step = "  - name: diagnostic\n    continue-on-error: true\n"
+	const one = `{"rules":{"merge_gate_continue_on_error_max":{"value":1}}}`
+	const zero = `{"rules":{"merge_gate_continue_on_error_max":{"value":0}}}`
 	for _, tc := range []struct {
-		name, head string
-		fail       bool
+		name, head, thresholds string
+		fail                   bool
 	}{
-		{"unchanged", step, false},
-		{"removed", "", false},
-		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", false},
-		{"added", step + "  - continue-on-error: true # diagnostic\n", true},
-		{"expression", step + "  - continue-on-error: ${{ true }}\n", true},
-		{"inline", step + "  - {run: test, continue-on-error: true}\n", true},
-		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", true},
+		{"unchanged", step, one, false},
+		{"removed and ceiling lowered", "", zero, false},
+		{"stale ceiling", "", one, true},
+		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", one, false},
+		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, true},
+		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, true},
+		{"inline", step + "  - {run: test, continue-on-error: true}\n", one, true},
+		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, true},
+		{"folded action", step + "  - uses: >-\n      ./.github/actions/new\n", one, true},
+		{"explicit key", step + "    ? continue-on-error\n    : true\n", one, true},
+		{"escaped key", step + `    "continue-on-\u0065rror": true`, one, true},
+		{"quoted key", step + `    "continue-on-error": true`, one, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			swapWrite(t, filepath.Join(root, ".github/workflows/merge-gate.yaml"), tc.head)
-			swapWrite(t, filepath.Join(root, ".github/project-metrics/thresholds.json"), swapRead(t, "../.github/project-metrics/thresholds.json"))
+			swapWrite(t, filepath.Join(root, ".github/project-metrics/thresholds.json"), tc.thresholds)
 			swapWrite(t, filepath.Join(root, "git"), "#!/bin/sh\n[ \"$2\" = 'base:.github/workflows/merge-gate.yaml' ] || exit 1\ncat <<'EOF'\n"+step+"EOF\n")
 			swapWrite(t, filepath.Join(root, "check"), swapRead(t, "continue-on-error-check.sh"))
 			t.Chdir(root)
 			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, status := swapRun(t, "", "bash", "check", "base")
-			if (status != 0) != tc.fail || tc.fail && !strings.Contains(out, "NVKR-E-GATE-UNMET") {
+			if (status != 0) != tc.fail || tc.fail && !strings.Contains(out, "::error file=.github/workflows/merge-gate.yaml::[NVKR-E-GATE-UNMET]") {
+				t.Fatalf("exit %d: %s", status, out)
+			}
+		})
+	}
+}
+
+func TestProjectMetricsEventBase(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		event, sha, want string
+		fail             bool
+	}{
+		{"pull_request", base, "fetch --no-tags --depth=1 origin " + base, false},
+		{"merge_group", base, "show " + base + ":.github/workflows/merge-gate.yaml", false},
+		{"push", strings.Repeat("0", 40), "show HEAD:", false},
+		{"pull_request", "", "invalid event base", true},
+		{"push", base, "could not fetch", true},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			root := t.TempDir()
+			swapWrite(t, filepath.Join(root, ".github/workflows/merge-gate.yaml"), "name: Merge Gate\n")
+			swapWrite(t, filepath.Join(root, ".github/project-metrics/thresholds.json"), `{"rules":{"merge_gate_continue_on_error_max":{"value":0}}}`)
+			swapWrite(t, filepath.Join(root, "check"), swapRead(t, "continue-on-error-check.sh"))
+			swapWrite(t, filepath.Join(root, "git"), `#!/bin/sh
+echo "$*" >&2
+case $1 in
+  cat-file) exit 1 ;;
+  -c) [ "$GITHUB_EVENT_NAME" != push ] ;;
+  show) echo 'name: Merge Gate' ;;
+  *) exit 1 ;;
+esac
+`)
+			swapWrite(t, filepath.Join(root, "timeout"), "#!/bin/sh\nshift 2\nexec \"$@\"\n")
+			t.Chdir(root)
+			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("GITHUB_ACTIONS", "true")
+			t.Setenv("GITHUB_EVENT_NAME", tc.event)
+			out, status := swapRun(t, "", "bash", "check", tc.sha)
+			if (status != 0) != tc.fail || !strings.Contains(out, tc.want) {
 				t.Fatalf("exit %d: %s", status, out)
 			}
 		})
@@ -119,8 +186,9 @@ func TestProjectMetricsCollector(t *testing.T) {
 	// Exercise both entry points, including the artifact handoff, without a token.
 	const gh = `#!/usr/bin/env bash
 set -eu
+if [[ -n ${UNEXPECTED_CALL:-} ]]; then touch "$UNEXPECTED_CALL"; exit 99; fi
 case "$*" in
-  *workflows/merge-gate.yaml*created=2027-01-03*|*workflows/merge-gate.yaml*created=2026-12-28*)
+  *workflows/merge-gate.yaml*created=2027-01-03*)
     echo '{"total_count":1,"workflow_runs":[{"id":42,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-03T21:00:00Z","status":"completed","conclusion":"success","run_attempt":2}]}' ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
@@ -128,15 +196,15 @@ case "$*" in
     mkdir -p "$9/merge-gate-tests-cli-0"
     printf '%s\n' '{"Action":"skip","Package":"p","Test":"TestA"}' '{"Action":"pass","Package":"p","Elapsed":1}' > "$9/merge-gate-tests-cli-0/go-test.jsonl" ;;
   'api graphql '*)
-    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1,"nodes":[{"name":"gate","conclusion":"SUCCESS"}]}}}}}' ;;
+    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":101}}}}}' ;;
   *runs/42/attempts/1)
     if [[ $FAIL == yes ]]; then exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure"}' ;;
   *workflows/project-metrics.yml*)
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
-  *artifacts?name=project-metrics-ci-tests*)
-    echo '{"total_count":1,"artifacts":[{"id":77,"name":"project-metrics-ci-tests","workflow_run":{"id":55}}]}' ;;
-  'run download 55 '*)
+  *runs/55/artifacts?per_page=100)
+    echo '{"total_count":1,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false}]}' ;;
+  'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     cp "$HARVEST/ci-test-daily.json" "$9/" ;;
   *) exit 99 ;;
@@ -150,6 +218,16 @@ esac
 	if out, status := swapRun(t, "", "bash", "project-metrics.sh", "harvest", root); status != 0 {
 		t.Fatalf("harvest: %s", out)
 	}
+	t.Run("used directory rejected before API calls", func(t *testing.T) {
+		dir := t.TempDir()
+		swapWrite(t, filepath.Join(dir, "public/summary.txt"), "existing")
+		marker := filepath.Join(dir, "called")
+		t.Setenv("UNEXPECTED_CALL", marker)
+		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) {
+			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
+		}
+	})
 	for _, tc := range []struct {
 		name, fail string
 	}{

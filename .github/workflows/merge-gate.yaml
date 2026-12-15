@@ -638,9 +638,10 @@ jobs:
       - name: actionlint
         run: make actionlint
 
-      - name: Check report-only steps against the pull request base
+      - name: Check report-only steps against the event base
         env:
-          GATE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GATE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GIT_TERMINAL_PROMPT: '0'
         run: make continue-on-error-check
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

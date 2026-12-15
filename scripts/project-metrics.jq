@@ -27,16 +27,36 @@ def pages(field):
 def runs:
   pages(.workflow_runs)
   | map(if (.run_attempt | positive) and (.created_at | fromdateiso8601)
-        and (.head_sha | test("^[0-9a-f]{40}$")) and (.head_branch | type == "string")
+        and (.head_sha | test("^[0-9a-f]{40}$"))
+        and has("head_branch") and (.head_branch == null or (.head_branch | type == "string"))
+        and has("conclusion")
         and (.event | IN("push","merge_group","pull_request","workflow_dispatch","schedule"))
         and ((.status == "completed" and (.conclusion | conclusion)) or
-             ((.status | IN("queued","requested","waiting","pending","in_progress")) and .conclusion == null))
+             ((.status | IN("action_required","queued","requested","waiting","pending","in_progress"))
+               and .conclusion == null))
         then {id,run_attempt,created_at,event,conclusion,head_branch,head_sha}
         else error("invalid workflow run") end);
 
 def last_green:
   map(select(.event == "push" and .head_branch == "main" and .conclusion == "success"))
   | max_by(.created_at, .id);
+
+# Keep every search below the weekly volume, with inclusive, disjoint UTC
+# endpoints. Stop at the same cutoff even if collection crosses midnight.
+def run_windows:
+  . as $now | range(weeks[0] | midnight; $now + 1; 86400) as $start
+  | [($start | todateiso8601), ([$now, $start + 86399] | min | todateiso8601)];
+
+# Per-attempt names make gh's download unambiguous even after a rerun.
+def harvest_artifact:
+  pages(.artifacts)
+  | map(select(.name | test("^project-metrics-ci-tests-[1-9][0-9]*$"))
+      | if (.expired | type) != "boolean" then error("invalid artifact expiry") else . end
+      | select(.expired == false))
+  | max_by(.id);
+
+def latest_samples:
+  group_by(.sample.day) | map(max_by(.artifact_id) | .sample);
 
 def shards:
   pages(.jobs)
@@ -53,13 +73,13 @@ def gate_facts($jobs; $attempts):
   INDEX($jobs[]; .id) as $by_id
   | ($attempts | group_by(.id) | INDEX(.[]; .[0].id)) as $history
   | map(. as $run
-      | ($by_id[.id|tostring].jobs) as $checks
+      | ($by_id[.id|tostring].jobs) as $count
       | ($history[.id|tostring] // [] | sort_by(.run_attempt)) as $earlier
-      | if ($checks | type) != "array" then error("missing check suite")
+      | if ($count | count_value | not) then error("missing check suite")
         elif ([$earlier[].run_attempt] != [range(1; .run_attempt)]) or
           any($earlier[]; .head_sha != $run.head_sha or (.conclusion | conclusion | not))
         then error("invalid earlier attempts")
-        else . + {jobs:($checks|length), earlier_failed:any($earlier[];
+        else . + {jobs:$count, earlier_failed:any($earlier[];
                        .conclusion == "failure" or .conclusion == "timed_out")} end);
 
 def daily:
@@ -81,24 +101,22 @@ def weekly($now; $gate; $harvests; $drop):
   | if ($finished | length) == 0 or ($samples | length) == 0 then error("empty gate or test series")
     elif ($samples | unique_by(.day) | length) != ($samples | length) then error("duplicate sample")
     elif ($drop | count_value | not) then error("invalid test drop threshold") else . end
-  # Do not expect artifacts before the first harvest or for today. After
-  # startup a missing harvest on a green push day would bias the pooled rate.
-  | ($harvests | map(.day)) as $days_seen
-  | ($days_seen | min) as $first
-  | if any($finished[]; .event == "push" and .head_branch == "main" and .conclusion == "success"
-           and (.created_at[:10] as $d | $d >= $first and $d < ($now | day) and ($days_seen | index($d) == null)))
-    then error("missing daily harvest") else . end
   | [ ($now | weeks[]) as $w
       | ($finished | map(select((.created_at | fromdateiso8601 | week_start) == $w))) as $runs
       | ($runs | map(select(.conclusion == "success" and .earlier_failed)) | length) as $green
       | ($samples | map(select((.day | midnight | week_start) == $w))) as $days
+      # Lost streams cannot be recovered after retention. Keep the pooled
+      # observations, and flag gaps without hiding the independent rerun rate.
+      | ([$runs[] | select(.event == "push" and .head_branch == "main" and .conclusion == "success")
+          | .created_at[:10] | select(. < ($now | day))] | unique - [$days[].day] | length) as $missing
       | ($days | map(.tests_top) | add // 0) as $n
       | ($days | map(.tests_top_skip) | add // 0) as $skips
       | {week_start:$w, in_progress:($w == ($now | week_start)),
          rerun_to_green_rate:{week_start:$w, value:ratio($green; $runs|length),
                               n:($runs|length), reruns_to_green:$green},
          ci_skipped_test_share:{week_start:$w, value:ratio($skips; $n), n:$n,
-                                days:($days|length), skipped:$skips},
+                                days:($days|length), skipped:$skips,
+                                missing_days:$missing, incomplete:($missing > 0)},
          ci_top_level_tests:($days | map(.tests_top) | median),
          ci_package_seconds:($days | map(.package_seconds_sum) | median)} ]
   | . as $series | [range(length) as $i
@@ -109,7 +127,9 @@ def weekly($now; $gate; $harvests; $drop):
 def scorecard:
   def display: if . == null then "—" else tostring end;
   "## Merge Gate reliability", "",
-  "| Week (UTC) | Green after failure / finished | Rate | Skipped / tests | Share | Days | Median tests |",
-  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+  "| Week (UTC) | Green after failure / finished | Rate | Skipped / tests | Share | Days | Missing days | Median tests |",
+  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   (sort_by(.week_start)[] | .rerun_to_green_rate as $r | .ci_skipped_test_share as $s
-   | "| \(.week_start)\(if .in_progress then " (in progress)" else "" end) | \($r.reruns_to_green) / \($r.n) | \($r.value|display) | \($s.skipped) / \($s.n) | \($s.value|display) | \($s.days) | \(.ci_top_level_tests|display)\(if .test_count_drop then " (drop)" else "" end) |");
+   | "| \(.week_start)\(if .in_progress then " (in progress)" else "" end) | \($r.reruns_to_green) / \($r.n) | \($r.value|display) | " +
+     "\($s.skipped) / \($s.n) | \($s.value|display)\(if $s.incomplete then " (incomplete)" else "" end) | \($s.days) | \($s.missing_days) | " +
+     "\(.ci_top_level_tests|display)\(if .test_count_drop then " (drop)" else "" end) |");
