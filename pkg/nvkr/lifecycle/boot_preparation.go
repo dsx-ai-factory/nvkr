@@ -15,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
@@ -62,7 +63,7 @@ func PrepareBootInputs(plan *factory.Plan) (*BootInputExpectation, error) {
 }
 
 func selectedBootNames(selection definition.BootSelection) []string {
-	names := make([]string, 0, len(selection.Disks)+len(selection.Imagers))
+	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
 	for _, disk := range selection.Disks {
 		names = append(names, disk.Output)
 	}

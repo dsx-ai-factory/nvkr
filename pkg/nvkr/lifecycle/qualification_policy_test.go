@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,6 +65,18 @@ func TestQualificationPolicyValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQualificationPolicyChecksSuitesBeyondInitialCapacity(t *testing.T) {
+	policy := qualificationPolicyFixture()
+	for i := range 5000 {
+		policy.OutsideMVPSuites = append(policy.OutsideMVPSuites, "suite-"+strconv.Itoa(i))
+	}
+	if err := policy.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	policy.RequiredSuites = []string{policy.OutsideMVPSuites[len(policy.OutsideMVPSuites)-1]}
+	assertCode(t, policy.Validate(), e.CodeTrustPolicyMissing)
 }
 
 func TestLoadQualificationPolicyStrictDocuments(t *testing.T) {

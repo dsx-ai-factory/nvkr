@@ -13,6 +13,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -34,7 +35,7 @@ type BootDestinationPlan struct {
 }
 
 func bootSelectedNames(selection definition.BootSelection) []string {
-	names := make([]string, 0, len(selection.Disks)+len(selection.Imagers))
+	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
 	for _, disk := range selection.Disks {
 		names = append(names, disk.Output)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
@@ -246,7 +247,7 @@ func githubCarrierContext(ctx context.Context) error {
 // githubFinalizerJobs is shared with emission so recovery accepts exactly the
 // finalizer's stage and runner-bootstrap dependencies, including grouped stages.
 func githubFinalizerJobs(plan *Plan, nodeJobs map[string]string) ([]string, error) {
-	jobs := make([]string, 0, len(nodeJobs)+len(plan.Graph.Nodes))
+	jobs := make([]string, 0, prealloc.Hint(len(nodeJobs), len(plan.Graph.Nodes)))
 	preflight, err := githubImagePreflightJobs(plan)
 	if err != nil {
 		return nil, err
