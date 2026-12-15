@@ -490,6 +490,14 @@ suites by ID or parent path and binds them to outputs of a completed Run; `valid
 Existing legacy validation routes retain their separate admission and capture contracts.
 _Avoid_: Producer catalog, upstream test implementation, executable plugin, qualification policy
 
+**Output producer record**:
+A versioned description (`nvkr.dev/output-producers/v1`) of how each build of each output was produced from each
+of its components: format, platform, Build Digest, source, rendered version stamps, executable member and build
+toolchain. Factory derives it from a Plan; a captured local Run carries it, and validator binding reads it instead
+of the Plan ([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
+It describes and grants nothing: it authenticates no bytes and no membership.
+_Avoid_: Plan, provenance, receipt
+
 **TestEnvironment**:
 Diagnostic execution configuration declaring the provider, capabilities, credential bindings and permitted
 network available to one validation invocation; the built-in `local` environment provides Docker. Distinct

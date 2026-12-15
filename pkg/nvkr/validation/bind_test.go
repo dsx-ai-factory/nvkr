@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -36,13 +36,11 @@ var (
 type fakeRun struct {
 	description    lifecycle.LocalDiagnosticDescription
 	descriptionErr error
-	// producers is keyed by output, or by output/component where one output
-	// packages several components.
-	producers   map[string]*factory.TestInputProducer
-	producerErr error
-	closes      int
-	closeErr    error
-	onClose     func()
+	// producers are the Run's producer record entries, by any key.
+	producers map[string]*delivery.OutputProducer
+	closes    int
+	closeErr  error
+	onClose   func()
 	// payload is the executable member streamed to the executor, unless
 	// payloads holds one for the member.
 	payload    []byte
@@ -55,22 +53,25 @@ type fakeRun struct {
 }
 
 func (r *fakeRun) Description() (lifecycle.LocalDiagnosticDescription, error) {
-	return r.description, r.descriptionErr
+	description := r.description
+	description.Producers = recordOf(r.producers)
+	return description, r.descriptionErr
 }
-func (r *fakeRun) Producer(output, component string) (*factory.TestInputProducer, error) {
-	if r.producerErr != nil {
-		return nil, r.producerErr
-	}
-	inputs, ok := r.producers[output+"/"+component]
-	if !ok {
-		inputs, ok = r.producers[output]
-	}
-	if !ok {
-		return nil, e.New(e.CodeUsage, "Plan has no build of output")
-	}
-	copied := *inputs
-	return &copied, nil
+
+// notLocal describes a producer's toolchain as not admitted for local use.
+func notLocal(producer *delivery.OutputProducer) {
+	producer.Toolchain.Local, producer.Toolchain.LocalRefusal = false, "execution image has no declared toolchainAccess root"
 }
+
+// recordOf returns the producer record of a fake's entries, in key order.
+func recordOf(producers map[string]*delivery.OutputProducer) delivery.OutputProducers {
+	record := delivery.OutputProducers{APIVersion: delivery.OutputProducersAPIVersion}
+	for _, key := range slices.Sorted(maps.Keys(producers)) {
+		record.Producers = append(record.Producers, *producers[key])
+	}
+	return record
+}
+
 func (r *fakeRun) Close() error {
 	r.closes++
 	if r.onClose != nil {
@@ -91,10 +92,10 @@ func fixtureRun() *fakeRun {
 	return &fakeRun{
 		description: lifecycle.LocalDiagnosticDescription{Attempt: "build-001", PlanDigest: "sha256:" + strings.Repeat("d", 64), ContentSubject: fixtureContent,
 			Outputs: []delivery.PublicationOutput{fixtureOutput()}},
-		producers: map[string]*factory.TestInputProducer{"nvkectl": {
+		producers: map[string]*delivery.OutputProducer{"nvkectl": {
 			Output: "nvkectl", BuildDigest: fixtureBuildDigest, Platform: "linux/arm64",
-			Repo: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40),
-			ToolchainImage: fixtureImage, ToolchainLocal: true, Format: "executable", Component: "nvkectl", FromSource: true, ExecutableMember: true,
+			Source:    &delivery.ProducerSource{Repository: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), Tree: strings.Repeat("2", 40)},
+			Toolchain: &delivery.ProducerToolchain{Image: fixtureImage, Local: true}, Format: "executable", Component: "nvkectl", ExecutableMember: true,
 			VersionStamps: map[string]string{"NVKECTL_VERSION": "v1.2.3"},
 		}},
 	}
@@ -232,9 +233,11 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"ambiguous-component", func(r *fakeRun) {
 			r.description.Outputs[0].BuildSubjects = append(r.description.Outputs[0].BuildSubjects, delivery.BuildSubject{Component: "nvkectl", Digest: fixtureBuildDigest})
 		}, e.CodeVerifyFailed},
-		{"producer-refused", func(r *fakeRun) { r.producerErr = e.New(e.CodeInvalidCatalog, "CLI version stamp is required") }, e.CodeInvalidCatalog},
-		// The Run has the output, but its Plan build is not a matching CLI producer.
+		// The Run has the output, but its record has no entry for that build.
 		{"producer-not-found", func(r *fakeRun) { delete(r.producers, "nvkectl") }, e.CodeVerifyFailed},
+		// A record that is not well formed is refused whole.
+		{"record-malformed-entry", func(r *fakeRun) { r.producers["other"] = &delivery.OutputProducer{} }, e.CodeVerifyFailed},
+		{"record-incomplete-source", func(r *fakeRun) { r.producers["nvkectl"].Source.Commit = "" }, e.CodeVerifyFailed},
 		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
 		{"producer-component-differs", func(r *fakeRun) { r.producers["nvkectl"].Component = "other" }, e.CodeVerifyFailed},
@@ -249,10 +252,9 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 		// The roles a registration derives facts from must have them.
-		{"test-origin-not-from-source", func(r *fakeRun) { r.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
-		{"test-origin-without-commit", func(r *fakeRun) { r.producers["nvkectl"].Commit = "" }, e.CodeEngineCapability},
-		{"image-without-toolchain", func(r *fakeRun) { r.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
-		{"image-toolchain-not-admitted", func(r *fakeRun) { r.producers["nvkectl"].ToolchainLocal = false }, e.CodeEngineCapability},
+		{"test-origin-not-from-source", func(r *fakeRun) { r.producers["nvkectl"].Source = nil }, e.CodeEngineCapability},
+		{"image-without-toolchain", func(r *fakeRun) { r.producers["nvkectl"].Toolchain = nil }, e.CodeEngineCapability},
+		{"image-toolchain-not-admitted", func(r *fakeRun) { notLocal(r.producers["nvkectl"]) }, e.CodeEngineCapability},
 		{"producer-format-differs", func(r *fakeRun) { r.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		// The registration names the stamp its version is read from.
 		{"member-not-executable", func(r *fakeRun) { r.producers["nvkectl"].ExecutableMember = false }, e.CodeEngineCapability},
@@ -348,8 +350,8 @@ func multiRoleRun() *fakeRun {
 		run.description.Outputs = append(run.description.Outputs, output)
 		producer := *run.producers["nvkectl"]
 		producer.Output = name
-		producer.Repo, producer.Commit, producer.TreeHash = "https://example.invalid/"+name, strings.Repeat(string(rune('3'+i)), 40), strings.Repeat(string(rune('5'+i)), 40)
-		producer.ToolchainImage = name + "@sha256:" + strings.Repeat("7", 64)
+		producer.Source = &delivery.ProducerSource{Repository: "https://example.invalid/" + name, Commit: strings.Repeat(string(rune('3'+i)), 40), Tree: strings.Repeat(string(rune('5'+i)), 40)}
+		producer.Toolchain = &delivery.ProducerToolchain{Image: name + "@sha256:" + strings.Repeat("7", 64), Local: true}
 		run.producers[name] = &producer
 	}
 	return run
@@ -452,8 +454,8 @@ func TestBindAndStageMembersOfOneBundle(t *testing.T) {
 // toolchain the Run's environment does not admit still binds.
 func TestBindIgnoresPayloadRoleToolchainAccess(t *testing.T) {
 	run, opened := multiRoleRun(), []string{}
-	run.producers["nvkectl-tools"].ToolchainLocal = false
-	run.producers["nvkectl-source"].ToolchainLocal = false
+	notLocal(run.producers["nvkectl-tools"])
+	notLocal(run.producers["nvkectl-source"])
 	bound, err := multiRolePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	if err != nil {
 		t.Fatal(err)
@@ -468,8 +470,7 @@ func TestBindIgnoresPayloadRoleToolchainAccess(t *testing.T) {
 // and the access rule's reason, since a root and a reader need different fixes.
 func TestBindNamesTheUnadmittedToolchain(t *testing.T) {
 	run, opened := fixtureRun(), []string{}
-	run.producers["nvkectl"].ToolchainLocal = false
-	run.producers["nvkectl"].ToolchainRefusal = "execution image has no declared toolchainAccess root"
+	notLocal(run.producers["nvkectl"])
 	_, err := preparedFixture(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	catalogMessage(t, err, e.CodeEngineCapability, fixtureImage+`" is not admitted for local use: execution image has no declared toolchainAccess root`)
 }

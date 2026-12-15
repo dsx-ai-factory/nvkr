@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
@@ -103,13 +104,14 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 	return &PreparedRun{plan: plan, run: run, progress: source}, nil
 }
 
-// TestInputProducer describes the producer of one explicitly named output from
-// the compiled Plan before any build. The Plan itself stays owned here.
-func (prepared *PreparedRun) TestInputProducer(output, component string) (*factory.TestInputProducer, error) {
+// OutputProducers returns the producer record of the compiled Plan before any
+// build, the same record a capture of the completed Run carries. The Plan
+// itself stays owned here.
+func (prepared *PreparedRun) OutputProducers() (delivery.OutputProducers, error) {
 	if prepared == nil || prepared.plan == nil {
-		return nil, e.New(e.CodeUsage, "test input producers require a prepared Run")
+		return delivery.OutputProducers{}, e.New(e.CodeUsage, "output producers require a prepared Run")
 	}
-	return factory.SelectTestInputProducer(prepared.plan, output, component)
+	return factory.OutputProducerRecord(prepared.plan)
 }
 
 // AdmitLocalDiagnosticCapture refuses, before any build, a Plan whose completed

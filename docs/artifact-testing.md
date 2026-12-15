@@ -213,11 +213,13 @@ companions and other files it packages without an execute mode are refused as `e
 `testOrigin` role's component must be built from source and the `image` role's built in a pinned
 container toolchain that the Run's `toolchainAccess` admits for local use, and a refusal names the
 image and the access rule's reason; other roles' toolchains are never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
-subject. That Run is either an existing local attempt with captured compiler inputs, which
-binding replays (the default `nvkr run local` captures them; a Run built with an explicit
+subject. Facts about each input's producer, such as its source and version stamps, come from the
+Run's output producer record, which capture derives from the Run's replayed Plan; binding never reads
+the Plan itself. That Run is either an existing local attempt with captured compiler inputs, which
+capture replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, with the role requirements and named version
+root. Before building, the compiled Plan's producer record must contain one build of every selected
+input's output from the declared component, all on one declared platform, with the role requirements and named version
 stamps above, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.

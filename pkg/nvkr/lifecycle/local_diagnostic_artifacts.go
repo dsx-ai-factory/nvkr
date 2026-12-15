@@ -21,6 +21,8 @@ import (
 // ordinary outputs. It establishes no signatures, producer identity, registry
 // availability, qualification or release authority. Output references and
 // publication origins are deliberately absent; deployment locators are separate.
+// Producers is the record factory derives from the Run's replayed Plan, so a
+// consumer reads producer facts without the Plan.
 type LocalDiagnosticDescription struct {
 	Lane              string                       `json:"lane"`
 	Attempt           string                       `json:"attempt"`
@@ -31,6 +33,7 @@ type LocalDiagnosticDescription struct {
 	CatalogDigest     string                       `json:"catalogDigest"`
 	OrdinaryRoot      string                       `json:"ordinaryRoot,omitempty"`
 	Outputs           []delivery.PublicationOutput `json:"outputs"`
+	Producers         delivery.OutputProducers     `json:"producers"`
 }
 
 // LocalDiagnosticArtifacts owns checked, held payloads from one complete local
@@ -42,7 +45,6 @@ type localDiagnosticArtifactState struct {
 	mu         sync.RWMutex
 	closed     bool
 	raw        string
-	plan       string
 	capture    *localQualificationCapture
 	context    context.Context
 	cancel     context.CancelFunc
@@ -82,11 +84,10 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 			description.Outputs[i].Publication = nil
 		}
 	}
-	raw, err := canonical.Marshal(description)
-	if err != nil {
+	if description.Producers, err = factory.OutputProducerRecord(inputs.plan); err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
-	plan, err := canonical.Marshal(inputs.plan)
+	raw, err := canonical.Marshal(description)
 	if err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
@@ -95,7 +96,7 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 	}
 	operationContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &LocalDiagnosticArtifacts{state: &localDiagnosticArtifactState{
-		raw: string(raw), plan: string(plan), capture: capture, context: operationContext, cancel: cancel,
+		raw: string(raw), capture: capture, context: operationContext, cancel: cancel,
 	}}, nil
 }
 
@@ -116,26 +117,6 @@ func (owner *LocalDiagnosticArtifacts) Description() (LocalDiagnosticDescription
 		return LocalDiagnosticDescription{}, e.Wrap(e.CodeGateUnmet, err, "reading local diagnostic description")
 	}
 	return description, nil
-}
-
-// Plan returns a detached copy of the Plan this owner replayed from the Run's
-// captured compiler inputs; its digest is the description's PlanDigest. It is
-// a description for deriving producer inputs, not a receipt.
-func (owner *LocalDiagnosticArtifacts) Plan() (*factory.Plan, error) {
-	if owner == nil || owner.state == nil {
-		return nil, e.New(e.CodeGateUnmet, "local diagnostic artifacts have not been captured")
-	}
-	state := owner.state
-	state.mu.RLock()
-	defer state.mu.RUnlock()
-	if state.closed || state.capture == nil || state.plan == "" {
-		return nil, e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed")
-	}
-	var plan factory.Plan
-	if err := canonical.UnmarshalExact([]byte(state.plan), &plan); err != nil {
-		return nil, e.Wrap(e.CodeGateUnmet, err, "reading local diagnostic Plan")
-	}
-	return &plan, nil
 }
 
 func (owner *LocalDiagnosticArtifacts) beginOperation(ctx context.Context) (context.Context, func(), error) {

@@ -120,9 +120,16 @@ before building, and a failed build binds nothing. Validation continues only fro
 
 Lifecycle opens the Run through `CaptureLocalDiagnosticArtifacts`, which checks every output's bytes. Each input
 role binds to exactly one named output with the declared format, a declared platform and one build subject of
-the declared component. Callers supply no artifact paths or digests. Binding derives facts from an input's producer
-in the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
-execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
+the declared component. Callers supply no artifact paths or digests. Binding reads producer facts only from the
+Run's output producer record (`nvkr.dev/output-producers/v1`), never from its Plan. Factory derives the record from
+the Run's replayed Plan when lifecycle captures the Run: one entry per component of each output's build, giving its
+format, platform, Build Digest, source repository, commit and tree for a source-built component, rendered version
+stamps, whether its bundle packages it as an executable member, and its pinned toolchain with whether the Run's
+`toolchainAccess` admits it for local use and, when it does not, the access rule's reason. The record describes and
+never judges. Binding refuses a malformed record,
+or one without an entry for the bound output's build of the component, as `verify-failed`, and requires of that
+entry, for any component: an executable input's bundle must package the component as one member with an execute
+mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
 Only that role's toolchain is launched, so only it must be admitted; every role's toolchain is still described with
 whether it is admitted, and another role's refusal does not fail binding. The image role's refusal names the image
@@ -133,8 +140,9 @@ version must name one. A bound component without that stamp does not match the r
 `verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect
 and is refused as `invalid-catalog`. A stamp's length is bounded only by the launch limits below. A role reads exactly the stamp it names, with no alias: the
 shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
-pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the compiled Plan before
-building. An existing Run must be a local Run with
+pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first derives the same
+record from the compiled Plan and checks the same before building; it requires one planned build of each input's
+output. An existing Run must be a local Run with
 captured inputs: the default `run local` captures them, and a Run with an explicit `--environment` needs
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;
 composite Runs stay deferred under ADR-26.
@@ -202,8 +210,8 @@ the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source
 
-Factory derives the test source's repository, commit and tree from the origin role's producer in the Run's
-Plan, and `sourcegit` imports and verifies it. Registrations and invocations cannot substitute a branch,
+The test source's repository, commit and tree come from the origin role's entry in the Run's output producer record
+(§3), which factory derives from the Run's Plan, and `sourcegit` imports and verifies it. Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a
 repository or version string does not establish a common revision.
 
@@ -240,7 +248,7 @@ needing test-phase network, credentials or a cluster fail admission until the ex
 ### 6. Execute through the existing owners
 
 `pkg/nvkr/validation` owns loading, selection, preparation, binding and result recording. Factory keeps Plan
-interpretation, `sourcegit` source import, pipeline container execution and process lifetime, and lifecycle
+interpretation, including the output producer record's derivation, `delivery` owns that record's type, `sourcegit` source import, pipeline container execution and process lifetime, and lifecycle
 Run opening and the local build path. The CLI and SDK delegate.
 
 Suites run in order. For each: acquire source and image; prepare a private workspace and dependencies; prepare
@@ -369,6 +377,10 @@ Each stage has its own acceptance.
    result; and a value containing `${` reaching the suite unexpanded.
 3. **CI:** hosted Run capture first, then the same registrations on generator-owned workflows.
 4. **Hardware:** a supported provider integration with resource ownership and cleanup.
+
+Binding a published release ([ADR-32](0032-validation-plan.md) §7) needs the release to carry its output producer
+record in its signed publication, since a release has no Plan; binding then reads that record exactly as it reads a
+captured Run's. Adding the record to the publication is a follow-up; until then binding admits local Runs only.
 
 Diagnostic results never become qualification evidence. Named validation, artifact-production and upstream
 interface owners must approve the schemas and executor before maintained adoption.

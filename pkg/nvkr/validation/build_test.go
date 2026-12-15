@@ -14,33 +14,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
 // fakeBuild stands in for a compiled, not yet executed local Run.
 type fakeBuild struct {
-	producers  map[string]*factory.TestInputProducer
-	components map[string]string // output -> producer component; default nvkectl
+	producers  map[string]*delivery.OutputProducer
 	captureErr error
 	executeErr error
 	built      builtRun
 	executed   int
 }
 
-func (b *fakeBuild) Producer(output, component string) (*factory.TestInputProducer, error) {
-	inputs, ok := b.producers[output+"/"+component]
-	if !ok {
-		inputs, ok = b.producers[output]
-	}
-	if !ok {
-		return nil, e.New(e.CodeUsage, "Plan has no build of output")
-	}
-	if built, ok := b.components[output]; ok && built != component {
-		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, built, component)
-	}
-	copied := *inputs
-	return &copied, nil
+func (b *fakeBuild) OutputProducers() (delivery.OutputProducers, error) {
+	return recordOf(b.producers), nil
 }
 
 func (b *fakeBuild) AdmitCapture() error { return b.captureErr }
@@ -100,14 +88,18 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 	}{
 		{"output-not-in-plan", func(b *fakeBuild) { delete(b.producers, "nvkectl") }, e.CodeUsage},
 		{"platform-not-declared", func(b *fakeBuild) { b.producers["nvkectl"].Platform = "linux/riscv64" }, e.CodeEngineCapability},
-		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
-		{"producer-component-differs", func(b *fakeBuild) { b.producers["nvkectl"].Component = "other" }, e.CodeVerifyFailed},
 		// Selection admits CLI recipe variants; the declared component must still match.
-		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
+		{"producer-component-variant", func(b *fakeBuild) { b.producers["nvkectl"].Component = "nvkectl-local-site" }, e.CodeEngineCapability},
+		// One planned build per input until a suite can choose among platforms.
+		{"two-planned-builds", func(b *fakeBuild) {
+			other := *b.producers["nvkectl"]
+			other.BuildDigest, other.Platform = fixtureSubject, "linux/amd64"
+			b.producers["nvkectl-amd64"] = &other
+		}, e.CodeUsage},
 		// Role requirements and the named version stamp are checked from the Plan before building.
-		{"test-origin-not-from-source", func(b *fakeBuild) { b.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
-		{"image-without-toolchain", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
-		{"image-toolchain-not-admitted", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainLocal = false }, e.CodeEngineCapability},
+		{"test-origin-not-from-source", func(b *fakeBuild) { b.producers["nvkectl"].Source = nil }, e.CodeEngineCapability},
+		{"image-without-toolchain", func(b *fakeBuild) { b.producers["nvkectl"].Toolchain = nil }, e.CodeEngineCapability},
+		{"image-toolchain-not-admitted", func(b *fakeBuild) { notLocal(b.producers["nvkectl"]) }, e.CodeEngineCapability},
 		{"producer-format-differs", func(b *fakeBuild) { b.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		{"version-stamp-missing", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = nil }, e.CodeVerifyFailed},
 		{"version-stamp-blank", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": "  "} }, e.CodeInvalidCatalog},

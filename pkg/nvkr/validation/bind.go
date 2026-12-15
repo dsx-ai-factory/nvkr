@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
@@ -22,7 +22,6 @@ import (
 // Run. Execution holds the Run for a whole suite and streams checked inputs.
 type completedRun interface {
 	Description() (lifecycle.LocalDiagnosticDescription, error)
-	Producer(output, component string) (*factory.TestInputProducer, error)
 	WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error
 	WriteExecutableMember(ctx context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error)
 	Close() error
@@ -40,14 +39,6 @@ func openLocalRun(ctx context.Context, attempt string) (completedRun, error) {
 		return nil, err
 	}
 	return localRun{owner}, nil
-}
-
-func (r localRun) Producer(output, component string) (*factory.TestInputProducer, error) {
-	plan, err := r.Plan()
-	if err != nil {
-		return nil, err
-	}
-	return factory.SelectTestInputProducer(plan, output, component)
 }
 
 // BoundValidation holds the completed Run open and records each suite's exact
@@ -132,13 +123,16 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	if err != nil {
 		return nil, err
 	}
-	producers := map[string]*factory.TestInputProducer{}
+	// Producer facts come only from the Run's record, never its Plan.
+	if err := description.Producers.Validate(); err != nil {
+		return nil, err
+	}
 	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest,
 		ContentSubject: description.ContentSubject}}
 	for _, suite := range p.suites {
 		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(description, suite.Requires.Platforms, suite.Inputs[role], run, producers)
+			input, producer, err := bindInput(description, suite.Requires.Platforms, suite.Inputs[role])
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
@@ -151,10 +145,10 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 			result.Platform = input.Platform
 			result.Inputs[role] = input
 			if role == suite.TestOrigin.FromInput {
-				result.TestOrigin = TestOrigin{Repository: producer.Repo, Commit: producer.Commit, Tree: producer.TreeHash}
+				result.TestOrigin = TestOrigin{Repository: producer.Source.Repository, Commit: producer.Source.Commit, Tree: producer.Source.Tree}
 			}
 			if role == suite.Image.FromInput {
-				result.Image = producer.ToolchainImage
+				result.Image = producer.Toolchain.Image
 			}
 		}
 		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, result.versions())); err != nil {
@@ -166,10 +160,9 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 }
 
 // bindInput requires exactly one named output of the declared format and
-// platform, built from exactly one subject of the declared component, and a
-// producer description that agrees with it.
-func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []string, input RegistrationInput, run completedRun,
-	producers map[string]*factory.TestInputProducer) (BoundInput, *factory.TestInputProducer, error) {
+// platform, built from exactly one subject of the declared component, and the
+// Run's producer record entry for that output's build.
+func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []string, input RegistrationInput) (BoundInput, delivery.OutputProducer, error) {
 	matches := 0
 	var output int
 	for i := range description.Outputs {
@@ -179,15 +172,15 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		}
 	}
 	if matches != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
+		return BoundInput{}, delivery.OutputProducer{}, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
 	}
 	selected := description.Outputs[output]
 	platform := selected.OS + "/" + selected.Arch
 	if selected.Kind != input.Format {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
+		return BoundInput{}, delivery.OutputProducer{}, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
 	}
 	if !slices.Contains(platforms, platform) {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
+		return BoundInput{}, delivery.OutputProducer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
 	}
 	var digest string
 	subjects := 0
@@ -198,37 +191,30 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		}
 	}
 	if subjects != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
+		return BoundInput{}, delivery.OutputProducer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
 	}
-	key := input.Output + "\x00" + input.Component
-	producer, ok := producers[key]
-	if !ok {
-		var err error
-		if producer, err = run.Producer(input.Output, input.Component); err != nil {
-			// The Run has the output, so a missing producer is a Run mismatch, not misuse.
-			if coded := (*e.Error)(nil); errors.As(err, &coded) && coded.Code == e.CodeUsage {
-				return BoundInput{}, nil, e.Wrap(e.CodeVerifyFailed, err, "output %q has no matching Plan producer", input.Output)
-			}
-			return BoundInput{}, nil, err
+	// The record has at most one entry per build, and the Run holds one build
+	// of the output, so the entry is the one for that build.
+	var producer *delivery.OutputProducer
+	for _, candidate := range description.Producers.Lookup(input.Output, input.Component) {
+		if candidate.BuildDigest == selected.BuildDigest {
+			producer = &candidate
 		}
-		producers[key] = producer
 	}
-	if producer.BuildDigest != selected.BuildDigest || producer.Platform != platform {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q differs from its Plan producer", input.Output)
+	if producer == nil || producer.Platform != platform {
+		return BoundInput{}, delivery.OutputProducer{}, e.New(e.CodeVerifyFailed, "output %q has no producer record entry for its build of %q", input.Output, input.Component)
 	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
 		Digest: digest, OutputDigest: selected.Digest,
-		BuildDigest: selected.BuildDigest}, producer, nil
+		BuildDigest: selected.BuildDigest}, *producer, nil
 }
 
-// admitProducer requires what a registration derives from one input role's
-// producer, the same before a build and at binding, and returns the role's
-// version: the value of the build stamp its versionStamp names, or empty.
-func admitProducer(r Registration, role string, producer *factory.TestInputProducer) (string, error) {
+// admitProducer requires what a registration derives from the producer record
+// entry of one input role, the same before a build and at binding, and returns
+// the role's version: the value of the build stamp its versionStamp names, or
+// empty. The entry is the one for the role's output and component.
+func admitProducer(r Registration, role string, producer delivery.OutputProducer) (string, error) {
 	input := r.Inputs[role]
-	if producer.Output != input.Output || producer.Component != input.Component {
-		return "", e.New(e.CodeVerifyFailed, "Plan producer differs from output %q component %q", input.Output, input.Component)
-	}
 	if producer.Format != input.Format {
 		return "", e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, producer.Format, input.Format)
 	}
@@ -236,15 +222,15 @@ func admitProducer(r Registration, role string, producer *factory.TestInputProdu
 	if input.Format == lifecycle.OutputExecutable && !producer.ExecutableMember {
 		return "", e.New(e.CodeEngineCapability, "output %q packages no executable member %q", input.Output, input.Component)
 	}
-	if role == r.TestOrigin.FromInput && (!producer.FromSource || producer.Commit == "") {
+	if role == r.TestOrigin.FromInput && producer.Source == nil {
 		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
 	}
 	// Only the image role's toolchain is launched, so only it must be admitted.
-	if role == r.Image.FromInput && producer.ToolchainImage == "" {
+	if role == r.Image.FromInput && producer.Toolchain == nil {
 		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
 	}
-	if role == r.Image.FromInput && !producer.ToolchainLocal {
-		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", input.Component, producer.ToolchainImage, producer.ToolchainRefusal)
+	if role == r.Image.FromInput && !producer.Toolchain.Local {
+		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", input.Component, producer.Toolchain.Image, producer.Toolchain.LocalRefusal)
 	}
 	if input.VersionStamp == "" {
 		return "", nil

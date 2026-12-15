@@ -10,8 +10,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -30,9 +30,25 @@ type BuildRequest struct {
 
 // plannedBuild is a compiled local Run that has not executed yet.
 type plannedBuild interface {
-	Producer(output, component string) (*factory.TestInputProducer, error)
+	OutputProducers() (delivery.OutputProducers, error)
 	AdmitCapture() error
 	Execute(ctx context.Context) (builtRun, error)
+}
+
+// plannedProducer returns the record entry of the one planned build of an
+// input's output and component.
+func plannedProducer(record delivery.OutputProducers, input RegistrationInput) (delivery.OutputProducer, error) {
+	found := record.Lookup(input.Output, input.Component)
+	switch {
+	case len(found) == 1:
+		return found[0], nil
+	case len(found) > 1:
+		return delivery.OutputProducer{}, e.New(e.CodeUsage, "Plan has more than one build of output %q", input.Output)
+	case slices.ContainsFunc(record.Producers, func(p delivery.OutputProducer) bool { return p.Output == input.Output }):
+		return delivery.OutputProducer{}, e.New(e.CodeEngineCapability, "output %q is not built from %q", input.Output, input.Component)
+	default:
+		return delivery.OutputProducer{}, e.New(e.CodeUsage, "Plan has no build of output %q", input.Output)
+	}
 }
 
 // builtRun is the completed attempt a build produced and where lifecycle kept it.
@@ -54,8 +70,8 @@ func planLocalBuild(ctx context.Context, request BuildRequest) (plannedBuild, er
 	return localBuild{prepared: prepared, request: request}, nil
 }
 
-func (b localBuild) Producer(output, component string) (*factory.TestInputProducer, error) {
-	return b.prepared.TestInputProducer(output, component)
+func (b localBuild) OutputProducers() (delivery.OutputProducers, error) {
+	return b.prepared.OutputProducers()
 }
 
 func (b localBuild) AdmitCapture() error { return b.prepared.AdmitLocalDiagnosticCapture() }
@@ -105,12 +121,17 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 	if err := planned.AdmitCapture(); err != nil {
 		return nil, err
 	}
+	// The completed Run's capture carries the same record, derived from the same Plan.
+	record, err := planned.OutputProducers()
+	if err != nil {
+		return nil, err
+	}
 	for _, suite := range p.suites {
 		platform := ""
 		versions := map[string]string{}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 			input := suite.Inputs[role]
-			producer, err := planned.Producer(input.Output, input.Component)
+			producer, err := plannedProducer(record, input)
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}

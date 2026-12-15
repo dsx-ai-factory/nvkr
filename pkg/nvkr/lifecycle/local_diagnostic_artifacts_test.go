@@ -262,38 +262,31 @@ func TestLocalDiagnosticArtifactsContextAdmission(t *testing.T) {
 	}
 }
 
-func TestLocalDiagnosticArtifactsPlanIsDetachedCapturedPlan(t *testing.T) {
+// A capture carries the producer record of the Run's replayed Plan, covering
+// every held output's build, detached from the owner.
+func TestLocalDiagnosticArtifactsCarryProducerRecord(t *testing.T) {
 	owner, _, _ := localDiagnosticFixture(t)
 	description, err := owner.Description()
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := owner.Plan()
-	if err != nil {
-		t.Fatal(err)
+	if err := description.Producers.Validate(); err != nil || len(description.Producers.Producers) == 0 {
+		t.Fatalf("record %+v: %v", description.Producers, err)
 	}
-	digest, err := plan.Digest()
-	if err != nil || digest != description.PlanDigest {
-		t.Fatalf("captured Plan digest %q differs from Run Plan digest %q: %v", digest, description.PlanDigest, err)
+	for _, output := range description.Outputs {
+		for _, subject := range output.BuildSubjects {
+			found := false
+			for _, producer := range description.Producers.Lookup(output.Name, subject.Component) {
+				found = found || (producer.BuildDigest == output.BuildDigest && producer.Platform == output.OS+"/"+output.Arch)
+			}
+			if !found {
+				t.Fatalf("output %q component %q has no producer for its build", output.Name, subject.Component)
+			}
+		}
 	}
-	if len(plan.Builds) == 0 {
-		t.Fatal("captured Plan has no builds")
-	}
-	plan.Builds[0].Name = "poison"
-	again, err := owner.Plan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if digest, err := again.Digest(); err != nil || digest != description.PlanDigest {
-		t.Fatal("caller mutated the captured Plan")
-	}
-	if err := owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, err = owner.Plan()
-	assertCode(t, err, e.CodeGateUnmet)
-	for _, zero := range []*LocalDiagnosticArtifacts{nil, {}} {
-		_, err := zero.Plan()
-		assertCode(t, err, e.CodeGateUnmet)
+	description.Producers.Producers[0].Output = "poison"
+	again, err := owner.Description()
+	if err != nil || again.Producers.Producers[0].Output == "poison" {
+		t.Fatalf("caller mutated the held record: %v", err)
 	}
 }

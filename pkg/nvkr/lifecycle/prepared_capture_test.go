@@ -112,53 +112,49 @@ func TestExecuteLocalHandsCapturedInputsToFactory(t *testing.T) {
 	}
 }
 
-// The prepared Plan describes the producer of any named output: nvkectl and
-// the controller image alike, each from its own component.
-func TestPreparedRunTestInputProducer(t *testing.T) {
+// The prepared Plan's producer record describes every output and component,
+// nvkectl and the controller image alike, as the Run's capture will.
+func TestPreparedRunOutputProducers(t *testing.T) {
 	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "cli-inputs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ output, component, format, stamp string }{
-		{"nvkectl", "nvkectl", "executable", "NVKECTL_VERSION"},
-		{"nvke-controller", "nvke-controller", "oci", "BUILD_VERSION"},
+	record, err := prepared.OutputProducers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, err := factory.OutputProducerRecord(prepared.plan); err != nil || !reflect.DeepEqual(record, want) {
+		t.Fatalf("prepared record differs from the Plan's: %v", err)
+	}
+	for _, tc := range []struct {
+		output, component, format, stamp string
+		toolchain                        bool
+	}{
+		{"nvkectl", "nvkectl", "executable", "NVKECTL_VERSION", true},
+		// The controller image is not built in a hermetic container toolchain.
+		{"nvke-controller", "nvke-controller", "oci", "BUILD_VERSION", false},
 	} {
 		t.Run(tc.output, func(t *testing.T) {
-			producer, err := prepared.TestInputProducer(tc.output, tc.component)
-			if err != nil {
-				t.Fatal(err)
+			found := record.Lookup(tc.output, tc.component)
+			if len(found) != 1 {
+				t.Fatalf("%d entries", len(found))
 			}
-			want, err := factory.SelectTestInputProducer(prepared.plan, tc.output, tc.component)
-			if err != nil || !reflect.DeepEqual(producer, want) {
-				t.Fatalf("prepared producer differs from the Plan's: %+v, %v", producer, err)
-			}
-			if producer.Output != tc.output || producer.Component != tc.component || producer.Format != tc.format || producer.Platform != "linux/amd64" ||
-				!producer.FromSource || len(producer.Commit) != 40 || producer.Repo == "" || producer.VersionStamps[tc.stamp] == "" || producer.BuildDigest == "" {
+			producer := found[0]
+			if producer.Format != tc.format || producer.Platform != "linux/amd64" || producer.Source == nil ||
+				len(producer.Source.Commit) != 40 || producer.Source.Repository == "" || producer.VersionStamps[tc.stamp] == "" ||
+				producer.BuildDigest == "" || (producer.Toolchain != nil) != tc.toolchain || (tc.toolchain && !producer.Toolchain.Local) ||
+				producer.ExecutableMember != (tc.format == "executable") {
 				t.Fatalf("unexpected producer: %+v", producer)
 			}
 		})
 	}
-	for _, tc := range []struct {
-		name              string
-		prepared          *PreparedRun
-		output, component string
-		code              e.Code
-	}{
-		{"unknown-output", prepared, "missing", "nvkectl", e.CodeUsage},
-		{"other-component", prepared, "nvkectl", "nvke-controller", e.CodeEngineCapability},
-		{"implicit-output", prepared, "", "nvkectl", e.CodeUsage},
-		{"implicit-component", prepared, "nvkectl", "", e.CodeUsage},
-		{"nil", nil, "nvkectl", "nvkectl", e.CodeUsage},
-		{"zero", &PreparedRun{}, "nvkectl", "nvkectl", e.CodeUsage},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			producer, err := tc.prepared.TestInputProducer(tc.output, tc.component)
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != tc.code || producer != nil {
-				t.Fatalf("expected %v, got %+v, %v", tc.code, producer, err)
-			}
-		})
+	for _, prepared := range []*PreparedRun{nil, {}} {
+		_, err := prepared.OutputProducers()
+		var coded *e.Error
+		if !errors.As(err, &coded) || coded.Code != e.CodeUsage {
+			t.Fatalf("expected usage for a missing Plan, got %v", err)
+		}
 	}
 }
 

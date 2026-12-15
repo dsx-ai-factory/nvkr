@@ -4,16 +4,33 @@
 package factory
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// The producer lookup describes any named output and component; nothing in it
-// is specific to nvkectl.
-func TestSelectTestInputProducer(t *testing.T) {
+// producerOf returns the record's one entry for output and component.
+func producerOf(t *testing.T, plan *Plan, output, component string) delivery.OutputProducer {
+	t.Helper()
+	record, err := OutputProducerRecord(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := record.Lookup(output, component)
+	if len(found) != 1 {
+		t.Fatalf("%d entries for output %q component %q", len(found), output, component)
+	}
+	return found[0]
+}
+
+// The record describes every output and component; nothing in it is specific
+// to nvkectl.
+func TestOutputProducerRecord(t *testing.T) {
 	image := "source.example/cli@sha256:" + strings.Repeat("a", 64)
 	for _, tc := range []struct {
 		name, mode, component, format string
@@ -32,69 +49,71 @@ func TestSelectTestInputProducer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := cliTestPlan(t, "amd64", tc.mode, 1)
-			producer, err := SelectTestInputProducer(plan, "renamed-cli", tc.component)
-			if err != nil {
-				t.Fatal(err)
-			}
+			producer := producerOf(t, plan, "renamed-cli", tc.component)
 			build := plan.Builds[0]
 			component := build.CatalogSnapshot.Components[tc.component]
-			if producer.Output != "renamed-cli" || producer.Component != tc.component || producer.Format != tc.format ||
-				producer.Platform != "linux/amd64" || producer.BuildDigest != build.BuildDigest || producer.FromSource != tc.fromSource ||
-				producer.ToolchainImage != tc.toolchain || producer.ToolchainLocal != (tc.toolchain != "") {
+			if producer.Format != tc.format || producer.Platform != "linux/amd64" || producer.BuildDigest != build.BuildDigest ||
+				(producer.Source != nil) != tc.fromSource || (producer.Toolchain != nil) != (tc.toolchain != "") {
 				t.Fatalf("unexpected producer: %+v", producer)
+			}
+			if tc.toolchain != "" && (producer.Toolchain.Image != tc.toolchain || !producer.Toolchain.Local) {
+				t.Fatalf("toolchain %+v, want admitted %s", producer.Toolchain, tc.toolchain)
 			}
 			// A compiled CLI bundle packages the component as an executable member.
 			if producer.ExecutableMember != (tc.format == "executable") {
 				t.Fatalf("executable member %v for a %s output", producer.ExecutableMember, tc.format)
 			}
-			if tc.fromSource && (producer.Repo != component.Repo || producer.Commit != component.Commit || producer.TreeHash != component.TreeHash || len(producer.Commit) != 40) {
-				t.Fatalf("source not reported: %+v", producer)
+			if tc.fromSource && (producer.Source.Repository != component.Repo || producer.Source.Commit != component.Commit ||
+				producer.Source.Tree != component.TreeHash || len(producer.Source.Commit) != 40) {
+				t.Fatalf("source not reported: %+v", producer.Source)
 			}
-			if !tc.fromSource && (producer.Repo != "" || producer.Commit != "" || producer.TreeHash != "") {
-				t.Fatalf("prebuilt component reported a source: %+v", producer)
-			}
-			if len(producer.VersionStamps) != len(component.VersionStamp) || producer.VersionStamps["NKECTL_VERSION"] != component.VersionStamp["NKECTL_VERSION"] {
+			if !reflect.DeepEqual(producer.VersionStamps, component.VersionStamp) && (len(producer.VersionStamps) != 0 || len(component.VersionStamp) != 0) {
 				t.Fatalf("stamps %v, want %v", producer.VersionStamps, component.VersionStamp)
 			}
-			// The stamps are the caller's own copy.
+			// The stamps are the record's own copy.
 			if producer.VersionStamps != nil {
 				producer.VersionStamps["NKECTL_VERSION"] = "changed"
 				if component.VersionStamp["NKECTL_VERSION"] == "changed" {
-					t.Fatal("producer stamps share the Plan's map")
+					t.Fatal("record stamps share the Plan's map")
 				}
 			}
 		})
 	}
 }
 
-func TestSelectTestInputProducerRefusals(t *testing.T) {
+// Every build of every output is recorded, once per component, in canonical
+// order, so equal Plans give equal records.
+func TestOutputProducerRecordCoversEveryBuild(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 2)
-	for _, tc := range []struct {
-		name              string
-		plan              *Plan
-		output, component string
-		code              e.Code
-	}{
-		{"nil-plan", nil, "renamed-cli", "nvkectl", e.CodeUsage},
-		// A caller binding a named output never falls back to another.
-		{"implicit-output", plan, "", "nvkectl", e.CodeUsage},
-		{"implicit-component", plan, "renamed-cli", "", e.CodeUsage},
-		{"unknown-output", plan, "missing", "nvkectl", e.CodeUsage},
-		{"other-component", plan, "renamed-cli", "containerd", e.CodeEngineCapability},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			producer, err := SelectTestInputProducer(tc.plan, tc.output, tc.component)
-			assertFactoryErrorCode(t, err, tc.code)
-			if producer != nil {
-				t.Fatal("refusal returned a producer")
-			}
-		})
+	record, err := OutputProducerRecord(plan)
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := 0
+	for _, build := range plan.Builds {
+		want += len(build.Components)
+		for _, component := range build.Components {
+			if len(record.Lookup(build.Name, component)) != 1 {
+				t.Fatalf("build %q component %q not recorded once", build.Name, component)
+			}
+		}
+	}
+	if len(record.Producers) != want || record.APIVersion != delivery.OutputProducersAPIVersion {
+		t.Fatalf("record %+v, want %d entries", record, want)
+	}
+	sorted := record
+	sorted.Producers = slices.Clone(record.Producers)
+	sorted.Sort()
+	if !reflect.DeepEqual(sorted, record) {
+		t.Fatal("record is not in canonical order")
+	}
+	_, err = OutputProducerRecord(nil)
+	assertFactoryErrorCode(t, err, e.CodeUsage)
 }
 
 // The toolchain is the compiled build node's, after per-platform selection and
 // relocation, as the CLI artifact test reports it.
-func TestSelectTestInputProducerToolchains(t *testing.T) {
+func TestOutputProducerRecordToolchains(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, mode := range []string{"scalar", "map", "precedence", "fallback", "relocated", "local-image"} {
 			t.Run(arch+"/"+mode, func(t *testing.T) {
@@ -103,48 +122,47 @@ func TestSelectTestInputProducerToolchains(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-				if err != nil || producer.ToolchainImage != want.ToolchainImage || producer.Platform != want.Platform ||
-					producer.Commit != want.Commit || producer.BuildDigest != want.BuildDigest {
-					t.Fatalf("producer %+v differs from CLI inputs %+v: %v", producer, want, err)
+				producer := producerOf(t, plan, "renamed-cli", "nvkectl")
+				if producer.Toolchain == nil || producer.Toolchain.Image != want.ToolchainImage || producer.Platform != want.Platform ||
+					producer.Source.Commit != want.Commit || producer.BuildDigest != want.BuildDigest {
+					t.Fatalf("producer %+v differs from CLI inputs %+v", producer, want)
 				}
 			})
 		}
 	}
 }
 
-// The lookup describes a toolchain the environment does not admit rather than
-// refusing it: a payload role's toolchain is never launched, so only the caller
-// that runs an image requires admission.
-func TestSelectTestInputProducerDescribesUnadmittedToolchain(t *testing.T) {
+// The record describes a toolchain the environment does not admit rather than
+// refusing it: only a consumer that launches an image requires admission.
+func TestOutputProducerRecordDescribesUnadmittedToolchain(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 1)
-	admitted, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	if err != nil || !admitted.ToolchainLocal || admitted.ToolchainRefusal != "" {
-		t.Fatalf("admitted control: %+v, %v", admitted, err)
+	admitted := producerOf(t, plan, "renamed-cli", "nvkectl")
+	if admitted.Toolchain == nil || !admitted.Toolchain.Local || admitted.Toolchain.LocalRefusal != "" {
+		t.Fatalf("admitted control: %+v", admitted.Toolchain)
 	}
 	access := *plan.Environment.ToolchainAccess
 	access.PublicRoots, access.PrivateRoots = []string{"elsewhere.example/toolchains"}, nil
 	plan.Environment.ToolchainAccess = &access
-	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
 	// The pin is described unchanged, with the access rule's own reason.
-	if err != nil || producer.ToolchainImage != admitted.ToolchainImage || producer.ToolchainLocal ||
-		!strings.Contains(producer.ToolchainRefusal, "toolchainAccess root") || strings.Contains(producer.ToolchainRefusal, "[NVKR-E-") {
-		t.Fatalf("unadmitted toolchain: %+v, %v", producer, err)
+	producer := producerOf(t, plan, "renamed-cli", "nvkectl")
+	if producer.Toolchain == nil || producer.Toolchain.Image != admitted.Toolchain.Image || producer.Toolchain.Local ||
+		!strings.Contains(producer.Toolchain.LocalRefusal, "toolchainAccess root") || strings.Contains(producer.Toolchain.LocalRefusal, "[NVKR-E-") {
+		t.Fatalf("unadmitted toolchain: %+v", producer.Toolchain)
 	}
 }
 
 // A private toolchain is never admitted for local use, even with a declared
 // reader: the reader serves only the native hosted route.
-func TestSelectTestInputProducerRefusesAPrivateLocalToolchain(t *testing.T) {
+func TestOutputProducerRecordRefusesAPrivateLocalToolchain(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 1)
-	admitted, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	if err != nil || !admitted.ToolchainLocal {
-		t.Fatalf("admitted control: %+v, %v", admitted, err)
+	admitted := producerOf(t, plan, "renamed-cli", "nvkectl")
+	if admitted.Toolchain == nil || !admitted.Toolchain.Local {
+		t.Fatalf("admitted control: %+v", admitted.Toolchain)
 	}
 	private := "ghcr.io/example/cli@sha256:" + strings.Repeat("a", 64)
 	for b := range plan.Builds {
 		for i := range plan.Builds[b].Graph.Nodes {
-			if node := &plan.Builds[b].Graph.Nodes[i]; node.Toolchain == admitted.ToolchainImage {
+			if node := &plan.Builds[b].Graph.Nodes[i]; node.Toolchain == admitted.Toolchain.Image {
 				node.Toolchain = private
 			}
 		}
@@ -153,30 +171,35 @@ func TestSelectTestInputProducerRefusesAPrivateLocalToolchain(t *testing.T) {
 	access.PrivateRoots = []string{"ghcr.io/example/cli"}
 	access.Reader = &authored.ToolchainReader{CredentialRef: "github:NVKR_REGISTRY_READ", UsernameRef: "github:NVKR_REGISTRY_READ_USER"}
 	plan.Environment.ToolchainAccess = &access
-	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	if err != nil || producer.ToolchainImage != private || producer.ToolchainLocal ||
-		!strings.Contains(producer.ToolchainRefusal, "private image") || !strings.Contains(producer.ToolchainRefusal, "routes are unsupported") {
-		t.Fatalf("private local toolchain: %+v, %v", producer, err)
+	producer := producerOf(t, plan, "renamed-cli", "nvkectl")
+	if producer.Toolchain == nil || producer.Toolchain.Image != private || producer.Toolchain.Local ||
+		!strings.Contains(producer.Toolchain.LocalRefusal, "private image") || !strings.Contains(producer.Toolchain.LocalRefusal, "routes are unsupported") {
+		t.Fatalf("private local toolchain: %+v", producer.Toolchain)
 	}
 }
 
-// A Plan is never trusted to be well formed: two builds of the named output are
-// ambiguous, and a prebuilt component reports no source even if its entry has one.
-func TestSelectTestInputProducerHeldPlanEdges(t *testing.T) {
+// A Plan is never trusted to be well formed: two identical builds of an output
+// are refused, a prebuilt component reports no source even if its entry has
+// one, and a component with no catalog entry is described without source or
+// stamps rather than refused.
+func TestOutputProducerRecordHeldPlanEdges(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 1)
 	plan.Builds = append(plan.Builds, plan.Builds[0])
-	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	assertFactoryErrorCode(t, err, e.CodeUsage)
-	if producer != nil {
-		t.Fatal("ambiguous build returned a producer")
-	}
+	_, err := OutputProducerRecord(plan)
+	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+
 	plan = cliTestPlan(t, "amd64", "acquired", 1)
 	entry := plan.Builds[0].CatalogSnapshot.Components["nvkectl"]
 	entry.Repo, entry.Commit, entry.TreeHash = "https://example.invalid/tool", strings.Repeat("1", 40), strings.Repeat("2", 40)
 	plan.Builds[0].CatalogSnapshot.Components["nvkectl"] = entry
-	producer, err = SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
-	if err != nil || producer.FromSource || producer.Repo != "" || producer.Commit != "" || producer.TreeHash != "" {
-		t.Fatalf("prebuilt component reported a source: %+v, %v", producer, err)
+	if producer := producerOf(t, plan, "renamed-cli", "nvkectl"); producer.Source != nil {
+		t.Fatalf("prebuilt component reported a source: %+v", producer.Source)
+	}
+
+	plan = cliTestPlan(t, "amd64", "scalar", 1)
+	plan.Builds[0].CatalogSnapshot = nil
+	if producer := producerOf(t, plan, "renamed-cli", "nvkectl"); producer.Source != nil || producer.VersionStamps != nil {
+		t.Fatalf("component without a catalog entry reported facts: %+v", producer)
 	}
 }
 
