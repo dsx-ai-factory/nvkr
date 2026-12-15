@@ -1,13 +1,13 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:003489b418361e8e11e2935dd9a9816d5a0a67b6258953a53ed4a0dfd579b9f9",
+      "inputCatalogDigest": "sha256:6975998a4ff5a96cba4b68ff7bc22b243461914e63fecee65cbd68ff44eb5108",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:ca4ba0321a7330f3cbe5c7611ef54f76463af77855711a96f9f816d2da14cc8a",
-      "overlayDigest": "sha256:308bca1109e12e15edfec83be744264bbec0a795bcfd3e5cdf957a241ccb52ca"
+      "outputCatalogDigest": "sha256:86ef03a0d26fea1a4bb48807db9636cfbca1ad5c01aa19485ddc6b89f7b564eb",
+      "overlayDigest": "sha256:0885cbf08652080822dff1b509e772e2958809aa744fd7cb896119dd351aeaef"
     }
   ],
-  "buildDigest": "sha256:c39daf385333692d318e24dc23269c58703efdbef88db8cd28b2e760201984a8",
+  "buildDigest": "sha256:bf47eeda61b4005472610589949e59e8846c098aeceddeaa662ea727b1993421",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -239,7 +239,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b96f4c0068a2.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@198ceefc0f90.sh"
           }
         ],
         "component": "nvke-cni-ovn",
@@ -1489,7 +1489,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b086d070160f.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@84b08cabc7f5.sh"
         }
       ],
       "builderType": "oci-hermetic",

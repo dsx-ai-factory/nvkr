@@ -80,7 +80,9 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "VM build cannot select an execution host")
 	}
-	graph, err := buildgraph.CompileWithBindings(resolved, vmHosts, runtimeTools, inventories, runtimes)
+	graph, err := buildgraph.CompileWithBindings(resolved, vmHosts, runtimeTools, inventories, buildgraph.BuildKitPolicy{
+		Profiles: environment.Runtime.BuildKitProfiles, Runtime: environment.RuntimeBinary(),
+	}, runtimes)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +96,7 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	for _, component := range resolved.Components {
 		selected[component.Name] = true
 	}
-	if err := bindBuildExecution(graph, selected, environment.ExecutionClasses); err != nil {
+	if err := bindBuildExecution(graph, selected, environment); err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "build cannot satisfy execution requirements")
 	}
 	return graph, nil

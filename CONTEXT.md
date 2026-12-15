@@ -41,8 +41,13 @@ substitute for it. An explicit OCI representation selects construction before pa
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
-may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
-and exact repository linkage before payload access, retaining the publishing repository's initial ID
+may initialize missing packages with fixed metadata alone, then authenticate package identity,
+private/internal visibility, and link policy with the job token before payload access
+(for `private` packages, a successful job-token read is treated as grant evidence under the assumed
+`GITHUB_TOKEN` isolation, proving "granted to this repository", not "owned by it"; `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null` links stay admitted
+across seeding and later runs, while present non-private links fail closed),
+retaining the publishing repository's initial ID
 through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
 workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
@@ -76,6 +81,10 @@ _Avoid_: Delivery profile, component catalog, build identity
 
 **Run**:
 One execution attempt against frozen inputs and required outputs, recording progress, observed artifacts, evidence, and failures.
+An opt-in host-native local Run records `partial` when its selected operations succeed. It retains the full
+Plan identity and required outputs, records skipped operations, and has no content subject. It is never
+`complete`, even if all outputs are observed, and cannot satisfy complete-Run consumers or be joined with
+another host's partial Run. A native-only preview stays `pending` and creates no attempt.
 Live progress and file-recorded inspection are descriptive views. Producer completion,
 activity and terminal presentation do not establish retained output membership,
 release verification or runtime health; the owning result and error remain separate.
@@ -375,8 +384,11 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
-carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+The opt-in `githubCarrier: platform-token-v1` uses the job token with a private/internal
+publishing repository and a private/internal carrier readable by that job token (for `private` packages, the
+read is treated as grant evidence under the assumed `GITHUB_TOKEN` isolation, proving "granted to this
+repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, and present non-private links fail closed). Uploads may initialize a missing
 carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
 It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
@@ -419,10 +431,10 @@ An Artifact format for an executable output that declares a `platforms` set: a s
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
-integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
+platform-set admission, compilation, held packaging, publication and consumption are implemented;
+qualification remains deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
 one executable also names its layer path; a multi-executable child names none. The signed file record lists
-every file. The deferred publication contract binds each child's sorted selected executable names separately
+every file. Publication binds each child's sorted selected executable names separately
 in signed output metadata. Consumers must use that authenticated selection as their expected description;
 they cannot infer it from file modes or the OCI bytes.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.

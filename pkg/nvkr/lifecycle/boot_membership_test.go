@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -90,6 +91,9 @@ func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig
 			component = "kubectl"
 		}
 		payload := []byte("opaque synthetic " + name + " bytes")
+		if name == "imager" {
+			payload = testimager.UKI(arch)
+		}
 		input := filepath.Join(t.TempDir(), "input")
 		if err := os.WriteFile(input, payload, 0600); err != nil {
 			t.Fatal(err)
@@ -112,8 +116,10 @@ func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig
 			binary := delivery.BinaryBundleRequest{OS: "linux", Arch: arch, Purpose: name, Files: []delivery.BinaryFileInput{{Name: component, Path: input, InstallPath: "/boot/" + name, Mode: 0644}}}
 			if name == "imager" {
 				binary.Boot = &delivery.BinaryBootBinding{Member: component, Profile: "synthetic-v1"}
+				built, err = delivery.BuildImagerBundle(t.Context(), artifactPath, binary)
+			} else {
+				built, err = delivery.BuildBinaryBundle(t.Context(), artifactPath, binary)
 			}
-			built, err = delivery.BuildBinaryBundle(t.Context(), artifactPath, binary)
 		}
 		if err != nil {
 			t.Fatal(err)

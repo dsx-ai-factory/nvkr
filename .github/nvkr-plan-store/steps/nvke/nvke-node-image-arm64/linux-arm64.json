@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:9aec016b7b1eced1157c73b36ae72a77934c63c3d5c54a550a1ed55d2109bc1a",
+  "buildDigest": "sha256:3a91d30fab8f3f3eaa5ba2167b45fb96677105687962461e1ab4a16449532520",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -239,7 +239,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b96f4c0068a2.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@198ceefc0f90.sh"
           }
         ],
         "component": "nvke-cni-ovn",
@@ -1459,7 +1459,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@b086d070160f.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-cni-ovn/build@84b08cabc7f5.sh"
         }
       ],
       "builderType": "oci-hermetic",

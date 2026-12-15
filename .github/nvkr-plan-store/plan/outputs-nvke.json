@@ -610,7 +610,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:d553dafb8d47d2ce4f48e7d912e7cfde57e390591e40bba0cc77348ec2f4476e",
+    "buildDigest": "sha256:e31b53b92733bfee31342f6c0fe05d4419c8753aa724e8b275ab77244883e994",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -633,7 +633,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:e2119ae0652c457b843afdd943835f550eec87be6be4271635a0afefbd664428",
+    "buildDigest": "sha256:c9bef097022d5b82469fc2d9b5ffc4adac03a8dbd98923b99511cfc784c55ae5",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -656,7 +656,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:fcc9c22c26735a5c0148f1d86e928561af4289d170ef281ec805477b8abe621a",
+    "buildDigest": "sha256:54756b2c3e0d3fa31b6620e91b543b44514758cf383ff3dee737ff29094d1c67",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -679,7 +679,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:c39daf385333692d318e24dc23269c58703efdbef88db8cd28b2e760201984a8",
+    "buildDigest": "sha256:bf47eeda61b4005472610589949e59e8846c098aeceddeaa662ea727b1993421",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -702,7 +702,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:8a53e7c83a9f3e3e0b7f46a6087fef95076b497e47e2f74b7f376fae0bdeff55",
+    "buildDigest": "sha256:bc2562db9f022eed279302157975a438b5fc1cfa354bcc1bec43a6b40daf41e9",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -725,7 +725,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:9aec016b7b1eced1157c73b36ae72a77934c63c3d5c54a550a1ed55d2109bc1a",
+    "buildDigest": "sha256:3a91d30fab8f3f3eaa5ba2167b45fb96677105687962461e1ab4a16449532520",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -748,7 +748,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:9060548506f6c174390305d5401bdfba7f139bdbe7ed3086c276c9b6d8450463",
+    "buildDigest": "sha256:04a4a99d1203c18e619198704e4ee62d245235355f9505e239ef2d710b1c5d7c",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -771,7 +771,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:6b3bc14bab0b5026c94b5fa31bc78bace134fe1e269be1c27ba2cb325c5c4f1c",
+    "buildDigest": "sha256:905882a7fae6e1feaa4f67ef67b381986c275d8bd19c85a5ed2388935e8d8fc7",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -794,7 +794,7 @@
   },
   {
     "artifactId": "package/nvkectl",
-    "buildDigest": "sha256:d1c78fe834aaa222f266bb7308b6f4556659534535546c369c73f6b459e05953",
+    "buildDigest": "sha256:1a470b791d19cafa6aa6ab9a3c3a57e5ad5497e4ea5364acd53f7fc54cd691d8",
     "components": [
       "nvkectl-module-tags"
     ],
@@ -803,7 +803,7 @@
   },
   {
     "artifactId": "package/nvkectl-linux-arm64",
-    "buildDigest": "sha256:ace0ed6750df2186b6eb5aa014731f9290e2368106632bafa1cffbb532386ad4",
+    "buildDigest": "sha256:1d2282ab40b2aa631c3a7934cb6c71e676d1f4bc01630dc2de811d1602e5008b",
     "components": [
       "nvkectl-module-tags"
     ],
@@ -873,6 +873,15 @@
     },
     "kind": "oci",
     "name": "postgresql-image"
+  },
+  {
+    "artifactId": "package/provisioned-provider-chart",
+    "buildDigest": "sha256:22a6fceab6d6af380f4988e2178b418b44c286accb6cdc806e73eaa8231035c7",
+    "components": [
+      "cluster-api-provider-provisioned-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "provisioned-provider-chart"
   },
   {
     "artifactId": "package/spiffe-csi-image",

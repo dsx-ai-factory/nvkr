@@ -8,6 +8,7 @@ docs/proposals/nvsentinel/*.patch whitespace=-blank-at-eol,-space-before-tab
 inputs/catalogs/nicosim/patches/version-interface.patch -whitespace
 inputs/catalogs/local-path-provisioner/patches/chart-image-digest.patch -whitespace
 inputs/catalogs/nico/patches/core-cargo-jobs.patch -whitespace
+inputs/experiments/qcow-imager/catalog/patches/release-stale-disk-state.patch whitespace=-blank-at-eol,-space-before-tab
 inputs/catalogs/tools/packer-runtime/patches/apt-stall.patch whitespace=-blank-at-eol,-space-before-tab
 inputs/catalogs/node-images/patches/guest-syft.patch whitespace=-blank-at-eol
 

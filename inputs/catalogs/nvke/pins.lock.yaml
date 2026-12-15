@@ -240,13 +240,19 @@ pins:
     commit: 252f10a80ba871152a12e5ee324ad1e02c85d079
     sourceDateEpoch: 1795642332
     tag: v3.1.6
-    tool:
-      archiveDigest: sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+    tools:
+    - archiveDigest: sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       executableDigest: sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       executablePath: cosign-linux-amd64
       format: raw
       platform: linux/amd64
       url: https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+    - archiveDigest: sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+      executableDigest: sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+      executablePath: cosign-linux-arm64
+      format: raw
+      platform: linux/arm64
+      url: https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64
     treeHash: 077de8e2ed718c86ce9b4b7a679e81e1857f3116
   download-artifact:
     commit: 3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c

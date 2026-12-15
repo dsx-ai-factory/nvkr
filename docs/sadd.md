@@ -137,8 +137,8 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Tool declarations and locks (ADR-22), pure aggregate identity and held packaging are implemented.
-Executable platform-set admission, lifecycle integration, generation and publication are not.
+Native tool selection, executable platform-set admission, compilation, publication and consumption are
+implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -175,8 +175,14 @@ These assumptions are subject to the current ADRs and milestone acceptance crite
   The consumer trusts the named producer and qualification identities under an explicit issuer policy.
   ADR-20 proposes that GitHub platform-token publication accept inherited access and package-admin workflow authority for
   private/internal publishing repositories, including deletion/restoration risk. NVKR authenticates package
-  identity, repository linkage and visibility; seeding retains the publishing repository's initial ID
-  through confirmation and final admission. Only existing destinations can use the explicit public opt-in;
+  identity and visibility: for `private` packages, a successful job-token read is treated as grant evidence
+  under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this repository", not "owned by it"),
+  while `internal` packages remain admitted on the
+  enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted across seeding and later
+  runs, and present non-private links are refused on private/internal publishing repositories. Public-visibility
+  destinations and public publishing repositories still verify exact
+  repository linkage. Seeding retains the publishing repository's initial ID through confirmation and final
+  admission. Only existing destinations can use the explicit public opt-in;
   new seeds require private/internal visibility. Public repositories retain operator-managed package setup.
 - Qualified reproduction assumes inputs can be normalized and the execution environment admitted against a
   signed profile. Operators provide the independent conformance evidence and trust policy (ADR-07/08/16).
@@ -397,11 +403,11 @@ Single files feed declared materials; OCI layout handoff preserves the producer 
 the observed index, material subjects and packaged layer. AICR post-render verification is a fixed validation
 boundary, not an authored producer step or a generic directory-input capability.
 
-A proposed multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
+A multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
 [native per-platform identity](adr/0028-multi-platform-executable-indexes.md#3-native-producer-identity-is-unchanged),
 [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-This compile path is designed, not implemented; only the pure identity function and held packaging exist.
+The compiler freezes each native closure and joins its results and evidence in one index package operation.
 
 The compiler derives each ordinary output's graph from its exact selected components and concrete
 target. `nvkr.build` identifies the logical projection of that validated graph. Output names, packaging and execution settings remain bound by their owning records. Equal Build
@@ -535,8 +541,8 @@ owns how one image output expands into native per-platform uses and its aggregat
 owns index assembly, child membership, publication and Helm binding. Contract tests cover these joins; they do not establish native dual-architecture
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
-The separate executable-index contract has pure identity and held packaging implementations (ADR-28).
-Public admission, lifecycle integration and publication remain deferred. It specifies OCI identity and binary
+The separate executable-index contract implements platform-set admission, native compilation, held packaging,
+publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
@@ -661,6 +667,11 @@ Environment v3 and Plan v7 describe the opt-in selection and two bounded phases.
 limited selected-artifact receipts after original authentication and cleanup. Generated GitHub execution runs
 both phases as separate provider jobs that Run finalization requires; production rendering and external
 provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
+
+Host-native local execution narrows work under the full Plan's identity and required outputs.
+[ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+owns selection, admission and acceptance limits; [ADR-17 §6](adr/0017-cli-sdk-foundation-and-package-topology.md#6-one-run-is-one-immutable-attempt)
+owns the successful `partial` record, which grants no complete-Run authority.
 
 Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped
@@ -893,9 +904,14 @@ The carrier and credential rules below describe the implementation pending the
 [accepted destination-staging migration](adr/0018-pipeline-ir-and-ci-adapter-emission.md).
 Private carriers use Go-owned, digest-verified chunks, by default in an unlinked private/internal GHCR package.
 The opt-in `githubCarrier: platform-token-v1` instead requires a private/internal
-carrier linked to the exact private/internal publishing repository, with job-token access scoped to
-transfer steps and package permissions at job scope. Uploads seed missing carriers with fixed metadata
-alone and confirm private/internal visibility and exact linkage before payload access. Downloads never seed. This profile
+publishing repository and a private/internal carrier readable by the job token, with job-token access scoped to
+transfer steps and package permissions at job scope. For a `private` package, a successful job-token read
+is treated as grant evidence under the assumed `GITHUB_TOKEN` grant isolation (proving "granted to this
+repository", not "owned by it", because a private package granted to several repositories is readable from
+each); `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, absent or `null` links stay admitted, and present non-private
+links fail closed. Uploads seed missing carriers with fixed metadata
+alone and confirm package identity, private/internal visibility, and link policy before payload access. Downloads never seed. This profile
 retains integrity checks and is not yet proven on hosted runners. Actions
 retain their JSON locators plus separately admitted metadata records. The factory validates exact schemas
 and inventories before exporting metadata; control layouts exclude output payload blobs. Same-Run provider

@@ -86,6 +86,8 @@ type RunOptions struct {
 	// NativeGo is a process-local receipt over installed SDK/compiler bytes.
 	// It admits only explicitly declared local native-go producers.
 	NativeGo *NativeGoToolchain
+	// NestedBuild binds the explicit imager profile to native namespace admission.
+	NestedBuild *NestedBuildAdmission
 	// RuntimeImage is the original, loaded in-Run image capability selected by
 	// ProducedToolchain. A digest or decoded observation cannot replace it.
 	RuntimeImage *ProducedImage

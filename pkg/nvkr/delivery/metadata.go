@@ -102,7 +102,7 @@ func inspectSelectedMetadata(ctx context.Context, root string, allowPayloads boo
 		if !selection.includes(object) {
 			continue
 		}
-		if object.Output != nil && object.Output.ImageIndex != nil {
+		if hasIndexOutput(object.Output) {
 			controls, payloads, err := imageIndexMetadata(ctx, root, object)
 			if err != nil {
 				return Inspection{}, err
@@ -203,7 +203,7 @@ func MetadataOutputs(root PublicationRoot) ([]Output, error) {
 			continue
 		}
 		b := object.Output
-		o := Output{Name: object.Name, Kind: b.Format, Digest: object.DescriptorDigest, BuildDigest: b.BuildDigest, Components: append([]string(nil), b.Components...), Disk: cloneDiskOutput(b.Disk), ImageIndex: b.ImageIndex.Clone()}
+		o := Output{Name: object.Name, Kind: b.Format, Digest: object.DescriptorDigest, BuildDigest: b.BuildDigest, Components: append([]string(nil), b.Components...), Disk: cloneDiskOutput(b.Disk), ImageIndex: b.ImageIndex.Clone(), ExecutableIndex: b.ExecutableIndex.Clone()}
 		o.Derived = b.Derived.Clone()
 		o.OS, o.Arch = object.OS, object.Arch
 		if b.Format == "apt-repository" || b.Format == outputFormatDebian {
@@ -317,7 +317,7 @@ func buildSelectedMetadataRoot(ctx context.Context, out string, root Publication
 			continue
 		}
 		source := sources[o.Name]
-		if o.Output != nil && o.Output.ImageIndex != nil {
+		if hasIndexOutput(o.Output) {
 			controls, _, err := imageIndexMetadata(ctx, source, o)
 			if err != nil {
 				return Result{}, err

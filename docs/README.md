@@ -34,6 +34,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Trace workflow jobs to frozen scripts or understand the adapter boundary | [Generated Plan tree](generated-plan-tree.md) |
 | Browse public command results | [Command result browser](lifecycle.md#browse-public-command-results) |
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
+| Check this Linux host's part of a multi-platform Definition | [Native-only local Run and partial status](lifecycle.md#run-this-hosts-native-operations) |
 | Choose components, pin inputs, and scope replacements | [Catalogs and components](catalogs-and-components.md) |
 | Start a small executable Definition from catalog components | [Definition init](lifecycle.md#start-a-small-executable-definition) |
 | Visualize dependencies and generate GitHub Actions, Tekton or the native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
@@ -123,8 +124,8 @@ Units T1–T7 are implemented and contract-tested.
 source for every platform of a release, where the platforms share a format, companions and admitted URL
 spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
 index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22. Executable aggregate identity and held packaging are implemented; public platform-set admission,
-lifecycle integration, publication and the output retrofits remain deferred.
+under ADR-22. Executable platform-set admission, native compilation, packaging, publication and consumption
+are implemented. Qualification and the output retrofits remain deferred; hosted acceptance is unexercised.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
@@ -158,6 +159,11 @@ designed file-capture and directory-staging contract, publication-bound inventor
 toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
 are implemented, along with runtime binding and acquired image indexes.
 The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
+
+[ADR-35: Validation results index](adr/0035-validation-results-index.md) proposes the contract that checks the result
+of a validation plan target, run by `validators` or `nvke-e2e-gotest`, from a validation plan, a target id and a
+ValidationResult before it is published, and a route that publishes it to the internal TestGrid index. Nothing in it is
+implemented.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

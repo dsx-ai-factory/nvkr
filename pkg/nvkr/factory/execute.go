@@ -85,7 +85,17 @@ func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Pl
 // this process. It is the execute-node helper's projection of the shared
 // operation session that local and hosted execution also use.
 func ExecuteNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr io.Writer) error {
-	node, err := admitOperation(ctx, plan, nodeID)
+	return executeNode(ctx, plan, nodeID, false, stdout, stderr)
+}
+
+// ExecuteLocalNode is ExecuteNode for a contained operation its local Run
+// launched. It admits in-Run tools with the local Run's rules.
+func ExecuteLocalNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr io.Writer) error {
+	return executeNode(ctx, plan, nodeID, true, stdout, stderr)
+}
+
+func executeNode(ctx context.Context, plan *Plan, nodeID string, local bool, stdout, stderr io.Writer) error {
+	node, err := admitOperation(ctx, plan, nodeID, local)
 	if err != nil {
 		return err
 	}
