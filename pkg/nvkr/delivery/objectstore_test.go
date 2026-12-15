@@ -122,6 +122,14 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if r.Header.Get("If-None-Match") != "*" {
 			fixture.t.Error("unconditional object PUT")
 		}
+		if fixture.mode == "put-unknown-token" {
+			if count == 1 {
+				fail(500, "InternalError")
+			} else {
+				fail(http.StatusBadRequest, "ExpiredToken")
+			}
+			return
+		}
 		if fixture.mode == "put-lost-token" && count > 1 {
 			fail(http.StatusBadRequest, "ExpiredToken")
 			return
@@ -570,6 +578,21 @@ func TestObjectStoreDoesNotRetryRejectedPut(t *testing.T) {
 				t.Fatalf("unexpected requests after refusal: %v", fixture.calls)
 			}
 		})
+	}
+}
+
+func TestObjectStoreReportsUnknownTokenRefusalAfterIndeterminatePut(t *testing.T) {
+	store, fixture := newObjectFixture(t, "put-unknown-token")
+	raw := []byte("payload")
+	_, err := store.PutIfAbsent(t.Context(), objectDescription(raw), bytes.NewReader(raw))
+	requireObjectCode(t, err, e.CodeUnavailable)
+	if !strings.Contains(err.Error(), "S3 PUT outcome remains unknown") {
+		t.Errorf("expected an unknown S3 outcome, got %v", err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.calls["PUT"] != 2 || fixture.calls["HEAD"] != 1 {
+		t.Fatalf("expected one retried PUT and one readback probe: %v", fixture.calls)
 	}
 }
 

@@ -475,8 +475,9 @@ func objectCode(err error) string {
 }
 
 func objectRetryer(maxAttempts int) *retry.Standard {
-	// This store cannot refresh its session. A rejected token is a definite
-	// refusal for both SDK retries and upload reconciliation.
+	// This store cannot refresh its session, so a rejected token ends SDK
+	// retries. It is a definite refusal only when no earlier attempt of the same
+	// operation was indeterminate; objectAttempts tracks that.
 	fixedSession := retry.IsErrorRetryableFunc(func(err error) aws.Ternary {
 		if objectTokenRejected(err) {
 			return aws.FalseTernary
