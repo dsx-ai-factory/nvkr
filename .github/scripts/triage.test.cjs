@@ -101,6 +101,7 @@ test('issue intake', async t => {
     await triage.issueIntake(args);
     assert.deepEqual(removals, [{ ...repo, issue_number: args.context.issue.number, name: 'needs-triage' }]);
     assert.deepEqual(calls.added, []);
+    assert.deepEqual(calls.failed, []);
   });
   await t.test('a displaced reopen still gets intake when a close run survives', async () => {
     const { args, calls } = harness({ issue: issue({ title: 'fix(ci): x' }) });
@@ -108,6 +109,7 @@ test('issue intake', async t => {
     await triage.issueIntake(args);
     assert.deepEqual(calls.added, [['area/ci', 'needs-triage']]);
     assert.deepEqual(calls.removed, []);
+    assert.deepEqual(calls.failed, []);
   });
   await t.test('label add failure propagates', async () => {
     const { args, calls } = harness({ issue: issue(), addError: true });
@@ -421,8 +423,12 @@ test('closed issue cleanup verifies a concurrent label removal', async t => {
         return { data: issue({ state: 'closed', labels: names(labels) }) };
       };
       const result = triage.issueIntake(args);
-      if (c.fails) await assert.rejects(result, { status: c.status });
-      else await result;
+      if (c.fails) {
+        await assert.rejects(result, { status: c.status });
+      } else {
+        await result;
+        assert.deepEqual(calls.failed, []);
+      }
       assert.equal(reads, c.after ? 2 : 1);
       assert.deepEqual(calls.added, []);
     });

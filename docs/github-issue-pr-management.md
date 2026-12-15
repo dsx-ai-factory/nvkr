@@ -52,11 +52,23 @@ checks the current issue state. If the issue is closed, it removes only
 `needs-triage`. Removal does not count as maintainer review. The workflow
 does not scan previously closed issues.
 
+If the issue is now open, rerunning any triage job, even one triggered by
+a close event, runs intake again. This can restore `needs-triage` after a
+maintainer has completed review.
+
 Opening, closing or reopening an issue with the repository's `GITHUB_TOKEN`
 does not trigger the workflow. A reopen with that token does not restore `needs-triage`.
 The [stale workflow](../.github/workflows/stale-issues.yaml) uses that token,
 and the pinned `actions/stale` action closes issues without removing
-`needs-triage`, so those issues keep the label if they had it.
+`needs-triage`. A previously queued triage run can still remove the label after closure.
+
+Before switching from `Triage-issues-<number>` to `triage-state-<number>`,
+let pending and active runs in the old queue finish. Do not rerun those jobs.
+The queues are independent, so an old intake run can add `needs-triage` after
+a new run removes it. If runs overlap, wait for both to finish, then check
+each affected issue. Remove `needs-triage` from closed issues. For open
+issues, restore the label unless a maintainer completed review and recorded
+the next action since the most recent opening or reopening.
 
 Intake preserves an existing area, then prefers the exact Component, an explicit
 mapped title scope, and finally the `documentation` label as a docs fallback.
