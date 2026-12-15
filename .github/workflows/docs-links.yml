@@ -42,9 +42,15 @@ jobs:
           set -euo pipefail
           scope=(--offline)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            scope=(--exclude-all-private --exclude '^https?://([^/]+\.)?(example\.(com|net|org)|invalid|test)([:/]|$)')
+            scope=(
+              --exclude-all-private
+              --exclude '^https?://([^/]+\.)?(example\.(com|net|org)|invalid|test)([:/]|$)'
+              # GitHub requires sign-in for artifacts and renders review threads in JavaScript.
+              --exclude '^https://github\.com/[^/]+/[^/]+/actions/runs/[0-9]+/artifacts/'
+              --exclude '^https://github\.com/[^/]+/[^/]+/pull/[0-9]+#discussion_r[0-9]+$'
+            )
           fi
           # The demo renders this route with JavaScript, not a static HTML id.
-          "$RUNNER_TEMP/lychee" --no-progress --include-fragments "${scope[@]}" \
+          "$RUNNER_TEMP/lychee" --no-progress --hidden --include-fragments "${scope[@]}" \
             --exclude '/demos/demo-team-concepts\.html#materials$' \
-            --exclude-path '(^|/)(testdata|node_modules)/' '**/*.md'
+            --exclude-path '(^|/)(\.git|testdata|node_modules)/' '**/*.md'
