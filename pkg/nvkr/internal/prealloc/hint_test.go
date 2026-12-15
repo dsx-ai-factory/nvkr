@@ -16,6 +16,9 @@ func TestHint(t *testing.T) {
 	}{
 		{"empty", nil, 0},
 		{"zero", []int{0, 0}, 0},
+		{"zero then positive", []int{0, 5}, 5},
+		{"positive then zero", []int{5, 0}, 5},
+		{"negative one", []int{1, -1}, 0},
 		{"invalid", []int{1, math.MinInt}, 0},
 		{"base and pairs", []int{7, 3, 3}, 13},
 		{"below cap", []int{maxHint - 2, 1}, maxHint - 1},
