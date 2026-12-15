@@ -42,7 +42,10 @@ outputs:
       - nvke-doca-ovs
       - nvke-image-inputs-diagnostic
       - nvke-kubeadm-distro-diagnostic
+      - nvke-node-boot
+      - nvke-node-identity
       - nvke-node-image-diagnostic
+      - nvke-node-sysconfig
       - nvke-patched-installer-iso
       - nvke-spire-agent
       - ovn-kube-ubuntu-diagnostic
@@ -54,6 +57,9 @@ outputs:
       nvke-cni-ovn-diagnostic: nvke-node-image-arm64-runtime
       nvke-doca-ovs: nvke-node-image-arm64-runtime
       nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
+      nvke-node-boot: nvke-node-image-arm64-runtime
+      nvke-node-identity: nvke-node-image-arm64-runtime
+      nvke-node-sysconfig: nvke-node-image-arm64-runtime
       nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
       nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
       nvke-patched-installer-iso: nvke-node-image-arm64-runtime
@@ -73,7 +79,7 @@ The [catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/n
 | Consuming component | Binding name → supplying component |
 |---|---|
 | `nvke-node-image-diagnostic` | `image-inputs → nvke-image-inputs-diagnostic`; `installer-iso → nvke-patched-installer-iso` |
-| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `ovn → nvke-cni-ovn-diagnostic`; `spire-agent → nvke-spire-agent` |
+| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `nvke-node-boot → nvke-node-boot`; `nvke-node-identity → nvke-node-identity`; `nvke-node-sysconfig → nvke-node-sysconfig`; `ovn → nvke-cni-ovn-diagnostic`; `spire-agent → nvke-spire-agent` |
 | `nvke-cni-ovn-diagnostic` | `ovn-chart → ovn-kubernetes-chart-diagnostic`; `ovn-image → ovn-kube-ubuntu-diagnostic` |
 | `nvke-spire-agent` | `imds-agent → dsx-imds-node-attestor-agent` |
 | `nvke-patched-installer-iso` | `installer-source → ubuntu-installer-iso` |

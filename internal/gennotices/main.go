@@ -26,8 +26,8 @@ const header = "# Third-Party Notices\n\n" +
 	"This file lists modules linked into those four binaries. Tools invoked as\n" +
 	"separate processes (the Go and GCC toolchains, `cosign`, `syft`, and `docker`)\n" +
 	"are not linked and are not covered here.\n\n" +
-	"For exact module versions, see `go.mod`, `demos/nvke/go.mod`, and `go.sum`\n" +
-	"at the same commit.\n\n" +
+	"For the versions of the linked modules, see the `go list -deps` queries in\n" +
+	"`scripts/gen-notices.sh` at the same commit.\n\n" +
 	"The License column in the Summary is a best-effort SPDX guess from each\n" +
 	"license's opening text; the reproduced license and NOTICE text below it is the\n" +
 	"authoritative record. Only each module's top-level LICENSE/NOTICE is\n" +
