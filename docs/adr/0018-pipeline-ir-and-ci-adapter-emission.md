@@ -1992,10 +1992,10 @@ does not depend on adjacency in the global topological order.
 For Run-built runtimes (ADR-34 §6), the runtime owner is the named producer. Each runtime job invokes
 `run-runtime` once so the owner, its evidence and every consumer of its live receipt share one process.
 A forward path follows artifact dependencies from producer to consumer. GitHub selects one job for
-the platform when its runtime operations and all intervening operations on forward paths between them
-fit within sixteen operations.
+each runtime-owner platform when its owners, their evidence and live-receipt consumers, and all
+intervening operations on forward paths between them fit within sixteen operations.
 
-The scheduler splits the group only when it exceeds that limit. In the scheduling graph only, it links
+The scheduler splits a platform's operations only when they exceed that limit. In the scheduling graph only, it links
 each owner in both directions with its evidence and the consumers of its live receipt. Ordinary artifact consumers
 gain no such links. Each strongly connected component containing an owner is indivisible and forms one
 job. This keeps intervening operations together where splitting a forward path would create a cycle
