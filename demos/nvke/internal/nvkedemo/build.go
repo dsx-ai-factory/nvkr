@@ -51,6 +51,9 @@ func BuildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 	}
 	return result, nil
 }
+
+// TestNightlyPreflight mirrors default input selection, resolution and runner
+// setup through prepareDefaultNativeBuild without admitting a deployment.
 func buildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 	if err := admitLocalNVKESource(cfg, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
 		return BuiltInputs{}, err

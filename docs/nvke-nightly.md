@@ -59,9 +59,16 @@ and the host architecture's catalog pins. It does not follow NVKE `main`, build
 NVKE artifacts, start VMs or publish anything. Each invocation leaves a fresh
 `.nvkr/native-build/preflight-*` directory and a local toolchain image.
 
-The merge queue runs the check on both architectures. Cold builds can take
-over 20 minutes, so pull requests and pushes skip it. `make ci-check` includes
-it on Linux.
+The merge gate checks both architectures when a pull request or combined merge
+group changes the CLI, demo, inputs, toolchains, scripts or the check itself.
+Manual gate runs include it; pushes to `main` skip it. `make ci-check` includes
+it on Linux and reports a skip on macOS.
+
+Preparation usually took about three minutes in the December 2–15 hosted AMD64
+nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
+check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
+mirror is slow, retry later. The test has 80 minutes, but the merge queue's
+separate check deadline can expire sooner.
 
 On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
 lines from the public test log. Look for the phase before the error. The times
@@ -74,9 +81,9 @@ not time limits. The functions are in [native build preparation](../demos/nvke/i
 | `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | <1 s |
 | `native-build-baseline` | `prepareDefaultNativeBuild` | No | 19 s |
 | `native-build-toolchain-admission` | `prepareDefaultNativeBuild` | No | 1 s |
-| `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s |
-| `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | <1 s |
-| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s; [26](https://github.com/dsx-ai-factory/nvkr/actions/runs/48706381059)–[66 min](https://github.com/dsx-ai-factory/nvkr/actions/runs/48465080217) with a slow mirror |
+| `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | <1 s |
 | `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
 | `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
 

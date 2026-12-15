@@ -65,11 +65,11 @@ demo-test-bin: go-version-check ## Compile opt-in native NVKE E2E tests; does no
 .PHONY: nightly-preflight
 ifeq ($(shell uname -s):$(MAKECMDGOALS),Darwin:ci-check)
 nightly-preflight:
-	@echo 'SKIP nightly-preflight: native Linux and Docker required; the merge queue checks both architectures.'
+	@echo 'SKIP nightly-preflight: native Linux and Docker required; CI checks both architectures.'
 else
 nightly-preflight: build demo-test-bin ## Check native NVKE toolchain preparation without building artifacts or starting VMs (Linux, Docker).
 	"$(DEMO_TEST_BIN)" -test.list '^TestNightlyPreflight$$' | grep -Fx TestNightlyPreflight
-	NVKR_NIGHTLY_PREFLIGHT=1 "$(DEMO_TEST_BIN)" -test.run '^TestNightlyPreflight$$' -test.v -test.timeout=20m
+	NVKR_NIGHTLY_PREFLIGHT=1 "$(DEMO_TEST_BIN)" -test.run '^TestNightlyPreflight$$' -test.v -test.timeout=80m
 endif
 
 .PHONY: demo-check

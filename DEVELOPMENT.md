@@ -43,6 +43,13 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
+On native Linux AMD64 or ARM64, `make ci-check` also runs
+[`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation).
+Allow several minutes and use Docker with a container-backed Buildx builder and
+network access to the Ubuntu snapshot mirror and upstream release hosts. The check
+leaves an attempt directory and a tagged toolchain image. On macOS, `make ci-check`
+reports a skip for this check.
+
 The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
 Native Linux prepares these diagnostic inputs from catalog pins automatically.

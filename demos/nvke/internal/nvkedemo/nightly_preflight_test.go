@@ -16,6 +16,8 @@ import (
 
 // TestNightlyPreflight stops at substitution coverage. Use the catalog pins
 // rather than following NVKE main or admitting a deployment on the build host.
+// Keep default input selection, resolution and the runner in sync with
+// buildArtifacts in build.go. Its VM and qualification checks do not apply here.
 func TestNightlyPreflight(t *testing.T) {
 	enabled, err := nativeE2EOptIn("NVKR_NIGHTLY_PREFLIGHT", os.Getenv("NVKR_NIGHTLY_PREFLIGHT"))
 	if err != nil {
@@ -27,9 +29,14 @@ func TestNightlyPreflight(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Fatal("nightly preflight requires native Linux")
 	}
+	// Leave time to stop and join the active child before the test binary exits.
+	deadline, ok := t.Deadline()
+	if !ok || time.Until(deadline) <= time.Minute {
+		t.Fatal("nightly preflight requires a test timeout longer than one minute")
+	}
 	signals, stop := signal.NotifyContext(t.Context(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(signals, 18*time.Minute)
+	ctx, cancel := context.WithDeadline(signals, deadline.Add(-time.Minute))
 	defer cancel()
 	build, _, _, err := nativeE2EConfig(ctx, func(key string) string {
 		if key == "NVKR_NVKE_E2E_CONFIG" {

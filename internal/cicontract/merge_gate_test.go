@@ -76,19 +76,49 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	}
 	classifier := workflow.Jobs["check-paths"]
 	changes := slices.IndexFunc(classifier.Steps, func(step mergeGateStep) bool { return step.ID == "changes" })
-	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request'" {
-		t.Fatal("merge groups must not invoke PR path filtering")
+	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request' || github.event_name == 'merge_group'" {
+		t.Fatal("classify changes only for pull requests and combined queue commits")
 	}
 	for _, category := range mergeGateCategories {
 		t.Run(category, func(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
 			if category == "preflight" {
-				want = "${{ github.event_name == 'merge_group' && 'true' || 'false' }}"
+				want = "${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name == 'push' && 'false' || steps.changes.outputs.preflight }}"
 			}
 			if classifier.Outputs[category] != want {
 				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
 			}
 		})
+	}
+}
+
+func TestNightlyPreflightInputs(t *testing.T) {
+	jobs := readMergeGateJobs(t)
+	var filters map[string][]string
+	for _, step := range jobs["check-paths"].Steps {
+		if step.ID == "changes" {
+			raw, _ := step.With["filters"].(string)
+			if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := []string{"cmd/**", "client/**", "internal/**", "pkg/**", "go.mod", "go.sum", ".go-version",
+		"demos/**", "inputs/**", "toolchains/**", "scripts/**", "Makefile",
+		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml"}
+	slices.Sort(want)
+	slices.Sort(filters["preflight"])
+	if !slices.Equal(filters["preflight"], want) {
+		t.Fatalf("nightly preflight paths = %v, want %v", filters["preflight"], want)
+	}
+	job := jobs["nightly-preflight"]
+	if job.TimeoutMinutes < 90 {
+		t.Fatal("allow the 80-minute preflight test plus setup and compilation")
+	}
+	matrix, _ := job.Strategy.Matrix.(map[string]any)
+	runners, _ := matrix["runner"].([]any)
+	if !slices.Equal(runners, []any{"ubuntu-24.04", "ubuntu-24.04-arm"}) {
+		t.Fatalf("preflight needs both native Linux architectures, got %v", runners)
 	}
 }
 

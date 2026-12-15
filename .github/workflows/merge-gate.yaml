@@ -48,9 +48,9 @@ name: Merge Gate
 # keeps PR feedback cheap by only running checks whose inputs the PR touched,
 # which means a merge that is individually clean can still break a derived
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
-# touch. The push run is that watchdog, and it forces every path filter
-# true because a merged commit has no base to diff against.
-# Merge groups also run every category against the combined queue commit.
+# touch. The push run is that watchdog. Merge groups also check the combined
+# queue commit. Only nightly preflight is filtered in the queue and omitted
+# on push: a slow Ubuntu snapshot mirror must not block unrelated changes.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
@@ -90,18 +90,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # Every path filter is forced true on anything that is not a pull request.
+    # Except for preflight, force every category on outside pull requests.
     # Path filtering exists to keep PR feedback cheap by diffing against the
     # base; a push to main has no such base, and a watchdog that only re-checks
     # the paths a merge happened to touch would miss exactly the case it is
     # here for. A workflow_dispatch likewise has no base — filtering there
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
-    # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
-      # Cold toolchain bootstrap can take over ten minutes. Pay for it once
-      # on the combined queue commit, not on every update and again on push.
-      preflight: ${{ github.event_name == 'merge_group' && 'true' || 'false' }}
+      preflight: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name == 'push' && 'false' || steps.changes.outputs.preflight }}
       management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
@@ -131,16 +128,29 @@ jobs:
           matrix=$("$RUNNER_TEMP/ci-test-shard" --matrix)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-      # Pull requests only: the outputs above already force every category
-      # true elsewhere, and on a push event this action diffs against
-      # github.event.before,
-      # which is all-zeros for a new branch and after history rewrites. The
-      # step then errors, failing check-paths and taking the whole gate down.
+      # The action uses the PR files API or compares merge_group.base_sha
+      # with head_sha for the whole queue entry. Never diff a push against
+      # github.event.before, which may be all zeros.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         with:
           filters: |
+            preflight:
+              - 'cmd/**'
+              - 'client/**'
+              - 'pkg/**'
+              - 'internal/**'
+              - 'go.mod'
+              - 'go.sum'
+              - '.go-version'
+              - 'demos/**'
+              - 'inputs/**'
+              - 'toolchains/**'
+              - 'scripts/**'
+              - 'Makefile'
+              - '.github/workflows/merge-gate.yaml'
+              - '.github/workflows/nvkr-nightly.yml'
             management:
               - 'inputs/catalogs/management-clusters/**'
               - 'inputs/catalogs/nvke/**'
@@ -983,7 +993,8 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    # Allow ten minutes for setup and compilation outside the test budget.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1004,7 +1015,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: echo 'Nightly build preparation runs in the merge queue'
+      - run: echo 'Nightly build preparation not required for this event or change'
 
   gate:
     if: always()
