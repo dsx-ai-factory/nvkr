@@ -129,19 +129,30 @@ pushing, inspect the tag/release triggers in `.github/workflows/`; source
 release documentation is not a switch that disables existing automation.
 
 After pushing the tag, refresh the [changelog](CHANGELOG.md) on a branch
-from `main` that contains the release commit. Use a full clone of the canonical
-repository with Node.js and npm:
+from `main`. Use a full clone of the canonical repository with Node.js, npm
+and no local-only release tags. Set `RELEASE_TAG` to the tag just pushed.
+Check its signer and commit against the approved release record before
+running `make`:
 
 ```sh
-git fetch origin --tags
-make changelog
+RELEASE_TAG=vMAJOR.MINOR.PATCH
+git fetch origin --tags &&
+git verify-tag "$RELEASE_TAG" &&
+git rev-parse "refs/tags/$RELEASE_TAG^{commit}"
+```
+
+```sh
+make changelog RELEASE_TAG="$RELEASE_TAG"
 git diff -- CHANGELOG.md
 ```
 
 `make changelog` installs the locked git-cliff CLI and groups Conventional
-Commits by release using [cliff.toml](cliff.toml). Check the new version and
-its changes against the tag, then submit `CHANGELOG.md` in a follow-up pull
-request. Do not move the tag to include the changelog update.
+Commits by release using [cliff.toml](cliff.toml). The refresh fails if the
+requested tag, any matching release tag or a previously listed version has
+no heading. If two release tags share a commit, git-cliff can render only one.
+The refresh stops and names both tags. Preserve the tags and report the
+missing section to the release owner. Review the generated changes against
+the tag and submit `CHANGELOG.md` in a follow-up pull request to `main`.
 
 Publish release notes with the tag and full commit, links to the tagged build
 instructions, SBOM and validation report, their authenticated digests, required
@@ -161,6 +172,11 @@ For a hotfix, branch from the affected tag, review the fix, increment the patch
 version and backport to `main` when applicable. Repeat the candidate checks and
 SBOM validation on the new commit. Follow [SECURITY.md](SECURITY.md) for
 security-sensitive reports.
+
+Run the same refresh from a branch off `main` with `RELEASE_TAG` set to the
+hotfix tag. If the tagged commit is outside `main`'s history, the target
+renders its history separately and appends only the hotfix section. Submit
+the generated file to `main` even when the fix itself needs no backport.
 
 For a partial release, preserve its tag, commit and evidence, identify the
 failed step and mark the release incomplete. Retry only with the same approved
