@@ -536,7 +536,7 @@ func (stage githubStage) condition(plan *Plan, preflightJobs ...string) string {
 func githubCompletionCondition(plan *Plan, preflightJobs []string) string {
 	guard := "always() && " + githubDispatchCondition(plan)
 	for _, id := range preflightJobs {
-		guard += " && needs['" + id + "'].result == 'success'"
+		guard += " && needs" + githubIndex(id) + ".result == 'success'"
 	}
 	return "${{ " + guard + " }}"
 }

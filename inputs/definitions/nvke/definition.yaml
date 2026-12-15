@@ -59,7 +59,7 @@ metadata:
   description: Build the maintained CLI, controller, configurable deployment charts
     and native non-FDE and public-bootstrap FDE node images for AMD64 and ARM64, and
     acquire operator tooling plus AMD64 and ARM64 runtime and SPIRE test-hook images selected
-    for NVKE v0.25.0-rc.4 in one Run.
+    for NVKE v0.25.0-rc.5 in one Run.
   name: nvke
 outputs:
 - components:
@@ -191,7 +191,9 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
   - nvke-node-fde-amd64
+  - nvke-node-identity
   - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
@@ -206,6 +208,8 @@ outputs:
     nvke-cni-calico: nvke-node-fde-amd64-runtime
     nvke-doca-ovs: nvke-node-fde-amd64-runtime
     nvke-image-inputs: nvke-node-fde-amd64-runtime
+    nvke-node-boot: nvke-node-fde-amd64-runtime
+    nvke-node-identity: nvke-node-fde-amd64-runtime
     nvke-node-sysconfig: nvke-node-fde-amd64-runtime
     nvke-kubeadm-distro: nvke-node-fde-amd64-runtime
     nvke-node-fde-amd64: nvke-node-fde-amd64-runtime
@@ -220,7 +224,9 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
   - nvke-node-fde-arm64
+  - nvke-node-identity
   - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
@@ -235,6 +241,8 @@ outputs:
     nvke-cni-calico: nvke-node-fde-arm64-runtime
     nvke-doca-ovs: nvke-node-fde-arm64-runtime
     nvke-image-inputs: nvke-node-fde-arm64-runtime
+    nvke-node-boot: nvke-node-fde-arm64-runtime
+    nvke-node-identity: nvke-node-fde-arm64-runtime
     nvke-node-sysconfig: nvke-node-fde-arm64-runtime
     nvke-kubeadm-distro: nvke-node-fde-arm64-runtime
     nvke-node-fde-arm64: nvke-node-fde-arm64-runtime
@@ -249,6 +257,8 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image-amd64
   - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
@@ -264,6 +274,8 @@ outputs:
     nvke-cni-calico: nvke-node-image-amd64-runtime
     nvke-doca-ovs: nvke-node-image-amd64-runtime
     nvke-image-inputs: nvke-node-image-amd64-runtime
+    nvke-node-boot: nvke-node-image-amd64-runtime
+    nvke-node-identity: nvke-node-image-amd64-runtime
     nvke-node-sysconfig: nvke-node-image-amd64-runtime
     nvke-kubeadm-distro: nvke-node-image-amd64-runtime
     nvke-node-image-amd64: nvke-node-image-amd64-runtime
@@ -278,6 +290,8 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image
   - nvke-node-sysconfig
   - nvke-patched-installer-iso
@@ -293,6 +307,8 @@ outputs:
     nvke-cni-calico: nvke-node-image-arm64-runtime
     nvke-doca-ovs: nvke-node-image-arm64-runtime
     nvke-image-inputs: nvke-node-image-arm64-runtime
+    nvke-node-boot: nvke-node-image-arm64-runtime
+    nvke-node-identity: nvke-node-image-arm64-runtime
     nvke-node-sysconfig: nvke-node-image-arm64-runtime
     nvke-kubeadm-distro: nvke-node-image-arm64-runtime
     nvke-node-image: nvke-node-image-arm64-runtime

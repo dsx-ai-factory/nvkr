@@ -763,7 +763,7 @@ imports:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
@@ -773,7 +773,7 @@ imports:
   sources:
     syft: syft-native
 - path: ../shared/controller-profiles.yaml
-  sha256: 273242b38c12bbc42b6ed4b272133addade89734645154388db04cfbd5f33faa
+  sha256: e3e9c23ac4b343c4c17b5b1532fdc5e68b077d8a4799c2712a31193828c45d7e
   sources:
     nvke-profiles: nvke-profiles
 - path: ../shared/capnico.yaml
@@ -783,13 +783,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 01a7060f54061b11f877713aef8bc9a25ad2063a8378c6003b457c4ad62bd169
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry
@@ -823,7 +823,7 @@ sources:
       platforms: [linux/amd64, linux/arm64]
       url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-{{.Arch}}
   nvke:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     pinSet:
       accounted:
         capnico:
@@ -856,11 +856,11 @@ sources:
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-content:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-controller-helm:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       arm64: sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0
@@ -870,7 +870,7 @@ sources:
     - build
     - controller/deploy/charts/controller
   nvke-controller-helm-native-site:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
@@ -914,11 +914,11 @@ sources:
       mkdir -p .nvkr-tools
       cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
   nvke-controller-module-tags:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   nvke-deploy:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     pinSet:
       accounted:
         capnico:
@@ -951,7 +951,7 @@ sources:
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-helm:
-    constraint: v0.25.0-rc.4
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
     vendorCommand:
