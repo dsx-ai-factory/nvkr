@@ -102,6 +102,24 @@ read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, co
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
 
+### Merge Gate reliability
+
+With `gh` authenticated for read access to the upstream repository, run
+`make metrics-harvest METRICS_OUT="$(mktemp -d)"` to summarize yesterday's last
+green push to main. The daily workflow keeps this summary for 90 days. A day
+without a green push has no sample, not a zero skip rate.
+
+`make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
+progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
+summary. It pools top-level skips across the sampled days and counts a green
+rerun only if an earlier attempt failed or timed out. The rates are informational;
+missing required data fails collection. `make test-ci-tools` exercises the
+collector without contacting GitHub.
+
+`make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
+Merge Gate with a local base commit. Pull requests cannot increase the number
+of report-only steps, even if the count is below the configured ceiling.
+
 ## CLI artifact validation baseline
 
 ```sh

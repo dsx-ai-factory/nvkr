@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "merge_gate_continue_on_error_max": {
+      "value": 6,
+      "tier": "pull-request check"
+    },
+    "ci_top_level_tests_max_drop_pct": {
+      "value": 5,
+      "tier": "transition"
+    }
+  }
+}
