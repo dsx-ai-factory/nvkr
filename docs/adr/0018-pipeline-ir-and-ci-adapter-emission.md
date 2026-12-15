@@ -2413,7 +2413,7 @@ result forwarding on success, failure and cancellation. Hosted execution of
 per-worker fragment forwarding (§8) is unrecorded, and qualification remains unestablished for this topology. The retained flat mode
 remains the default and is the form every maintained bundle uses.
 
-Factory's provider-independent execution graph owns operation membership, admitted success/completion
+The provider-independent execution graph in `pkg/nvkr/internal/runir` owns operation membership, admitted success/completion
 conditions, prerequisite results through recovery, and exact outcome accounting. GitHub derives this model
 from typed stages before rendering; rendered YAML supplies execution bodies, not scheduling semantics.
 The core validates the final worker and inline layout as an exact disjoint cover with independent members

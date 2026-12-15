@@ -7,6 +7,7 @@ import (
 	"context"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 // tektonProjection is descriptive scheduling over the same grouped operations
@@ -18,7 +19,7 @@ type tektonProjection struct {
 }
 
 func projectTektonExecution(ctx context.Context, plan *Plan, platform string) (*tektonProjection, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	if plan == nil {
@@ -62,22 +63,22 @@ func projectTektonExecution(ctx context.Context, plan *Plan, platform string) (*
 		return nil, err
 	}
 	_, artifacts := planIndex(plan)
-	operations := make(map[string]executionOperation, len(stages))
+	operations := make(map[string]runir.Job, len(stages))
 	for _, stage := range stages {
-		if err := executionContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		var needs []string
 		for _, input := range stage.inputs(artifacts, owners) {
 			needs = append(needs, owners[artifacts[input].Producer])
 		}
-		operations[stage.ID] = executionOperation{Needs: uniqueSorted(needs), Condition: stage.executionCondition()}
+		operations[stage.ID] = runir.Job{Needs: uniqueSorted(needs), Condition: stage.executionCondition()}
 	}
-	graph, err := newExecutionGraph(ctx, operations)
+	graph, err := runir.NewDAG(ctx, operations)
 	if err != nil {
 		return nil, err
 	}
-	dependencies, err := graph.dependencies(ctx)
+	dependencies, err := graph.Dependencies(ctx)
 	if err != nil {
 		return nil, err
 	}
