@@ -172,7 +172,7 @@ func PushWithOptions(ctx context.Context, layoutPath, reference string, request 
 		if !ok {
 			continue
 		}
-		if object.Output != nil && object.Output.ImageIndex != nil {
+		if hasIndexOutput(object.Output) {
 			if err := pushRegistryImageIndex(ctx, layoutPath, object, child, remoteOptions); err != nil {
 				return "", err
 			}
@@ -289,11 +289,8 @@ func pullToStage(ctx context.Context, ref name.Digest, stage string, options Reg
 			if !ok {
 				continue
 			}
-			if object.Output != nil && object.Output.ImageIndex != nil {
-				if err := validateImageIndexObject(object); err != nil {
-					return err
-				}
-				index, err := fetchRegistryImageIndex(ctx, child, object.Size, object.Output.ImageIndex.RequiredPlatforms, remoteOptions)
+			if hasIndexOutput(object.Output) {
+				index, err := fetchRegistryIndexForObject(ctx, child, object, remoteOptions)
 				if err != nil {
 					return err
 				}

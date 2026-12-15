@@ -170,10 +170,9 @@ Run/Release v3 are rejected rather than reinterpreted with aggregate membership.
 
 ADR-28's executable aggregate projection is `nvkr.dev/executable-index-build/v1` in the same
 `nvkr.build` family. It binds sorted `requiredPlatforms` and one child per platform, in the same order, containing
-`platform`, `buildDigest`
-and a sorted, nonempty `components` set shared by every child. OCI digests, annotations and packaging are
-absent. This pure projection is implemented independently of Definition admission; it does not enable
-executable platform sets or alter the image-index projection.
+`platform`, `buildDigest` and a sorted, nonempty `components` set shared by every child. OCI digests, annotations and packaging are
+absent. This projection is separate from the image-index projection and does not alter it; ADR-12 and ADR-28
+govern executable platform-set admission and publication.
 
 Production SLSA build-type URIs use `/v2` for the replacement of compiler-handoff parameters by the original
 `definitionDigest` and `environmentDigest`. SLSA provenance/v1 and in-toto Statement/v1 remain unchanged.

@@ -388,7 +388,7 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 	}
 	if payload.Kind == "tarball" {
 		for _, output := range plan.Definition.Outputs {
-			if output.Name != payload.BuildTarget || output.Format != authored.OutputExecutable || !containsString(output.Components, payload.Component) {
+			if !executableOutputOwnsTarget(output, payload.BuildTarget) || output.Format != authored.OutputExecutable || !containsString(output.Components, payload.Component) {
 				continue
 			}
 			for _, build := range plan.Builds {
@@ -438,4 +438,18 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 		}
 	}
 	return "", e.New(e.CodeEngineCapability, "raw SBOM payload %q is not an acquired Helm output", payload.ID)
+}
+
+// An indexed executable owns one exact native target per required platform;
+// a native output owns the target named after it.
+func executableOutputOwnsTarget(output authored.DefinitionOutput, target string) bool {
+	if len(output.Platforms) == 0 {
+		return output.Name == target
+	}
+	for _, platform := range output.Platforms {
+		if target == output.Name+"/"+platform {
+			return true
+		}
+	}
+	return false
 }

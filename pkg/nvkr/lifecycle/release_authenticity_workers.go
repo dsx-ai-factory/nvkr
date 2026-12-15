@@ -22,7 +22,20 @@ func authenticateReleaseOutputs(ctx context.Context, outputs []delivery.Publicat
 	results := make([]chan error, len(outputs))
 	launch := func(i int) {
 		results[i] = make(chan error, 1)
-		workers.Go(func() { results[i] <- verify(ctx, outputs[i].Reference) })
+		workers.Go(func() {
+			err := verify(ctx, outputs[i].Reference)
+			if err == nil && outputs[i].ExecutableIndex != nil {
+				var children []string
+				children, err = delivery.ExecutableIndexChildReferences(outputs[i].Reference, outputs[i].ExecutableIndex)
+				for _, child := range children {
+					if err != nil {
+						break
+					}
+					err = verify(ctx, child)
+				}
+			}
+			results[i] <- err
+		})
 	}
 	for i := 0; i < min(len(outputs), authenticityConcurrency); i++ {
 		launch(i)
