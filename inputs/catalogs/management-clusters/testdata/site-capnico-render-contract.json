@@ -1002,10 +1002,24 @@
       ]
     }
   ],
+  "nktpOperatorImages": [
+    {
+      "collector": [
+        "nktp-collector-image"
+      ],
+      "image": "nktp-operator-image",
+      "targetAllocator": [
+        "nktp-target-allocator-image"
+      ]
+    }
+  ],
   "nktpTestHooks": [
     {
       "apiVersion": "v1",
       "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
       "kind": "Pod",
       "name": "nktp-operator-cert-manager",
       "namespace": "nktp"
@@ -1013,6 +1027,9 @@
     {
       "apiVersion": "v1",
       "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
       "kind": "Pod",
       "name": "nktp-operator-metrics-test",
       "namespace": "nktp"
@@ -1020,6 +1037,9 @@
     {
       "apiVersion": "v1",
       "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
       "kind": "Pod",
       "name": "nktp-operator-webhook-test",
       "namespace": "nktp"

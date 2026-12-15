@@ -70,7 +70,8 @@ normalize_render() {
   done < "$work/payloads.tsv"
 }
 check_render_contract() {
-  jq -S -f "$script_dir/management-render-contracts.jq" "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
+  jq -S --slurpfile inventory "$work/inventory.json" -f "$script_dir/management-render-contracts.jq" \
+    "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
   cmp "$work/expected-contract.json" "$work/actual-contract.json" || fail 'rendered fixture contract differs'
 }
 for config in "${configs[@]}"; do

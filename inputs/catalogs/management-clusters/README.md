@@ -123,10 +123,13 @@ The operator's three Helm test Pods share SPIRE's BusyBox image. The bundle
 does not use the OpAMP bridge or auto-instrumentation, so the operator keeps
 its compiled-in image defaults for those features.
 
-The NKTP catalog patch lets the chart and its locked subcharts accept a full
-`repository@sha256:digest` in their `repository` fields without adding a registry
-or tag. For these references the patched helpers ignore `global.imageRegistry`;
+The catalog patch lets NKTP, `metrics-server`, `prometheus-node-exporter` and
+the operator in `opentelemetry-kube-stack` accept `repository@sha256:digest`
+in their `repository` fields without adding a registry or tag. The patch does
+not cover `prometheus-blackbox-exporter`, which is disabled by default.
+For full digest references the patched helpers ignore `global.imageRegistry`;
 change the Release publication prefix to relocate the images.
+
 The OpenTelemetry cleanup job uses its native repository and digest fields.
 NKTP's certificate cleanup and optional namespace labeling jobs use the same
 kubectl index through `namespace.labeling.image`. The catalog check renders

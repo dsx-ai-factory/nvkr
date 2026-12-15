@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestManagementNKTPImageIndexes(t *testing.T) {
@@ -22,6 +23,22 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	type target struct {
+		Component  string
+		ValuesFile string `yaml:"valuesFile"`
+	}
+	var bindings struct {
+		Images           map[string]struct{ Targets []target }
+		IgnoredArtifacts map[string]yaml.Node `yaml:"ignoredArtifacts"`
+	}
+	raw := management.Components["management-inventory-amd64"].BindingsContent
+	if raw == "" || raw != management.Components["management-inventory-arm64"].BindingsContent {
+		t.Fatal("both management inventories must capture the same artifact bindings")
+	}
+	if err := yaml.Unmarshal([]byte(raw), &bindings); err != nil {
+		t.Fatal(err)
+	}
+	nktp := target{Component: "nktp", ValuesFile: "components/nktp/site-values.yaml"}
 	for _, tc := range []struct {
 		catalog, prefix string
 		images          []string
@@ -47,6 +64,12 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 		}
 		for _, image := range tc.images {
 			t.Run(image, func(t *testing.T) {
+				if _, ignored := bindings.IgnoredArtifacts[image]; ignored {
+					t.Fatalf("%s must not be ignored", image)
+				}
+				if !slices.Contains(bindings.Images[image].Targets, nktp) {
+					t.Fatalf("%s must target the NKTP site values", image)
+				}
 				output := tc.prefix + image
 				for _, arch := range []string{"amd64", "arm64"} {
 					if got := management.Components["management-inventory-"+arch].Materials[image]; got != output {

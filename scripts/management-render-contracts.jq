@@ -9,9 +9,8 @@ def configs($key):
   [.[] | select(.kind == "ConfigMap" and (.data | has($key))) |
     identity + {documents: .decoded[$key]}] | ordered;
 def namespaces: [.[] | select(.kind == "Namespace") | identity] | ordered;
-def hooks:
-  [.[] | select(.metadata.annotations["helm.sh/hook"] != null) |
-    identity + {hook: .metadata.annotations["helm.sh/hook"]}] | ordered;
+def hook: identity + {hook: .metadata.annotations["helm.sh/hook"]};
+def hooks: [.[] | select(.metadata.annotations["helm.sh/hook"] != null) | hook] | ordered;
 def auth:
   [.[] | select(.kind == "Deployment") | identity + {
     serviceAccount: .spec.template.spec.serviceAccountName,
@@ -37,6 +36,12 @@ def receiver_overrides:
   elif .metadata.name == "nktp-large-target-metrics" then
     {receiverOverrides: [active_receiver("metrics"; "prometheus"; {body_size_limit: .config.global.body_size_limit})]}
   else {} end;
+# Resolve exact rendered references back to inventory names. Keep arrays so
+# missing or repeated operator flags cannot match a single expected binding.
+def image_args($flag; $images):
+  [.args[]? | select(. == $flag or startswith($flag + "=")) | $images[ltrimstr($flag + "=")]];
+($inventory[0].artifacts | map(select(.type == "image")) |
+  INDEX((.reference | ltrimstr("oci://")) + "@" + .manifestDigest) | map_values(.name)) as $images |
 {
   controller: {
     namespaces: (.controller | namespaces),
@@ -60,8 +65,15 @@ def receiver_overrides:
     manager: (.spire | configs("controller-manager-config.yaml") | map(.documents |= map({trustDomain, className, watchClassless, filterByClassName}))),
     oidc: (.spire | configs("oidc-discovery-provider.conf") | map(.documents |= map(.workload_api | {trust_domain})))
   },
+  nktpOperatorImages: [.nktp[] | select(.kind == "Deployment" and .metadata.name == "nktp-operator") |
+    .spec.template.spec.containers[] | select(.name == "manager") | {
+      image: $images[.image],
+      collector: image_args("--collector-image"; $images),
+      targetAllocator: image_args("--target-allocator-image"; $images)
+    }],
   # A chart-wide tests/ ignore rule can silently drop the unpacked operator's hooks.
-  nktpTestHooks: (.nktp | hooks | map(select(.hook == "test"))),
+  nktpTestHooks: [.nktp[] | select(.metadata.annotations["helm.sh/hook"] == "test") |
+    hook + {images: [.spec.containers[] | $images[.image]]}] | ordered,
   nktp: [.nktp[] | select(.kind == "OpenTelemetryCollector") | identity + {
     clusterEnv: (.spec.env | cluster_env),
     exporters: (.spec.config | exporters),
