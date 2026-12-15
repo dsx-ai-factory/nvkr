@@ -12,6 +12,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -120,7 +121,7 @@ func TestReduceDependenciesRejectsInvalidGraphsAndContexts(t *testing.T) {
 			}
 		})
 	}
-	_, err := ReduceDependencies(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
+	_, err := ReduceDependencies(testutil.NilContext(), nil)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

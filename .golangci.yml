@@ -1,12 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Deliberately LIGHT golangci-lint config for the nvkr POC (golangci-lint v2).
-# Per CLAUDE.md we do NOT port AICR's heavy multi-linter gate — this is the
-# standard linter set (errcheck, govet, ineffassign, staticcheck, unused) plus a
-# few low-noise, high-value extras. `make lint` stays green on the tree; the
-# pedantic revive "exported must have a doc comment / don't stutter" rules are
-# intentionally NOT enabled for a prototype.
+# NVKR uses the standard golangci-lint v2 checks plus the rules below
+# for production code and tests.
 version: "2"
 
 run:
@@ -23,8 +19,10 @@ linters:
   settings:
     misspell:
       locale: US
+      ignore-rules:
+        - cancelled # GitHub Actions and Tekton use this spelling.
     errcheck:
-      # Report errors assigned to _. Exclusions below limit this to migrated packages.
+      # The source exclusion below limits this check to pkg/nvkr/assemble.
       check-blank: true
       # Idiomatic deferred cleanup whose error is intentionally ignored.
       exclude-functions:
@@ -42,12 +40,9 @@ linters:
   exclusions:
     generated: lax
     rules:
-      # User-facing CLI/report writers and the bake-off env harness intentionally
-      # ignore the write/flush/setenv error — the process is exiting or the output
-      # is advisory. Outside the migrated packages in path-except, errors assigned
-      # to _ are also not reported yet, along with any other unchecked call on such
-      # a line. Migrated non-test files get neither exemption; exclude-functions
-      # and the test-file rule below still apply to them. Migrate package by package.
+      # Outside assemble, skip errcheck on lines with blank assignments or
+      # the listed output and environment calls. This also skips any other
+      # unchecked call on the same line.
       - linters: [errcheck]
         path-except: '^pkg/nvkr/assemble/'
         source: '(fmt\.Fprint|\.Write\(|\.Flush\(|os\.Setenv)|\b_\s*:?='

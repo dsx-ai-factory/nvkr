@@ -349,7 +349,7 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 	guard := "always() && " + githubDispatchCondition(plan)
 	required := preflightJobs
 	if scheduling == runir.AfterSuccess {
-		guard = "!cancelled() && " + githubDispatchCondition(plan) //nolint:misspell // GitHub expression function spelling.
+		guard = "!cancelled() && " + githubDispatchCondition(plan)
 		required = parents
 	}
 	for _, parent := range required {
