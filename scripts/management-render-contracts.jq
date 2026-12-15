@@ -25,6 +25,17 @@ def auth:
   }] | ordered;
 def cluster_env: [.[]? | select(.name == "K8S_CLUSTER_NAME")];
 def exporters: .exporters | map_values(.endpoint);
+# Only project site overrides on receivers used by the intended pipeline.
+def active_receiver($pipeline; $receiver; settings):
+  .spec.config as $config |
+  $config.service.pipelines[$pipeline].receivers[]? | select(. == $receiver) |
+  {pipeline: $pipeline, receiver: ., settings: ($config.receivers[.] | settings)};
+def receiver_overrides:
+  if .metadata.name == "nktp-daemonset" then
+    {receiverOverrides: [active_receiver("logs"; "file_log/kube-api-audit"; {include: .include})]}
+  elif .metadata.name == "nktp-large-target-metrics" then
+    {receiverOverrides: [active_receiver("metrics"; "prometheus"; {body_size_limit: .config.global.body_size_limit})]}
+  else {} end;
 {
   controller: {
     namespaces: (.controller | namespaces),
@@ -56,5 +67,5 @@ def exporters: .exporters | map_values(.endpoint);
       clusterEnv: (.env | cluster_env),
       exporters: [.args[]? | select(startswith("--config=yaml:")) | ltrimstr("--config=yaml:") | fromjson | exporters]
     }]
-  }] | ordered
+  } + receiver_overrides] | ordered
 }
