@@ -69,7 +69,7 @@ a new run removes it. If runs overlap, wait for both to finish, then check
 each affected issue. Remove `needs-triage` from closed issues. For open
 issues, restore the label unless a maintainer completed review and recorded
 the next action since the most recent opening or reopening.
-In that case, remove `needs-triage` if the old run restored it.
+In that case, remove `needs-triage` if either run restored it.
 
 Intake preserves an existing area, then prefers the exact Component, an explicit
 mapped title scope, and finally the `documentation` label as a docs fallback.
