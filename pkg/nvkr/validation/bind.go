@@ -9,10 +9,12 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -237,15 +239,24 @@ func admitProducer(r Registration, role string, producer *factory.TestInputProdu
 	if role == r.TestOrigin.FromInput && (!producer.FromSource || producer.Commit == "") {
 		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
 	}
+	// Only the image role's toolchain is launched, so only it must be admitted.
 	if role == r.Image.FromInput && producer.ToolchainImage == "" {
 		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
+	}
+	if role == r.Image.FromInput && !producer.ToolchainLocal {
+		return "", e.New(e.CodeEngineCapability, "component %q toolchain is not admitted for local use by the Run's toolchainAccess", input.Component)
 	}
 	if input.VersionStamp == "" {
 		return "", nil
 	}
-	version := producer.VersionStamps[input.VersionStamp]
-	if version == "" {
+	// A Run that lacks the named stamp does not match the registration; one
+	// that renders it blank or unprintable has a catalog defect.
+	version, ok := producer.VersionStamps[input.VersionStamp]
+	if !ok {
 		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", input.Component, input.VersionStamp)
+	}
+	if strings.TrimSpace(version) == "" || !safetext.Valid(version, maxLaunchStringBytes, false) {
+		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", input.Component, input.VersionStamp)
 	}
 	return version, nil
 }

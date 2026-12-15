@@ -122,10 +122,13 @@ Lifecycle opens the Run through `CaptureLocalDiagnosticArtifacts`, which checks 
 role binds to exactly one named output with the declared format, a declared platform and one build subject of
 the declared component. Callers supply no artifact paths or digests. Binding derives facts from an input's producer
 in the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
-execute mode, by the packager's own rule; the test origin's role must be built from source and the execution
-image's role in a pinned container toolchain. A role's version is the value of the build stamp its `versionStamp` names,
-as rendered for the bound build; a registration that reads a role's version must name one, and a bound component
-without that stamp is refused as `verify-failed`. A role reads exactly the stamp it names, with no alias: the
+execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
+image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
+Only that role's toolchain is launched, so other roles' toolchains are not checked. A role's version is the value
+of the build stamp its `versionStamp` names, as rendered for the bound build; a registration that reads a role's
+version must name one. A bound component without that stamp does not match the registration and is refused as
+`verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect
+and is refused as `invalid-catalog`. A role reads exactly the stamp it names, with no alias: the
 shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
 pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the compiled Plan before
 building. An existing Run must be a local Run with
@@ -305,9 +308,11 @@ reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
 Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, including
-the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
-formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
-ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
+the parameter refusals of §3 and a bound component's version stamp that renders blank or unprintable; unknown
+selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output whose
+format differs from the registration and an execution image the Run's `toolchainAccess` does not admit,
+`engine-capability`; missing or ambiguous outputs, subjects and version stamps, and producer disagreements
+`verify-failed`; an incomplete Run `gate-unmet`; source
 acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
 `timeout`.
 

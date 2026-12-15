@@ -39,7 +39,7 @@ func TestSelectTestInputProducer(t *testing.T) {
 			component := build.CatalogSnapshot.Components[tc.component]
 			if producer.Output != "renamed-cli" || producer.Component != tc.component || producer.Format != tc.format ||
 				producer.Platform != "linux/amd64" || producer.BuildDigest != build.BuildDigest || producer.FromSource != tc.fromSource ||
-				producer.ToolchainImage != tc.toolchain {
+				producer.ToolchainImage != tc.toolchain || producer.ToolchainLocal != (tc.toolchain != "") {
 				t.Fatalf("unexpected producer: %+v", producer)
 			}
 			// A compiled CLI bundle packages the component as an executable member.
@@ -109,6 +109,20 @@ func TestSelectTestInputProducerToolchains(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The lookup describes a toolchain the environment does not admit rather than
+// refusing it: a payload role's toolchain is never launched, so only the caller
+// that runs an image requires admission.
+func TestSelectTestInputProducerDescribesUnadmittedToolchain(t *testing.T) {
+	plan := cliTestPlan(t, "amd64", "scalar", 1)
+	access := *plan.Environment.ToolchainAccess
+	access.PublicRoots, access.PrivateRoots = []string{"elsewhere.example/toolchains"}, nil
+	plan.Environment.ToolchainAccess = &access
+	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
+	if err != nil || producer.ToolchainImage == "" || producer.ToolchainLocal {
+		t.Fatalf("unadmitted toolchain: %+v, %v", producer, err)
 	}
 }
 

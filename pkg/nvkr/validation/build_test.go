@@ -107,8 +107,10 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		// Role requirements and the named version stamp are checked from the Plan before building.
 		{"test-origin-not-from-source", func(b *fakeBuild) { b.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
 		{"image-without-toolchain", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
+		{"image-toolchain-not-admitted", func(b *fakeBuild) { b.producers["nvkectl"].ToolchainLocal = false }, e.CodeEngineCapability},
 		{"producer-format-differs", func(b *fakeBuild) { b.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		{"version-stamp-missing", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = nil }, e.CodeVerifyFailed},
+		{"version-stamp-blank", func(b *fakeBuild) { b.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": "  "} }, e.CodeInvalidCatalog},
 		// An executable output can package non-executable members, such as runtime assets.
 		{"member-not-executable", func(b *fakeBuild) { b.producers["nvkectl"].ExecutableMember = false }, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.

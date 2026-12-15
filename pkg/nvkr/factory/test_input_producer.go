@@ -28,8 +28,12 @@ type TestInputProducer struct {
 	Commit     string
 	TreeHash   string
 	// ToolchainImage is the pinned container toolchain of the component's one
-	// hermetic build node, admitted for local use, or empty when it has none.
+	// hermetic build node, or empty when it has none. ToolchainLocal reports
+	// whether the Plan's toolchainAccess admits it for local use; the lookup
+	// describes and never refuses, so only a caller that runs the image
+	// requires it.
 	ToolchainImage string
+	ToolchainLocal bool
 	// VersionStamps are the component's rendered build stamps by name.
 	VersionStamps map[string]string
 	// ExecutableMember reports, for an executable output, that its binary
@@ -97,13 +101,11 @@ func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputPr
 		if err != nil {
 			return nil, err
 		}
-		if _, err := plan.resolveImageUse(classifier, "local", ImageUse{
+		_, err = plan.resolveImageUse(classifier, "local", ImageUse{
 			ConsumerID: selected.Name + "/diagnostic", Role: "diagnostic", Reference: node.Toolchain,
 			Platform: node.ToolchainPlatform, Placement: "local",
-		}, false); err != nil {
-			return nil, err
-		}
-		producer.ToolchainImage = node.Toolchain
+		}, false)
+		producer.ToolchainImage, producer.ToolchainLocal = node.Toolchain, err == nil
 	}
 	return producer, nil
 }

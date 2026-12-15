@@ -66,7 +66,8 @@ any number of times. `path` stands for the staged input's path inside the test c
 `version` for the value of the build stamp the input's `versionStamp` names, as rendered for the
 bound build, and a parameter for the value the invocation gave it. A registration that references a
 role's `version` must name its `versionStamp`; binding refuses a component without that stamp as
-`verify-failed`. A role reads exactly the stamp it names: the shipped nvkectl suites name
+`verify-failed`, and one whose stamp renders blank or unprintable as `invalid-catalog`. A role reads
+exactly the stamp it names: the shipped nvkectl suites name
 `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION` must be
 rebuilt, or tested with a replacement catalog that names that stamp. A replacement catalog written
 before `versionStamp` existed, whose registrations read a version, fails to load until each such
@@ -210,7 +211,8 @@ one named output of a completed local Run. Inputs may be executables of any comp
 the output's bundle packages that component as one executable member: runtime assets, release
 companions and other files it packages without an execute mode are refused as `engine-capability`. The
 `testOrigin` role's component must be built from source and the `image` role's built in a pinned
-container toolchain. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
+container toolchain that the Run's `toolchainAccess` admits for local use; other roles' toolchains are
+never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository

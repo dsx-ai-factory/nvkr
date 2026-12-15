@@ -94,7 +94,7 @@ func fixtureRun() *fakeRun {
 		producers: map[string]*factory.TestInputProducer{"nvkectl": {
 			Output: "nvkectl", BuildDigest: fixtureBuildDigest, Platform: "linux/arm64",
 			Repo: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40),
-			ToolchainImage: fixtureImage, Format: "executable", Component: "nvkectl", FromSource: true, ExecutableMember: true,
+			ToolchainImage: fixtureImage, ToolchainLocal: true, Format: "executable", Component: "nvkectl", FromSource: true, ExecutableMember: true,
 			VersionStamps: map[string]string{"NVKECTL_VERSION": "v1.2.3"},
 		}},
 	}
@@ -225,11 +225,17 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"test-origin-not-from-source", func(r *fakeRun) { r.producers["nvkectl"].FromSource = false }, e.CodeEngineCapability},
 		{"test-origin-without-commit", func(r *fakeRun) { r.producers["nvkectl"].Commit = "" }, e.CodeEngineCapability},
 		{"image-without-toolchain", func(r *fakeRun) { r.producers["nvkectl"].ToolchainImage = "" }, e.CodeEngineCapability},
+		{"image-toolchain-not-admitted", func(r *fakeRun) { r.producers["nvkectl"].ToolchainLocal = false }, e.CodeEngineCapability},
 		{"producer-format-differs", func(r *fakeRun) { r.producers["nvkectl"].Format = "oci" }, e.CodeEngineCapability},
 		// The registration names the stamp its version is read from.
 		{"member-not-executable", func(r *fakeRun) { r.producers["nvkectl"].ExecutableMember = false }, e.CodeEngineCapability},
 		{"version-stamp-missing", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NKECTL_VERSION": "v1.2.3"} }, e.CodeVerifyFailed},
-		{"version-stamp-empty", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": ""} }, e.CodeVerifyFailed},
+		// A stamp the Run renders blank or unprintable is a catalog defect, not a mismatch.
+		{"version-stamp-empty", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": ""} }, e.CodeInvalidCatalog},
+		{"version-stamp-blank", func(r *fakeRun) { r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": " \t"} }, e.CodeInvalidCatalog},
+		{"version-stamp-unprintable", func(r *fakeRun) {
+			r.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": "v1\nv2"}
+		}, e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run, opened := fixtureRun(), []string{}
@@ -412,6 +418,22 @@ func TestBindAndStageMembersOfOneBundle(t *testing.T) {
 	slices.Sort(run.members)
 	if want := []string{"nvkectl nvkectl linux/arm64", "operator-tools helm linux/arm64", "operator-tools kubectl linux/arm64"}; !slices.Equal(run.members, want) {
 		t.Fatalf("members streamed %v, want %v", run.members, want)
+	}
+}
+
+// Only the image role's toolchain is launched, so a payload role built in a
+// toolchain the Run's environment does not admit still binds.
+func TestBindIgnoresPayloadRoleToolchainAccess(t *testing.T) {
+	run, opened := multiRoleRun(), []string{}
+	run.producers["nvkectl-tools"].ToolchainLocal = false
+	run.producers["nvkectl-source"].ToolchainLocal = false
+	bound, err := multiRolePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	if bound.Suites()[0].Image != fixtureImage {
+		t.Fatalf("image not from the image role: %s", bound.Suites()[0].Image)
 	}
 }
 
