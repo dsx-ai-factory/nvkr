@@ -25,6 +25,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -272,25 +273,26 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					// Only the VM producer runs on the TCG class. The local image
-					// inventory must select its host pin even for a foreign guest.
-					producers := 0
-					for _, use := range uses {
-						if use.Placement == class.RunsOn && use.Role == "producer" {
-							producers++
+					// Timed material producers may share the TCG class. Identify the
+					// VM consumer by its IR reference: its local image inventory must
+					// select the host pin even for a foreign guest.
+					var vmUses []factory.ImageUse
+					for _, node := range split.Builds[0].Graph.Nodes {
+						if node.Kind != ir.KindBuild || node.BuilderType != ir.BuilderVMImage {
+							continue
+						}
+						for _, use := range uses {
+							if use.ConsumerID == split.Builds[0].Name+"/"+node.ID && use.Role == "producer" {
+								vmUses = append(vmUses, use)
+							}
 						}
 					}
-					if producers != 1 {
-						t.Fatalf("expected one producer on %s, got %d", class.RunsOn, producers)
+					if len(vmUses) != 1 {
+						t.Fatalf("expected one VM producer image use, got %d", len(vmUses))
 					}
-					i := slices.IndexFunc(uses, func(use factory.ImageUse) bool {
-						return use.Placement == class.RunsOn && use.Role == "producer"
-					})
-					if i < 0 {
-						t.Fatalf("missing VM image use on %s", class.RunsOn)
-					}
-					if split.Builds[0].Platform != disk.Platform || uses[i].Platform != "linux/"+host || uses[i].Reference != pins[host] {
-						t.Fatalf("want guest %s on linux/%s, got build %s and image use %+v", disk.Platform, host, split.Builds[0].Platform, uses[i])
+					use := vmUses[0]
+					if split.Builds[0].Platform != disk.Platform || use.Placement != class.RunsOn || use.Platform != "linux/"+host || use.Reference != pins[host] {
+						t.Fatalf("want guest %s on linux/%s at %s, got build %s and image use %+v", disk.Platform, host, class.RunsOn, split.Builds[0].Platform, use)
 					}
 				})
 			}

@@ -2,21 +2,19 @@
 
 This variant keeps the four named ARM64 outputs of the parent Definition and
 reuses its Hydrophone producer, bounded report-download patch, BusyBox image
-and kubectl. It selects the Kubernetes v1.37.2 conformance suite, which NVKE
-stages but does not yet support.
+and kubectl. It selects the Kubernetes v1.37.4 conformance suite, matching the
+rc.5 installer's Kubernetes version used by the native demo.
 
 The suite's official image index is
-`sha256:d503a15722ea23662c482b72ce01ee6e9efec1e8b9c2d3834aa0c51bb2d0832a`;
+`sha256:3ca82e54af4debd3cdfe34553932842bc7418f4c4a4e6a1415014005de5cbe31`;
 catalog resolution selects ARM64 manifest
-`sha256:14f786d4ad0923ebb9e4fd523690190bb0623b6310ab2b09cb3ad7a81d773c00`.
-The Kubernetes v1.37.2 source pin records suite selection provenance, rather
+`sha256:b4d8c0171acfdad9fa1686c1298e4d6339c3059696e5a5f4f2f16e7c194f26a5`.
+The Kubernetes v1.37.4 source pin records suite selection provenance, rather
 than authentication of the image's upstream build or signatures. The existing
 `evidence: none` image limitations in the parent guide apply.
 
-Kubectl is the parent's v1.36.3 source build. It is within the supported
-kubectl version skew of a v1.37 `kube-apiserver`; this Definition does not
-select or check the target cluster's version. When 1.37 becomes the supported
-version, the parent kubectl moves to 1.37 with it.
+Kubectl is the parent's v1.37.4 source build. This tool-only Definition does not
+select or check a target cluster, and does not establish conformance success.
 
 From the repository root:
 

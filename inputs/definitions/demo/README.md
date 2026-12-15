@@ -80,11 +80,11 @@ uncommitted checkout bytes; omit it for canonical remote fetch. Compilation can
 require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
-The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.25.0-rc.4` at
-`1dc843d2da6e18a6357922cbc2d354f5852a2837`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
+The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.25.0-rc.5` at
+`676e67942b206f4ab4fff02ca8f7a3a5d215850a`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
 agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
 selects the same release, which contains the optional IMDS
-input contract. NVKE `v0.25.0-rc.4` declares NKTP 0.2.0 from NGC; the demos record that
+input contract. NVKE `v0.25.0-rc.5` declares NKTP 0.2.0 from NGC; the demos record that
 chart's pinned archive as their `nktp` output through the NVKE pin set instead of building one.
 The deploy step does not install that output: `nvke-deploy.sh` fetches NKTP from the repository
 and version in the installer's `deploy/nico/nktp/release.yaml` over the network, and nothing
@@ -105,8 +105,8 @@ packages and demo tenant select stream `2.4.0`. Packer still consumes staged
 materials; it does not fetch the fork or compile OVN. A fresh bake and tenant
 acceptance are separate gates from compiling this selection.
 
-The shared OS catalog pins its base OS and SPIRE sources to the same NVKE
-`v0.25.0-rc.4` release; the explicit local/TCG overrides retain
+The shared OS catalog pins its base OS, SPIRE and sysconfig/boot/identity package sources to the same NVKE
+`v0.25.0-rc.5` release; the explicit local/TCG overrides retain
 the release baseline described above. The SPIRE adapter requests Debian revision `5`
 with the source-built WLI v1.15.0 IMDS agent and checks package control fields and
 the packaged executable's bytes. The selected SPIRE pin contains the optional-input
@@ -151,7 +151,10 @@ overlay's predecessor digest and copied producers together. The AMD64 Go predece
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.
 
-The overlays freeze NVKE `v0.24.1` until the nightly replaces their NVKE pin with `main`.
+The overlays freeze NVKE `v0.25.0-rc.5` until the nightly replaces their NVKE pin
+with `main`. Catalog tests require all four NVKE replacements to match the release
+identity. Advance these complete frozen producers with the release pins and
+regenerate through the overlay owner, preserving their runtime stamp templates.
 Every NVKE release selected for the installer installs NKTP from NGC, so the
 installer carries no NKTP chart. Extraction still rejects a source whose NKTP
 release names a chart path the installer does not contain.
