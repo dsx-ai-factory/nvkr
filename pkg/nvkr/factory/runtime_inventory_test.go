@@ -153,9 +153,22 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 					}
 				}
 			}
-			if !containsString(planNode(plan, "inventory/build-recipe").Inputs, "package/chart") ||
-				shards[jobs["package/chart"]] || shards[jobs["inventory/build-inventory"]] {
-				t.Fatal("one-way package and inventory dependencies must use ordinary transport")
+			const chart = "package/chart"
+			packageJob, inventoryJob, recipeJob := jobs[chart], jobs["inventory/build-inventory"], jobs["inventory/build-recipe"]
+			if packageJob == "" || inventoryJob == "" || shards[packageJob] || shards[inventoryJob] || !shards[recipeJob] {
+				t.Fatalf("want ordinary package and inventory jobs and a runtime recipe job, got %q, %q, %q", packageJob, inventoryJob, recipeJob)
+			}
+			if !slices.Contains(planNode(plan, "inventory/build-recipe").Inputs, chart) {
+				t.Fatal("recipe lost its chart package input")
+			}
+			recipeStage, ok := byNodeForJob(stages, recipeJob)
+			if !ok {
+				t.Fatalf("missing recipe stage %q", recipeJob)
+			}
+			_, artifacts := planIndex(plan)
+			inputs, err := recipeStage.carrierInputs(plan, artifacts, jobs)
+			if err != nil || !slices.Contains(inputs, chart) {
+				t.Fatalf("recipe restore inputs %v lack %q: %v", inputs, chart, err)
 			}
 			bundle, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
@@ -165,6 +178,16 @@ func TestRunBuiltRuntimeInventoryShards(t *testing.T) {
 				t.Fatal(err)
 			}
 			rendered := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+			recipe := rendered.Jobs[recipeJob]
+			if !slices.Contains(recipe.Needs, packageJob) || !slices.Contains(recipe.Needs, inventoryJob) {
+				t.Fatalf("recipe job needs %v, want both %q and %q", recipe.Needs, packageJob, inventoryJob)
+			}
+			carrier := githubArtifactName(chart)
+			if !testActionRefs(t, plan).stepUploads(rendered.Jobs[packageJob].Steps, carrier, carrierPath(chart)) ||
+				!stepDownloadsArtifact(plan, recipe.Steps, carrier) ||
+				!hasExactGitHubRun(recipe.Steps, githubRunnerCommand(plan, "restore-inputs", "stage", recipeJob)) {
+				t.Fatalf("missing chart package transfer from %q to %q via %q", packageJob, recipeJob, carrier)
+			}
 			for id := range shards {
 				job := rendered.Jobs[id]
 				if job.TimeoutMinutes != 360 || job.RunsOn != environment.GitHubRunners[platform] {

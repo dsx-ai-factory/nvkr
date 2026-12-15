@@ -20,6 +20,14 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const platform = "linux/amd64"
+	aggregate := func(cat *catalog.Catalog, d *authored.Definition) {
+		image := cat.Components["component-0"]
+		image.OutputType, image.ArtifactPath = "oci-image", "out/image.tar"
+		cat.Components["component-0"] = image
+		d.Outputs = append(d.Outputs[1:], authored.DefinitionOutput{
+			Name: "internal", Platforms: []string{platform}, Format: authored.OutputOCI, Components: []string{"component-0"},
+		})
+	}
 	for _, tc := range []struct {
 		name      string
 		consumers []int // Each runtime also requires build, observation and SBOM.
@@ -31,14 +39,8 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 		{"single owner at limit", []int{13, 1}, nil, []int{16, 4}},
 		{"indivisible overflow", []int{14}, nil, nil},
 		{"oversized owner alongside another", []int{14, 1}, nil, nil},
-		{"aggregate named internal", []int{1, 10}, func(cat *catalog.Catalog, d *authored.Definition) {
-			image := cat.Components["component-0"]
-			image.OutputType, image.ArtifactPath = "oci-image", "out/image.tar"
-			cat.Components["component-0"] = image
-			d.Outputs = append(d.Outputs[1:], authored.DefinitionOutput{
-				Name: "internal", Platforms: []string{platform}, Format: authored.OutputOCI, Components: []string{"component-0"},
-			})
-		}, []int{4, 13}},
+		{"aggregate named internal fits", []int{1, 2}, aggregate, []int{9}},
+		{"aggregate named internal", []int{1, 10}, aggregate, []int{4, 13}},
 		{"oversized owner cycle", []int{5, 4}, func(cat *catalog.Catalog, d *authored.Definition) {
 			// A -> B -> A forces both owners together. Six internal operations,
 			// nine original consumers and two added builds now share one job.
@@ -111,9 +113,18 @@ func TestGitHubRuntimeGroupLimit(t *testing.T) {
 			for _, stage := range stages {
 				if stage.RuntimeGroup != "" {
 					sizes[stage.ID] = len(stage.Nodes)
-					if len(tc.wantSizes) > 1 && (!strings.Contains(stage.Name, fmt.Sprintf("(part %d)", len(sizes))) ||
-						!strings.Contains(stage.Name, fmt.Sprintf("runtime-%d", len(sizes)-1))) {
-						t.Fatalf("missing runtime name or part in %q", stage.Name)
+					if len(tc.wantSizes) > 1 {
+						want := fmt.Sprintf("Build runtime-%d and execute consumers on %s (part %d)", len(sizes)-1, platform, len(sizes))
+						if stage.Name != want {
+							t.Fatalf("runtime label %q, want %q", stage.Name, want)
+						}
+					}
+				}
+			}
+			if slices.ContainsFunc(d.Outputs, func(output authored.DefinitionOutput) bool { return output.Name == "internal" }) {
+				for _, id := range []string{"internal/linux/amd64/terminal-observe", "internal/linux/amd64/sbom"} {
+					if job := jobs[id]; job == "" || sizes[job] != 0 {
+						t.Fatalf("aggregate evidence %q needs an ordinary job, got %q", id, job)
 					}
 				}
 			}
@@ -146,7 +157,10 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 	// The artifact graph is acyclic. Co-locating a's first and last uses
 	// forces b into the same process, including the intermediate package.
 	// c is independent, despite sharing a consumer Build target with b.
-	targets := map[string]string{"internal/a": platform, "internal/b": platform, "internal/c": platform, "shared": platform}
+	targets := map[string]string{
+		"internal/a": platform, "internal/b": platform, "internal/c": platform, "shared": platform,
+		"internal/other": "linux/amd64", "internal/linux/arm64": platform,
+	}
 	nodes := []Node{
 		{ID: "a", BuildTarget: "internal/a"},
 		{ID: "b", BuildTarget: "internal/b"},
@@ -166,6 +180,8 @@ func TestGitHubRuntimeOwnerCycles(t *testing.T) {
 	}{
 		{"ambiguous", []string{"a", "b"}},
 		{"not a runtime", []string{"foreign"}},
+		{"known runtime on another platform", []string{"other"}},
+		{"aggregate target is not a tool", []string{"linux/arm64"}},
 	} {
 		for _, size := range []int{9, 17} {
 			t.Run(fmt.Sprintf("%s/%d", tc.name, size), func(t *testing.T) {
