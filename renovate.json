@@ -41,9 +41,16 @@
   "automerge": false,
   "packageRules": [
     {
-      "description": "Digest pins and refreshes can lack a release timestamp. Check their age when one is available.",
+      "description": "Keep NVKE release updates eligible while the Go module is pinned to a commit pseudo-version.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/dsx-ai-factory/nvke/release"],
+      "matchCurrentValue": "/[.-][0-9]{14}-[0-9a-f]{12}$/",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Pin and refresh digests without waiting for the release age of the tag.",
       "matchUpdateTypes": ["digest", "pinDigest"],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
+      "minimumReleaseAge": null
     },
     {
       "description": "Reserve major migrations for explicit maintainer approval.",

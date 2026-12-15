@@ -68,9 +68,9 @@ Report unacceptable behavior privately to **GitHub_Conduct@nvidia.com**.
 Describe what happened and include relevant links if you can. Do not open a
 public issue.
 
-If NVIDIA refers a report to NVKR maintainers, they aim to acknowledge it
-within 3 business days of receiving the referral. This target does not apply
-to NVIDIA's mailbox or to the time it takes to resolve a report.
+NVKR maintainers aim to acknowledge referrals from NVIDIA within 3 business
+days of receipt. They send this acknowledgment to NVIDIA. This target does
+not apply to NVIDIA's mailbox or to the time it takes to resolve a report.
 
 Community leaders investigate reports promptly and fairly. They review the
 evidence and ask those involved for context as needed. Leaders with a conflict

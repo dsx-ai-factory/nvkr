@@ -31,9 +31,8 @@ at least weekly. At each review they:
 2. Assign an owner and apply labels. Collaborators with Triage or higher access
    can apply labels. The forms set type labels, not priority. Maintainers use
    the [priority criteria](../CONTRIBUTING.md#issue-priority) to set or revise
-   the issue's **Priority** field. If the field is unavailable or the reporter
-   cannot see it, record the decision in an issue comment. The reporter's
-   impact selection informs triage but does not assign priority.
+   the issue's **Priority** field and state the decision in an issue comment.
+   The reporter's impact selection informs triage but does not assign priority.
 3. Record the next action and link any related pull request or discussion.
    Blocked and unassigned items are revisited at the next review. Duplicates and
    invalid requests are closed with a reason.

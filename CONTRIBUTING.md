@@ -321,9 +321,9 @@ for triage, priority ownership, and Discussions routing.
 
 During [weekly triage](docs/github-issue-pr-management.md#weekly-triage),
 maintainers use the issue's **Priority** field, not custom labels, to
-communicate priority. If the field is unavailable or you cannot see it,
-maintainers share the decision in an issue comment. The impact you select
-on the issue form informs that decision but does not set priority.
+communicate priority. When they set or change the priority, they also
+state it in an issue comment. The impact you select on the issue form
+informs that decision but does not set priority.
 
 Maintainers weigh how many users are affected, how often the problem occurs,
 whether a workaround exists and whether it blocks a release. To request a
