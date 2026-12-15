@@ -54,8 +54,9 @@ of 1 to 256 bytes of valid UTF-8 text without control characters (Unicode catego
 entry from a repeated `--metadata` flag as `<key>=<value>`, and refuses an entry without `=`, with an empty value or a
 repeated key. `metadata` carries no authority. The publisher reads one key, `target`, and refuses a result whose value
 is absent or differs from the selected target's id, since several targets of one plan can share a suite id. A target
-id of more than 256 bytes cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any
-work. The publisher also refuses a result that is not `v2`.
+id that is not a valid metadata value, because it has more than 256 bytes, a control character or invalid UTF-8,
+cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any work. The publisher also
+refuses a result that is not `v2`.
 
 The target's executor decides what the result must hold. `resultspublish` keeps a table of the result fields each
 executor requires, may omit or null, and must omit, keyed by the executor names in ADR-32 section 4:
@@ -169,8 +170,8 @@ one without the planner's `e2e/` prefix. The tab is the suite's id slugged the s
 Two targets whose dashboard and tab slug alike share a TestGrid tab, and each publishes its own build. A workflow
 author avoids sharing by supplying distinct dashboard names.
 
-The build name is the suite's finish time in zero-padded nanoseconds, the run id, the attempt and the first 8 hex
-characters of the SHA-256 of the target's id, so two targets that share a tab and finish at the same recorded time get
+The build name is the suite's finish time in zero-padded nanoseconds, the run id, the attempt and the SHA-256 of
+the target's id in 64 hex characters, so two targets that share a tab and finish at the same recorded time get
 different builds. The finish time
 leads because TestGrid reads builds in lexical name order and skips any name below the newest one it has read.
 `started.json` carries the suite's start in seconds and `finished.json` its finish. The finish time comes from the
@@ -289,20 +290,23 @@ None of the following exists. Each is required before this decision can be accep
 - A target of an executor that has no entry in the result table, an unknown target id, and a result with no suite or
   with a suite other than the target's are each refused with a coded error and no partial output.
 - A result whose `metadata.target` is absent or names another target of the same plan, including one with the same
-  suite id, is refused. So are a `canceled` result and a result whose suite never started, and a target id of more
-  than 256 bytes.
-- `metadata` is accepted at 16 entries, 64-character keys and 256-byte values, and refused one past each, with a
-  control character, with invalid UTF-8, with an empty value, with an entry without `=` and with a repeated key,
-  both by `validators run` and by the publisher's decoder. A result that is not `v2` is refused.
+  suite id, is refused. So are a `canceled` result and a result whose suite never started, and a target id that is not
+  a valid metadata value, including a short one with an internal tab.
+- `validators run` accepts `--metadata` at 16 entries, 64-character keys and 256-byte values, and refuses one past
+  each, a control character, invalid UTF-8, an empty value, an entry without `=` and a repeated key.
+- The publisher's decoder accepts a JSON `metadata` map at the same limits, and refuses one past each, a control
+  character, invalid UTF-8, an empty value, a repeated member in the JSON object and a value that is not a string. A
+  result that is not `v2` is refused.
 - An overall status that differs from the suite's status, and a `passed` status with a nonzero exit code, are refused
   for `nvke-e2e-gotest`, and so is a `failed` status with an exit code of zero, while an omitted exit code is
   accepted. A `validators` result whose cleanup failed is refused as `passed`. One whose suite passed and cleanup
   completed but whose Run release failed has the overall status `execution-error` and is accepted, which shows that
   the overall and suite statuses need not match for `validators`.
 - An `nvke-e2e-gotest` result with an explicit null `build.run` is accepted, and one with the field absent is refused.
-  A result that holds a bound Run, inputs, a test origin, an image or a cleanup state, even as null, is refused, and
-  so is a `validators` result that lacks one of them. A success with no report is accepted for `nvke-e2e-gotest` and
-  for `validators` without `junit-xml/v1`.
+  A non-null `build.run`, or a must-omit field present even as null, is refused, and each of `testEnvironment`,
+  `documentDigest`, `inputs`, `testOrigin`, `executionImage`, `cleanup` and `results.interpreter` is tested both as
+  null and with a value. A `validators` result that lacks a required field is refused. A success with no report is
+  accepted for `nvke-e2e-gotest` and for `validators` without `junit-xml/v1`.
 - A report whose digest or length differs from the result, and a path that leaves the reports directory or is a
   symlink, are refused before any write.
 - A `passed` result whose report the `junit-xml/v1` interpreter would fail is refused: a failing case, a counted
@@ -320,11 +324,13 @@ None of the following exists. Each is required before this decision can be accep
 - A retry within the same attempt after a partial publish writes only the missing objects. A different object at an
   existing path fails as `CodeImmutableViolation`.
 - The same inputs and attempt compute the same build name, and a changed attempt computes another. Two targets in one
-  attempt with the same dashboard, tab and finish time compute different names.
+  attempt with the same dashboard, tab and finish time compute different names, including two ids whose SHA-256 shares
+  its first 8 hex characters, such as `target-2649` and `target-19938`.
 - Without `--dashboard` the dashboard is the slug of the target's id. A supplied name, and a derived dashboard or tab,
   that is empty, overlong or not a path segment is refused.
-- A result published with two plans that share a target and a suite is accepted with each plan's `release`, which
-  states the limitation above.
+- A result published with two plans that share a target and a suite, to separate dashboards, is accepted with each
+  plan's `release`, as the known gap on `release` states. Published to the same dashboard in the same attempt, the
+  second publication is refused as `CodeImmutableViolation`, because its `finished.json` differs in `release`.
 - The built subcommand publishes an emitted target and its result through the local helper, and its `finished.json`
   metadata holds `sha`, `source_run`, `qualifier_run`, `lane`, `run_url`, `status` and `release`.
 - The `cmd/nvkr` and `resultspublish` dependency tests still exclude the object-store SDK.
