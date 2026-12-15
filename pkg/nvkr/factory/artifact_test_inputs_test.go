@@ -176,7 +176,7 @@ func TestCLIArtifactTestMixedPlatformSelection(t *testing.T) {
 		code   e.Code
 		hints  []string
 	}{
-		{"ambiguous", "", e.CodeUsage, []string{"multiple CLI build targets", "matching Plan targets", "other-cli", "renamed-cli", "a listed target may still be refused by artifact-test checks"}},
+		{"ambiguous", "", e.CodeUsage, []string{"multiple CLI build targets", "matching Plan targets", "other-cli", "renamed-cli", "a listed target may still be refused by artifact-test checks", "nvkr run plan --plan <path> --pretty"}},
 		{"supported Linux target", "renamed-cli", "", nil},
 		{"unsupported Darwin target", "other-cli", e.CodeEngineCapability, []string{"CLI artifact tests require Linux AMD64 or ARM64"}},
 	} {

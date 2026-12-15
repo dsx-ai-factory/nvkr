@@ -76,7 +76,7 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 			continue
 		}
 		if selected != nil {
-			return nil, e.New(e.CodeUsage, "multiple CLI build targets; select --output from matching Plan targets (for example %s or %s); a listed target may still be refused by artifact-test checks", selected.Name, build.Name)
+			return nil, e.New(e.CodeUsage, "multiple CLI build targets; select --output from matching Plan targets (for example %s or %s); a listed target may still be refused by artifact-test checks; inspect all builds with nvkr run plan --plan <path> --pretty", selected.Name, build.Name)
 		}
 		selected = build
 	}
