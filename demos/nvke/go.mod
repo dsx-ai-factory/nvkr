@@ -35,7 +35,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.17 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0 // indirect
-	github.com/aws/smithy-go v1.30.1 // indirect
+	github.com/aws/smithy-go v1.31.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/distribution/reference v0.6.0 // indirect
