@@ -42,7 +42,7 @@ the chart's version and archive digest.
 
 The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
 In pinned production releases, the chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
-[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses NVKE `v0.24.1`.
+[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses the release-aligned NVKE `v0.25.0-rc.5` source.
 Nightly builds the chart and image from the NVKE `main` commit frozen for that Run. Find the NVKE commit in
 `plan.json` under `runtimeInputs.sources` in the [nightly Run's `nvkr-runtime-inputs` artifact](../../../docs/nvke-nightly.md#dispatch-a-complete-floating-gpu-site-candidate).
 The exported Release lists the image digest under `cluster-api-provider-provisioned`.

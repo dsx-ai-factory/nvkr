@@ -58,8 +58,16 @@ test inventory with the pinned source's Makefile `K8S_VERSIONS`. Check that ever
 selected Kubernetes version has a lock file for both amd64 and arm64. With a local
 Git repository containing the new pinned NVKE commit, run
 `NVKR_TEST_NVKE_SOURCE=/path/to/nvke go test ./pkg/nvkr/catalog -run TestKubeadmDistroVersionsMatchPinnedSource -count=1`.
-This opt-in source check uses exact Git objects and Make; ordinary catalog tests
-stay offline. Regenerate the overlays and bundles and run
+This opt-in source check uses exact Git objects and Make, and rejects a base or
+nightly installer template whose Kubernetes version is absent from the staged
+package set; ordinary catalog tests stay offline. Advance the four frozen nightly
+CLI, controller and installer replacements to the same release identity, retaining
+their version-stamp templates for runtime `main` selection; catalog tests reject
+source drift.
+When the installer Kubernetes version changes, move the native demo conformance
+image selection and source-built kubectl together using `catalog pin --tag` and
+`catalog pin-artifacts`, and review the source preparation hashes and dependencies.
+Regenerate the overlays and bundles and run
 `make management-catalog-check`. Once NVKE tags a stable `v0.25.0`, change the
 constraints to that tag.
 

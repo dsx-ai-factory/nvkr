@@ -10,9 +10,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"sigs.k8s.io/yaml"
 )
 
 // Both kubeadm-distro build commands run against a synthetic NVKE tree whose
@@ -243,6 +246,37 @@ func TestKubeadmDistroVersionsMatchPinnedSource(t *testing.T) {
 			if len(bytes.TrimSpace(git("show", pin.Commit+":"+path))) == 0 {
 				t.Fatalf("empty pinned source lock: %s", path)
 			}
+		}
+	}
+	// Read the actual selected installer's template at its immutable commit.
+	// This rejects an installer default absent from the image's staged packages.
+	for _, nightly := range []bool{false, true} {
+		tools, err := LoadContext(ctx, Dir("../../../inputs/catalogs/tools"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nightly {
+			overlay, err := LoadOverlayContext(ctx, "../../../inputs/catalogs/tools/variants/nightly-go.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack, err := ApplyStack(tools, overlay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools = stack.Catalog
+		}
+		installer := tools.Components["nvke-installer-sources"]
+		var spec struct {
+			Cluster struct {
+				Version string `json:"k8sVersion"`
+			} `json:"cluster"`
+		}
+		if err := yaml.Unmarshal(git("show", installer.Commit+":cli/internal/bootstrap/sitespec/template.yaml"), &spec); err != nil {
+			t.Fatal(err)
+		}
+		if spec.Cluster.Version == "" || !slices.Contains(versions, "v"+spec.Cluster.Version) {
+			t.Fatalf("installer %s (nightly=%t) requests %q outside staged kubeadm versions %v", installer.Commit, nightly, spec.Cluster.Version, versions)
 		}
 	}
 	// Check both actual producer lists as well as the independent inventory.

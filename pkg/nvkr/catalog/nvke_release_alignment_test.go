@@ -183,6 +183,48 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	}
 }
 
+// These replacements feed the default AMD64 Definition's CLI, controller and
+// installer. A stale replacement can request a kubeadm package the image lacks,
+// even when every base catalog pin is aligned.
+func TestNVKENightlyConsumersStayReleaseAligned(t *testing.T) {
+	for _, tc := range []struct {
+		directory string
+		consumers []string
+	}{
+		{"nvke", []string{"nvke-controller-native-site", "nvkectl-native-site"}},
+		{"tools", []string{"nvke-installer-sources", "nvkectl"}},
+	} {
+		t.Run(tc.directory, func(t *testing.T) {
+			root := filepath.Join("../../../inputs/catalogs", tc.directory)
+			base, err := LoadContext(t.Context(), Dir(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			overlay, err := LoadOverlayContext(t.Context(), filepath.Join(root, "variants/nightly-go.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack, err := ApplyStack(base, overlay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.consumers {
+				c := stack.Catalog.Components[name]
+				if c.Tag != nvkeReleaseTag || c.Commit != nvkeReleaseCommit || c.TreeHash != nvkeReleaseTree || c.SourceDate != nvkeReleaseEpoch {
+					t.Fatalf("%s must select the complete reviewed NVKE identity %s", name, nvkeReleaseTag)
+				}
+				// Nightly runtime selection must be able to re-render these
+				// stamps for its frozen main commit instead of claiming rc.5.
+				for key, value := range overlay.Components[name].Component.VersionStamp {
+					if !strings.Contains(value, "{{.") {
+						t.Fatalf("%s stamp %s must retain its runtime source template", name, key)
+					}
+				}
+			}
+		})
+	}
+}
+
 // The maintained NVKE release's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {

@@ -151,7 +151,10 @@ overlay's predecessor digest and copied producers together. The AMD64 Go predece
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.
 
-The overlays freeze NVKE `v0.24.1` until the nightly replaces their NVKE pin with `main`.
+The overlays freeze NVKE `v0.25.0-rc.5` until the nightly replaces their NVKE pin
+with `main`. Catalog tests require all four NVKE replacements to match the release
+identity. Advance these complete frozen producers with the release pins and
+regenerate through the overlay owner, preserving their runtime stamp templates.
 Every NVKE release selected for the installer installs NKTP from NGC, so the
 installer carries no NKTP chart. Extraction still rejects a source whose NKTP
 release names a chart path the installer does not contain.
