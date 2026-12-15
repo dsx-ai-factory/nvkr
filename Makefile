@@ -217,7 +217,11 @@ changelog: ## Regenerate CHANGELOG.md from source release tags (needs full histo
 	npm ci --prefix tools/git-cliff --include=optional --ignore-scripts --no-audit --no-fund
 	@rendered="$$(mktemp .CHANGELOG.XXXXXX)" && trap 'rm -f "$$rendered"' EXIT && \
 	 tools/git-cliff/node_modules/.bin/git-cliff --offline --no-exec --config cliff.toml --output "$$rendered" && \
-	 { grep -q '^## \[v' "$$rendered" || { echo "no source releases found; fetch the release tags" >&2; exit 1; }; } && \
+	 awk -F '[][]' '/^## \[v/ { \
+	   if (FILENAME == ARGV[1]) { seen[$$2] = 1; found = 1 } \
+	   else if (!($$2 in seen)) { print "missing release " $$2 "; fetch the release tags"; exit 1 } \
+	 } END { if (!found) { print "no source releases found; fetch the release tags"; exit 1 } }' \
+	   "$$rendered" $(wildcard CHANGELOG.md) >&2 && \
 	 chmod 0644 "$$rendered" && mv "$$rendered" CHANGELOG.md
 
 # Only the pages listed in docs/index.yml are published to the Fern site; contributor,
