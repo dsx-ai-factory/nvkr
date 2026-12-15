@@ -58,6 +58,7 @@ func TestGitHubSourceSeedsRequireExactPins(t *testing.T) {
 		{name: "different tree", first: fetch, second: otherTree},
 		{name: "same floating pin", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{floating}},
 		{name: "same floating pin with git suffix", first: suffixed, second: suffixed, sources: []definition.GitHubRuntimeSource{floating}},
+		{name: "second frozen repository", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{unrelated, floating}},
 		{name: "single frozen repository", first: fetch, second: fetch, single: &floating},
 		{name: "other frozen repository", first: fetch, second: fetch, sources: []definition.GitHubRuntimeSource{unrelated}, want: true},
 		{name: "other single frozen repository", first: fetch, second: fetch, single: &unrelated, want: true},

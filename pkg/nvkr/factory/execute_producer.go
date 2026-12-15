@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -19,10 +20,41 @@ import (
 // Local and hosted execution use this same operation. The Plan selects the exact
 // instruction, workspace and result slot; pipeline owns launching and collecting it.
 func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
-	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) (returnErr error) {
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult) error {
+	return executeProducerWithRuntime(ctx, plan, node, runtime, jobs, stdout, stderr, run, owner,
+		producerRuntimeAccess{loadImage: owner.loadProducerImage, holdWorkspace: pipeline.HoldSourceWorkspace})
+}
+
+// Private dependencies let deadline tests reach held-source admission without
+// fabricating a ProducedImage or requiring a native BuildKit daemon.
+type producerRuntimeAccess struct {
+	loadImage     func(context.Context, *Plan, string, string) (*pipeline.ProducedImage, error)
+	holdWorkspace func(context.Context) (*pipeline.SourceWorkspace, error)
+}
+
+func (owner *LocalRunResult) loadProducerImage(ctx context.Context, plan *Plan, name, runtime string) (*pipeline.ProducedImage, error) {
+	image, err := owner.borrowInternalImage(ctx, plan, name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := image.Load(ctx, runtime); err != nil {
+		return nil, err
+	}
+	return image, nil
+}
+
+func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runtime string, jobs int, stdout, stderr io.Writer,
+	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), owner *LocalRunResult, runtimeAccess producerRuntimeAccess) (returnErr error) {
 	build, instruction, err := plan.producerInstruction(node)
 	if err != nil {
 		return err
+	}
+	if instruction.Kind == ir.KindFetch {
+		// Local Runs need the same complete fetch/vendoring budget as hosted
+		// operations, including admission before Git's per-attempt timeout.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
+		defer cancel()
 	}
 	if instruction.BuilderType == ir.BuilderReleaseInventory {
 		return executeInventoryProducer(ctx, plan, node, instruction)
@@ -95,15 +127,12 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		if !ok {
 			return e.New(e.CodePipelineDrift, "producer omits its runtime tool selection")
 		}
-		opts.RuntimeImage, err = owner.borrowInternalImage(ctx, plan, selected.Name)
+		opts.RuntimeImage, err = runtimeAccess.loadImage(ctx, plan, selected.Name, runtime)
 		if err != nil {
 			return err
 		}
-		if _, err := opts.RuntimeImage.Load(ctx, runtime); err != nil {
-			return err
-		}
 		if instruction.Kind == ir.KindFetch {
-			opts.SourceWorkspace, err = pipeline.HoldSourceWorkspace(ctx)
+			opts.SourceWorkspace, err = runtimeAccess.holdWorkspace(ctx)
 			if err != nil {
 				return err
 			}

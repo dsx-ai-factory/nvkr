@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0
 	github.com/aws/smithy-go v1.30.1
 	github.com/distribution/reference v0.6.0
-	github.com/dsx-ai-factory/nvke/release v0.0.0-20261214205706-fe45db43fcb5
+	github.com/dsx-ai-factory/nvke/release v0.0.0-20261215001034-676e67942b20
 	github.com/gdamore/tcell/v2 v2.13.10
 	github.com/go-logr/logr v1.4.4
 	github.com/google/go-containerregistry v0.22.1
