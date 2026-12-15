@@ -205,7 +205,7 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				run.NativeSelection = tc.selection.Clone()
 				// Different returned identity and requirements prove JSON projects the prepared ones.
 				run.Attempt, run.PlanDigest = expectedAttempt+"-returned", "sha256:"+strings.Repeat("b", 64)
-				run.Expected = nil
+				run.Expected[0].Name += "-returned"
 				if run.PlanDigest == expectedPlanDigest {
 					t.Fatal("returned plan digest must differ from the prepared digest")
 				}
@@ -312,7 +312,7 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			var out bytes.Buffer
 			cause := e.New(e.CodeImmutableViolation, "retained result cleanup")
-			var expectedObserved []runResultOutput
+			var expectedRequired, expectedObserved []runResultOutput
 			wantStatus := lifecycle.RunPartial
 			if mode == "cleanup-complete-json" {
 				wantStatus = lifecycle.RunComplete
@@ -320,8 +320,15 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				run := completedPresentationRun(prepared)
 				run.Status = wantStatus
+				for _, output := range run.Expected {
+					expectedRequired = append(expectedRequired, runResultOutput{Name: output.Name, Kind: output.Kind})
+				}
+				sort.Slice(expectedRequired, func(i, j int) bool { return expectedRequired[i].Name < expectedRequired[j].Name })
 				if wantStatus == lifecycle.RunPartial {
 					run.Observed = run.Observed[:1]
+				}
+				for i := range run.Observed {
+					run.Observed[i].Digest = fmt.Sprintf("sha256:%064x", i+1)
 				}
 				for _, output := range run.Observed {
 					expectedObserved = append(expectedObserved, runResultOutput{Name: output.Name, Kind: output.Kind, Digest: output.Digest})
@@ -359,7 +366,10 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 					result.ExitCode == 0 || result.ExitCode != e.ExitCode(cause) || result.FailureCode != string(e.CodeImmutableViolation) {
 					t.Fatalf("lost retained %s or its error fields: %+v", wantStatus, result)
 				}
-				if (len(expectedObserved) == len(result.RequiredOutputs)) != (wantStatus == lifecycle.RunComplete) ||
+				if !reflect.DeepEqual(result.RequiredOutputs, expectedRequired) {
+					t.Fatalf("retained %s required outputs = %+v; want %+v", wantStatus, result.RequiredOutputs, expectedRequired)
+				}
+				if (len(expectedObserved) == len(expectedRequired)) != (wantStatus == lifecycle.RunComplete) ||
 					!reflect.DeepEqual(result.ObservedOutputs, expectedObserved) {
 					t.Fatalf("retained %s observed outputs = %+v; want %+v", wantStatus, result.ObservedOutputs, expectedObserved)
 				}
