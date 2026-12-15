@@ -128,6 +128,21 @@ commit, then push only that tag to the canonical NVKR repository. Before
 pushing, inspect the tag/release triggers in `.github/workflows/`; source
 release documentation is not a switch that disables existing automation.
 
+After pushing the tag, refresh the [changelog](CHANGELOG.md) on a branch
+from `main` that contains the release commit. Use a full clone of the canonical
+repository with Node.js and npm:
+
+```sh
+git fetch origin --tags
+make changelog
+git diff -- CHANGELOG.md
+```
+
+`make changelog` installs the locked git-cliff CLI and groups Conventional
+Commits by release using [cliff.toml](cliff.toml). Check the new version and
+its changes against the tag, then submit `CHANGELOG.md` in a follow-up pull
+request. Do not move the tag to include the changelog update.
+
 Publish release notes with the tag and full commit, links to the tagged build
 instructions, SBOM and validation report, their authenticated digests, required
 check/test results, coverage limitations and recorded approval. Document how
