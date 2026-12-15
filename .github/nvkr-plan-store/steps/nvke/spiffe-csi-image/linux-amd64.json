@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:0d62e0819b389b395df45d4ade08231ae6cb39038c140795a7ab8e7e3c15afaf",
+  "buildDigest": "sha256:5f9d55cbde0dad5f8a5378ee05095305699194398e60f7f9db8af2fbc02ada37",
   "components": [
     "spiffe-csi-image"
   ],
@@ -15,7 +15,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.25.0-rc.4"
+        "version": "0.25.0-rc.5"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "spiffe-csi-image",
-      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -52,8 +52,8 @@
         "imageParentDigest": "sha256:9dfe4f0caff096164fd921aa7f15319804df2fc0325f1d90bc793ef3256ab1cd"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796738096,
-      "tag": "v0.25.0-rc.4"
+      "sourceDateEpoch": 1797293434,
+      "tag": "v0.25.0-rc.5"
     }
   ]
 }

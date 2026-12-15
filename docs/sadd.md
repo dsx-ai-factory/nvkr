@@ -884,10 +884,17 @@ acquisition prevents that job. The root tool acquisition never gains members. A 
 a source credential and an object publication keep their own jobs; the explicit ARC
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
 The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
-class ceiling. With the sysconfig material's full default hour, their helper budget is 1,379 minutes;
-the development job totals 1,440 minutes including all provider, cleanup, diagnostic and destination
-staging reserves (ADR-18 §8). This one-minute deadline reduction is an input contract change and applies
-to the same recipes in local native selections; it is not operational evidence that bakes fit the bound.
+class ceiling. Boot, identity, sysconfig, image inputs and the AMD64 patched installer each declare
+a 1,800-second allowance. Timed ARC builds bind to a platform-matched execution class; the local Run
+owner enforces the same declared limit. The AMD64 helper requires 1,349 minutes and the development
+job 1,410 minutes, including all 61 minutes of provider, cleanup, diagnostic and destination staging
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3). The one-minute VM deadline reduction applies to the same recipes in local native
+selections; beyond the run cited above, these declarations are not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.
@@ -1113,7 +1120,7 @@ independently loaded qualification policy selects the expected signer and policy
 qualification-only. The production qualifier also writes an unsigned qualification outcome with `--out` for
 each attempt it qualifies and uploads it, failed and errored attempts included; it points at the
 evidence and manifest by digest and grants no authority. A separate helper, `nvkr-results-publish`, selects and
-publishes outcomes to the ADR-31 TestGrid results index; no generated job runs it yet. Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
+publishes outcomes to the ADR-31 TestGrid results index from a generated job of the release qualify workflow. Issuance has contract coverage only; hosted acceptance remains unproved. A failing,
 incomplete or wrong-signer verdict prevents issuance. The immutable definition/commit tag remains proposed, and the mutable channel tag is
 deferred beyond the MVP.
 

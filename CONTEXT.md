@@ -334,10 +334,17 @@ Its disk route covers native QCOW2 build and observation on protected runners fo
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
-360-minute execution-class ceiling (ADR-18 §8). The helper's 1,379 minutes retain every material/runtime
-allowance and the shared completion hour; all development staging and cleanup reserves bring the job
-to exactly 1,440 minutes. This one-minute producer-deadline contract change also affects local selections
-of those recipes and does not establish hosted completion or capacity.
+360-minute execution-class ceiling (ADR-18 §3). Boot, identity, sysconfig, image inputs and the AMD64
+patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched
+execution class; the local Run owner enforces the same declared limit. The AMD64 helper requires
+1,349 minutes and the development job 1,410 minutes, including all 61 minutes of staging and other
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3); beyond the run cited above, it does not establish hosted completion or capacity. The one-minute VM deadline
+reduction also affects local selections of those recipes.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
@@ -654,7 +661,8 @@ issuance, or errored, with the source and qualifier Runs, attempt times, per-out
 text. It points at the qualification evidence and release manifest by digest and grants no qualification,
 manifest, release or publication authority. An errored outcome's source Run comes from the unauthenticated
 triggering event and says so. `run qualify --issue-manifest --out` writes one for each attempt it qualifies.
-The qualification results index (ADR-31) publishes outcomes for TestGrid; no generated job runs it yet.
+The qualification results index (ADR-31) publishes outcomes for TestGrid from a generated job of the
+release qualify workflow.
 _Avoid_: Qualification record, qualification evidence, test result
 
 **Inventory**:
