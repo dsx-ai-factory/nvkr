@@ -50,6 +50,40 @@ committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
 
+## Reproduce build preparation
+
+On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
+root with the pinned Go version, Git, jq, Docker and a container-backed Buildx
+builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
+and the host architecture's catalog pins. It does not follow NVKE `main`, build
+NVKE artifacts, start VMs or publish anything. Each invocation leaves a fresh
+`.nvkr/native-build/preflight-*` directory and a local toolchain image.
+
+The merge queue runs the check on both architectures. Cold builds can take
+over 20 minutes, so pull requests and pushes skip it. `make ci-check` includes
+it on Linux.
+
+On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
+lines from the public test log. Look for the phase before the error. The times
+below are approximate intervals between markers in the
+[December 12 AMD64 nightly](https://github.com/dsx-ai-factory/nvkr/actions/runs/48925377459),
+not time limits. The functions are in [native build preparation](../demos/nvke/internal/nvkedemo/native_build_preparation.go).
+
+| Demo phase | Owner | KVM | Time |
+|---|---|---|---|
+| `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | <1 s |
+| `native-build-baseline` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-admission` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s |
+| `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | <1 s |
+| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
+
+Preflight stops at coverage. Failures in `build-prepare` or `build-all` belong to
+[`prepareLocalArtifacts` and `buildLocalArtifacts`](../demos/nvke/internal/nvkedemo/build.go)
+and require the full build. The nightly admits KVM before it starts that build.
+
 ## Run a workflow branch before merging
 
 The following branch-dispatch instructions concern the unsigned NVKE E2E workflow.

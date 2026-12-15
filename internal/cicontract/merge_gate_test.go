@@ -53,7 +53,7 @@ type mergeGateWorkflow struct {
 	Jobs map[string]mergeGateJob `json:"jobs"`
 }
 
-var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "notices", "docs"}
+var mergeGateCategories = []string{"management", "preflight", "demo", "code", "actions", "pipeline", "notices", "docs"}
 
 func TestMergeGateQueueAdmission(t *testing.T) {
 	workflow := readMergeGateWorkflow(t)
@@ -82,8 +82,11 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	for _, category := range mergeGateCategories {
 		t.Run(category, func(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
+			if category == "preflight" {
+				want = "${{ github.event_name == 'merge_group' && 'true' || 'false' }}"
+			}
 			if classifier.Outputs[category] != want {
-				t.Fatalf("%s must force checks on for merge groups and pushes, got %q", category, classifier.Outputs[category])
+				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
 			}
 		})
 	}
@@ -144,6 +147,7 @@ var mergeGatePairs = []struct {
 	forkExempt   bool
 }{
 	{"management-catalog-skip", "management", []string{"management-catalog"}, false},
+	{"nightly-preflight-skip", "preflight", []string{"nightly-preflight"}, false},
 	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"}, false},
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},

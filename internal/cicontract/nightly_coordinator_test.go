@@ -7,12 +7,53 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
+
+func TestNightlyFailureSummary(t *testing.T) {
+	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
+	if len(steps) < 2 || steps[len(steps)-1].If != "failure()" {
+		t.Fatal("nightly must end with a failure summary")
+	}
+	test, summary := steps[len(steps)-2], steps[len(steps)-1]
+	const fakeGo = `#!/bin/sh
+case "$*" in
+  *-list*) echo TestEndToEnd ;;
+  *-run*)
+    echo 'Demo phase: native-build-toolchain-coverage'
+    echo 'unrelated build output'
+    echo 'nvkr: [NVKR-E-VERIFY-FAILED] changed contracts' >&2
+    exit 22 ;;
+  *) exit 99 ;;
+esac
+`
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go"), []byte(fakeGo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output, code := runMergeGateStep(t, mergeGateStep{storageWorkflowStep: test}, root, []string{
+		"GITHUB_WORKSPACE=" + root, fmt.Sprintf("NVKR_JOB_DEADLINE=%d", time.Now().Add(3*time.Hour).Unix()),
+	})
+	if code != 22 || !strings.Contains(output, "unrelated build output") {
+		t.Fatalf("nightly lost test failure or output: exit %d, %s", code, output)
+	}
+	path := filepath.Join(root, "summary")
+	output, code = runMergeGateStep(t, mergeGateStep{storageWorkflowStep: summary}, root, []string{"GITHUB_STEP_SUMMARY=" + path})
+	if code != 0 {
+		t.Fatalf("summary exit %d: %s", code, output)
+	}
+	raw, err := os.ReadFile(path)
+	const want = "    Demo phase: native-build-toolchain-coverage\n    nvkr: [NVKR-E-VERIFY-FAILED] changed contracts\n"
+	if err != nil || !strings.Contains(string(raw), want) || strings.Contains(string(raw), "unrelated build output") {
+		t.Fatalf("unexpected failure summary: %q (%v)", raw, err)
+	}
+}
 
 // Keep the nightly's public-runner and non-distribution boundaries explicit.
 func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {

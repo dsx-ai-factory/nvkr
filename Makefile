@@ -62,6 +62,16 @@ demo: go-version-check ## Build the downstream Go local NVKE demo CLI (calls nvk
 demo-test-bin: go-version-check ## Compile opt-in native NVKE E2E tests; does not run them.
 	go -C demos/nvke test -c -o $(abspath $(DEMO_TEST_BIN)) ./internal/nvkedemo
 
+.PHONY: nightly-preflight
+ifeq ($(shell uname -s):$(MAKECMDGOALS),Darwin:ci-check)
+nightly-preflight:
+	@echo 'SKIP nightly-preflight: native Linux and Docker required; the merge queue checks both architectures.'
+else
+nightly-preflight: build demo-test-bin ## Check native NVKE toolchain preparation without building artifacts or starting VMs (Linux, Docker).
+	"$(DEMO_TEST_BIN)" -test.list '^TestNightlyPreflight$$' | grep -Fx TestNightlyPreflight
+	NVKR_NIGHTLY_PREFLIGHT=1 "$(DEMO_TEST_BIN)" -test.run '^TestNightlyPreflight$$' -test.v -test.timeout=20m
+endif
+
 .PHONY: demo-check
 demo-check: go-version-check ## Check the separate NVKE demo module (format, vet, build, test, lint, vulnerabilities).
 	$(MAKE) -C demos/nvke check
@@ -407,7 +417,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
-	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
+	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom nightly-preflight
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
 # provide matching AICR and chart archives for its host; this does not prove a Run.

@@ -48,7 +48,7 @@ name: Merge Gate
 # keeps PR feedback cheap by only running checks whose inputs the PR touched,
 # which means a merge that is individually clean can still break a derived
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
-# touch. The push run is that watchdog, and it forces every check-paths output
+# touch. The push run is that watchdog, and it forces every path filter
 # true because a merged commit has no base to diff against.
 # Merge groups also run every category against the combined queue commit.
 #
@@ -90,7 +90,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # Every output is forced true on anything that is not a pull request.
+    # Every path filter is forced true on anything that is not a pull request.
     # Path filtering exists to keep PR feedback cheap by diffing against the
     # base; a push to main has no such base, and a watchdog that only re-checks
     # the paths a merge happened to touch would miss exactly the case it is
@@ -99,6 +99,9 @@ jobs:
     # green having verified nothing.
     # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
+      # Cold toolchain bootstrap can take over ten minutes. Pay for it once
+      # on the combined queue commit, not on every update and again on push.
+      preflight: ${{ github.event_name == 'merge_group' && 'true' || 'false' }}
       management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
@@ -972,6 +975,37 @@ jobs:
     steps:
       - run: echo 'Management catalog inputs unchanged'
 
+  nightly-preflight:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.preflight == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+          cache-binary: false
+      - run: make nightly-preflight
+
+  nightly-preflight-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.preflight != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Nightly build preparation runs in the merge queue'
+
   gate:
     if: always()
     needs:
@@ -998,6 +1032,8 @@ jobs:
       - docs-skip
       - management-catalog
       - management-catalog-skip
+      - nightly-preflight
+      - nightly-preflight-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
@@ -1042,6 +1078,8 @@ jobs:
                  run: flag($paths.code; "code classification")},
                 {skip: "management-catalog-skip", jobs: ["management-catalog"],
                  run: flag($paths.management; "management classification")},
+                {skip: "nightly-preflight-skip", jobs: ["nightly-preflight"],
+                 run: flag($paths.preflight; "preflight classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],

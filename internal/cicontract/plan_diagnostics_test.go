@@ -153,7 +153,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 			t.Run("drift "+drift, func(t *testing.T) {
 				in := newMergeGateInputs(map[string]string{
 					"pipeline": "true", "code": "false", "actions": "false", "management": "false",
-					"demo": "false", "notices": "false", "docs": "false",
+					"demo": "false", "notices": "false", "docs": "false", "preflight": "false",
 				}, false)
 				in.results["workflows-regen"] = drift
 				// Apply the workflow's reporting-step failure policy to the job
