@@ -27,21 +27,25 @@ if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} != workflow_dispatch
   fi
 fi
 
-# actionlint validates the workflow. Keep report-only controls in the gate's
-# literal block style so an expression, alias or inline map cannot silently
-# evade the count. Local actions would need their own comparison.
+# actionlint validates the workflow. Count parsed nodes, so anchors are
+# expanded and script text is ignored. Local actions would need their own
+# comparison, and an expression could hide a report-only step.
 count() {
-  jq -Rn '
-    [inputs | select(test("^\\s*#") | not)
-      | if test("(^|[\\s{,])\"[^\"\\\\]*\\\\[^\"]*\"\\s*:")
-        then error("use unescaped keys in the merge gate")
-        elif test("(^|[\\s{,])[\u0027\"]?uses[\u0027\"]?\\s*:\\s*([>|]|[\u0027\"]?\\./|$)"; "i")
-        then error("use a single-line external action in the merge gate") else . end
-      | select(test("(^|[\\s{,])[\u0027\"]?continue-on-error([\\s:\u0027\"]|$)"; "i"))
-      | if test("^\\s*(-\\s+)?continue-on-error\\s*:\\s*(true|false)\\s*(#.*)?$"; "i")
-        then select(test(":\\s*true"; "i"))
-        else error("use a literal boolean on a separate continue-on-error line") end]
-    | length'
+  local enabled invalid local_actions
+  read -r enabled invalid local_actions < <(yq 'explode(.) | [.. | select(tag == "!!map")] as $maps
+    | [([$maps[] | select(has("continue-on-error")) | .["continue-on-error"]
+          | select(tag == "!!bool") | select(to_string | downcase == "true")] | length),
+       ([$maps[] | select(has("continue-on-error")) | .["continue-on-error"] | select(tag != "!!bool")] | length),
+       ([$maps[] | select(has("uses")) | .uses | select(tag != "!!str" or test("^\\s*\\./"))] | length)]
+    | @tsv' -) && [[ $enabled =~ ^[0-9]+$ ]] || return 1
+  if (( local_actions > 0 )); then
+    echo "use an external action in the merge gate" >&2
+    return 1
+  elif (( invalid > 0 )); then
+    echo "use a literal boolean for continue-on-error" >&2
+    return 1
+  fi
+  echo "$enabled"
 }
 
 before=$(git show "$base:$gate" | count) || fail "could not read report-only steps at the base"

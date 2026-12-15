@@ -36,6 +36,30 @@ func TestProjectMetricsHarvest(t *testing.T) {
 			}
 		})
 	}
+	// The collector passes one stream file per shard; the guard counts files.
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.jsonl"), filepath.Join(dir, "second.jsonl")
+	const pkg = `{"Action":"pass","Package":"q","Elapsed":1}` + "\n"
+	swapWrite(t, first, events)
+	swapWrite(t, second, `{"Action":"pass","Package":"q","Test":"TestQ"}`+"\n"+pkg)
+	for _, tc := range []struct {
+		name, second, want string
+		ok                 bool
+	}{
+		{"two shard files", second, `"tests_top":4`, true},
+		{"file without a package result", filepath.Join(dir, "third.jsonl"), "shard without", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.ok {
+				swapWrite(t, tc.second, `{"Action":"pass","Package":"q","Test":"TestQ"}`+"\n")
+			}
+			out, status := swapRun(t, "", "jq", "-nRce", "--arg", "day", "2027-01-03", "--argjson", "run", "42",
+				"--argjson", "shards", "2", "-f", "project-metrics-harvest.jq", first, tc.second)
+			if (status == 0) != tc.ok || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d: %s", status, out)
+			}
+		})
+	}
 }
 
 func TestProjectMetricsSeries(t *testing.T) {
@@ -65,8 +89,8 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"unknown status", `[{total_count:1,workflow_runs:[$run+{status:"unknown",conclusion:null}]}]|runs`, "invalid workflow", true},
 		{"bad branch type", `[{total_count:1,workflow_runs:[$run+{head_branch:4}]}]|runs`, "invalid workflow", true},
 		{"disjoint days", `[$now|run_windows] | [length, .[-2][1], .[-1][]]`, `[36,"2027-01-03T23:59:59Z","2027-01-04T00:00:00Z","2027-01-04T10:23:00Z"]`, false},
-		{"latest unexpired", `[{total_count:3,artifacts:[$artifact,$artifact+{id:10,expired:true},$artifact+{id:8,name:"project-metrics-ci-tests-1"}]}]|harvest_artifact.name`, `"project-metrics-ci-tests-2"`, false},
-		{"weekly producer", `[{total_count:1,artifacts:[$artifact+{name:"project-metrics"}]}]|harvest_artifact`, "null", false},
+		{"every unexpired attempt", `[{total_count:3,artifacts:[$artifact,$artifact+{id:10,expired:true},$artifact+{id:8,name:"project-metrics-ci-tests-1"}]}]|harvest_artifacts|map(.name)`, `["project-metrics-ci-tests-2","project-metrics-ci-tests-1"]`, false},
+		{"weekly producer", `[{total_count:1,artifacts:[$artifact+{name:"project-metrics"}]}]|harvest_artifacts`, "[]", false},
 		{"duplicate day", `[{sample:$d,artifact_id:3},{sample:($d+{run_id:1}),artifact_id:2}]|latest_samples|map(.run_id)`, "[2]", false},
 		{"missing page", `[{total_count:2,workflow_runs:[$r]}]|runs`, "incomplete", true},
 		{"missing suite", `[$r]|gate_facts([];$a)`, "missing check suite", true},
@@ -83,6 +107,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"empty week", `weekly($now;[$g];[$d];5)[-3].ci_skipped_test_share.value`, "null", false},
 		{"current week", `weekly($now;[$g];[$d];5)[-1].in_progress`, "true", false},
 		{"count drop", `weekly($now;[$g];[$d,$d+{day:"2026-12-27",run_id:3,tests_top:110}];5)[-2].test_count_drop`, "true", false},
+		{"even median", `[[40,10,30,20],[100,100,100,200,200,200],[1,2,3],[]] | map(median)`, "[25,150,2,null]", false},
 		{"no runs", `weekly($now;[];[$d];5)`, "empty gate", true},
 		{"no tests", `weekly($now;[$g];[{day:$d.day,run_id:null}];5)`, "empty gate", true},
 		{"invalid skips", `weekly($now;[$g];[$d+{tests_top_skip:101}];5)`, "invalid daily", true},
@@ -121,11 +146,14 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, true},
 		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, true},
 		{"inline", step + "  - {run: test, continue-on-error: true}\n", one, true},
+		{"alias", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, true},
+		{"capitalized", step + "  - continue-on-error: True\n", one, true},
+		{"script text", step + "  - run: |\n      cat <<EOF\n      continue-on-error: true\n      EOF\n", one, false},
 		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, true},
 		{"folded action", step + "  - uses: >-\n      ./.github/actions/new\n", one, true},
-		{"explicit key", step + "    ? continue-on-error\n    : true\n", one, true},
-		{"escaped key", step + `    "continue-on-\u0065rror": true`, one, true},
-		{"quoted key", step + `    "continue-on-error": true`, one, true},
+		{"explicit key", step + "  - ? continue-on-error\n    : true\n", one, true},
+		{"escaped key", step + `  - "continue-on-\u0065rror": true`, one, true},
+		{"quoted key", step + `  - "continue-on-error": true`, one, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

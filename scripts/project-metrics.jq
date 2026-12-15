@@ -47,13 +47,13 @@ def run_windows:
   . as $now | range(weeks[0] | midnight; $now + 1; 86400) as $start
   | [($start | todateiso8601), ([$now, $start + 86399] | min | todateiso8601)];
 
-# Per-attempt names make gh's download unambiguous even after a rerun.
-def harvest_artifact:
+# Per-attempt names make gh's download unambiguous. Each attempt samples the
+# day before it started, so read every retained attempt.
+def harvest_artifacts:
   pages(.artifacts)
   | map(select(.name | test("^project-metrics-ci-tests-[1-9][0-9]*$"))
       | if (.expired | type) != "boolean" then error("invalid artifact expiry") else . end
-      | select(.expired == false))
-  | max_by(.id);
+      | select(.expired == false));
 
 def latest_samples:
   group_by(.sample.day) | map(max_by(.artifact_id) | .sample);
@@ -92,7 +92,7 @@ def daily:
 
 def ratio($num; $den):
   if $den > 0 then ($num * 1000 / $den | round) / 1000 else null end;
-def median: if length > 0 then sort | .[((length - 1) / 2 | round)] else null end;
+def median: if length > 0 then sort | (length / 2 | floor) as $i | if length % 2 == 1 then .[$i] else (.[$i - 1] + .[$i]) / 2 end else null end;
 
 def weekly($now; $gate; $harvests; $drop):
   ($gate | map(select((.event | IN("push","pull_request","merge_group"))

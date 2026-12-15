@@ -122,7 +122,7 @@ whole series without observations fail collection. `make test-ci-tools`
 exercises the collector without contacting GitHub.
 
 `make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
-Merge Gate with a local base commit. Pull requests cannot increase the number
+Merge Gate with a local base commit; it requires Mike Farah yq v4. Pull requests cannot increase the number
 of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
 in [thresholds.json](../.github/project-metrics/thresholds.json) to the remaining count.
 
