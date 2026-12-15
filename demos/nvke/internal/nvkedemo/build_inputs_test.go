@@ -114,8 +114,9 @@ func TestLocalKVMInputsPreserveSelectedOutputsAndSources(t *testing.T) {
 					t.Fatal(err)
 				}
 				last := overlays[len(overlays)-1]
-				if len(last.Components) != 1 || len(last.ToolchainSubstitutions) != 0 {
-					t.Fatal("KVM overlay changes more than the disk producer")
+				if len(last.Components) != 2 || last.Components["nvke-node-image"].Component == nil ||
+					last.Components["nvke-image-inputs"].Component == nil || len(last.ToolchainSubstitutions) != 0 {
+					t.Fatal("KVM overlay must pin only the disk and its matching composer")
 				}
 				for name, expected := range previous.Catalog.Components {
 					if expected.BuilderType == catalog.BuilderVMImage && name == "nvke-node-image" {

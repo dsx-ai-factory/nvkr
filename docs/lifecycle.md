@@ -355,7 +355,8 @@ Every result includes `exitCode` for the command exit status; failures also set 
 Capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
 A returned Run's result retains the prepared `attempt`, `planDigest` and `requiredOutputs`, alongside its
 status, lane, observed membership and record availability. The command sets `cleanupIncomplete: true`
-when work returns an error alongside a retained `complete` or `partial` Run; otherwise it is false.
+when execution returns an error alongside a retained `complete` or `partial` Run. The result also has a nonzero
+`exitCode` and a `failureCode`. Otherwise, `cleanupIncomplete` is false.
 Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
 also include the selected platform, native operation count and sorted skipped operations with their classes
 and reasons.
@@ -835,8 +836,9 @@ failed setup step or an empty source credential), that the command refuses befor
 command times out before writing it (a caller's work deadline, or the runner stopping the step at its
 timeout), or whose record cannot be written; `outcome-written` is then `false`. A canceled job writes none
 either, and its `outcome-written` is empty because the presence step does not run. An outcome is a
-description: it grants no qualification, manifest or release authority. The `nvkr-results-publish` helper
-publishes outcomes to the results index of ADR-31, but no generated job runs it yet.
+description: it grants no qualification, manifest or release authority. When the Environment declares
+`qualificationResults`, the qualify job also reports its attempt as `qualify-attempt`, and a generated publish
+job runs the `nvkr-results-publish` helper to publish the Run's outcomes to the results index of ADR-31.
 
 Add `--qualification-policy qualification.yaml` to the normal `run generate` invocation to generate the
 qualifier and its native smoke worker alongside the producer. The worker is a generated reusable GitHub

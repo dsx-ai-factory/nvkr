@@ -185,6 +185,8 @@ components:
       calico: nvke-cni-calico-diagnostic
       doca-ovs: nvke-doca-ovs
       kubeadm-distro: nvke-kubeadm-distro-diagnostic
+      nvke-node-boot: nvke-node-boot
+      nvke-node-identity: nvke-node-identity
       nvke-node-sysconfig: nvke-node-sysconfig
       ovn: nvke-cni-ovn-diagnostic
       spire-agent: nvke-spire-agent
@@ -721,6 +723,8 @@ imports:
 - components:
     nvke-doca-ovs: nvke-doca-ovs
     nvke-image-inputs: nvke-image-inputs
+    nvke-node-boot: nvke-node-boot
+    nvke-node-identity: nvke-node-identity
     nvke-node-sysconfig: nvke-node-sysconfig
     nvke-patched-installer-iso: nvke-patched-installer-iso
     nvke-patched-installer-iso-amd64: nvke-patched-installer-iso-amd64
@@ -728,7 +732,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: efe8b903336b03d6b87d898bcdbff24718b5e1699fed84a3e008739971ee57ed
+  sha256: ceb44489e3aba7b28ca2b7d3f8140ba3d9a2608f5218cdbc17715ce020664595
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source

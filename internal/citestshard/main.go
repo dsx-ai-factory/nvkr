@@ -30,7 +30,7 @@ type group struct {
 }
 
 var groups = []group{
-	{"factory", "pkg/nvkr/factory", 8},
+	{"factory", "pkg/nvkr/factory", 12},
 	{"lifecycle", "pkg/nvkr/lifecycle", 2},
 	{"qualification", "pkg/nvkr/qualification", 2},
 	{"cli", "cmd/nvkr", 2},

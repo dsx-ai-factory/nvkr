@@ -76,6 +76,12 @@ func detachProgressPlan(plan *Plan) *Plan {
 	}
 	for _, output := range plan.LifecycleOutputs {
 		row := LifecycleOutputPlan{Name: output.Name, Kind: output.Kind, ArtifactID: output.ArtifactID}
+		if output.ExecutableIndex != nil {
+			row.ExecutableIndex = &ExecutableIndexPlan{}
+			for _, child := range output.ExecutableIndex.Children {
+				row.ExecutableIndex.Children = append(row.ExecutableIndex.Children, ExecutableIndexChildPlan{BuildTarget: child.BuildTarget})
+			}
+		}
 		if output.ImageIndex != nil {
 			row.ImageIndex = &ImageIndexPlan{}
 			for _, child := range output.ImageIndex.Children {
@@ -138,7 +144,11 @@ func projectProgress(plan *Plan, attempt, digest string) progress.Snapshot {
 	// Native targets are exact compiler-owned references, including index children.
 	targetOutput := make(map[string]string)
 	for _, output := range plan.LifecycleOutputs {
-		if output.ImageIndex == nil {
+		if output.ExecutableIndex != nil {
+			for _, child := range output.ExecutableIndex.Children {
+				targetOutput[child.BuildTarget] = output.Name
+			}
+		} else if output.ImageIndex == nil {
 			targetOutput[output.Name] = output.Name
 		} else {
 			for _, child := range output.ImageIndex.Children {
@@ -162,7 +172,7 @@ func projectProgress(plan *Plan, attempt, digest string) progress.Snapshot {
 	outputIndices := make(map[string]int, len(plan.LifecycleOutputs))
 	for _, output := range plan.LifecycleOutputs {
 		row := progress.Output{Name: output.Name, Kind: output.Kind, State: "required"}
-		if output.ImageIndex != nil {
+		if output.ImageIndex != nil || output.ExecutableIndex != nil {
 			row.Platform = "aggregate"
 		} else {
 			row.Platform = platforms[output.Name]

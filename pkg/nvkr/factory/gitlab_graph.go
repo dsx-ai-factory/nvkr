@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 const gitlabFinalizerJob = "nvkr:finalize"
@@ -26,7 +27,7 @@ type gitlabOperation struct {
 	Node        Node
 	Job         string
 	Needs       []string
-	Condition   executionCondition
+	Condition   runir.Condition
 	Inputs      []Artifact
 	Outputs     []Artifact
 }
@@ -56,7 +57,7 @@ func gitlabDiskBootstrapDirectory(platform string) string {
 }
 
 func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	if plan == nil {
@@ -172,26 +173,26 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 // a completion-scheduled verification node retains its original producers'
 // success requirements instead of inheriting only the verification completion.
 func gitlabExecutionOperations(ctx context.Context, nodes map[string]Node, jobs map[string]string, full map[string][]string) ([]gitlabOperation, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
-	reduced, err := reduceExecutionDependencies(ctx, full)
+	reduced, err := runir.ReduceDependencies(ctx, full)
 	if err != nil {
 		return nil, err
 	}
-	operations := make(map[string]executionOperation, len(nodes))
+	operations := make(map[string]runir.Job, len(nodes))
 	for _, id := range sortedKeys(nodes) {
-		condition := executionAfterSuccess
+		condition := runir.AfterSuccess
 		if nodes[id].Kind == NodeVerify && !strings.HasPrefix(jobs[id], "nvkr:disk:") {
-			condition = executionAfterCompletion
+			condition = runir.AfterCompletion
 		}
-		operations[jobs[id]] = executionOperation{Needs: slices.Clone(reduced[jobs[id]]), Condition: condition}
+		operations[jobs[id]] = runir.Job{Needs: slices.Clone(reduced[jobs[id]]), Condition: condition}
 	}
-	graph, err := newExecutionGraph(ctx, operations)
+	graph, err := runir.NewDAG(ctx, operations)
 	if err != nil {
 		return nil, err
 	}
-	dependencies, err := graph.dependencies(ctx)
+	dependencies, err := graph.Dependencies(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -404,7 +404,10 @@ fixed native smoke worker. The qualifier uses `workflow_run`; the worker uses
 `workflow_call` from that same-repository qualifier at the same commit. Their
 independent policy, credentials and ownership are separate from the producer
 bundle and the downstream nightly E2E adapter. They add no generated cron or
-general callable producer interface.
+general callable producer interface. When the producer Environment declares
+`qualificationResults`, the production qualifier also gets a publish job that sends
+each attempt's qualification outcome to the results index (ADR-31); it runs in its
+own GitHub Environment and never fails the Run.
 The maintained NVKE composite selects `githubBundle: nvke` for production and
 `githubBundle: nvke-nightly` for floating-source candidates. Their generated workflows are
 `nvkr-run-nvke.yml` and `nvkr-run-nvke-nightly.yml`; each has its own explicitly bound

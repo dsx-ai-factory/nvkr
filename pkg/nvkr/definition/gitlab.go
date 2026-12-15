@@ -164,7 +164,7 @@ func (environment Environment) validateGitLab() error {
 	if environment.RunsOn != "" || environment.GitHubBundle != "" || len(environment.GitHubRunners) != 0 ||
 		environment.GitHubDevelopment || environment.GitHubRuntimePlan || environment.GitHubExecutionPartitions ||
 		environment.GitHubRuntimeSource != nil || len(environment.GitHubRuntimeSources) != 0 ||
-		environment.GitHubARC != "" || len(environment.GitHubDispatchBranches) != 0 {
+		environment.GitHubARC != "" || len(environment.GitHubDispatchBranches) != 0 || environment.QualificationResults != nil {
 		return e.New(e.CodeEngineCapability, "GitLab runner policy cannot be combined with GitHub runner or workflow policy")
 	}
 	runners := environment.GitLab.Runners

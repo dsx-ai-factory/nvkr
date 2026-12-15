@@ -44,8 +44,8 @@ provisioned provider have already stopped before these subtests. Adding these te
 does not establish a live acceptance result; that requires a successful workflow
 run at the candidate commit.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.1
-catalogs, preserving their producer commands, material graph and toolchains. It leaves
+Source preparation reuses the existing AMD64 NVIDIA Definition and the maintained
+NVKE catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
