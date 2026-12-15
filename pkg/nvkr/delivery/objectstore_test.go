@@ -99,8 +99,11 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		_, _ = fmt.Fprintf(w, "<Error><Code>%s</Code><Message>synthetic-secret-provider-text</Message></Error>", code)
 	}
 	switch fixture.mode {
-	case "ExpiredToken", "InvalidToken", "AccessDenied":
+	case "ExpiredToken", "InvalidToken":
 		fail(http.StatusBadRequest, fixture.mode)
+		return
+	case "AccessDenied":
+		fail(http.StatusForbidden, fixture.mode)
 		return
 	}
 	switch operation {
@@ -119,12 +122,16 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if r.Header.Get("If-None-Match") != "*" {
 			fixture.t.Error("unconditional object PUT")
 		}
+		if fixture.mode == "put-lost-token" && count > 1 {
+			fail(http.StatusBadRequest, "ExpiredToken")
+			return
+		}
 		if _, exists := fixture.data[key]; exists {
 			fail(412, "PreconditionFailed")
 			return
 		}
 		fixture.data[key] = bytes.Clone(raw)
-		if fixture.mode == "put-lost" && count == 1 {
+		if (fixture.mode == "put-lost" || fixture.mode == "put-lost-token") && count == 1 {
 			fail(500, "InternalError")
 			return
 		}
@@ -193,6 +200,10 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if r.Header.Get("If-None-Match") != "*" {
 			fixture.t.Error("unconditional multipart completion")
 		}
+		if fixture.mode == "complete-lost-token" && count > 1 {
+			fail(http.StatusBadRequest, "ExpiredToken")
+			return
+		}
 		if _, exists := fixture.data[key]; exists {
 			fail(412, "PreconditionFailed")
 			return
@@ -227,7 +238,7 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		}
 		fixture.data[key] = assembled
 		delete(fixture.uploads, query.Get("uploadId"))
-		if (fixture.mode == "complete-lost-retry" || fixture.mode == "complete-lost-conflict") && count == 1 {
+		if (fixture.mode == "complete-lost-retry" || fixture.mode == "complete-lost-conflict" || fixture.mode == "complete-lost-token") && count == 1 {
 			if fixture.mode == "complete-lost-conflict" {
 				// Simulate external replacement after our unknown completion;
 				// the provider must reject the conflicting full-byte read.
@@ -308,6 +319,7 @@ func TestObjectStoreSDKTransfersExactBytes(t *testing.T) {
 		{"empty", "", 0, 0}, {"ordinary bytes", "", 321, 0}, {"lost PUT acknowledgement", "put-lost", 321, 0},
 		{"multipart", "", 5<<20 + 731, 1}, {"embedded completion error", "embedded", 5<<20 + 731, 1},
 		{"lost completed upload", "complete-lost", 5<<20 + 731, 1}, {"409 fresh upload", "complete-409", 5<<20 + 731, 2},
+		{"token refusal after lost PUT", "put-lost-token", 321, 0}, {"token refusal after lost completion", "complete-lost-token", 5<<20 + 731, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, fixture := newObjectFixture(t, test.mode)
@@ -540,13 +552,16 @@ func TestObjectETagProfile(t *testing.T) {
 }
 
 func TestObjectStoreDoesNotRetryRejectedPut(t *testing.T) {
-	for _, code := range []string{"ExpiredToken", "InvalidToken", "AccessDenied"} {
-		t.Run(code, func(t *testing.T) {
-			store, fixture := newObjectFixture(t, code)
+	for _, test := range []struct {
+		code   string
+		status int
+	}{{"ExpiredToken", 400}, {"InvalidToken", 400}, {"AccessDenied", 403}} {
+		t.Run(test.code, func(t *testing.T) {
+			store, fixture := newObjectFixture(t, test.code)
 			raw := []byte("payload")
 			_, err := store.PutIfAbsent(t.Context(), objectDescription(raw), bytes.NewReader(raw))
 			requireObjectCode(t, err, e.CodeUnavailable)
-			if !strings.Contains(err.Error(), "S3 conditional PUT failed (S3 status 400)") {
+			if want := fmt.Sprintf("S3 conditional PUT failed (S3 status %d)", test.status); !strings.Contains(err.Error(), want) {
 				t.Errorf("expected a definite S3 refusal, got %v", err)
 			}
 			fixture.mu.Lock()
