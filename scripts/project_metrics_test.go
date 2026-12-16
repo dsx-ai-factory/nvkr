@@ -129,6 +129,8 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"anchored step reused", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, true},
 		{"aliased action", step + "  - uses: *local\n", one, true},
 		{"punctuated anchor", "  - &.r\n    name: diagnostic\n    continue-on-error: true\n  - *.r\n", one, true},
+		{"flow alias after quoted key", step + "  - {\"a\":*j}\n", one, true},
+		{"carriage return hides a step", step + "  # c\r  - name: d\r    continue-on-error: true\n", one, true},
 		{"merge key", step + "  - <<: {continue-on-error: true}\n", one, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

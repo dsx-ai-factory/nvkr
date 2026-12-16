@@ -146,8 +146,8 @@ Percentiles use the sorted observation at zero-based index
   green. A failure spanning two weeks belongs to the week it started. Without
   an earlier green run in the collection window the start is unknown: the week
   counts it as an unknown start, marks the value incomplete and leaves it out
-  of the percentile. The summary lists an open incident separately from
-  completed ones.
+  of the percentile. That week is left unjudged and keeps the last state. The
+  summary lists an open incident separately from completed ones.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a green push but no sample, the summary marks the week incomplete and

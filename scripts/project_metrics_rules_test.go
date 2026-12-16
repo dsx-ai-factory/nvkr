@@ -114,6 +114,9 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"unknown start unjudged", `[{week_start:"a",n:0,value:null,open:false,unknown_start:1,incomplete:true}]
 			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
 			| .[0] | [.judged,.state]`, "[false,null]", false},
+		{"unknown start with known breach unjudged", `[{week_start:"a",n:1,value:500,open:false,unknown_start:1,incomplete:true}]
+			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
+			| .[0] | [.judged,.state]`, "[false,null]", false},
 		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
 		{"unknown metric field", `[] | states({min_n:1,empty_is_healty:true,warning:{}};"w")`, "unknown threshold field", true},
 		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
