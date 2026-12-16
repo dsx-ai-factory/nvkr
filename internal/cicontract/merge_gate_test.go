@@ -114,11 +114,13 @@ func TestNightlyPreflightInputs(t *testing.T) {
 		"toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}",
 		"scripts/nvke-os-plan.jq",
 		"demos/nightly-nvke.yaml",
-		"demos/nvke/internal/nvkedemo/{build,build_selection,config,environment,native_build_preparation,support}.go",
+		"demos/nvke/internal/nvkedemo/!(*_test).go",
+		"demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go",
 		"cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go",
 		"pkg/nvkr/lifecycle/compile.go",
 		"pkg/nvkr/factory/{local,compile}!(*_test).go",
 		"pkg/nvkr/factory/{build_plan,execute}.go",
+		"pkg/nvkr/{canonical,catalog,execution,ir}/!(*_test).go",
 		"go.{mod,sum}", "demos/nvke/go.{mod,sum}", ".go-version", "Makefile",
 		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml",
 	}
@@ -142,12 +144,15 @@ func TestNightlyPreflightBudget(t *testing.T) {
 	if minutes < 80 || jobs["nightly-preflight-skip"].TimeoutMinutes != 5 {
 		t.Fatal("allow at least 80 minutes for preflight and five minutes for the skip job")
 	}
-	for _, tc := range []struct{ os, goals, want string }{
-		{"Linux", "nightly-preflight", fmt.Sprintf("-test.timeout=%dm", minutes)},
-		{"Darwin", "nightly-preflight", "ERROR: nightly-preflight"},
-		{"Darwin", "ci-check", "SKIP nightly-preflight"},
-		{"Darwin", "ci-check nightly-preflight", "ERROR: nightly-preflight"},
-		{"Darwin", "nightly-preflight ci-check", "ERROR: nightly-preflight"},
+	for _, tc := range []struct {
+		os, goals, want string
+		status          int
+	}{
+		{"Linux", "nightly-preflight", fmt.Sprintf("-test.timeout=%dm", minutes), 0},
+		{"Darwin", "nightly-preflight", "ERROR: nightly-preflight", 2},
+		{"Darwin", "ci-check", "SKIP nightly-preflight", 0},
+		{"Darwin", "ci-check nightly-preflight", "ERROR: nightly-preflight", 2},
+		{"Darwin", "nightly-preflight ci-check", "ERROR: nightly-preflight", 2},
 	} {
 		t.Run(tc.os+"/"+tc.goals, func(t *testing.T) {
 			root := t.TempDir()
@@ -157,12 +162,28 @@ func TestNightlyPreflightBudget(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			// Isolate the preflight recipe, including when ci-check selects it.
-			args := append([]string{"-C", "../..", "-n", "CI_CHECKS=nightly-preflight"}, strings.Fields(tc.goals)...)
-			cmd := exec.CommandContext(ctx, "make", args...)
+			args := []string{"-C", "../..", "CI_CHECKS=nightly-preflight"}
+			if tc.os == "Linux" {
+				// Only print the Linux recipe, which would build and start Docker.
+				args = append(args, "-n")
+			} else {
+				// Run the refusal for real; a stub go satisfies go-version-check.
+				if err := os.WriteFile(filepath.Join(root, "go"), []byte("#!/bin/sh\necho gostub\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "GO_VERSION=stub")
+			}
+			cmd := exec.CommandContext(ctx, "make", append(args, strings.Fields(tc.goals)...)...)
 			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
 			raw, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(raw), tc.want) {
-				t.Fatalf("expected %q in preflight recipe: %v\n%s", tc.want, err, raw)
+			status := 0
+			if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+				status = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if status != tc.status || !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("make %s exited %d, want %d with %q:\n%s", tc.goals, status, tc.status, tc.want, raw)
 			}
 		})
 	}

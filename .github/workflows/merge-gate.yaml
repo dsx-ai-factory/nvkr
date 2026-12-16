@@ -147,12 +147,16 @@ jobs:
               - 'toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}'
               - 'scripts/nvke-os-plan.jq'
               - 'demos/nightly-nvke.yaml'
-              - 'demos/nvke/internal/nvkedemo/{build,build_selection,config,environment,native_build_preparation,support}.go'
+              - 'demos/nvke/internal/nvkedemo/!(*_test).go'
+              # The preflight test and its configuration helper.
+              - 'demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go'
               # Match production plan and local build code, not *_test.go.
               - 'cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go'
               - 'pkg/nvkr/lifecycle/compile.go'
               - 'pkg/nvkr/factory/{local,compile}!(*_test).go'
               - 'pkg/nvkr/factory/{build_plan,execute}.go'
+              # Packages the toolchain coverage comparison imports.
+              - 'pkg/nvkr/{canonical,catalog,execution,ir}/!(*_test).go'
               - 'go.{mod,sum}'
               - 'demos/nvke/go.{mod,sum}'
               - '.go-version'

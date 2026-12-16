@@ -65,9 +65,13 @@ printed by the bootstrap. `make clean` does not remove either.
 The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
 on manual runs and on pull requests that change the native NVIDIA demo Definitions,
 local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
-The filter also covers the nightly configuration, demo preparation code, plan and
-local build code, Go version and module files, Makefile and both workflows.
-Markdown and `*_test.go` changes alone do not trigger the build. Merge groups and
+The filter also covers the nightly configuration, all non-test demo package code,
+plan and local build code, the canonical, catalog, execution and IR packages that
+the coverage check imports, Go version and module files, Makefile and both workflows.
+Markdown and `*_test.go` changes alone do not trigger the build, except the
+preflight test itself and its configuration helper (`nightly_preflight_test.go` and
+`e2e_test.go` in the demo package). Changes elsewhere, such as other `pkg/nvkr`
+packages the demo imports, are verified only by the nightly. Merge groups and
 pushes to `main` skip it. `make ci-check` includes it on Linux and reports a skip on macOS.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
