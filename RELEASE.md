@@ -190,8 +190,10 @@ defines. Record that run with the commit it checked. Follow
 
 If `main` never had a fix to backport because the defective code was already
 replaced there, cut the next release from `main` instead. Version it by the
-rules above and run the same candidate checks and SBOM validation. For an
-embargoed defect, PSIRT still sets the release timing and disclosure.
+rules above and run the same candidate checks and SBOM validation. Before
+choosing this path, record a targeted regression check or an assessment that
+the affected path is gone. For an embargoed defect, PSIRT still sets the
+release timing and disclosure.
 
 An embargoed security fix cannot land on `main` first, because `main` is
 public. Develop and review it privately, as PSIRT directs, under the embargo
