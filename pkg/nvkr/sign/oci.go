@@ -37,6 +37,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
@@ -896,7 +897,7 @@ func ociCosignEnvironment(base []string, dockerConfigDir string) []string {
 // file between go-tuf's atomic rename and read-back comparison. Preserve the
 // admitted argv and trust bootstrap; never copy an ambient cache or trust root.
 func cosignVerificationEnvironment(base []string, workspace string) []string {
-	out := make([]string, 0, len(base)+2)
+	out := make([]string, 0, prealloc.Hint(len(base), 2))
 	for _, entry := range qualifiedCosignEnvironment(base) {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -60,7 +61,7 @@ func retiredGeneratedMembers(ctx context.Context, root string, bundle *Generated
 		return nil, err
 	}
 	union := *bundle
-	union.Files = make(map[string][]byte, len(bundle.Files)+len(prior))
+	union.Files = make(map[string][]byte, prealloc.Hint(len(bundle.Files), len(prior)))
 	for name, raw := range bundle.Files {
 		union.Files[name] = raw
 	}
