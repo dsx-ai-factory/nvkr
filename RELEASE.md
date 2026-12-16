@@ -156,6 +156,11 @@ tag, backport the reviewed fix from `main` and increment the patch version.
 Repeat the candidate checks and SBOM validation on the new commit. Follow
 [SECURITY.md](SECURITY.md) for security-sensitive reports.
 
+If `main` never had a fix to backport because the defective code was already
+replaced there, cut the next release from `main` instead. Version it by the
+rules above and run the same candidate checks and SBOM validation. For an
+embargoed defect, PSIRT still sets the release timing and disclosure.
+
 An embargoed security fix cannot land on `main` first, because `main` is
 public. Develop and review it privately, as PSIRT directs, under the embargo
 rules in the [CVE procedure](docs/cve-management.md). When PSIRT authorizes
