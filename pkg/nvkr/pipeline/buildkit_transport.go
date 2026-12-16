@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
@@ -347,6 +348,9 @@ func (t *buildKitTransport) collect(ctx context.Context, opts RunOptions, n ir.N
 		}
 		if len(raw) == 0 {
 			return e.New(e.CodeProvenanceMissing, "empty mkosi inventory")
+		}
+		if !utf8.Valid(raw) {
+			return e.New(e.CodeVerifyFailed, "mkosi inventory is not valid UTF-8")
 		}
 		t.imagerInventory = string(raw)
 	}

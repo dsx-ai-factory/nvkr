@@ -73,16 +73,38 @@ func WithImagerInventory(source *BOM, platform, report string) (*BOM, error) {
 	arch := strings.TrimPrefix(platform, "linux/")
 	machine := map[string]string{"linux/amd64": "x86-64", "linux/arm64": "arm64"}[platform]
 	config := manifest.Config
-	if machine == "" || root.Name != "qcow-imager-"+arch || config.Architecture != machine ||
-		manifest.Version != 1 || manifest.Extension == nil || config.Name == "" ||
-		config.OutputFormat != "uki" || config.Distribution != "ubuntu" || config.Release != "resolute" {
-		return nil, e.New(e.CodeVerifyFailed, "mkosi manifest does not match the native Ubuntu imager")
+	switch {
+	case machine == "" || root.Name != "qcow-imager-"+arch:
+		return nil, e.New(e.CodeVerifyFailed, "mkosi subject must be the native qcow-imager component for %q", platform)
+	case manifest.Version != 1:
+		return nil, e.New(e.CodeVerifyFailed, "mkosi manifest_version must be 1")
+	case manifest.Extension == nil:
+		return nil, e.New(e.CodeVerifyFailed, "mkosi extension must be an empty object")
+	case config.Name == "":
+		return nil, e.New(e.CodeVerifyFailed, "mkosi config.name is required")
+	case config.Architecture != machine:
+		return nil, e.New(e.CodeVerifyFailed, "mkosi config.architecture must be %s", machine)
+	case config.OutputFormat != "uki":
+		return nil, e.New(e.CodeVerifyFailed, "mkosi config.output_format must be uki")
+	case config.Distribution != "ubuntu":
+		return nil, e.New(e.CodeVerifyFailed, "mkosi config.distribution must be ubuntu")
+	case config.Release != "resolute":
+		return nil, e.New(e.CodeVerifyFailed, "mkosi config.release must be resolute")
 	}
 	var components []Component
 	seen := make(map[string]bool)
-	for _, pkg := range manifest.Packages {
-		if pkg.Type != "deb" || (pkg.Architecture != arch && pkg.Architecture != "all") || seen[pkg.Name] {
-			return nil, e.New(e.CodeVerifyFailed, "invalid, foreign or duplicate mkosi package")
+	for i, pkg := range manifest.Packages {
+		switch {
+		case pkg.Type != "deb":
+			return nil, e.New(e.CodeVerifyFailed, "mkosi packages[%d].type must be deb", i)
+		case !imagerPackageName.MatchString(pkg.Name):
+			return nil, e.New(e.CodeVerifyFailed, "invalid mkosi packages[%d].name", i)
+		case !imagerPackageVersion.MatchString(pkg.Version):
+			return nil, e.New(e.CodeVerifyFailed, "invalid mkosi packages[%d].version", i)
+		case pkg.Architecture != arch && pkg.Architecture != "all":
+			return nil, e.New(e.CodeVerifyFailed, "mkosi packages[%d].architecture must be %s or all", i, arch)
+		case seen[pkg.Name]:
+			return nil, e.New(e.CodeVerifyFailed, "duplicate mkosi packages[%d].name", i)
 		}
 		seen[pkg.Name] = true
 		components = append(components, Component{
@@ -94,7 +116,7 @@ func WithImagerInventory(source *BOM, platform, report string) (*BOM, error) {
 }
 
 func imagerPURL(name, version, arch string) string {
-	return "pkg:deb/ubuntu/" + url.QueryEscape(name) + "@" + url.QueryEscape(version) + "?arch=" + arch
+	return "pkg:deb/ubuntu/" + url.QueryEscape(name) + "@" + url.QueryEscape(version) + "?arch=" + arch + "&distro=resolute"
 }
 
 func validateImagerInventory(bom *BOM, artifact string) error {

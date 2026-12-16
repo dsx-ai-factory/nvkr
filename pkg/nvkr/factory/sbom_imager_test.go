@@ -35,13 +35,29 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 		!slices.Contains(node.Inputs, payload.ID) || node.Network != ir.NetworkNone {
 		t.Fatal("missing offline executable SBOM inputs")
 	}
-	t.Run("no binary scan fallback", func(t *testing.T) {
-		other := *plan
-		other.Definition.Outputs = slices.Clone(plan.Definition.Outputs)
-		other.Definition.Outputs[0].Imager = nil
-		_, err := other.sbomPayloadKind(payload)
-		assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	})
+	for _, tc := range []struct {
+		name string
+		edit func(*Plan, *Artifact)
+	}{
+		{"no binary scan fallback", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Imager = nil }},
+		{"wrong member", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Imager.Member = "other.efi" }},
+		{"wrong output format", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Format = "other" }},
+		{"wrong platform", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Platform = "linux/arm64" }},
+		{"extra component", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Components = []string{name, "extra"} }},
+		{"wrong component", func(_ *Plan, a *Artifact) { a.Component = "sibling" }},
+		{"wrong artifact", func(_ *Plan, a *Artifact) { a.ID = "other" }},
+		{"wrong producer", func(_ *Plan, a *Artifact) { a.Producer = "other" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other, input := *plan, payload
+			other.Definition.Outputs = slices.Clone(plan.Definition.Outputs)
+			imager := *other.Definition.Outputs[0].Imager
+			other.Definition.Outputs[0].Imager = &imager
+			tc.edit(&other, &input)
+			_, err := other.sbomPayloadKind(input)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		})
+	}
 	raw := testimager.UKI("amd64")
 	digest := pipeline.FileDigest(raw)
 	report := strings.TrimPrefix(digest, "sha256:") + "  qcow-imager.efi\n" + `{
@@ -121,7 +137,7 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			if "sha256:"+bom.Metadata.Component.Hashes[0].Content != digest || len(bom.Components) != 1 ||
-				bom.Components[0].PURL != "pkg:deb/ubuntu/systemd@259.1?arch=amd64" ||
+				bom.Components[0].PURL != "pkg:deb/ubuntu/systemd@259.1?arch=amd64&distro=resolute" ||
 				!slices.Contains(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: sbom.ImagerInventoryMethod}) {
 				t.Fatalf("wrong EFI inventory: %+v", bom)
 			}

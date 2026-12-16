@@ -41,7 +41,7 @@ func TestImagerInventory(t *testing.T) {
 			}
 			second, err := reordered.Digest()
 			if err != nil || first != second || len(bom.Components) != 2 ||
-				bom.Components[1].PURL != "pkg:deb/ubuntu/libc%2B%2B1@1%3A2.0%2B3?arch="+target.arch {
+				bom.Components[1].PURL != "pkg:deb/ubuntu/libc%2B%2B1@1%3A2.0%2B3?arch="+target.arch+"&distro=resolute" {
 				t.Fatalf("unstable or incorrect package identities: %+v, %v", bom.Components, err)
 			}
 			for _, tc := range []struct {
@@ -51,6 +51,11 @@ func TestImagerInventory(t *testing.T) {
 				{"other EFI", hash, strings.Repeat("f", 64), e.CodeVerifyFailed},
 				{"foreign member", "qcow-imager.efi", "other.efi", e.CodeVerifyFailed},
 				{"wrong image", `"uki"`, `"directory"`, e.CodeVerifyFailed},
+				{"wrong distribution", `"ubuntu"`, `"debian"`, e.CodeVerifyFailed},
+				{"wrong release", `"resolute"`, `"noble"`, e.CodeVerifyFailed},
+				{"missing name", `"image"`, `""`, e.CodeVerifyFailed},
+				{"missing extension", `"extension":{}`, `"extension":null`, e.CodeVerifyFailed},
+				{"field alias", `"config"`, `"Config"`, e.CodeVerifyFailed},
 				{"foreign target", target.machine, "arm", e.CodeVerifyFailed},
 				{"unsupported version", `"manifest_version":1`, `"manifest_version":2`, e.CodeVerifyFailed},
 				{"duplicate key", `"name":"image"`, `"name":"a","name":"b"`, e.CodeVerifyFailed},
@@ -60,6 +65,8 @@ func TestImagerInventory(t *testing.T) {
 				{"foreign package arch", `"all"`, `"i386"`, e.CodeVerifyFailed},
 				{"foreign package type", `"deb"`, `"rpm"`, e.CodeVerifyFailed},
 				{"invalid name", "base-files", "path/file", e.CodeVerifyFailed},
+				{"empty name", "base-files", "", e.CodeVerifyFailed},
+				{"noncanonical version", "1:2.0+3", " 1.0", e.CodeVerifyFailed},
 				{"missing version", "1:2.0+3", "", e.CodeVerifyFailed},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +74,31 @@ func TestImagerInventory(t *testing.T) {
 					if got != nil || sbomCode(err) != tc.want {
 						t.Fatalf("got %v, want %s and no document", err, tc.want)
 					}
+				})
+			}
+			for _, platform := range []string{"darwin/" + target.arch, "linux/unsupported"} {
+				_, err := WithImagerInventory(source, platform, report)
+				assertDependencyCode(t, err, e.CodeVerifyFailed)
+			}
+			for _, tc := range []struct {
+				name string
+				edit func(*BOM)
+			}{
+				{"other root type", func(b *BOM) { b.Metadata.Component.Type = "application" }},
+				{"no source properties", func(b *BOM) { b.Metadata.Component.Properties = nil }},
+				{"wrong package type", func(b *BOM) { b.Components[0].Type = "application" }},
+				{"foreign purl", func(b *BOM) {
+					c := &b.Components[0]
+					c.PURL = strings.Replace(c.PURL, "resolute", "noble", 1)
+					c.BOMRef, b.Dependencies[0].DependsOn[0] = c.PURL, c.PURL
+				}},
+				{"invented package hash", func(b *BOM) { b.Components[0].Hashes = b.Metadata.Component.Hashes }},
+				{"invented package property", func(b *BOM) { b.Components[0].Properties = []Property{{Name: "extra", Value: "1"}} }},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					changed := cloneBOM(bom)
+					tc.edit(changed)
+					assertDependencyCode(t, changed.Validate(), e.CodeVerifyFailed)
 				})
 			}
 			_, err = WithDependencies(source, bom.Components, ImagerInventoryMethod, "")

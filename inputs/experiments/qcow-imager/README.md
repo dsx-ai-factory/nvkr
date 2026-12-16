@@ -4,8 +4,8 @@ This experiment builds the amd64 `qcow-imager.efi` from pinned source for
 [the EFI producer work](https://github.com/dsx-ai-factory/nvkr/issues/516). The amd64 producer runs
 under the nested rootless BuildKit profile; the arm64 producer is still excluded. No maintained
 Definition selects this catalog. No prebuilt or published custom toolchain image is selected.
-The [amd64 build](#amd64-build) section describes the recipe, its package inventory and what one
-recorded local build does and does not show.
+The [amd64 build](#amd64-build) section describes the recipe, its package inventory and what
+the recorded local builds do and do not show.
 
 ## Source selection
 
@@ -183,7 +183,7 @@ removed from the profile as the build does, and list every `.deb` it downloads f
 the tools tree and the image, with the fields above, sorted by name. Review the diff, then run the
 build: its offline steps show whether the list is complete.
 
-### What one local build shows
+### What the local builds show
 
 Before the in-build SBOM change, one cold build ran through `nvkr run local` on a Linux AMD64 host (Ubuntu 24.04, Docker 29.10.2)
 on 2026-12-16:
@@ -200,6 +200,16 @@ In that EFI, root's password field is locked and no account has a usable passwor
 `sshd` binary, no SSH client, no SSH service or socket unit and no host keys. systemd's own SSH
 helpers remain: its generator, its proxy and the `ssh-access.target` unit. With no `sshd` in the
 image they have no server to start. No boot has been observed.
+
+A second Linux AMD64 Run on 2026-12-16 completed with `mkosi-manifest/v1` and 266 packages.
+Rehashing the EFI gave the same SHA-256 as the in-build checksum, producer result, CycloneDX
+subject and index. The recomputed typed SBOM digest also matched the index.
+
+| Local Run | Digest |
+|---|---|
+| Run | `sha256:4601e9cf71b5dc6f549abe27d330cd7e31e24047b5c603a3811e06b1bdef16ad` |
+| EFI (328768000 bytes) | `sha256:53b77040bf9b7bd89203e2908b5dc149d229ac6e8f5461f4bfa5d81f14f0ab37` |
+| CycloneDX SBOM | `sha256:4418750df10b6854a5bdf9e6f508b53a4b9026e0d98c696d66efc1b2ff11a474` |
 
 This is local diagnostic evidence from one host. It shows no hosted or signed Run, no boot, no
 imaging pass on hardware and nothing for arm64. No second build has shown the same digest, so bit-for-bit
@@ -233,7 +243,7 @@ architecture headers (`HdrS`, boot protocol 2.12 or newer, and the
 [64-bit x86 load flag](https://docs.kernel.org/arch/x86/boot.html)
 within the kernel's file-backed virtual bytes; `ARM\x64` for an arm64 Image, or Linux zboot
 signatures plus a bounded embedded ARM64 PE machine header). The tests use structural fixtures.
-One native amd64 build passed this inspection; the first native arm64 build must still establish
+Native amd64 builds passed this inspection; the first native arm64 build must still establish
 that kernel's format. The entry point must be within file-backed
 virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no
 required flag combination, and structural inspection is not loader acceptance. It does not execute
@@ -241,6 +251,6 @@ the stub or validate the complete kernel, initrd behavior, or profile compatibil
 Definition output with one component may declare `imager: {member: qcow-imager.efi, profile: <versioned-name>}`;
 factory packaging then invokes this inspection boundary and binds the original declaration.
 The Environment's boot selection cannot supply that declaration. This wiring is contract-tested,
-and the amd64 build exercised it once; the excluded arm64 producer still cannot build. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
+and the amd64 builds exercised it; the excluded arm64 producer still cannot build. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
 still owns compatible script arguments and imaging/reboot acceptance. Source preparation establishes
 neither native build acceptance nor boot compatibility, Secure Boot trust or qualified reproduction.

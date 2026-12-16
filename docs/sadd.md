@@ -1197,7 +1197,10 @@ as a subject-bound CycloneDX attestation bundle. Attestations are created and ve
 the final release index, so its signature covers each exact bundle and document digest. Helm source-archive and final bound-package
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
-package dependencies. Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
+package dependencies. For nested qcow-imager executables with `sbomTool`, `mkosi-manifest/v1`
+binds the image's in-build dpkg inventory to the observed EFI digest. It excludes build-host and
+tools-tree packages and does not scan the compressed EFI.
+Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
 each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
 zero packages, including for an executable file, without asserting that no dependencies exist. Publication
 requires this file method and pin; archive evidence cannot substitute for it. Non-file bundle materials keep

@@ -413,7 +413,9 @@ func TestBuildKitImagerInventory(t *testing.T) {
 		want         e.Code
 	}{
 		{"same container", "checksum\nmanifest", ""},
+		{"at limit", strings.Repeat("a", 128<<10), ""},
 		{"empty", "", e.CodeProvenanceMissing},
+		{"invalid UTF-8", "checksum\n\xff", e.CodeVerifyFailed},
 		{"oversize", strings.Repeat("a", 128<<10+1), e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
