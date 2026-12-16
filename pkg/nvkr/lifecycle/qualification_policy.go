@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationpolicy"
 	yamlv2 "go.yaml.in/yaml/v2"
@@ -88,7 +89,7 @@ func (policy QualificationPolicy) Validate() error {
 			return err
 		}
 	}
-	seen := make(map[string]bool, len(policy.OutsideMVPSuites)+len(policy.RequiredSuites))
+	seen := make(map[string]bool, prealloc.Hint(len(policy.OutsideMVPSuites), len(policy.RequiredSuites)))
 	for _, names := range [][]string{policy.OutsideMVPSuites, policy.RequiredSuites} {
 		for _, name := range names {
 			if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "\x00\r\n") || seen[name] {

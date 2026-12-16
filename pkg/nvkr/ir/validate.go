@@ -19,6 +19,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/packertransport"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/sourceenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
@@ -866,7 +867,7 @@ func validateVerifyNode(n Node) error {
 }
 
 func validateBuildEnv(nodeID, arch, platform, builder string, env []EnvVar) error {
-	allowed := make(map[string]bool, len(allowedBuildEnv)+len(env))
+	allowed := make(map[string]bool, prealloc.Hint(len(allowedBuildEnv), len(env)))
 	for name, admitted := range allowedBuildEnv {
 		allowed[name] = admitted
 	}
