@@ -12,6 +12,9 @@ import (
 )
 
 func admitBuildKit(node ir.Node, opts RunOptions) error {
+	if opts.CollectImagerInventory && (node.BuildKitProfile == "" || node.BuilderType != ir.BuilderBuildKit) {
+		return e.New(e.CodeEngineCapability, "mkosi inventory requires the nested imager producer")
+	}
 	if node.BuildKitProfile != "" {
 		if err := opts.NestedBuild.require(node, opts.Runtime); err != nil {
 			return err

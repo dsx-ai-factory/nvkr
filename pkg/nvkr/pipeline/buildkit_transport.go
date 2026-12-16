@@ -65,11 +65,12 @@ func (r buildKitCommandRuntime) Cleanup(ctx context.Context, grace time.Duration
 }
 
 type buildKitTransport struct {
-	resources *packerContainerResources
-	root      string
-	source    string
-	output    string
-	limit     int64
+	resources       *packerContainerResources
+	root            string
+	source          string
+	output          string
+	limit           int64
+	imagerInventory string
 }
 
 func prepareBuildKitTransport(ctx context.Context, n ir.Node, opts RunOptions, source string, runtime packerContainerRuntime) (transport *buildKitTransport, returnErr error) {
@@ -332,29 +333,49 @@ func (t *buildKitTransport) collect(ctx context.Context, opts RunOptions, n ir.N
 			returnErr = runtimeCommandError(ctx, returnErr, "", e.CodeBuildFailed, "collecting BuildKit export")
 		}
 	}()
-	file, err := os.OpenFile(filepath.Join(t.root, "export.tar"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	source := path.Join(n.Workdir, n.ArtifactPath)
+	if opts.CollectImagerInventory {
+		// Keep even a fully JSON-escaped inventory within the 1 MiB result.
+		const maxInventory = maxResultBytes / 8
+		dir := filepath.Join(t.root, "inventory")
+		if err := t.unpackExport(ctx, container, source+".manifest", dir, "inventory.tar", maxInventory+(1<<20)); err != nil {
+			return err
+		}
+		raw, err := readRegularBeneathContext(ctx, dir, path.Base(source)+".manifest", maxInventory)
+		if err != nil {
+			return mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading mkosi inventory"), "imager inventory")
+		}
+		if len(raw) == 0 {
+			return e.New(e.CodeProvenanceMissing, "empty mkosi inventory")
+		}
+		t.imagerInventory = string(raw)
+	}
+	extracted := filepath.Join(t.root, "collected")
+	if err := t.unpackExport(ctx, container, source, extracted, "export.tar", t.limit); err != nil {
+		return err
+	}
+	if err := copyCollectedArtifactContext(ctx, extracted, path.Base(source), artifactHostPath(opts, n)); err != nil {
+		return e.Wrap(e.CodeBuildFailed, err, "persisting declared BuildKit export")
+	}
+	return nil
+}
+
+func (t *buildKitTransport) unpackExport(ctx context.Context, container, source, extracted, archive string, maxBytes int64) (returnErr error) {
+	file, err := os.OpenFile(filepath.Join(t.root, archive), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return e.Wrap(e.CodeBuildFailed, err, "creating bounded BuildKit export transport")
 	}
 	defer func() { returnErr = errors.Join(returnErr, file.Close()) }()
 	var stderr bytes.Buffer
-	limit := &packerContainerLimitWriter{writer: file, remaining: t.limit}
-	runErr := t.resources.runtime.Run(ctx, nil, limit, &stderr, "cp", container+":"+path.Join(n.Workdir, n.ArtifactPath), "-")
+	limit := &packerContainerLimitWriter{writer: file, remaining: maxBytes}
+	runErr := t.resources.runtime.Run(ctx, nil, limit, &stderr, "cp", container+":"+source, "-")
 	if err := errors.Join(runErr, file.Sync()); err != nil {
 		return runtimeCommandError(ctx, err, stderr.String(), e.CodeBuildFailed, "collecting declared BuildKit export")
 	}
 	// Retain the inode written by cp instead of reopening its path or copying
 	// the entire export into a Linux memfd. UnpackOpen hashes the consumed bytes
 	// and rechecks this same descriptor before publishing its private extraction.
-	base := path.Base(n.ArtifactPath)
-	extracted := filepath.Join(t.root, "collected")
-	if err = transportarchive.UnpackOpen(ctx, file, extracted, []string{base}); err != nil {
-		return err
-	}
-	if err := copyCollectedArtifactContext(ctx, extracted, base, artifactHostPath(opts, n)); err != nil {
-		return e.Wrap(e.CodeBuildFailed, err, "persisting declared BuildKit export")
-	}
-	return nil
+	return transportarchive.UnpackOpen(ctx, file, extracted, []string{path.Base(source)})
 }
 
 func (t *buildKitTransport) close() error {

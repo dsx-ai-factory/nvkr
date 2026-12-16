@@ -226,6 +226,9 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		Size:        size,
 		AbsPath:     binPath,
 	}
+	if opts.CollectImagerInventory {
+		res.ImagerInventory = buildKit.imagerInventory
+	}
 	// When packaging, assemble the compiled binary into its delivery artifact and
 	// record THAT digest — a real oci-image/.deb digest, not a raw-binary hash.
 	if opts.Package {

@@ -135,7 +135,7 @@ part of the Build identity.
 | `acquire` | Ubuntu snapshot service, HTTPS | ordinary step | Downloads exactly the inventory and checks every file |
 | `runtime` | none | ordinary step | Installs `apt-utils` and `python3` for mkosi from the checked packages |
 | script test | none | ordinary step | Runs upstream's `disk_imaging_test.sh` |
-| `build` | none | `security.insecure` | Runs mkosi and copies out `qcow-imager.efi` |
+| `build` | none | `security.insecure` | Runs mkosi and exports `qcow-imager.efi` and its package manifest |
 
 mkosi runs from the pinned submodule with the arguments of upstream's `mkosi-build-qcow-imager` task
 and the profile `qcow-imager`. The recipe uses neither Rust nor cargo-make, and it never calls the
@@ -148,6 +148,11 @@ mkosi arguments:
 - `--with-network=no`, `--cache-only=always`, `--package-directory` and
   `--tools-tree-package-directory`: the checked packages are the only package source for the image
   and for mkosi's tools tree. This overrides upstream's `WithNetwork=yes`.
+- `--manifest-format=json`: mkosi reads the image's dpkg database before cleanup. The build
+  prefixes that manifest with the EFI checksum. The executable SBOM step checks the checksum
+  against the observed EFI and uses the manifest for CycloneDX, not the download list below.
+  The manifest is evidence, not a second bundle member. The selected Syft pin is a graph input;
+  this method does not run Syft on the compressed image.
 - `--root-password=`: upstream sets the root password to `password`. The recipe clears that setting,
   so root keeps the distribution default, a locked account.
 - `--remove-files=/etc/ssh/ssh_host_*`: a guard. Installing an SSH server creates host keys while
@@ -180,7 +185,7 @@ build: its offline steps show whether the list is complete.
 
 ### What one local build shows
 
-One cold build ran through `nvkr run local` on a Linux AMD64 host (Ubuntu 24.04, Docker 29.10.2)
+Before the in-build SBOM change, one cold build ran through `nvkr run local` on a Linux AMD64 host (Ubuntu 24.04, Docker 29.10.2)
 on 2026-12-16:
 
 | | |

@@ -420,6 +420,16 @@ materials must be represented at the producer boundary, not hidden inside an upl
 invocation. Rendered boot scripts have new exact-byte subjects; their source-template evidence cannot be
 presented as a signature over the rendered bytes. Transport signing is not UEFI Secure Boot acceptance.
 
+For the nested qcow-imager executable with `sbomTool`, `mkosi-manifest/v1` uses
+mkosi's in-build query of the image's dpkg database before cleanup. The offline
+step pairs the manifest with the EFI SHA-256. NVKR collects both files from the
+same stopped producer, checks the report against the observed EFI and native
+platform, and projects package names, versions and architectures into CycloneDX.
+Missing, empty or mismatched reports fail. The acquisition lock also covers the
+build host and tools tree, so it cannot substitute for this inventory. Syft remains
+a graph input but does not scan the EFI; the document claims no scanner digest,
+final filesystem comparison or boot acceptance.
+
 For Helm source archives and exact acquired archives selected as Helm outputs, a generic manifest reader inventories bundled `Chart.yaml` declarations and chart
 dependency declarations/locks. It never executes
 installation scripts or fetches external charts. Bundled charts and locked references are
