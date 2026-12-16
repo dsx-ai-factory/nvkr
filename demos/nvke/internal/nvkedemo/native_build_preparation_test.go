@@ -175,7 +175,7 @@ func TestDefaultLinuxPreparationBuildsAndBindsLocalToolchain(t *testing.T) {
 	// The fake runner owns its Git inputs; terminal-injected core.* settings are not local source redirects.
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image", "baseline plan timeout", "selected plan timeout"} {
+		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image", "baseline plan timeout", "selected plan timeout", "inherited plan deadline"} {
 			t.Run(arch+"/"+mode, func(t *testing.T) {
 				repo, bin := t.TempDir(), t.TempDir()
 				plan, err := canonical.Marshal(nativeCapturedBuildPlanFixture(t))
@@ -194,7 +194,7 @@ printf '%s\n' "nvkr:$*" >>"$CALLS"
 case "$1:$2" in
  run:plan)
    case "$TEST_MODE:$4" in
-     'baseline plan timeout':inputs/definitions/demo/*|'selected plan timeout':.nvkr/native-build/first/definition.json) exec sleep 5;;
+     'baseline plan timeout':inputs/definitions/demo/*|'inherited plan deadline':inputs/definitions/demo/*|'selected plan timeout':.nvkr/native-build/first/definition.json) exec sleep 5;;
    esac
    cat "$FIXTURE_PLAN";;
  factory:local-toolchain-scopes)
@@ -229,8 +229,13 @@ esac
 				calls := filepath.Join(repo, "calls")
 				cfg := BuildConfig{Repository: repo, AttemptPrefix: "first", NVKR: filepath.Join(bin, "nvkr"), Definition: "inputs/definitions/demo/" + arch + "-nvidia-local-kvm.json", Environment: "inputs/environments/local-" + arch + "-kvm.json"}
 				runner := Runner{Env: SetEnv(os.Environ(), map[string]string{"PATH": bin + string(os.PathListSeparator) + os.Getenv("PATH"), "CALLS": calls, "IMAGE_ID": image, "FIXTURE_PLAN": planPath, "TEST_MODE": mode, "OBSERVED_ID": map[bool]string{true: "sha256:" + strings.Repeat("b", 64)}[mode == "wrong observed image"]})}
-				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				parentTimeout := 10 * time.Second
+				if mode == "inherited plan deadline" {
+					parentTimeout = time.Second
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), parentTimeout)
 				defer cancel()
+				started := time.Now()
 				var planTimeout time.Duration // Preflight inherits the caller's deadline.
 				timeoutPhase := map[string]string{
 					"baseline plan timeout": "native-build-baseline",
@@ -240,6 +245,14 @@ esac
 					planTimeout = time.Second
 				}
 				err = prepareDefaultNativeBuild(ctx, runner, &cfg, "linux/"+arch, planTimeout)
+				if mode == "inherited plan deadline" {
+					// A zero plan timeout must end with the caller's deadline, not a default limit.
+					raw, _ := os.ReadFile(calls)
+					if err == nil || ctx.Err() == nil || time.Since(started) >= 4*time.Second || strings.Contains(string(raw), "bootstrap:") {
+						t.Fatalf("zero plan timeout did not stop at the caller deadline: %v after %s\n%s", err, time.Since(started), raw)
+					}
+					return
+				}
 				if timeoutPhase != "" {
 					var child *CommandError
 					if !errors.As(err, &child) || child.Phase != timeoutPhase || !errors.Is(err, errCommandDeadline) || ctx.Err() != nil {
