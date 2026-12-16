@@ -26,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/dsx-ai-factory/nvkr/internal/readbudget"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -101,7 +102,7 @@ func newS3ObjectStore(ctx context.Context, options S3ObjectStoreOptions) (Object
 	}
 	store := &s3ObjectStore{options: options, lifetime: lifetime, cancel: cancel, transport: transport, bodies: make(map[*objectResponseBody]struct{})}
 	store.api = s3.New(s3.Options{Region: options.Region, BaseEndpoint: optionalObjectString(options.Endpoint), UsePathStyle: options.Addressing == "path",
-		Credentials: session, HTTPClient: client, Retryer: retry.NewStandard(func(o *retry.StandardOptions) { o.MaxAttempts = options.MaxAttempts }),
+		Credentials: session, HTTPClient: client, Retryer: objectRetryer(options.MaxAttempts),
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenSupported, ResponseChecksumValidation: aws.ResponseChecksumValidationWhenSupported})
 	return store, nil
 }
@@ -270,19 +271,20 @@ func (store *s3ObjectStore) putIfAbsentWithReadback(ctx context.Context, object 
 		}
 		return store.putMultipart(ctx, object, body)
 	}
+	attempts := &objectAttempts{}
 	for attempt := 0; attempt < store.options.MaxUploadAttempts; attempt++ {
 		if _, err := body.Seek(0, io.SeekStart); err != nil {
 			return StoredObject{}, nil, e.New(e.CodeVerifyFailed, "cannot rewind object source")
 		}
 		out, putErr := store.api.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(store.options.Bucket), ExpectedBucketOwner: aws.String(store.options.ExpectedBucketOwner), Key: aws.String(store.physicalKey(object.Key)),
-			Body: body, ContentLength: aws.Int64(object.Size), ContentType: aws.String(object.MediaType), IfNoneMatch: aws.String("*")})
+			Body: body, ContentLength: aws.Int64(object.Size), ContentType: aws.String(object.MediaType), IfNoneMatch: aws.String("*")}, attempts.observe)
 		if putErr == nil {
 			if out == nil {
 				return StoredObject{}, nil, objectFailure(ctx, nil, "empty S3 PUT response")
 			}
 			return StoredObject{Object: object, VersionID: aws.ToString(out.VersionId), ETag: aws.ToString(out.ETag)}, nil, nil
 		}
-		if !objectMayHaveCommitted(putErr) {
+		if !attempts.mayHaveCommitted(putErr) {
 			return StoredObject{}, nil, objectFailure(ctx, putErr, "S3 conditional PUT failed")
 		}
 		observed, readback, reconcileErr := store.reconcile(ctx, object)
@@ -294,6 +296,10 @@ func (store *s3ObjectStore) putIfAbsentWithReadback(ctx context.Context, object 
 		}
 		if ctx.Err() != nil {
 			return StoredObject{}, nil, objectFailure(ctx, ctx.Err(), "S3 PUT outcome remains unknown")
+		}
+		if objectTokenRejected(putErr) {
+			// The session cannot be refreshed, so another PUT cannot settle the outcome.
+			return StoredObject{}, nil, objectFailure(ctx, putErr, "S3 PUT outcome remains unknown")
 		}
 	}
 	return StoredObject{}, nil, objectFailure(ctx, nil, "S3 PUT budget exhausted; remote outcome remains unknown")
@@ -467,8 +473,54 @@ func objectCode(err error) string {
 	}
 	return ""
 }
+
+func objectRetryer(maxAttempts int) *retry.Standard {
+	// This store cannot refresh its session, so a rejected token ends SDK
+	// retries. It is a definite refusal only when no earlier attempt of the same
+	// operation was indeterminate; objectAttempts tracks that.
+	fixedSession := retry.IsErrorRetryableFunc(func(err error) aws.Ternary {
+		if objectTokenRejected(err) {
+			return aws.FalseTernary
+		}
+		return aws.UnknownTernary
+	})
+	return retry.NewStandard(func(o *retry.StandardOptions) {
+		o.MaxAttempts = maxAttempts
+		o.Retryables = append([]retry.IsErrorRetryable{fixedSession}, o.Retryables...)
+	})
+}
+
+// objectAttempts records, across one operation's SDK retries, whether any
+// attempt had an indeterminate outcome. A later token refusal ends the retries
+// but cannot prove that the earlier attempt did not commit.
+type objectAttempts struct{ indeterminate bool }
+
+func (attempts *objectAttempts) observe(o *s3.Options) {
+	o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+		return stack.Finalize.Insert(middleware.FinalizeMiddlewareFunc("nvkrObjectAttempts", func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+			out, metadata, err := next.HandleFinalize(ctx, in)
+			if err != nil && objectMayHaveCommitted(err) {
+				attempts.indeterminate = true
+			}
+			return out, metadata, err
+		}), "Retry", middleware.After)
+	})
+}
+
+func (attempts *objectAttempts) mayHaveCommitted(err error) bool {
+	return attempts.indeterminate || objectMayHaveCommitted(err)
+}
+
+func objectTokenRejected(err error) bool {
+	code := objectCode(err)
+	return code == "ExpiredToken" || code == "InvalidToken"
+}
+
+// IsErrorRetryable is stateless, so one retryer serves every classification.
+var objectRetryClassifier = objectRetryer(retry.DefaultMaxAttempts)
+
 func objectMayHaveCommitted(err error) bool {
-	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || retry.NewStandard().IsErrorRetryable(err)
+	return objectStatus(err) == 409 || objectStatus(err) == 412 || objectCode(err) == "NoSuchUpload" || objectRetryClassifier.IsErrorRetryable(err)
 }
 func objectConflict(err error) bool {
 	var coded *e.Error

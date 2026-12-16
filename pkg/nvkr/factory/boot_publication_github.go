@@ -70,7 +70,7 @@ func BootPublicationSourcesFor(ctx context.Context, workspace string, plan *Plan
 	sources := BootPublicationSources{Signing: signing, Registry: registry, Record: artifacts[node.Outputs[0]].Path}
 	if !final {
 		sources.Outputs = map[string]string{}
-		for _, name := range bootSelectedNames(request.Selection) {
+		for _, name := range request.Selection.OutputNames() {
 			route := outputPublicationRoute(name)
 			subject, err := readPublicationSubject(ctx, artifacts["publication/"+route].Path)
 			if err != nil {
