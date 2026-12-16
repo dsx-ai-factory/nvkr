@@ -2,11 +2,6 @@
 apiVersion: nvkr.dev/lock/v1
 kind: PinLock
 pins:
-  cargo-make:
-    commit: 8a354723f9009a4454e5da806e63903f8fd9805b
-    sourceDateEpoch: 1737213150
-    tag: 0.37.24
-    treeHash: 6ac7b527da0f69ff74a8816cabeb033809ec4dcc
   qcow-imager:
     commit: 26f237132f8eb3b06ff2000ba639ad317a19f6aa
     sourceDateEpoch: 1797029588

@@ -7,10 +7,6 @@ metadata:
   name: qcow-imager-candidate
   description: Pinned upstream EFI source and the amd64 nested-build producer; arm64 execution remains excluded.
 sources:
-  # Unused: the amd64 recipe calls mkosi directly. No producer consumes this Git pin.
-  cargo-make:
-    repo: https://github.com/sagiegurari/cargo-make.git
-    constraint: 0.37.24
   qcow-imager:
     repo: https://github.com/NVIDIA/infra-controller.git
     patches:
