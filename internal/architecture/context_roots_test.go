@@ -186,8 +186,8 @@ func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot
 		case !present:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s context.%s exception is stale; remove it from contextRootExceptions",
 				contextRootRule, site.File, site.Function, site.Symbol))
-		// One Background root in func main needs no entry. Binding it to
-		// signal.NotifyContext is not checked here; the entry points do so by convention.
+		// One direct Background call in func main's own body needs no entry. Binding
+		// it to signal.NotifyContext is not checked here; the entry points do so by convention.
 		case !listed && scan.processRoots[site]:
 			if len(positions) > 1 {
 				violations = append(violations, fmt.Sprintf("%s: %s: func main in package main may use context.Background only once", contextRootRule, where))
@@ -259,6 +259,11 @@ func TestProcessContextRoots(t *testing.T) {
 		{"placeholder", "main", "func main() { _ = context.TODO() }", "main calls context.TODO"},
 		{"helper", "main", "func run() { _ = context.Background() }", "run calls context.Background"},
 		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "main may use context.Background only once"},
+		{"goroutine", "main", "func main() { go func() { _ = context.Background() }() }", "main calls context.Background"},
+		{"deferred closure", "main", "func main() { defer func() { _ = context.Background() }() }", "main calls context.Background"},
+		{"closure beside root", "main", "func main() { _ = context.Background(); go func() { _ = context.Background() }() }", "main calls context.Background 2 time(s)"},
+		{"function value", "main", "func main() { f := context.Background; _, _ = f(), f() }", "main calls context.Background"},
+		{"function argument", "main", "func main() { run(context.Background) }; func run(f func() context.Context) { _ = f() }", "main calls context.Background"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -410,6 +415,7 @@ type contextRootSite struct {
 	pos              token.Position
 	function, symbol string
 	pkg              string
+	direct           bool // A call in the function's own body, not a closure or a function value.
 }
 
 // findModuleContextRoots scans every non-test Go file that the go command would
@@ -516,9 +522,9 @@ func findModuleContextRoots(root string) (*contextRootFindings, error) {
 	for _, site := range seen {
 		file := relative(site.pos.Filename)
 		key := contextRoot{file, site.function, site.symbol}
-		if site.pkg == "main" && site.function == "main" && site.symbol == "Background" {
-			processRoots[key] = true
-		}
+		// Every site of the key must be a direct call in main for the exemption.
+		direct, listed := processRoots[key]
+		processRoots[key] = (direct || !listed) && site.direct && site.pkg == "main" && site.function == "main" && site.symbol == "Background"
 		found[key] = append(found[key], fmt.Sprintf("%s:%d:%d", file, site.pos.Line, site.pos.Column))
 	}
 	for key := range found {
@@ -547,10 +553,20 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 	for _, file := range files {
 		qualifiers, dotImported := contextImportNames(file)
 		selectorBase := map[*ast.Ident]ast.Expr{}
+		parent := map[ast.Node]ast.Node{}
+		var stack []ast.Node
 		ast.Inspect(file, func(node ast.Node) bool {
+			if node == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
 			if selector, ok := node.(*ast.SelectorExpr); ok {
 				selectorBase[selector.Sel] = selector.X
 			}
+			if len(stack) > 0 {
+				parent[node] = stack[len(stack)-1]
+			}
+			stack = append(stack, node)
 			return true
 		})
 		for _, declaration := range file.Decls {
@@ -569,7 +585,7 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 					object = info.Defs[identifier]
 				}
 				if symbol, ok := roots[object]; ok {
-					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol, file.Name.Name})
+					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol, file.Name.Name, directCall(parent, identifier)})
 					return true
 				}
 				if object != nil || !mayNameContextRoot(info, contextPackage, selectorBase[identifier], qualifiers, dotImported) {
@@ -586,6 +602,24 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 	}
 	sort.Slice(sites, func(i, j int) bool { return sites[i].pos.Offset < sites[j].pos.Offset })
 	return sites, nil
+}
+
+// Report whether the identifier is the callee of a call outside any function literal.
+func directCall(parent map[ast.Node]ast.Node, identifier *ast.Ident) bool {
+	var callee ast.Node = identifier
+	if selector, ok := parent[identifier].(*ast.SelectorExpr); ok && selector.Sel == identifier {
+		callee = selector
+	}
+	call, ok := parent[callee].(*ast.CallExpr)
+	if !ok || call.Fun != callee {
+		return false
+	}
+	for node := parent[call]; node != nil; node = parent[node] {
+		if _, ok := node.(*ast.FuncLit); ok {
+			return false
+		}
+	}
+	return true
 }
 
 // contextImportNames returns the file's qualifiers for the context package and

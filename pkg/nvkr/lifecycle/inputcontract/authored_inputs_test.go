@@ -7,6 +7,7 @@ package inputcontract_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,9 +37,10 @@ type compilePair struct {
 	Environment string `json:"environment"`
 }
 
-// compilePairs reads the authored matrix and the maintained selections, and
-// rejects malformed JSON, case aliases, unknown fields and duplicate pairs.
-// The first offline pairs come from the matrix's offline list.
+// compilePairs reads the authored matrix strictly, rejecting malformed JSON,
+// case aliases and unknown fields. The maintained selections keep their plain
+// decoding but must use the inputs/ prefixes. Pairs are offline, then NVKE, then
+// maintained, with no duplicates; offline counts the leading offline pairs.
 func compilePairs(matrixJSON, maintainedJSON []byte) (pairs []compilePair, offline int, err error) {
 	var matrix struct {
 		Offline []compilePair `json:"offline"`
@@ -58,7 +60,7 @@ func compilePairs(matrixJSON, maintainedJSON []byte) (pairs []compilePair, offli
 	pairs = slices.Concat(matrix.Offline, matrix.NVKE)
 	var maintained []compilePair
 	if err := json.Unmarshal(maintainedJSON, &maintained); err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("maintained selections: %w", err)
 	}
 	for _, selection := range maintained {
 		def, okDef := strings.CutPrefix(selection.Definition, "inputs/definitions/")
@@ -82,20 +84,28 @@ func TestCompilePairsRejectInvalidMatrices(t *testing.T) {
 	const maintained = `[{"definition":"inputs/definitions/m.yaml","environment":"inputs/environments/e.yaml"}]`
 	for _, tc := range []struct {
 		name, matrix, want string
+		maintained         string // Defaults to maintained.
 	}{
-		{"valid", `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[]}`, ""},
-		{"malformed", `{"offline":[`, "unexpected end of JSON input"},
-		{"duplicate member", `{"offline":[],"offline":[]}`, "duplicate"},
-		{"case alias", `{"offline":[{"Definition":"a.yaml","environment":"e.yaml"}]}`, "Definition"},
-		{"unknown field", `{"offline":[{"definition":"a.yaml","environment":"e.yaml","extra":1}]}`, "unknown field"},
-		{"duplicate pair", `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[{"definition":"a.yaml","environment":"e.yaml"}]}`, "duplicate compile pair"},
-		{"duplicate maintained pair", `{"nvke":[{"definition":"m.yaml","environment":"e.yaml"}]}`, "duplicate compile pair"},
+		{name: "valid", matrix: `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[{"definition":"n.yaml","environment":"e.yaml"}]}`},
+		{"malformed maintained", `{}`, "maintained selections: unexpected end of JSON input", `[`},
+		{"maintained without prefix", `{}`, "unexpected maintained input paths", `[{"definition":"m.yaml","environment":"inputs/environments/e.yaml"}]`},
+		{"malformed", `{"offline":[`, "unexpected end of JSON input", ""},
+		{"duplicate member", `{"offline":[],"offline":[]}`, "duplicate", ""},
+		{"case alias", `{"offline":[{"Definition":"a.yaml","environment":"e.yaml"}]}`, "Definition", ""},
+		{"unknown field", `{"offline":[{"definition":"a.yaml","environment":"e.yaml","extra":1}]}`, "unknown field", ""},
+		{"duplicate pair", `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[{"definition":"a.yaml","environment":"e.yaml"}]}`, "duplicate compile pair", ""},
+		{"duplicate maintained pair", `{"nvke":[{"definition":"m.yaml","environment":"e.yaml"}]}`, "duplicate compile pair", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := compilePairs([]byte(tc.matrix), []byte(maintained))
+			selections := cmp.Or(tc.maintained, maintained)
+			pairs, offline, err := compilePairs([]byte(tc.matrix), []byte(selections))
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
+				}
+				want := []compilePair{{"a.yaml", "e.yaml"}, {"n.yaml", "e.yaml"}, {"m.yaml", "e.yaml"}}
+				if offline != 1 || !slices.Equal(pairs, want) {
+					t.Fatalf("offline = %d, pairs = %+v; want 1, %+v", offline, pairs, want)
 				}
 				return
 			}
