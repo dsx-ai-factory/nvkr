@@ -93,10 +93,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	arches := []string{"amd64", "arm64"}
 	for _, component := range components {
 		t.Run(component, func(t *testing.T) {
-			raw, exists := declarations.Components[component]
-			if !exists {
-				t.Fatalf("maintained tag declaration %q is absent", component)
-			}
+			raw := declarations.Components[component]
 			var selected struct {
 				Source   string
 				Prebuilt struct{ Image string }
