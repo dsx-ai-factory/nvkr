@@ -113,7 +113,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nvkectl",
+  "name": "nvkectl/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

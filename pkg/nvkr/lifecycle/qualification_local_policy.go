@@ -149,6 +149,11 @@ func (policy LocalQualificationPolicy) RequirePlan(plan *factory.Plan) error {
 	if plan == nil {
 		return e.New(e.CodeUsage, "local qualification requires an explicit Plan")
 	}
+	for _, output := range plan.Definition.Outputs {
+		if output.Format == OutputExecutable && len(output.Platforms) > 0 {
+			return e.New(e.CodeEngineCapability, "local qualification does not admit executable indexes")
+		}
+	}
 	digest, err := plan.Digest()
 	if err != nil {
 		return err

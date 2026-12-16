@@ -65,9 +65,14 @@ AICR can create missing dynamic paths; this check rejects them, duplicate export
 and exports for unselected components. AICR separately rejects exports that
 intersect inventory-owned image fields.
 
+`make prepush-check` runs `merge-main.sh --check`. It exits nonzero if the clone is
+shallow, the upstream fetch fails or the branch lacks commits on `main` that touch the merge
+gate's `pipeline` paths. It lists those commits without merging or running generators.
+
 `merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
 fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
-a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
+a signed DCO merge on the current feature branch. It refuses shallow clones, leaves failures
+uncommitted and never pushes.
 
 `test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
 outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
@@ -255,7 +260,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 ```
 
 `demo-m1-local.sh` generates and checks its three-output GitHub bundle in a fresh temporary directory,
-whose path it prints for inspection. The repository's committed bundle selects the 66-output NVKE composite.
+whose path it prints for inspection. The repository's committed bundle selects the 63-output NVKE release composite.
 The local walkthrough publishes to its loopback registry using dry-run signing. Local attempts are immutable and
 `unqualified-local-execution`; plans remain `static-unqualified`. See the
 [M1 walkthrough and acceptance limits](../demos/m1-local.md).
