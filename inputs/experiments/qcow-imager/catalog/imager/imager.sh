@@ -9,6 +9,10 @@ set -eu
 packages=/nvkr/packages
 
 # Retry the whole APT command a bounded number of times.
+# toolchains/nvkr-packer owns this retry loop and the snapshot source entry
+# (its Dockerfile and ubuntu-sources.sh). A catalog can inline only its own
+# files, so both are copied here. The source entry below differs on purpose:
+# all four components, one architecture, and no snapshot mirror override.
 apt_get() {
     attempt=1
     until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 \
@@ -101,7 +105,7 @@ runtime() {
     rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/nvkr.sources
 }
 
-# The same mkosi call as upstream's build-qcow-imager task, without its task
+# The same mkosi call as upstream's mkosi-build-qcow-imager task, without its task
 # runner. Changed: no network, the verified packages as the only package source
 # for the image and for mkosi's tools tree, no root password and no SSH server.
 build() {
