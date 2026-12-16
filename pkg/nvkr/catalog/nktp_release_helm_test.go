@@ -5,7 +5,7 @@ package catalog
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,24 +87,27 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 				if _, ignored := bindings.IgnoredArtifacts[image]; ignored {
 					t.Fatalf("%s must not be ignored", image)
 				}
-				// Targets are independent, so compare writes as a multiset: fmt prints map
-				// keys sorted, and sorting the printed writes keeps duplicates.
-				var got, want []string
+				// Targets are independent, so compare writes as a multiset by contents:
+				// each actual write consumes one equal expected write.
+				want := slices.Clone(writes[image])
+				if len(want) == 0 {
+					t.Fatalf("%s has no expected NKTP writes", image)
+				}
 				for _, target := range bindings.Images[image].Targets {
-					if target.Component == "nktp" {
-						if target.ValuesFile != "components/nktp/site-values.yaml" {
-							t.Fatalf("%s writes NKTP values file %q", image, target.ValuesFile)
-						}
-						got = append(got, fmt.Sprint(target.Write))
+					if target.Component != "nktp" {
+						continue
 					}
+					if target.ValuesFile != "components/nktp/site-values.yaml" {
+						t.Fatalf("%s writes NKTP values file %q", image, target.ValuesFile)
+					}
+					i := slices.IndexFunc(want, func(write map[string]string) bool { return maps.Equal(write, target.Write) })
+					if i < 0 {
+						t.Fatalf("%s has unexpected or repeated NKTP write %q", image, target.Write)
+					}
+					want = slices.Delete(want, i, i+1)
 				}
-				for _, write := range writes[image] {
-					want = append(want, fmt.Sprint(write))
-				}
-				slices.Sort(got)
-				slices.Sort(want)
-				if len(want) == 0 || !slices.Equal(got, want) {
-					t.Fatalf("%s NKTP writes = %v, want %v", image, got, want)
+				if len(want) > 0 {
+					t.Fatalf("%s is missing NKTP writes %q", image, want)
 				}
 				output := tc.prefix + image
 				for _, arch := range []string{"amd64", "arm64"} {
