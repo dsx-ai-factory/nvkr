@@ -85,7 +85,8 @@ step, including compilation, took 3 min 42 s and 4 min 28 s on AMD64 and 2 min 5
 and 3 min 27 s on ARM64 in [one run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49710204521)
 and [the next](https://github.com/dsx-ai-factory/nvkr/actions/runs/49726423829).
 In [a later run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470) a slow
-mirror held the AMD64 utility bootstrap for 41 minutes, and the step took 42 min 31 s
+mirror held the utility bootstrap for about 41 minutes on AMD64 and 46 on ARM64,
+and the step took 42 min 31 s
 on AMD64 and 46 min 45 s on ARM64. The gate waits for both jobs. The test has 80 minutes, including a minute to stop
 active work before the test binary exits. Preflight compiles both plans within
 that shared budget, even with a warm Buildx cache. The full nightly still limits
