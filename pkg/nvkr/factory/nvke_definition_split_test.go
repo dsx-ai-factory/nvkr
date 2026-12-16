@@ -8,6 +8,7 @@ import (
 	"context"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ var nvkeSplitFamilies = []struct {
 	name            string
 	outputs, native int
 }{
-	{"core", 28, 39},
+	{"core", 26, 39},
 	{"services", 25, 40},
 	{"disks", 4, 4},
 	{"disks-ubuntu24", 4, 4},
@@ -33,9 +34,12 @@ var nvkeSplitFamilies = []struct {
 // same image under two outputs, and NVKE requires the controller-profiles name.
 var nvkeCombinedOnlyOutputs = map[string]string{"nico-reference-profiles-fixture": "controller-profiles"}
 
+var nvkeExecutableAggregates = map[string]bool{"nvkectl": true, "operator-tools": true}
+
 // Family-only outputs are not in the combined Definition. Each declaration is
 // pinned exactly so a valid but unintended selection fails here rather than only
 // after regeneration; the Ubuntu 24.04 disks must keep the Ubuntu 24 overlay.
+// The ARM64 operator declaration is the native baseline now folded into its index.
 var nvkeFamilyOnlyOutputs = map[string]struct {
 	family string
 	output definition.DefinitionOutput
@@ -106,10 +110,11 @@ func nvkeUbuntu24Disk(name, platform, root string) definition.DefinitionOutput {
 		Catalog: &definition.Catalog{Base: "../../catalogs/node-images", Overlays: []string{
 			"../../catalogs/node-images/variants/ubuntu24.json"}},
 		Format: definition.OutputDiskImage,
-		Components: []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs",
-			"nvke-kubeadm-distro", root, "nvke-node-sysconfig", patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", installer},
+		Components: slices.Sorted(slices.Values([]string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs",
+			"nvke-kubeadm-distro", "nvke-node-boot", "nvke-node-identity", root, "nvke-node-sysconfig", patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", installer})),
 		RuntimeTools: map[string]string{
 			"nvke-cni-calico": name + "-runtime", "nvke-doca-ovs": name + "-runtime",
+			"nvke-node-boot": name + "-runtime", "nvke-node-identity": name + "-runtime",
 			"nvke-image-inputs": name + "-runtime", "nvke-node-sysconfig": name + "-runtime", "nvke-kubeadm-distro": name + "-runtime",
 			root: name + "-runtime", patched: name + "-runtime", "nvke-spire-agent": name + "-runtime",
 		},
@@ -169,6 +174,17 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 					t.Fatalf("output %q is required by both %s and %s", output.Name, previous, family.name)
 				}
 				seen[output.Name] = family.name
+				if nvkeExecutableAggregates[output.Name] {
+					if family.name != "core" {
+						t.Fatal("executable index escaped the core family")
+					}
+					if output.Catalog == nil {
+						output.Catalog = &doc.Catalog
+					}
+					assertNVKEExecutableAggregateSelection(t, output, original)
+					native += len(output.Platforms)
+					continue
+				}
 				if want, ok := nvkeFamilyOnlyOutputs[output.Name]; ok {
 					if want.family != family.name {
 						t.Fatalf("family-only output %q belongs to %s, not %s", output.Name, want.family, family.name)
@@ -232,7 +248,28 @@ func nvkeSplitExpectedTotals(combined definition.Definition) (outputs, native in
 	for _, only := range nvkeFamilyOnlyOutputs {
 		native += max(1, len(only.output.Platforms))
 	}
-	return outputs + len(nvkeFamilyOnlyOutputs), native
+	return outputs + len(nvkeFamilyOnlyOutputs) - len(nvkeExecutableAggregates), native
+}
+
+func assertNVKEExecutableAggregateSelection(t *testing.T, output definition.DefinitionOutput, original map[string][]byte) {
+	t.Helper()
+	if output.Format != definition.OutputExecutable || output.Platform != "" || strings.Join(output.Platforms, ",") != "linux/amd64,linux/arm64" {
+		t.Fatal("executable index lost its exact native platform set")
+	}
+	for _, platform := range output.Platforms {
+		native := output
+		native.Platform, native.Platforms = platform, nil
+		if platform == "linux/arm64" {
+			native.Name += "-linux-arm64"
+		}
+		want := original[native.Name]
+		if only, exists := nvkeFamilyOnlyOutputs[native.Name]; exists {
+			want = nvkeSplitCanonical(t, only.output)
+		}
+		if !bytes.Equal(nvkeSplitCanonical(t, native), want) {
+			t.Fatalf("index %s changes native selection %s", output.Name, platform)
+		}
+	}
 }
 
 func TestNVKEDefinitionSplitEnvironmentIsolation(t *testing.T) {
@@ -360,7 +397,7 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 		outputs[output.Name] = nvkeSplitCanonical(t, output)
 	}
 	loadStack := nvkeSplitCatalogLoader(t, combined)
-	ownedFiles := make(map[string]string)
+	ownedFiles := make(map[string][]byte)
 	buildCount, outputCount := 0, 0
 	for _, family := range nvkeSplitFamilies {
 		t.Run(family.name, func(t *testing.T) {
@@ -376,6 +413,13 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 				if family.name == "core" && build.Name == "internal/provisioned-provider-chart-runtime" {
 					continue
 				}
+				name, _, _ := strings.Cut(build.Name, "/")
+				if nvkeExecutableAggregates[name] {
+					build.Name = name
+					if build.Platform == "linux/arm64" {
+						build.Name += "-linux-arm64"
+					}
+				}
 				// Multi-platform outputs name each native build <output>/<os>/<arch>.
 				if _, familyOnly := nvkeFamilyOnlyOutputs[strings.SplitN(build.Name, "/", 2)[0]]; familyOnly {
 					continue
@@ -385,6 +429,15 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 				}
 			}
 			for _, output := range plan.LifecycleOutputs {
+				if nvkeExecutableAggregates[output.Name] {
+					if output.ExecutableIndex == nil {
+						t.Fatal("compiled executable index lost native membership")
+					}
+					if err := output.ExecutableIndex.ValidateFor(output.Name, output.BuildDigest, output.Components); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
 				if _, familyOnly := nvkeFamilyOnlyOutputs[output.Name]; familyOnly {
 					continue
 				}
@@ -412,11 +465,13 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 				bundle.ManifestPath != ".github/nvkr-run-nvke-"+family.name+"/manifest.json" {
 				t.Fatal("family does not own its independent named bundle")
 			}
-			for name := range bundle.Files {
+			for name, raw := range bundle.Files {
 				if previous, exists := ownedFiles[name]; exists {
-					t.Fatalf("generated file %q is shared with %s", name, previous)
+					if !isPlanStorePath(name) || !bytes.Equal(previous, raw) {
+						t.Fatalf("generated file %q has conflicting ownership or bytes", name)
+					}
 				}
-				ownedFiles[name] = family.name
+				ownedFiles[name] = raw
 			}
 			root := t.TempDir()
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {

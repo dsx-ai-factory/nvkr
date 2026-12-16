@@ -131,6 +131,17 @@ To test your PR's full build/site/tenant flow before merging, follow
 PR branch in your own fork using public GitHub-hosted runners, then include the
 run URL and tested commit in your PR.
 
+### AI-assisted contributions
+
+You may use AI tools, but you are responsible for every change you submit.
+Review the full diff, test the result and make sure you have the right to
+contribute it under Apache-2.0 before you sign off.
+
+No AI disclosure is required. Do not add `Co-Authored-By` trailers or
+agent attribution to commits or pull requests.
+AI-assisted changes require the same human code-owner review and CI checks
+as any other change. An automated review cannot replace that approval.
+
 ### Review
 
 - **Who reviews.** GitHub requests review from the code owners of the paths you touch.
@@ -310,3 +321,17 @@ Open a GitHub issue with repro steps and the coded error/exit status where relev
 issues, follow **[SECURITY.md](SECURITY.md)** instead of filing a public issue.
 See the [GitHub issue and PR management procedure](docs/github-issue-pr-management.md)
 for triage, priority ownership, and Discussions routing.
+
+### Issue priority
+
+During [weekly triage](docs/github-issue-pr-management.md#weekly-triage),
+maintainers use the issue's **Priority** field, not custom labels, to
+communicate priority: **Urgent**, **High**, **Medium** or **Low**. When they
+set or change the priority, they also state it in an issue comment. The
+impact you select on the issue form informs that decision but does not set
+priority.
+
+Maintainers weigh how many users are affected, how often the problem occurs,
+whether a workaround exists and whether it blocks a release. To request a
+priority change, comment on the issue with new evidence, such as the number
+of affected users or a workaround that no longer works.

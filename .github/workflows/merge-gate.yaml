@@ -221,6 +221,8 @@ jobs:
               - '.github/workflows/**'
               - '.github/**/action.yml'
               - '.github/**/action.yaml'
+              - '.github/project-metrics/thresholds.json'
+              - 'scripts/continue-on-error-check.sh'
               - 'scripts/zizmor*'
               - 'zizmor.yml'
               - 'zizmor.yaml'
@@ -634,6 +636,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Include both parents of the pull request merge commit.
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -645,6 +649,12 @@ jobs:
       # same binary `make ci-check` runs locally.
       - name: actionlint
         run: make actionlint
+
+      - name: Check report-only steps against the event base
+        env:
+          GATE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: make continue-on-error-check
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

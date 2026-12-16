@@ -114,7 +114,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
+to the same 62 member payloads, for 63 outputs. Development retains the 62-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
@@ -137,8 +137,10 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Native tool selection, executable platform-set admission, compilation, publication and consumption are
-implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
+Native tool selection, executable platform-set admission, compilation, publication, consumption and hosted
+qualification are implemented. Local diagnostic and validation consumers that select a native executable
+remain deferred. Maintained NVKE CLI and operator-tool outputs use indexes; other migrations,
+local qualification rehearsal and Tekton index execution remain deferred. Hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -542,7 +544,11 @@ owns index assembly, child membership, publication and Helm binding. Contract te
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
 The separate executable-index contract implements platform-set admission, native compilation, held packaging,
-publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
+publication, consumption and hosted qualification (ADR-28). Local diagnostic and validation consumers that
+select a native executable remain deferred. Qualification authenticates the index and every
+child, then requires native smoke coverage for every selected tool on every platform. Hosted acceptance
+remains unexercised; local qualification rehearsal and Tekton index execution remain deferred. It specifies
+OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
@@ -878,10 +884,17 @@ acquisition prevents that job. The root tool acquisition never gains members. A 
 a source credential and an object publication keep their own jobs; the explicit ARC
 disk group preserves its live owner. Ordinary producer membership does not follow global adjacency.
 The maintained native NVKE disk recipes use a 359-minute VM deadline under the unchanged 360-minute
-class ceiling. With the sysconfig material's full default hour, their helper budget is 1,379 minutes;
-the development job totals 1,440 minutes including all provider, cleanup, diagnostic and destination
-staging reserves (ADR-18 §8). This one-minute deadline reduction is an input contract change and applies
-to the same recipes in local native selections; it is not operational evidence that bakes fit the bound.
+class ceiling. Boot, identity, sysconfig, image inputs and the AMD64 patched installer each declare
+a 1,800-second allowance. Timed ARC builds bind to a platform-matched execution class; the local Run
+owner enforces the same declared limit. The AMD64 helper requires 1,349 minutes and the development
+job 1,410 minutes, including all 61 minutes of provider, cleanup, diagnostic and destination staging
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3). The one-minute VM deadline reduction applies to the same recipes in local native
+selections; beyond the run cited above, these declarations are not operational evidence that bakes fit the bound.
 Single-platform OCI image publication operations may share a job across routes with equal runner,
 platform and publication credential reference, within the original operation and duration ceilings and
 at most two output routes per job.

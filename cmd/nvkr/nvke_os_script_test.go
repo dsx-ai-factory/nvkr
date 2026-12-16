@@ -206,91 +206,124 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 }
 
-func TestOSPlanSysconfigRequiresOwnSource(t *testing.T) {
+func TestOSPlanOSConfigRequiresReleaseSource(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS validation requires jq")
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "IMDS pin", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
-			t.Run(arch+"/"+scenario, func(t *testing.T) {
-				_, plan := nvkeOSScriptPlan(t, arch)
-				type sourcePin struct {
-					Commit     string   `json:"commit"`
-					TreeHash   string   `json:"treeHash"`
-					Components []string `json:"components"`
-				}
-				var pins struct {
-					Release    sourcePin            `json:"release"`
-					Exceptions map[string]sourcePin `json:"exceptions"`
-				}
-				if err := json.Unmarshal([]byte(nvkeOSQueryPins(t)), &pins); err != nil {
-					t.Fatal(err)
-				}
-				const sourceName = "nvke-node-sysconfig-source"
-				graph := plan.Builds[0].Graph
-				var destination string
-				for i := range graph.Nodes {
-					node := &graph.Nodes[i]
-					if node.Kind == ir.KindBuild && node.Component == "nvke-node-sysconfig" {
-						destination = node.SourceDest
-						if scenario == "other consumer" {
-							node.Component = "nvke-cni-calico-diagnostic"
+		for _, component := range []string{"nvke-node-sysconfig", "nvke-node-boot", "nvke-node-identity"} {
+			for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "OS config pin", "split exception", "split exception tree", "retired OS config group", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
+				t.Run(arch+"/"+component+"/"+scenario, func(t *testing.T) {
+					_, plan := nvkeOSScriptPlan(t, arch)
+					type sourcePin struct {
+						Commit     string   `json:"commit"`
+						TreeHash   string   `json:"treeHash"`
+						Components []string `json:"components"`
+					}
+					var pins struct {
+						Release    sourcePin            `json:"release"`
+						Exceptions map[string]sourcePin `json:"exceptions"`
+					}
+					if err := json.Unmarshal([]byte(nvkeOSQueryPins(t)), &pins); err != nil {
+						t.Fatal(err)
+					}
+					const sourceName = "nvke-node-sysconfig-source"
+					graph := plan.Builds[0].Graph
+					var destination string
+					for i := range graph.Nodes {
+						node := &graph.Nodes[i]
+						if node.Kind == ir.KindBuild && node.Component == component {
+							destination = node.SourceDest
+							if scenario == "other consumer" {
+								node.Component = "nvke-cni-calico-diagnostic"
+							}
 						}
 					}
-				}
-				var source *ir.Node
-				for i := range graph.Nodes {
-					node := &graph.Nodes[i]
-					if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
-						source = node
+					var source *ir.Node
+					for i := range graph.Nodes {
+						node := &graph.Nodes[i]
+						if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
+							source = node
+						}
 					}
-				}
-				if source == nil {
-					t.Fatal("fixture omits the sysconfig source edge")
-				}
-				switch scenario {
-				case "changed commit":
-					source.Commit = strings.Repeat("a", 40)
-				case "changed tree":
-					source.TreeHash = strings.Repeat("a", 40)
-				case "release pin":
-					source.Commit, source.TreeHash = pins.Release.Commit, pins.Release.TreeHash
-				case "IMDS pin":
-					pin := pins.Exceptions["nvke-os"]
-					source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
-				case "missing exception":
-					delete(pins.Exceptions, sourceName)
-				case "extra exception":
-					pins.Exceptions["foreign"] = pins.Exceptions[sourceName]
-				case "missing membership":
-					pin := pins.Exceptions[sourceName]
-					pin.Components = nil
-					pins.Exceptions[sourceName] = pin
-				case "ambiguous membership":
-					pin := pins.Exceptions["nvke-os"]
-					pin.Components = append(pin.Components, "nvke-node-sysconfig")
-					pins.Exceptions["nvke-os"] = pin
-				}
-				raw, err := json.Marshal(plan)
-				if err != nil {
-					t.Fatal(err)
-				}
-				pinJSON, err := json.Marshal(pins)
-				if err != nil {
-					t.Fatal(err)
-				}
-				output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", string(pinJSON))
-				if scenario == "exact" {
-					if err != nil || strings.TrimSpace(string(output)) != "true" {
-						t.Fatalf("sysconfig source rejected: %v: %s", err, output)
+					if source == nil {
+						t.Fatal("fixture omits the sysconfig source edge")
 					}
-					return
-				}
-				var exit *exec.ExitError
-				if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
-					t.Fatalf("sysconfig source mismatch not rejected: %v: %s", err, output)
-				}
-			})
+					switch scenario {
+					case "changed commit":
+						source.Commit = strings.Repeat("a", 40)
+					case "changed tree":
+						source.TreeHash = strings.Repeat("a", 40)
+					case "release pin":
+						source.Commit, source.TreeHash = pins.Release.Commit, pins.Release.TreeHash
+					case "OS config pin":
+						pin := pins.Exceptions["nvke-os"]
+						source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
+					case "split exception", "split exception tree":
+						// Keep the exception and its fetch consumers internally consistent.
+						// Only the equality with nvke-os must reject this split group.
+						pin := pins.Exceptions[sourceName]
+						if scenario == "split exception" {
+							pin.Commit = strings.Repeat("a", 40)
+						} else {
+							pin.TreeHash = strings.Repeat("a", 40)
+						}
+						pins.Exceptions[sourceName] = pin
+						source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
+					case "retired OS config group":
+						// A self-consistent role group still must not diverge from the release.
+						for name, pin := range pins.Exceptions {
+							pin.Commit = strings.Repeat("a", 40)
+							pins.Exceptions[name] = pin
+							for _, consumer := range graph.Nodes {
+								if consumer.Kind != ir.KindBuild || !slices.Contains(pin.Components, consumer.Component) {
+									continue
+								}
+								for i := range graph.Nodes {
+									fetch := &graph.Nodes[i]
+									if fetch.Kind == ir.KindFetch && fetch.Dest == consumer.SourceDest {
+										fetch.Commit = pin.Commit
+									}
+								}
+							}
+						}
+					case "other consumer":
+						source.Commit = strings.Repeat("a", 40)
+					case "missing exception":
+						delete(pins.Exceptions, sourceName)
+					case "extra exception":
+						pins.Exceptions["foreign"] = pins.Exceptions[sourceName]
+					case "missing membership":
+						pin := pins.Exceptions[sourceName]
+						pin.Components = nil
+						pins.Exceptions[sourceName] = pin
+					case "ambiguous membership":
+						pin := pins.Exceptions["nvke-os"]
+						pin.Components = append(pin.Components, component)
+						pins.Exceptions["nvke-os"] = pin
+					}
+					raw, err := json.Marshal(plan)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pinJSON, err := json.Marshal(pins)
+					if err != nil {
+						t.Fatal(err)
+					}
+					output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", string(pinJSON))
+					// Every OS-config producer shares the reviewed release pin.
+					if scenario == "exact" || scenario == "OS config pin" || scenario == "release pin" {
+						if err != nil || strings.TrimSpace(string(output)) != "true" {
+							t.Fatalf("sysconfig source rejected: %v: %s", err, output)
+						}
+						return
+					}
+					var exit *exec.ExitError
+					if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
+						t.Fatalf("sysconfig source mismatch not rejected: %v: %s", err, output)
+					}
+				})
+			}
 		}
 	}
 }
@@ -305,9 +338,7 @@ func nvkeOSQueryPins(t *testing.T) string {
 		}
 		return raw
 	}
-	// Remove the nvke-os and nvke-spire-agent-source exceptions; tracked in
-	// https://github.com/dsx-ai-factory/nvkr/issues/839.
-	// Sysconfig remains independently pinned until a release includes its package.
+	// The handoff retains source-role membership; every role must match the release.
 	exceptions := map[string]json.RawMessage{}
 	for _, name := range []string{"nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"} {
 		exceptions[name] = read(name)

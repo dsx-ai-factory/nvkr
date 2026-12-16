@@ -334,10 +334,17 @@ Its disk route covers native QCOW2 build and observation on protected runners fo
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
-360-minute execution-class ceiling (ADR-18 §8). The helper's 1,379 minutes retain every material/runtime
-allowance and the shared completion hour; all development staging and cleanup reserves bring the job
-to exactly 1,440 minutes. This one-minute producer-deadline contract change also affects local selections
-of those recipes and does not establish hosted completion or capacity.
+360-minute execution-class ceiling (ADR-18 §3). Boot, identity, sysconfig, image inputs and the AMD64
+patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched
+execution class; the local Run owner enforces the same declared limit. The AMD64 helper requires
+1,349 minutes and the development job 1,410 minutes, including all 61 minutes of staging and other
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3); beyond the run cited above, it does not establish hosted completion or capacity. The one-minute VM deadline
+reduction also affects local selections of those recipes.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
@@ -430,13 +437,14 @@ _Avoid_: Release, arbitrary archive
 An Artifact format for an executable output that declares a `platforms` set: a standard OCI image index over
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
-[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-platform-set admission, compilation, held packaging, publication and consumption are implemented;
-qualification remains deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
-one executable also names its layer path; a multi-executable child names none. The signed file record lists
-every file. Publication binds each child's sorted selected executable names separately
-in signed output metadata. Consumers must use that authenticated selection as their expected description;
-they cannot infer it from file modes or the OCI bytes.
+[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
+Platform-set admission, compilation, held packaging, publication, consumption and hosted qualification are
+implemented and contract-tested; local diagnostic and validation consumers that select a native executable
+remain deferred. Hosted acceptance remains unexercised. That contract includes descriptive
+OCI identity and binary-type annotations. A child with one executable also names its layer path; a
+multi-executable child names none. The signed file record lists every file. Publication binds each child's
+sorted selected executable names separately in signed output metadata. Consumers must use that authenticated
+selection as their expected description; they cannot infer it from file modes or the OCI bytes.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
