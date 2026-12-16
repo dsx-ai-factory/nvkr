@@ -45,7 +45,7 @@ func authenticateBootMembership(ctx context.Context, expected delivery.BootInven
 	if err := expected.Validate(); err != nil {
 		return result, err
 	}
-	names := selectedBootNames(expectation.selection)
+	names := expectation.selection.OutputNames()
 	aggregateOwner, err := read(ctx, expected.RootReference, names)
 	if err != nil {
 		return result, err

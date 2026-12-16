@@ -222,7 +222,7 @@ func TestBootPublicationSourcesProjectExactCarriers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			want := map[string]string{}
-			for _, name := range bootSelectedNames(*plan.Environment.Publication.BootSelection) {
+			for _, name := range plan.Environment.Publication.BootSelection.OutputNames() {
 				route := outputPublicationRoute(name)
 				ref := plan.Targets[route].Ref + "@sha256:" + strings.Repeat("a", 64)
 				if tc.foreign {
