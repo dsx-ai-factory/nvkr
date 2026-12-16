@@ -131,6 +131,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 }
 
 func TestProjectMetricsGate(t *testing.T) {
+	requireManagementShellTools(t)
 	t.Setenv("GITHUB_ACTIONS", "false")
 	const step = "  - name: diagnostic\n    continue-on-error: true\n"
 	const one = `{"rules":{"merge_gate_continue_on_error_max":{"value":1}}}`
@@ -242,7 +243,10 @@ case "$*" in
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
   *runs/55/artifacts?per_page=100)
     echo '{"total_count":2,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},{"id":78,"name":"project-metrics-ci-tests-2","expired":false}]}' ;;
-  'run download 55 '*'-n project-metrics-ci-tests-'[12]' '*)
+  'run download 55 '*'-n project-metrics-ci-tests-1 '*)
+    mkdir -p "$9"
+    sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
+  'run download 55 '*'-n project-metrics-ci-tests-2 '*)
     mkdir -p "$9"
     cp "$HARVEST/ci-test-daily.json" "$9/" ;;
   *) exit 99 ;;
@@ -286,7 +290,7 @@ esac
 				t.Fatalf("collect: %s", out)
 			}
 			out, status = swapRun(t, "", "bash", "project-metrics.sh", "scorecard", dir)
-			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 1 | 1 | 1 / 1 | 1 |") ||
+			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 1 | 1 | 2 / 2 | 1 | 2 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
 			}

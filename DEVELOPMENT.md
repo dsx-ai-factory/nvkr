@@ -9,7 +9,7 @@ The ordinary test gate (`go test ./...`, `make test`, and `make check`) also req
 Git 2.38 or later, `jq`, `sha256sum`, and `timeout` or `gtimeout` on `PATH`.
 The catalog maintenance tests also run the rendered workflow steps with `yq` v4. Those tests skip locally when
 one of these tools is missing; with `NVKR_REQUIRE_SHELL_TOOLS=1` or `CI` set they fail instead, and the merge gate
-sets the variable. `make continue-on-error-check` and its contract test always require Mike Farah `yq` v4.
+sets the variable. `make continue-on-error-check` requires Mike Farah `yq` v4; its contract test skips locally without it, like the other shell-tool tests.
 Ordinary local source admission uses Git's bounded `ls-files --format` query to reject indexed gitlinks;
 an unsupported query fails with a coded diagnostic naming this Git version floor.
 The required [authoring lab regression](docs/examples/authoring-lab/README.md) uses these tools and fails
