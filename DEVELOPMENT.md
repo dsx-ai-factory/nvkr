@@ -45,7 +45,7 @@ skip on non-Linux hosts, including macOS; the merge gate requires both native Li
 
 On native Linux AMD64 or ARM64, `make ci-check` also runs
 [`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation).
-Hosted runs took 3 to 5 minutes, and over 40 when the Ubuntu snapshot mirror was
+Hosted runs took about 3 to 4.5 minutes, and over 40 when the Ubuntu snapshot mirror was
 slow. Use Docker with a container-backed Buildx builder and network access to the
 Ubuntu snapshot mirror and upstream release hosts. A failed check keeps its attempt
 directory and tagged toolchain image; a passing one removes them. On macOS, `make ci-check`
