@@ -409,6 +409,9 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 				f.must(f.root, "git", "config", "url."+filepath.Join(f.root, "missing")+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
 			case "shallow":
 				f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
+				// An unreachable upstream proves the refusal happens before the fetch.
+				f.must(f.root, "git", "config", "--unset-all", "url."+f.upstream+".insteadOf")
+				f.must(f.root, "git", "config", "url."+filepath.Join(f.root, "missing")+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
 			case "continue":
 				args = []string{"--continue"}
 			}
