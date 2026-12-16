@@ -96,7 +96,9 @@ func executableQualificationFixture(t *testing.T, platforms []string) (Qualifica
 	if err != nil {
 		t.Fatal(err)
 	}
-	objects := []delivery.ObjectInput{{Name: "cli", Kind: "executable-index", ArtifactType: delivery.MediaOCIIndex, Path: layout, Layout: true, SemanticDigest: artifact.Digest, BlobDigest: artifact.Digest, Output: &delivery.OutputBinding{Repository: "cli", Format: OutputExecutable, BuildDigest: artifact.BuildDigest, Components: artifact.Components, ExecutableIndex: binding, Publication: &delivery.PublicationOrigin{Ref: plan.Targets["output-cli"].Ref + "@" + nativeSmokeTestDigest("b"), PreparedInvocationID: origin.value.InvocationID, SignedInvocationID: origin.value.InvocationID}}}}
+	// The output was signed by an earlier attempt, so its predicate differs from the root's (ADR-28).
+	reused := strings.Replace(origin.value.InvocationID, "/attempts/2", "/attempts/1", 1)
+	objects := []delivery.ObjectInput{{Name: "cli", Kind: "executable-index", ArtifactType: delivery.MediaOCIIndex, Path: layout, Layout: true, SemanticDigest: artifact.Digest, BlobDigest: artifact.Digest, Output: &delivery.OutputBinding{Repository: "cli", Format: OutputExecutable, BuildDigest: artifact.BuildDigest, Components: artifact.Components, ExecutableIndex: binding, Publication: &delivery.PublicationOrigin{Ref: plan.Targets["output-cli"].Ref + "@" + nativeSmokeTestDigest("b"), PreparedInvocationID: reused, SignedInvocationID: reused}}}}
 	for _, child := range binding.Builds {
 		for _, subject := range child.BuildSubjects {
 			bom, err := sbom.NewSubject(child.BuildDigest, subject.Component, subject.Digest)
@@ -146,8 +148,24 @@ func executableQualificationFixture(t *testing.T, platforms []string) (Qualifica
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := QualificationRequest{Reference: reference, Definition: definition, Environment: environment, Plan: plan, Predicates: []QualificationPredicate{{Reference: reference, Predicate: predicate}, {Reference: view.Outputs[0].Reference, Predicate: predicate}}}
-	verifier := &qualificationVerifier{origin: origin.value, source: origin, predicate: predicate, fail: map[string]error{}}
+	var original provenance.Predicate
+	if err := canonical.UnmarshalExact(predicate, &original); err != nil {
+		t.Fatal(err)
+	}
+	original.RunDetails.Metadata["invocationId"] = reused
+	outputPredicate, err := canonical.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	children, err := delivery.ExecutableIndexChildReferences(view.Outputs[0].Reference, view.Outputs[0].ExecutableIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := QualificationRequest{Reference: reference, Definition: definition, Environment: environment, Plan: plan, Predicates: []QualificationPredicate{{Reference: reference, Predicate: predicate}, {Reference: view.Outputs[0].Reference, Predicate: outputPredicate}}}
+	verifier := &qualificationVerifier{origin: origin.value, source: origin, predicate: predicate, fail: map[string]error{}, subjectPredicates: map[string][]byte{view.Outputs[0].Reference: outputPredicate}}
+	for _, child := range children {
+		verifier.subjectPredicates[child] = outputPredicate
+	}
 	consumer := &Consumer{verifier: verifier, materialize: func(ctx context.Context, ref string) (*delivery.Publication, error) {
 		if ref != reference {
 			t.Fatal("wrong publication selected")
@@ -200,6 +218,15 @@ func TestExecutableIndexQualificationAuthenticatesEveryChild(t *testing.T) {
 			for _, ref := range subjects {
 				if !slices.Contains(verifier.verified, ref) {
 					t.Fatalf("unverified subject %s", ref)
+				}
+			}
+			outputPredicate := verifier.subjectPredicates[output.Reference]
+			if bytes.Equal(outputPredicate, request.Predicates[0].Predicate) {
+				t.Fatal("output predicate must differ from the root predicate")
+			}
+			for i, ref := range verifier.verified {
+				if slices.Contains(refs, ref) && !bytes.Equal(verifier.policies[i].ExpectedPredicate, outputPredicate) {
+					t.Fatalf("child %s was not verified against its output predicate", ref)
 				}
 			}
 			for _, platform := range output.ExecutableIndex.Description.RequiredPlatforms {
