@@ -852,7 +852,7 @@
   },
   {
     "artifactId": "package/operator-tools",
-    "buildDigest": "sha256:a87174f4b5591a39c3b8fd2bc72c13a9c529b421cbb7f339a60ceeba0923782c",
+    "buildDigest": "sha256:5770041100a057a0fc08148890a009da1b4d2e1ffe65dd7983bc5c01766e3267",
     "components": [
       "helm-operator",
       "kubectl-operator"
@@ -860,7 +860,7 @@
     "executableIndex": {
       "children": [
         {
-          "buildDigest": "sha256:a355e104d9e04ce11a5bbbd4054bd7e5a1f7c82e01033b6dcbb9c2cbfaacf576",
+          "buildDigest": "sha256:d40260355666345ab71794ec227daa0e3288af7f2b1f2134f4d4397c6caa2cdb",
           "buildTarget": "operator-tools/linux/amd64",
           "components": [
             "helm-operator",
@@ -869,7 +869,7 @@
           "platform": "linux/amd64"
         },
         {
-          "buildDigest": "sha256:af78d9f6f36aa6f949ac3a5a97d050b3714dc214d2baa295afe04d34cd9fdaa5",
+          "buildDigest": "sha256:182ccd08abd04d94592d01be23cdba63ed69d8acd244b421d55bb16e9a90f5a3",
           "buildTarget": "operator-tools/linux/arm64",
           "components": [
             "helm-operator",

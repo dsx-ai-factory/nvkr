@@ -15,8 +15,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-// These transport subjects are the source-owned operator selections at NVKE
-// ff21ba8c07cafff74b68e238a8876af11e5beded, kubeadm-distro's AMD64 v1.36.3 lock.
+// These transport subjects are the source-owned operator selections in NVKE's AMD64
+// kubeadm-distro locks: helm from the v1.36.3 lock at ff21ba8c07cafff74b68e238a8876af11e5beded,
+// kubectl from the v1.37.4 lock at v0.25.0-rc.5 (676e67942b206f4ab4fff02ca8f7a3a5d215850a).
 // This freezes membership and logical pins, not publication or measured runtime.
 func TestMaintainedOperatorInputMembership(t *testing.T) {
 	const inputRoot = "../../../inputs/definitions/nvke"
@@ -46,7 +47,7 @@ func TestMaintainedOperatorInputMembership(t *testing.T) {
 	}
 	for _, test := range []struct{ component, version, url, format, member, transport string }{
 		{"helm-operator", "v4.1.4", "https://get.helm.sh/helm-v4.1.4-linux-amd64.tar.gz", "tar-gzip", "linux-amd64/helm", "sha256:70b2c30a19da4db264dfd68c8a3664e05093a361cefd89572ffb36f8abfa3d09"},
-		{"kubectl-operator", "v1.36.3", "https://dl.k8s.io/release/v1.36.3/bin/linux/amd64/kubectl", "raw", "kubectl", "sha256:ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336"},
+		{"kubectl-operator", "v1.37.4", "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl", "raw", "kubectl", "sha256:dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"},
 	} {
 		t.Run(test.component, func(t *testing.T) {
 			component, exists := cat.Components[test.component]
