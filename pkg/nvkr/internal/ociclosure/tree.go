@@ -294,7 +294,8 @@ func (tree *Tree) BlobInventory(ctx context.Context) (map[string]int64, error) {
 	if _, ok := tree.files["index.json"]; !ok {
 		return nil, fmt.Errorf("held OCI layout omits index.json")
 	}
-	actual := make(map[string]int64, len(tree.files)-2)
+	blobCount := len(tree.files) - 2 // Exclude oci-layout and index.json.
+	actual := make(map[string]int64, blobCount)
 	for path, file := range tree.files {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "offline OCI verification canceled")

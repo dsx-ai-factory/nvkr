@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 // PublicationObject describes one exact member of a captured OCI layout. Key is
@@ -109,7 +110,7 @@ func (publication *Publication) objectSources(ctx context.Context) ([]publicatio
 	if publication.files[0] == nil || publication.files[0].Digest() != publication.inspection.RootDigest {
 		return nil, e.New(e.CodeVerifyFailed, "held publication index differs from its checked root")
 	}
-	sources := make([]publicationObjectSource, 0, len(publication.files)+len(publication.diskPayloads)+1)
+	sources := make([]publicationObjectSource, 0, prealloc.Hint(len(publication.files), len(publication.diskPayloads), 1))
 	for i, file := range publication.files {
 		if file == nil || !isDigest(file.Digest()) {
 			return nil, e.New(e.CodeVerifyFailed, "publication contains an invalid held object")

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/moby/sys/mountinfo"
 	"golang.org/x/sys/unix"
 )
@@ -345,7 +346,7 @@ func cgroupV2Ancestry(cgroupDir, cgroupRoot string) ([]string, error) {
 		return nil, e.New(e.CodeEngineCapability,
 			"process cgroup %s is outside cgroup-v2 root %s", leaf, root)
 	}
-	ancestry := make([]string, 0, strings.Count(relative, string(filepath.Separator))+1)
+	ancestry := make([]string, 0, prealloc.Hint(strings.Count(relative, string(filepath.Separator)), 1))
 	for directory := leaf; ; directory = filepath.Dir(directory) {
 		ancestry = append(ancestry, directory)
 		if directory == root {

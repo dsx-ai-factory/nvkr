@@ -25,7 +25,8 @@ const maxExactFloatDigits = 15
 func project(node *yaml.Node) (any, error) {
 	switch node.Kind {
 	case yaml.MappingNode:
-		object := make(map[string]any, len(node.Content)/2)
+		pairCount := len(node.Content) / 2
+		object := make(map[string]any, pairCount)
 		for index := 0; index < len(node.Content); index += 2 {
 			value, err := project(node.Content[index+1])
 			if err != nil {

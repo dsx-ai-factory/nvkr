@@ -17,6 +17,7 @@ func TestInspectChildSymlinkText(t *testing.T) {
 	}{
 		{"absolute", "/etc/systemd/system/forge-scout.service", true},
 		{"multibyte", "../未作成/é", true},
+		{"exceeds first buffer", strings.Repeat("a/", 128) + "b", true},
 		{"invalid byte", "\xff", false},
 		{"mixed invalid", "../valid/\xff/end", false},
 	} {

@@ -17,6 +17,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 const (
@@ -62,7 +63,7 @@ type Child struct {
 
 // withTempDir returns environ with TMPDIR set to dir.
 func withTempDir(environ []string, dir string) []string {
-	out := make([]string, 0, len(environ)+1)
+	out := make([]string, 0, prealloc.Hint(len(environ), 1))
 	for _, field := range environ {
 		if !strings.HasPrefix(field, "TMPDIR=") {
 			out = append(out, field)

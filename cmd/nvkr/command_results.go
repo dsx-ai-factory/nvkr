@@ -15,7 +15,8 @@ import (
 )
 
 func commandFields(pairs ...string) []progress.Field {
-	fields := make([]progress.Field, 0, len(pairs)/2)
+	pairCount := len(pairs) / 2
+	fields := make([]progress.Field, 0, pairCount)
 	for index := 0; index+1 < len(pairs); index += 2 {
 		fields = append(fields, progress.Field{Label: pairs[index], Value: pairs[index+1]})
 	}

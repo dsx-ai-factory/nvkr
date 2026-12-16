@@ -15,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -397,7 +398,7 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 		if !ok || artifact.Kind != lifecyclePackageKind(expected.Kind) {
 			return nil, e.New(e.CodeReleaseIncomplete, "lifecycle output %q has no typed payload", expected.Name)
 		}
-		visible := make(map[string]Artifact, len(declared)+1)
+		visible := make(map[string]Artifact, prealloc.Hint(len(declared), 1))
 		visible[artifact.ID] = artifact
 		for id := range declared {
 			visible[id] = artifacts[id]

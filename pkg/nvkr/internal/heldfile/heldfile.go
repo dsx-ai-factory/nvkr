@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 var (
@@ -874,7 +875,7 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 	if executable == nil || !executable.executable {
 		return errors.New("held command requires an open executable capability")
 	}
-	descriptors := make([]Descriptor, 0, 1+len(inputs))
+	descriptors := make([]Descriptor, 0, prealloc.Hint(1, len(inputs)))
 	descriptors = append(descriptors, executable)
 	descriptors = append(descriptors, inputs...)
 	type lockRef struct {

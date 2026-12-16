@@ -11,6 +11,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -48,7 +49,7 @@ func (materials *observedProducerMaterials) Close() error {
 	if materials == nil {
 		return nil
 	}
-	errs := make([]error, 0, len(materials.inputs)+1)
+	errs := make([]error, 0, prealloc.Hint(len(materials.inputs), 1))
 	if materials.manifest != nil {
 		errs = append(errs, materials.manifest.Close())
 		materials.manifest = nil

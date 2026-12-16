@@ -20,6 +20,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 // Native snapshots support the local unqualified lane. Digest/mode checks
@@ -278,7 +279,7 @@ func (class darwinPackerExecution) run(ctx context.Context, executable packerExe
 	defer func() {
 		returnedErr = errors.Join(returnedErr, removePrivateTree(temporary))
 	}()
-	environment := make([]string, 0, len(options.Env)+1)
+	environment := make([]string, 0, prealloc.Hint(len(options.Env), 1))
 	for _, value := range options.Env {
 		if !strings.HasPrefix(value, "TMPDIR=") {
 			environment = append(environment, value)
