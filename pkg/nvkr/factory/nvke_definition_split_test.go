@@ -274,6 +274,11 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 			t.Errorf("shared output %q is selected by %q, want %s", name, seen[name], family)
 		}
 	}
+	for name := range nvkeExecutableAggregates {
+		if seen[name] != "core" {
+			t.Errorf("executable index %q is selected by %q, want core", name, seen[name])
+		}
+	}
 }
 
 // nvkeSplitExpectedTotals derives the family aggregate from the authored combined
