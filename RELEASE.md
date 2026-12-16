@@ -144,15 +144,23 @@ a binary asset is expected for source-only delivery.
 
 Before 1.0, bug fixes and security patches target `main`. The only backports
 are [maintainer-approved hotfixes](#hotfixes-and-recovery) for the latest
-source release. Once a new release ships, earlier releases reach end of life
-and receive no backports. NVKR maintains no long-term support branches.
+final source release. A release candidate does not change that: after
+`v0.9.0-rc.1`, `v0.8.0` remains hotfix-eligible until `v0.9.0` ships. Once a
+new final release ships, earlier releases reach end of life and receive no
+backports. NVKR maintains no long-term support branches.
 
 ## Hotfixes and recovery
 
-If maintainers approve a hotfix for the latest release, branch from its tag,
-backport the reviewed fix from `main` and increment the patch version.
+If maintainers approve a hotfix for the latest final release, branch from its
+tag, backport the reviewed fix from `main` and increment the patch version.
 Repeat the candidate checks and SBOM validation on the new commit. Follow
 [SECURITY.md](SECURITY.md) for security-sensitive reports.
+
+An embargoed security fix cannot land on `main` first, because `main` is
+public. Develop and review it privately, as PSIRT directs, under the embargo
+rules in the [CVE procedure](docs/cve-management.md). When PSIRT authorizes
+publication, merge it to `main`, run the candidate checks and SBOM validation
+on the hotfix commit, then push the hotfix tag.
 
 For a partial release, preserve its tag, commit and evidence, identify the
 failed step and mark the release incomplete. Retry only with the same approved
