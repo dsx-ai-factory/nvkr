@@ -198,7 +198,7 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 	if obj := b.ObjectOf(id); obj != nil && obj != types.Universe.Lookup("make") {
 		return nil
 	}
-	if b.isSlice(call.Args[0]) && isHintCall(call.Args[1]) {
+	if b.isSlice(call.Args[0]) && b.hintFlows(call.Args[1], map[types.Object]bool{}) {
 		return call.Args[1] // Hint may truncate; a slice length must be exact.
 	}
 	for _, size := range call.Args[1:] {
@@ -218,6 +218,31 @@ func (b *bindings) isSlice(expr ast.Expr) bool {
 	}
 	_, ok := ast.Unparen(expr).(*ast.ArrayType)
 	return ok
+}
+
+// Follow conversions and local bindings to a Hint call.
+func (b *bindings) hintFlows(expr ast.Expr, seen map[types.Object]bool) bool {
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.CallExpr:
+		if isHintCall(x) {
+			return true
+		}
+		if b.Types[x.Fun].IsType() && len(x.Args) == 1 {
+			return b.hintFlows(x.Args[0], seen)
+		}
+	case *ast.Ident:
+		obj := b.ObjectOf(x)
+		if obj == nil || seen[obj] {
+			return false
+		}
+		seen[obj] = true
+		for _, value := range b.values[obj] {
+			if b.hintFlows(value, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isHintCall(expr ast.Expr) bool {
@@ -501,6 +526,10 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"hint as alias length", `type bytes = []byte; _ = make(bytes, prealloc.Hint(n))`, (*bindings).makeSize, 1},
 		{"hint as named slice capacity", `type bytes []byte; _ = make(bytes, 0, prealloc.Hint(n))`, (*bindings).makeSize, 0},
 		{"hint as named map hint", `type set map[int]bool; _ = make(set, prealloc.Hint(n))`, (*bindings).makeSize, 0},
+		{"hoisted hint as length", `size := prealloc.Hint(n); _ = make([]byte, size)`, (*bindings).makeSize, 1},
+		{"converted hint as length", `_ = make([]byte, int(prealloc.Hint(n)))`, (*bindings).makeSize, 1},
+		{"hoisted hint as capacity", `size := prealloc.Hint(n); _ = make([]byte, 0, size)`, (*bindings).makeSize, 0},
+		{"hoisted hint as map hint", `size := prealloc.Hint(n); _ = make(map[int]int, size)`, (*bindings).makeSize, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
