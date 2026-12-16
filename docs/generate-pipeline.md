@@ -801,7 +801,7 @@ The group is per project and ref slug, so refs such as `release/1` and `release-
 It prevents overlapping publication and does not order pipelines, so an older pipeline can publish after a newer one.
 
 Reserve `GIT_STRATEGY=clone`, `FF_DISABLE_UMASK_FOR_DOCKER_EXECUTOR=true` and
-`FF_GIT_URLS_WITHOUT_TOKENS=true` for the generated checkout policy. [GitLab variable precedence](https://docs.gitlab.com/ci/variables/#ci-cd-variable-precedence)
+`FF_GIT_URLS_WITHOUT_TOKENS=true` for the generated checkout policy. [GitLab variable precedence](https://docs.gitlab.com/ci/variables/)
 allows project, group and pipeline variables to override YAML defaults, including job-level defaults.
 Before submitting the pipeline, remove conflicting keys from **Settings > CI/CD > Variables** at the
 project and inherited group levels, and from schedules, triggers, API/run-pipeline variables and any

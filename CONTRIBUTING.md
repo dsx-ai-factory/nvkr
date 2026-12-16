@@ -49,6 +49,15 @@ them. Run `make ci-check` before opening a PR; without NVKE access, run `make ch
 which hosted checks you could not run. The vulnerability check needs access to the Go vulnerability
 database; see the [maintainer procedure](docs/cve-management.md) for triage and scope.
 
+To reproduce the separate [documentation link check](.github/workflows/docs-links.yml) on pull
+requests, run Lychee 0.24.2 from the repository root (only the weekly scan checks external sites):
+
+```sh
+lychee --no-progress --hidden --include-fragments --offline \
+  --exclude '/demos/demo-team-concepts\.html#materials$' \
+  --exclude-path '(^|/)(\.git|testdata|node_modules)/' --extensions md .
+```
+
 Expensive capacity and full-product integration fixtures require
 `NVKR_TEST_EXTENDED=1`; `make test-full` sets it for the race-and-coverage run.
 Enable them selectively when changing large-document limits, attestation or
@@ -192,7 +201,7 @@ workflow event is `merge_group`, that `gate` succeeds on the merge-group commit 
 and that the queued entry merges. Confirm that each selected job succeeds and its
 skip companion is skipped, with the reverse for nightly preflight. Retain the
 Run URL and group SHA; a green PR or push run alone does not verify the queue path.
-See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
+See [GitHub's ruleset settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
 ## Signing your commits
 
