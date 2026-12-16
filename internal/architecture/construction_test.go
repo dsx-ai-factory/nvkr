@@ -18,7 +18,7 @@ import (
 )
 
 func TestGitHubExpressionQuoting(t *testing.T) {
-	checkConstruction(t, (*bindings).quotedOperand, "use githubExpressionString, githubIndex or githubFormat for dynamic Actions literals")
+	checkConstruction(t, (*bindings).quotedOperand, "use an Actions string encoder for dynamic operands; for ordinary text use %q or omit the apostrophes")
 }
 
 func TestMakeSizesAvoidArithmetic(t *testing.T) {
@@ -33,6 +33,9 @@ func checkConstruction(t *testing.T, rule constructionRule, advice string) {
 	files, err := architectureSources("../..", "module references", fset)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no production Go files found")
 	}
 	for _, expr := range constructionViolations(fset, files, rule) {
 		t.Errorf("%s: %s: %s", fset.PositionFor(expr.Pos(), false), advice, types.ExprString(expr))
@@ -116,16 +119,18 @@ func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
 						continue
 					}
 					switch stmt.Tok {
-					case token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.SHL_ASSIGN:
+					case token.ADD_ASSIGN, token.MUL_ASSIGN, token.SHL_ASSIGN:
 						b.grows[b.ObjectOf(id)] = true
 					case token.ASSIGN, token.DEFINE:
 						if len(stmt.Lhs) == len(stmt.Rhs) {
 							record(id, stmt.Rhs[i])
+						} else if len(stmt.Rhs) == 1 {
+							record(id, stmt.Rhs[0]) // Inspect arguments of multi-result calls such as AddWithin.
 						}
 					}
 				}
 			case *ast.IncDecStmt:
-				if id, ok := ast.Unparen(stmt.X).(*ast.Ident); ok {
+				if id, ok := ast.Unparen(stmt.X).(*ast.Ident); ok && stmt.Tok == token.INC {
 					b.grows[b.ObjectOf(id)] = true
 				}
 			case *ast.FuncDecl:
@@ -176,7 +181,7 @@ func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
 			b.sizeGrowth(x.X, seen) || b.sizeGrowth(x.Y, seen)
 	case *ast.Ident:
 		obj := b.ObjectOf(x)
-		if obj == nil || seen[obj] {
+		if _, fixed := obj.(*types.Const); fixed || obj == nil || seen[obj] {
 			return false
 		}
 		seen[obj] = true
@@ -211,7 +216,7 @@ func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
 // Look for the start of a quoted operand, not an apostrophe in prose.
 // Doubled apostrophes are part of the operand. Numeric verbs are safe.
 var (
-	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|==|!=|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
+	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|\bif:|==|!=|[<>]=?|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
 	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[sqv]`)
 )
 
@@ -263,7 +268,7 @@ func formatArgument(call *ast.CallExpr) ast.Expr {
 	switch {
 	case sel.Sel.Name == "Sprintf" && len(call.Args) >= 2:
 		return call.Args[0]
-	case sel.Sel.Name == "Fprintf" && len(call.Args) >= 3:
+	case (sel.Sel.Name == "Fprintf" || sel.Sel.Name == "Appendf") && len(call.Args) >= 3:
 		return call.Args[1]
 	}
 	return nil
@@ -309,6 +314,13 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		want       int
 	}{
 		{"index", `return "needs['" + id + "']"`, (*bindings).quotedOperand, 1},
+		{"expression start", `return "${{ '" + id + "' }}"`, (*bindings).quotedOperand, 1},
+		{"condition", `return "if: '" + id + "' == github.ref"`, (*bindings).quotedOperand, 1},
+		{"comparison", `return "x >= '" + id + "'"`, (*bindings).quotedOperand, 1},
+		{"inequality", `return "x != '" + id + "'"`, (*bindings).quotedOperand, 1},
+		{"and", `return "x && '" + id + "'"`, (*bindings).quotedOperand, 1},
+		{"or", `return "x || '" + id + "'"`, (*bindings).quotedOperand, 1},
+		{"argument", `return "contains(x, '" + id + "')"`, (*bindings).quotedOperand, 1},
 		{"constant", `return open + id + "']"`, (*bindings).quotedOperand, 1},
 		{"local", `s := " == 'refs/heads/"; return s + id + "'"`, (*bindings).quotedOperand, 1},
 		{"append", `s := "needs['"; s += id; s += "']"; return s`, (*bindings).quotedOperand, 1},
@@ -316,10 +328,13 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
 		{"named format", `const f = "${{ vars['%[1]v'] }}"; return fmt.Sprintf(f, id)`, (*bindings).quotedOperand, 1},
 		{"writer", `fmt.Fprintf(w, "if: ${{ github.ref == 'refs/heads/%q' }}\n", id)`, (*bindings).quotedOperand, 1},
+		{"append format", `_ = fmt.Appendf(nil, "needs['%s']", id)`, (*bindings).quotedOperand, 1},
+		{"literal percent", `return fmt.Sprintf("x == '%%s' && %s", id)`, (*bindings).quotedOperand, 0},
 		{"integer", `return fmt.Sprintf("${{ inputs.days || '%d' }}", n)`, (*bindings).quotedOperand, 0},
 		{"quoted helper", `return "needs" + githubIndex(id) + ".result == 'success'"`, (*bindings).quotedOperand, 0},
 		{"raw format", "return `format('{{` + strings.Join(fields, \",\") + `}}')`", (*bindings).quotedOperand, 1},
 		{"escaped", `return "x == 'it''s' && " + id`, (*bindings).quotedOperand, 0},
+		{"escaped inside operand", `return "x == 'it''s " + id + "'"`, (*bindings).quotedOperand, 1},
 		{"prose", `return "can't read " + id`, (*bindings).quotedOperand, 0},
 		{"shell", `return "echo '" + shellQuote(id) + "'"`, (*bindings).quotedOperand, 0},
 		{"capacity", `_ = make([]byte, 0, len(a)+len(b))`, (*bindings).makeSize, 1},
@@ -332,12 +347,15 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"multiply", `n *= 2; _ = make([]byte, n)`, (*bindings).makeSize, 1},
 		{"shift assign", `n <<= 1; _ = make([]byte, n)`, (*bindings).makeSize, 1},
 		{"increment", `n++; _ = make([]byte, n)`, (*bindings).makeSize, 1},
-		{"decrement", `n--; _ = make([]byte, n)`, (*bindings).makeSize, 1},
-		{"subtract assign", `n -= len(a); _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"decrement", `n--; _ = make([]byte, n)`, (*bindings).makeSize, 0},
+		{"subtract assign", `n -= len(a); _ = make([]byte, n)`, (*bindings).makeSize, 0},
+		{"unary", `_ = make([]byte, +(n+1))`, (*bindings).makeSize, 1},
+		{"exact size", `size, _ := prealloc.AddWithin(int64(n+1), 1, 1024); _ = make([]byte, size)`, (*bindings).makeSize, 1},
 		{"helper", `_ = make([]int, 0, sum(a,b))`, (*bindings).makeSize, 1},
 		{"nested", `_ = make([]int, 0, prealloc.Hint(len(a)+1))`, (*bindings).makeSize, 1},
 		{"hoisted hint", `total := len(a)+1; _ = make([]int, 0, prealloc.Hint(total))`, (*bindings).makeSize, 1},
 		{"constants", `const k = 1024; _ = make([]byte, 4*k*k)`, (*bindings).makeSize, 0},
+		{"imported limit", `const limit = 2*sha256.Size; _ = make([]byte, limit)`, (*bindings).makeSize, 0},
 		{"literal expression", `_ = make([]byte, (1<<10)*64)`, (*bindings).makeSize, 0},
 		{"index arithmetic", `_ = make([]byte, len(a[n+1:])/2)`, (*bindings).makeSize, 0},
 		{"shadowed", `size := n+1; { size := len(a); _ = make([]byte, size) }`, (*bindings).makeSize, 0},
@@ -347,7 +365,7 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
 			const prefix = `package qualification
-import "fmt"
+import ("fmt"; "crypto/sha256")
 const open = "needs['"
 func sum(a,b []int) int { return len(a)+len(b) }
 func probe(id string, n int, a,b []int) string { `
