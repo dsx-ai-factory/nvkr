@@ -59,6 +59,8 @@ func TestChangelogRefresh(t *testing.T) {
 			dir := t.TempDir()
 			git := func(args ...string) { runIn(t, dir, "git", args...) }
 			git("init", "-q", "-b", "main")
+			// Column output must not change the one-name-per-line tag inventory.
+			git("config", "column.tag", "always")
 			git("commit", "--allow-empty", "-m", "feat: initial release")
 			git("tag", "v1.0.0-alpha.1") // Not a release.
 			if !tc.noTags {
