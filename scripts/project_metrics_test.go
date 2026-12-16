@@ -135,25 +135,34 @@ func TestProjectMetricsGate(t *testing.T) {
 	const step = "  - name: diagnostic\n    continue-on-error: true\n"
 	const one = `{"rules":{"merge_gate_continue_on_error_max":{"value":1}}}`
 	const zero = `{"rules":{"merge_gate_continue_on_error_max":{"value":0}}}`
+	const added = "Make the new check blocking"
+	const literal = "use a literal boolean"
+	const external = "use an external action"
 	for _, tc := range []struct {
 		name, head, thresholds string
-		fail                   bool
+		want                   string // empty when the check passes
 	}{
-		{"unchanged", step, one, false},
-		{"removed and ceiling lowered", "", zero, false},
-		{"stale ceiling", "", one, true},
-		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", one, false},
-		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, true},
-		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, true},
-		{"inline", step + "  - {run: test, continue-on-error: true}\n", one, true},
-		{"alias", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, true},
-		{"capitalized", step + "  - continue-on-error: True\n", one, true},
-		{"script text", step + "  - run: |\n      cat <<EOF\n      continue-on-error: true\n      EOF\n", one, false},
-		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, true},
-		{"folded action", step + "  - uses: >-\n      ./.github/actions/new\n", one, true},
-		{"explicit key", step + "  - ? continue-on-error\n    : true\n", one, true},
-		{"escaped key", step + `  - "continue-on-\u0065rror": true`, one, true},
-		{"quoted key", step + `  - "continue-on-error": true`, one, true},
+		{"unchanged", step, one, ""},
+		{"removed and ceiling lowered", "", zero, ""},
+		{"stale ceiling", "", one, "Set merge_gate_continue_on_error_max"},
+		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", one, ""},
+		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, added},
+		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, literal},
+		{"inline", step + "  - {run: test, continue-on-error: true}\n", one, added},
+		{"alias", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, added},
+		{"alias of a blocking step", step + "  - &blocking\n    run: test\n  - *blocking\n", one, ""},
+		{"capitalized", step + "  - continue-on-error: True\n", one, added},
+		{"capitalized key", step + "  - Continue-On-Error: true\n", one, added},
+		{"tagged step", step + "  - !step\n    continue-on-error: true\n", one, added},
+		{"inline merge key", step + "  - <<: {continue-on-error: true}\n    run: test\n", one, literal},
+		{"second document", step + "---\n" + step, one, "use a single YAML document"},
+		{"script text", step + "  - run: |\n      cat <<EOF\n      continue-on-error: true\n      EOF\n", one, ""},
+		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, external},
+		{"capitalized local action", step + "  - Uses: ./.github/actions/new\n", one, external},
+		{"folded action", step + "  - uses: >-\n      ./.github/actions/new\n", one, external},
+		{"explicit key", step + "  - ? continue-on-error\n    : true\n", one, added},
+		{"escaped key", step + `  - "continue-on-error": true`, one, added},
+		{"quoted key", step + `  - "continue-on-error": true`, one, added},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -164,7 +173,8 @@ func TestProjectMetricsGate(t *testing.T) {
 			t.Chdir(root)
 			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, status := swapRun(t, "", "bash", "check", "base")
-			if (status != 0) != tc.fail || tc.fail && !strings.Contains(out, "::error file=.github/workflows/merge-gate.yaml::[NVKR-E-GATE-UNMET]") {
+			if (status != 0) != (tc.want != "") || tc.want != "" &&
+				(!strings.Contains(out, "::error file=.github/workflows/merge-gate.yaml::[NVKR-E-GATE-UNMET]") || !strings.Contains(out, tc.want)) {
 				t.Fatalf("exit %d: %s", status, out)
 			}
 		})
@@ -231,8 +241,8 @@ case "$*" in
   *workflows/project-metrics.yml*)
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
   *runs/55/artifacts?per_page=100)
-    echo '{"total_count":1,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false}]}' ;;
-  'run download 55 '*'-n project-metrics-ci-tests-1 '*)
+    echo '{"total_count":2,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},{"id":78,"name":"project-metrics-ci-tests-2","expired":false}]}' ;;
+  'run download 55 '*'-n project-metrics-ci-tests-'[12]' '*)
     mkdir -p "$9"
     cp "$HARVEST/ci-test-daily.json" "$9/" ;;
   *) exit 99 ;;

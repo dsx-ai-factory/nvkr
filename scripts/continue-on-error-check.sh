@@ -27,22 +27,29 @@ if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} != workflow_dispatch
   fi
 fi
 
-# actionlint validates the workflow. Count parsed nodes, so anchors are
-# expanded and script text is ignored. Local actions would need their own
-# comparison, and an expression could hide a report-only step.
+# actionlint validates the workflow. Count parsed nodes of every map kind,
+# whatever their tag and key case, so anchors are expanded and script text is
+# ignored. Merge keys are rejected because exploding an inline one drops it.
+# Local actions would need their own comparison, and an expression could hide
+# a report-only step.
 count() {
-  local enabled invalid local_actions
-  read -r enabled invalid local_actions < <(yq 'explode(.) | [.. | select(tag == "!!map")] as $maps
-    | [([$maps[] | select(has("continue-on-error")) | .["continue-on-error"]
+  local out enabled invalid local_actions
+  command -v yq >/dev/null || { echo "Mike Farah yq v4 is required" >&2; return 1; }
+  out=$(yq '([.. | select(kind == "map") | keys[] | select(. == "<<")] | length) as $merges
+    | explode(.) | [.. | select(kind == "map") | to_entries[] | .key |= downcase] as $entries
+    | [([$entries[] | select(.key == "continue-on-error") | .value
           | select(tag == "!!bool") | select(to_string | downcase == "true")] | length),
-       ([$maps[] | select(has("continue-on-error")) | .["continue-on-error"] | select(tag != "!!bool")] | length),
-       ([$maps[] | select(has("uses")) | .uses | select(tag != "!!str" or test("^\\s*\\./"))] | length)]
-    | @tsv' -) && [[ $enabled =~ ^[0-9]+$ ]] || return 1
+       $merges + ([$entries[] | select(.key == "continue-on-error") | .value | select(tag != "!!bool")] | length),
+       ([$entries[] | select(.key == "uses") | .value | select(tag != "!!str" or test("^\\s*\\./"))] | length)]
+    | @tsv' -) || return 1
+  # One line per YAML document; GitHub reads a workflow as one document.
+  [[ $out =~ ^[0-9]+$'\t'[0-9]+$'\t'[0-9]+$ ]] || { echo "use a single YAML document" >&2; return 1; }
+  read -r enabled invalid local_actions <<< "$out"
   if (( local_actions > 0 )); then
     echo "use an external action in the merge gate" >&2
     return 1
   elif (( invalid > 0 )); then
-    echo "use a literal boolean for continue-on-error" >&2
+    echo "use a literal boolean for continue-on-error and no merge keys" >&2
     return 1
   fi
   echo "$enabled"
