@@ -5,7 +5,7 @@ package catalog
 
 import (
 	"context"
-	"maps"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,17 +87,24 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 				if _, ignored := bindings.IgnoredArtifacts[image]; ignored {
 					t.Fatalf("%s must not be ignored", image)
 				}
-				var got []map[string]string
+				// Targets are independent, so compare writes as a multiset: fmt prints map
+				// keys sorted, and sorting the printed writes keeps duplicates.
+				var got, want []string
 				for _, target := range bindings.Images[image].Targets {
 					if target.Component == "nktp" {
 						if target.ValuesFile != "components/nktp/site-values.yaml" {
 							t.Fatalf("%s writes NKTP values file %q", image, target.ValuesFile)
 						}
-						got = append(got, target.Write)
+						got = append(got, fmt.Sprint(target.Write))
 					}
 				}
-				if !slices.EqualFunc(got, writes[image], maps.Equal) {
-					t.Fatalf("%s NKTP writes = %v, want %v", image, got, writes[image])
+				for _, write := range writes[image] {
+					want = append(want, fmt.Sprint(write))
+				}
+				slices.Sort(got)
+				slices.Sort(want)
+				if len(want) == 0 || !slices.Equal(got, want) {
+					t.Fatalf("%s NKTP writes = %v, want %v", image, got, want)
 				}
 				output := tc.prefix + image
 				for _, arch := range []string{"amd64", "arm64"} {

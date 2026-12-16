@@ -96,6 +96,10 @@
     "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .image) = first(.nktp[] | select(.kind == \"OpenTelemetryCollector\") | .spec.image)"
   },
   {
+    "label": "NKTP operator uses another namespace",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .metadata.namespace) = \"other\""
+  },
+  {
     "label": "NKTP operator collector and target allocator images swapped",
     "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= map(if startswith(\"--collector-image=\") then sub(\"^--collector-image=\"; \"--target-allocator-image=\") else sub(\"^--target-allocator-image=\"; \"--collector-image=\") end)"
   },
