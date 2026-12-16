@@ -47,6 +47,13 @@ def run_windows:
   . as $now | range(weeks[0] | midnight; $now + 1; 86400) as $start
   | [($start | todateiso8601), ([$now, $start + 86399] | min | todateiso8601)];
 
+# Main pushes from the week before the first reported Monday establish
+# whether main was already red when the reported weeks begin.
+def lookback_windows:
+  (weeks[0] | midnight) as $first
+  | range($first - 604800; $first; 86400) as $start
+  | [($start | todateiso8601), ($start + 86399 | todateiso8601)];
+
 # Per-attempt names make gh's download unambiguous. Each attempt samples the
 # day before it started, so read every retained attempt.
 def harvest_artifacts:
@@ -106,7 +113,11 @@ def weekly($now; $gate; $harvests; $drop):
       | ($samples | map(select((.day | midnight | week_start) == $w))) as $days
       # Lost streams cannot be recovered after retention. Keep the pooled
       # observations, and flag gaps without hiding the independent rerun rate.
-      | ([$runs[] | select(.event == "push" and .head_branch == "main" and .conclusion == "success")
+      # A day expects a sample if any attempt of a main push went green by
+      # the report time, even if a later rerun of it failed.
+      | ([$gate[] | select(.event == "push" and .head_branch == "main"
+            and (.conclusion == "success" or (.restored != null and .restored <= $now))
+            and (.created_at | fromdateiso8601 | week_start) == $w)
           | .created_at[:10] | select(. < ($now | day))] | unique - [$days[].day] | length) as $missing
       | ($days | map(.tests_top) | add // 0) as $n
       | ($days | map(.tests_top_skip) | add // 0) as $skips

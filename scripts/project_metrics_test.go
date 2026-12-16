@@ -120,6 +120,9 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"gap visible in summary", `weekly($now;[$push];[$d];5) | reliability`, `0.05 (incomplete) | 1 | 1 |`, false},
 		{"no sample this week", `weekly($now;[$push];[$d+{day:"2026-12-27"}];5)[-2].ci_skipped_test_share
 			| [.value,.missing_days,.incomplete]`, `[null,1,true]`, false},
+		{"earlier green attempt expects a sample", `weekly($now;[$push+{conclusion:"failure",restored:($now-259200)}];[$d];5)[-2]
+			.ci_skipped_test_share.missing_days`, "1", false},
+		{"lookback week", `$now | [lookback_windows] | [length,.[0][0],.[-1][1]]`, `[7,"2026-11-23T00:00:00Z","2026-11-29T23:59:59Z"]`, false},
 		{"today not missing", `weekly($now;[$push+{created_at:($now|todateiso8601)}];[$d];5)[-1].ci_skipped_test_share.missing_days`, `0`, false},
 		{"quiet days not missing", `weekly($now;[$g];[$d];5)[-2].ci_skipped_test_share.incomplete`, `false`, false},
 	} {

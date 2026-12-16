@@ -28,13 +28,15 @@ def timing:
   | if .event == "pull_request" and .run_attempt == 1 and .jobs > 0
        and (.conclusion | IN("success","failure")) then
       # A PR can rename a job in its own workflow. Count that run separately
-      # from malformed check suites, which still fail collection.
-      if $suite.gate == [] or $suite.check == [] then .untimed = true
-      elif ($suite.check[0].conclusion | IN("SUCCESS","FAILURE","CANCELLED","TIMED_OUT","SKIPPED",
-             "ACTION_REQUIRED","NEUTRAL","STALE","STARTUP_FAILURE") | not)
+      # from malformed check suites, which still fail collection: a present
+      # check job must carry a known conclusion even when the gate job is missing.
+      if $suite.check != [] and ($suite.check[0].conclusion | IN("SUCCESS","FAILURE","CANCELLED","TIMED_OUT",
+             "SKIPPED","ACTION_REQUIRED","NEUTRAL","STALE","STARTUP_FAILURE") | not)
       then error("invalid check conclusion")
+      elif $suite.gate == [] or $suite.check == [] then .untimed = true
       else .code = ($suite.check[0].conclusion != "SKIPPED")
-        | .gate_seconds = (($suite.gate[0].completedAt | timestamp) - (.created_at | timestamp))
+        | .gate_done = ($suite.gate[0].completedAt | timestamp)
+        | .gate_seconds = (.gate_done - (.created_at | timestamp))
         | if .gate_seconds < 0 then error("gate ended before run creation") else . end
       end
     elif .event == "push" and .head_branch == "main" and .jobs > 0 then
@@ -58,8 +60,10 @@ def queue_events($number; $start; $now):
   | (.createdAt | timestamp) as $t
   | select($start <= $t and $t <= $now)
   | if .__typename == "AddedToMergeQueueEvent" then {pr:$number, t:$t, kind:"added"}
-    elif .__typename == "RemovedFromMergeQueueEvent" and (.reason | type == "string" and length > 0)
-    then {pr:$number, t:$t, kind:"removed", reason:(.reason|ascii_downcase)}
+    # GitHub declares the removal reason nullable. A null reason is a removal
+    # of no known kind; any other non-string reason is malformed.
+    elif .__typename == "RemovedFromMergeQueueEvent" and (.reason == null or (.reason | type == "string" and length > 0))
+    then {pr:$number, t:$t, kind:"removed", reason:(.reason | if . == null then null else ascii_downcase end)}
     else error("invalid queue event") end;
 
 # A failure behind a bad entry can fail every run in a merge group. Only
@@ -109,7 +113,8 @@ def episodes($now):
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes($now)) as $eps
-  | ($gate | map(select(.gate_seconds != null or .untimed))) as $verdicts
+  # A gate that finished after the report time was not yet a verdict.
+  | ($gate | map(select((.gate_seconds != null and .gate_done <= $now) or .untimed))) as $verdicts
   | map(.week_start as $w
       | ($verdicts | map(select((.created_at | timestamp | week_start) == $w))) as $prs
       | ($prs | map(select(.untimed | not))) as $timed

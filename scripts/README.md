@@ -113,7 +113,9 @@ empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
 progress into a fresh directory and refuses one that already holds metrics.
-It reads every retained daily harvest attempt and keeps the newest per day.
+It reads every retained daily harvest attempt, including those of a producer
+whose latest attempt failed, and keeps the newest per day. Main pushes from the
+week before the first reported Monday seed the outage state only.
 `DIR/public/summary.txt` is the Markdown job
 summary. The weekly job reads Actions and pull request timelines. Each week's
 JSON includes the sample counts and the last week judged for each measure.
@@ -123,10 +125,13 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
 
 - Gate time runs from creation to the end of the required `gate` job for
   first-attempt pull request runs with a verdict where `check` was not skipped.
-  The summary counts runs missing either named job separately from timed runs.
+  The summary counts runs missing either named job separately from timed runs;
+  a present `check` job with an unknown conclusion fails collection. A gate that
+  finished after the report time is excluded.
   Queue ejections divide the distinct pull requests that entered the queue in a
   week and were later removed for failed checks by that week's distinct
-  entrants. Conflicts and manual removals appear separately.
+  entrants. Conflicts and manual removals appear separately; a removal with no
+  reason counts in neither.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
   Time to restore starts at that failure and ends at the first green completion
   of any attempt of the same run or a later push, ordered by completion time.
@@ -136,8 +141,9 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   began from being judged healthy, and the summary lists it once.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
-  had a green push but no sample, the summary marks the week incomplete and
-  counts the missing days, including days before the first harvest.
+  had a push with a green attempt by the report time but no sample, the summary
+  marks the week incomplete and counts the missing days, including days before
+  the first harvest.
 
 The summary reads its thresholds from
 [thresholds.json](../.github/project-metrics/thresholds.json). The current week
