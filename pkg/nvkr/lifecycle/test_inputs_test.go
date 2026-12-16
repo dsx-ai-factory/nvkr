@@ -73,7 +73,7 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 			if mode == "rollback" {
 				assertCode(t, err, e.CodeImmutableViolation)
 				var removeErr *os.PathError
-				if !errors.As(err, &removeErr) || removeErr.Path != filepath.Join(dir, testInputsFile) {
+				if !errors.As(err, &removeErr) || removeErr.Path != filepath.Join(dir, testInputsFile) || removeErr.Op != "remove" {
 					t.Fatalf("rollback error does not carry the sibling removal failure: %v", err)
 				}
 				if run != nil || !errors.Is(readErr, os.ErrNotExist) || statErr != nil {
