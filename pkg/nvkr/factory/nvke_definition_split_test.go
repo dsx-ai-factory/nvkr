@@ -38,24 +38,44 @@ var nvkeExecutableAggregates = map[string]bool{"nvkectl": true, "operator-tools"
 
 // Shared non-disk outputs keep their family independently of the combined
 // Definition, so a coordinated move between core and services fails here.
-var nvkeSharedOutputFamilies = func() map[string]string {
-	families := map[string]string{}
-	for family, names := range map[string][]string{
-		"core": {"capi-controller-image", "capi-controller-image-arm64", "capi-kubeadm-bootstrap-image", "capi-kubeadm-bootstrap-image-arm64",
-			"capi-kubeadm-control-plane-image", "capi-kubeadm-control-plane-image-arm64", "capnico-chart", "capnico-controller", "cert-manager",
-			"cert-manager-acmesolver-image", "cert-manager-cainjector-image", "cert-manager-controller-image", "cert-manager-startupapicheck-image",
-			"cert-manager-webhook-image", "cluster-api-provider-provisioned", "controller-chart", "nvke-controller"},
-		"services": {"csi-node-driver-registrar-image", "postgresql", "postgresql-image", "spiffe-csi-image", "spire", "spire-agent-image",
-			"spire-bash-image", "spire-controller-manager-image", "spire-crds", "spire-oidc-image", "spire-server-image", "spire-test-busybox-image",
-			"spire-test-step-image", "spire-test-toolkit-image", "spire-tpm-server-image", "temporal", "temporal-admin-tools-image",
-			"temporal-server-image", "temporal-ui-image"},
-	} {
-		for _, name := range names {
-			families[name] = family
-		}
-	}
-	return families
-}()
+var nvkeSharedOutputFamilies = map[string]string{
+	"capi-controller-image":                  "core",
+	"capi-controller-image-arm64":            "core",
+	"capi-kubeadm-bootstrap-image":           "core",
+	"capi-kubeadm-bootstrap-image-arm64":     "core",
+	"capi-kubeadm-control-plane-image":       "core",
+	"capi-kubeadm-control-plane-image-arm64": "core",
+	"capnico-chart":                          "core",
+	"capnico-controller":                     "core",
+	"cert-manager":                           "core",
+	"cert-manager-acmesolver-image":          "core",
+	"cert-manager-cainjector-image":          "core",
+	"cert-manager-controller-image":          "core",
+	"cert-manager-startupapicheck-image":     "core",
+	"cert-manager-webhook-image":             "core",
+	"cluster-api-provider-provisioned":       "core",
+	"controller-chart":                       "core",
+	"nvke-controller":                        "core",
+	"csi-node-driver-registrar-image":        "services",
+	"postgresql":                             "services",
+	"postgresql-image":                       "services",
+	"spiffe-csi-image":                       "services",
+	"spire":                                  "services",
+	"spire-agent-image":                      "services",
+	"spire-bash-image":                       "services",
+	"spire-controller-manager-image":         "services",
+	"spire-crds":                             "services",
+	"spire-oidc-image":                       "services",
+	"spire-server-image":                     "services",
+	"spire-test-busybox-image":               "services",
+	"spire-test-step-image":                  "services",
+	"spire-test-toolkit-image":               "services",
+	"spire-tpm-server-image":                 "services",
+	"temporal":                               "services",
+	"temporal-admin-tools-image":             "services",
+	"temporal-server-image":                  "services",
+	"temporal-ui-image":                      "services",
+}
 
 // Family-only outputs are not in the combined Definition. Each declaration is
 // pinned exactly so a valid but unintended selection fails here rather than only
