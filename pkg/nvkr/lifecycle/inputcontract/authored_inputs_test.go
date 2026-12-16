@@ -31,56 +31,97 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
-func TestCompileAuthoredDefinitions(t *testing.T) {
-	t.Chdir("../../../..")
-	type pair struct {
-		Definition  string `json:"definition"`
-		Environment string `json:"environment"`
-	}
+type compilePair struct {
+	Definition  string `json:"definition"`
+	Environment string `json:"environment"`
+}
+
+// compilePairs reads the authored matrix and the maintained selections, and
+// rejects malformed JSON, case aliases, unknown fields and duplicate pairs.
+// The first offline pairs come from the matrix's offline list.
+func compilePairs(matrixJSON, maintainedJSON []byte) (pairs []compilePair, offline int, err error) {
 	var matrix struct {
-		Offline []pair `json:"offline"`
-		NVKE    []pair `json:"nvke"`
+		Offline []compilePair `json:"offline"`
+		NVKE    []compilePair `json:"nvke"`
 	}
-	const matrixPath = "inputs/policies/compile-pairs.json"
-	raw, err := os.ReadFile(matrixPath)
-	if err != nil {
-		t.Fatal(err)
+	if err := canonical.ValidateJSONDocument(matrixJSON); err != nil {
+		return nil, 0, err
 	}
-	if err := canonical.ValidateJSONDocument(raw); err != nil {
-		t.Fatalf("%s: %v", matrixPath, err)
+	if err := canonical.RejectFieldAliases(matrixJSON, &matrix); err != nil {
+		return nil, 0, err
 	}
-	if err := canonical.RejectFieldAliases(raw, &matrix); err != nil {
-		t.Fatalf("%s: %v", matrixPath, err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(matrixJSON))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&matrix); err != nil {
-		t.Fatalf("%s: %v", matrixPath, err)
+		return nil, 0, err
 	}
-	pairs := slices.Concat(matrix.Offline, matrix.NVKE)
-
-	raw, err = os.ReadFile("inputs/policies/maintained-generation.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var maintained []pair
-	if err := json.Unmarshal(raw, &maintained); err != nil {
-		t.Fatal(err)
+	pairs = slices.Concat(matrix.Offline, matrix.NVKE)
+	var maintained []compilePair
+	if err := json.Unmarshal(maintainedJSON, &maintained); err != nil {
+		return nil, 0, err
 	}
 	for _, selection := range maintained {
 		def, okDef := strings.CutPrefix(selection.Definition, "inputs/definitions/")
 		env, okEnv := strings.CutPrefix(selection.Environment, "inputs/environments/")
 		if !okDef || !okEnv {
-			t.Fatalf("unexpected maintained input paths: %+v", selection)
+			return nil, 0, fmt.Errorf("unexpected maintained input paths: %+v", selection)
 		}
-		pairs = append(pairs, pair{def, env})
+		pairs = append(pairs, compilePair{def, env})
 	}
-	seen := make(map[pair]bool)
+	seen := make(map[compilePair]bool)
 	for _, p := range pairs {
 		if seen[p] {
-			t.Fatalf("duplicate compile pair: %s with %s", p.Definition, p.Environment)
+			return nil, 0, fmt.Errorf("duplicate compile pair: %s with %s", p.Definition, p.Environment)
 		}
 		seen[p] = true
+	}
+	return pairs, len(matrix.Offline), nil
+}
+
+func TestCompilePairsRejectInvalidMatrices(t *testing.T) {
+	const maintained = `[{"definition":"inputs/definitions/m.yaml","environment":"inputs/environments/e.yaml"}]`
+	for _, tc := range []struct {
+		name, matrix, want string
+	}{
+		{"valid", `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[]}`, ""},
+		{"malformed", `{"offline":[`, "unexpected end of JSON input"},
+		{"duplicate member", `{"offline":[],"offline":[]}`, "duplicate"},
+		{"case alias", `{"offline":[{"Definition":"a.yaml","environment":"e.yaml"}]}`, "Definition"},
+		{"unknown field", `{"offline":[{"definition":"a.yaml","environment":"e.yaml","extra":1}]}`, "unknown field"},
+		{"duplicate pair", `{"offline":[{"definition":"a.yaml","environment":"e.yaml"}],"nvke":[{"definition":"a.yaml","environment":"e.yaml"}]}`, "duplicate compile pair"},
+		{"duplicate maintained pair", `{"nvke":[{"definition":"m.yaml","environment":"e.yaml"}]}`, "duplicate compile pair"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := compilePairs([]byte(tc.matrix), []byte(maintained))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v; want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompileAuthoredDefinitions(t *testing.T) {
+	t.Chdir("../../../..")
+	const matrixPath = "inputs/policies/compile-pairs.json"
+	matrixJSON, err := os.ReadFile(matrixPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintainedJSON, err := os.ReadFile("inputs/policies/maintained-generation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs, offline, err := compilePairs(matrixJSON, maintainedJSON)
+	if err != nil {
+		t.Fatalf("%s: %v", matrixPath, err)
+	}
+	for _, p := range pairs {
 		for _, name := range []string{"inputs/definitions/" + p.Definition, "inputs/environments/" + p.Environment} {
 			if !fs.ValidPath(name) {
 				t.Fatalf("invalid input path %q", name)
@@ -97,7 +138,7 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		}
 		switch strings.ToLower(path.Ext(name)) {
 		case ".json", ".yaml", ".yml":
-			if !slices.ContainsFunc(pairs, func(p pair) bool { return p.Definition == name }) {
+			if !slices.ContainsFunc(pairs, func(p compilePair) bool { return p.Definition == name }) {
 				t.Errorf("inputs/definitions/%s has no Environment; add a pair to %s", name, matrixPath)
 			}
 		}
@@ -138,7 +179,7 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 	})
 	for _, tc := range pairs {
 		t.Run(tc.Definition+"/"+tc.Environment, func(t *testing.T) {
-			if slices.Contains(matrix.Offline, tc) || tc.Definition == "nvidia-workload-identity/imds-agent.yaml" {
+			if slices.Contains(pairs[:offline], tc) || tc.Definition == "nvidia-workload-identity/imds-agent.yaml" {
 				t.Setenv("PATH", t.TempDir()) // Offline rows must not need Git.
 			} else {
 				if err := fetch(); err != nil {

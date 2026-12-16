@@ -186,6 +186,8 @@ func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot
 		case !present:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s context.%s exception is stale; remove it from contextRootExceptions",
 				contextRootRule, site.File, site.Function, site.Symbol))
+		// One Background root in func main needs no entry. Binding it to
+		// signal.NotifyContext is not checked here; the entry points do so by convention.
 		case !listed && scan.processRoots[site]:
 			if len(positions) > 1 {
 				violations = append(violations, fmt.Sprintf("%s: %s: func main in package main may use context.Background only once", contextRootRule, where))
@@ -255,6 +257,7 @@ func TestProcessContextRoots(t *testing.T) {
 		{"library", "p", "func main() { _ = context.Background() }", "main calls context.Background"},
 		{"method", "main", "type T struct{}; func (T) main() { _ = context.Background() }", "T.main calls context.Background"},
 		{"placeholder", "main", "func main() { _ = context.TODO() }", "main calls context.TODO"},
+		{"helper", "main", "func run() { _ = context.Background() }", "run calls context.Background"},
 		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "main may use context.Background only once"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
