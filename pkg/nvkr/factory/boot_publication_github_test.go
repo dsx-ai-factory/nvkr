@@ -208,21 +208,51 @@ func writeBootCarrier(t *testing.T, path string, raw []byte) {
 	}
 }
 
+// twoDiskBootPlan selects two disks on one platform that share one imager.
+func twoDiskBootPlan(t *testing.T) *Plan {
+	t.Helper()
+	var first, second string
+	plan, _ := bootPlanFixtureFor(t, func(input *definition.Definition) {
+		disk := input.Clone().Outputs[0]
+		first, second = disk.Name, disk.Name+"-second"
+		disk.Name = second
+		input.Outputs = append(input.Outputs, disk)
+	}, func(environment *definition.Environment) {
+		if environment.Publication.BootSelection.Disks[0].Output != first {
+			t.Fatal("boot fixture no longer selects the first Definition output")
+		}
+		environment.Publication.BootSelection.Disks = append(environment.Publication.BootSelection.Disks,
+			definition.BootDisk{Output: second, Platform: "linux/amd64"})
+	})
+	return plan
+}
+
 func TestBootPublicationSourcesProjectExactCarriers(t *testing.T) {
 	plan, _ := bootPlanFixture(t)
-	_, artifacts := planIndex(plan)
 	for _, tc := range []struct {
 		name    string
+		plan    *Plan
 		foreign bool
 		code    e.Code
 	}{
-		{name: "planned repositories"},
-		{name: "foreign repository", foreign: true, code: e.CodeVerifyFailed},
+		{name: "planned repositories", plan: plan},
+		{name: "two disks share an imager", plan: twoDiskBootPlan(t)},
+		{name: "foreign repository", plan: plan, foreign: true, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			plan := tc.plan
+			_, artifacts := planIndex(plan)
 			t.Chdir(t.TempDir())
 			want := map[string]string{}
-			for _, name := range plan.Environment.Publication.BootSelection.OutputNames() {
+			selection := plan.Environment.Publication.BootSelection
+			var names []string
+			for _, disk := range selection.Disks {
+				names = append(names, disk.Output)
+			}
+			for _, imager := range selection.Imagers {
+				names = append(names, imager.Output)
+			}
+			for _, name := range names {
 				route := outputPublicationRoute(name)
 				ref := plan.Targets[route].Ref + "@sha256:" + strings.Repeat("a", 64)
 				if tc.foreign {
