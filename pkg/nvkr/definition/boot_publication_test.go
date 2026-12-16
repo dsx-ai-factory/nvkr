@@ -4,6 +4,7 @@
 package definition
 
 import (
+	"slices"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -16,6 +17,20 @@ func bootSelectionFixture() BootSelection {
 			{Output: "imager-amd64", Member: "qcow-imager.efi", Platform: "linux/amd64", Profile: "test-profile-v1"},
 			{Output: "imager-arm64", Member: "qcow-imager.efi", Platform: "linux/arm64", Profile: "test-profile-v1"},
 		},
+	}
+}
+
+func TestBootSelectionOutputNames(t *testing.T) {
+	selection := bootSelectionFixture()
+	if got, want := selection.OutputNames(), []string{"imager-amd64", "imager-arm64", "node-amd64", "node-arm64"}; !slices.Equal(got, want) {
+		t.Fatalf("OutputNames() = %v, want %v", got, want)
+	}
+	duplicate := BootSelection{Disks: []BootDisk{{Output: "same"}}, Imagers: []BootImager{{Output: "same"}}}
+	if got := duplicate.OutputNames(); !slices.Equal(got, []string{"same", "same"}) {
+		t.Fatalf("duplicates were not kept: %v", got)
+	}
+	if got := (BootSelection{}).OutputNames(); got == nil || len(got) != 0 {
+		t.Fatalf("empty selection = %#v, want a non-nil empty slice", got)
 	}
 }
 
