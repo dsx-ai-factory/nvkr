@@ -80,11 +80,20 @@ func TestPartition(t *testing.T) {
 	}
 }
 func TestPackages(t *testing.T) {
+	// Bindings are stated here independently of groups; only shard counts come from it.
+	bindings := map[string]string{"factory": "pkg/nvkr/factory", "lifecycle": "pkg/nvkr/lifecycle",
+		"qualification": "pkg/nvkr/qualification", "cli": "cmd/nvkr", "packages": ""}
+	if len(groups) != len(bindings) {
+		t.Fatalf("shard groups = %+v, want exactly %v", groups, bindings)
+	}
 	var packages []string
 	names, paths := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
 		if g.name == "" || names[g.name] || paths[g.path] {
 			t.Fatalf("invalid or duplicate shard group: %+v", g)
+		}
+		if want, ok := bindings[g.name]; !ok || g.path != want {
+			t.Fatalf("shard group %s is bound to %q, want %q", g.name, g.path, want)
 		}
 		names[g.name], paths[g.path] = true, true
 		if g.path != "" {
