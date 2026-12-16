@@ -288,11 +288,13 @@ case "$*" in
     if [[ $FAIL == yes ]]; then touch "$FAILED"; exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
-    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
+    # With SECOND_RUN=retry, run 55 is retried after run 56 and its attempt 4 holds the highest ID.
+    attempt=3; if [[ ${SECOND_RUN:-} == retry ]]; then attempt=4; fi
+    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":'"$attempt"'}'
     # A newer producer whose attempt 1 holds a higher artifact ID than run 55's
     # attempt 3. It failed after uploading, so status=success would hide it.
     run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"failure","run_attempt":1}'
-    if [[ ${SECOND_RUN:-} == yes && $* != *status=success* ]]; then
+    if [[ ${SECOND_RUN:-no} != no && $* != *status=success* ]]; then
       echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
     else
       echo '{"total_count":1,"workflow_runs":['"$run55"']}'
@@ -306,7 +308,14 @@ case "$*" in
     older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
     newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
     if [[ ${NEWER_FIRST:-} == yes ]]; then pair="$newer,$older"; else pair="$older,$newer"; fi
-    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}' ;;
+    if [[ ${SECOND_RUN:-} == retry ]]; then
+      echo '{"total_count":4,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"',{"id":81,"name":"project-metrics-ci-tests-4","expired":false}]}'
+    else
+      echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}'
+    fi ;;
+  'run download 55 '*'-n project-metrics-ci-tests-4 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 9' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
@@ -348,6 +357,8 @@ esac
 		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 		// A main push that failed in the lookback week is listed only by the main-push lookback request.
 		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | warning | — | 2026-11-30 |"},
+		// Selection is global: a later retry of the older run 55 (ID 81) beats the newer run 56 (ID 80).
+		{"later retry of an older producer wins", "no", "no", "retry", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 10 | 0.2 | 2 | 0 | 5 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
