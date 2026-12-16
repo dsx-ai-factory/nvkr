@@ -29,9 +29,10 @@ at least weekly. At each review they:
    reproduction or problem statement, and the affected component. Security
    reports are redirected privately without repeating sensitive details.
 2. Assign an owner and apply labels. Collaborators with Triage or higher access
-   can apply labels; the issue forms apply type labels, not priority. A
-   reporter's impact selection is evidence for triage, **not** an assigned
-   priority.
+   can apply labels. The forms set type labels, not priority. Maintainers use
+   the [priority criteria](../CONTRIBUTING.md#issue-priority) to set or revise
+   the issue's **Priority** field and state the decision in an issue comment.
+   The reporter's impact selection informs triage but does not assign priority.
 3. Record the next action and link any related pull request or discussion.
    Blocked and unassigned items are revisited at the next review. Duplicates and
    invalid requests are closed with a reason.

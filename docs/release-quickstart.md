@@ -69,14 +69,16 @@ bin/nvkr release pull --reference "$RELEASE_REF" \
 
 The destination contains the selected format's files: executable bundle members, a QCOW2 disk, a Helm chart
 archive, an OCI image layout, or an APT repository tree. See the [output format table](release-navigation.md#pull-an-output)
-for exact filenames and layout. For example, if the listing includes `nvkectl-linux-arm64`:
+for exact filenames and layout. For example, if the listing includes the `nvkectl` index:
 
 ```sh
 bin/nvkr release pull --reference "$RELEASE_REF" \
-  --output nvkectl-linux-arm64 --out ./nvkectl-linux-arm64
+  --output nvkectl --out ./nvkectl
 ```
 
-This creates `./nvkectl-linux-arm64/nvkectl` with its recorded permission mode. For every format, `--out` is
+This creates `./nvkectl/linux-amd64/nvkectl-module-tags` and
+`./nvkectl/linux-arm64/nvkectl-module-tags` with their recorded permission modes. The member name follows
+the selected component. For every format, `--out` is
 required, must not already exist, and needs an existing parent directory. The command does not install or
 execute the files, and it does not select a platform automatically. An aggregate image includes all its
 declared platforms. A disk retains its plain or declared LUKS2-encrypted QCOW2 bytes; pulling does not decrypt it.
@@ -175,7 +177,7 @@ The NVKE GPU-site product path uses one composite Release built from the family 
 [working Definitions and GPU system matrix](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site)
 list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.25.0-rc.5`, the
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
-PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 66-output
+PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 63-output
 composite description, including those charts, has not been established.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)
@@ -204,8 +206,8 @@ guest boots and site installation remain outside that acceptance scope.
    bin/nvkr release export --reference "$RELEASE_REF" > nvkr-release.json
    ```
 
-4. **Pull `nvkectl` and the node disks** you need. The core member has `nvkectl` (AMD64) and
-   `nvkectl-linux-arm64`. A disk pull writes `<output-name>.qcow2`. For AMD64 management nodes on Ubuntu 26.04:
+4. **Pull `nvkectl` and the node disks** you need. The core member has one `nvkectl` index
+   with AMD64 and ARM64 children. A disk pull writes `<output-name>.qcow2`. For AMD64 management nodes on Ubuntu 26.04:
 
    ```sh
    bin/nvkr release pull --reference "$RELEASE_REF" --output nvkectl --out ./nvkectl
@@ -214,8 +216,13 @@ guest boots and site installation remain outside that acceptance scope.
    ```
 
    Pull from the same reference you verified in step 2: `release pull` checks each payload against its
-   Release but does not check the signer. Put the pulled `./nvkectl/nvkectl` first on `PATH`, or set
-   `NVKECTL` to it, so the stages below and `nvke-deploy.sh` use this CLI.
+   Release but does not check the signer. Select the CLI for the bootstrap host (use `linux-arm64` on ARM64):
+
+   ```sh
+   export NVKECTL="$PWD/nvkectl/linux-amd64/nvkectl-module-tags"
+   ```
+
+   Use `"$NVKECTL"` wherever the linked stages call `nvkectl`; `nvke-deploy.sh` reads this variable.
 
    GB200 workers use the Ubuntu 24.04 ARM64 disk, `nvke-node-image-ubuntu24-arm64` or
    `nvke-node-fde-ubuntu24-arm64`, contributed by the Ubuntu 24.04 disks member of the same composite

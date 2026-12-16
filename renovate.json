@@ -33,6 +33,7 @@
   ],
   "timezone": "America/Los_Angeles",
   "schedule": ["* * * * 1"],
+  "minimumReleaseAge": "3 days",
   "dependencyDashboard": {
     "enabled": true
   },
@@ -40,6 +41,18 @@
   "prHourlyLimit": 2,
   "automerge": false,
   "packageRules": [
+    {
+      "description": "Skip the age wait for NVKE updates while the current pin is a commit pseudo-version, including the first move to a release tag.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/dsx-ai-factory/nvke/release"],
+      "matchCurrentValue": "/[.-][0-9]{14}-[0-9a-f]{12}$/",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Pin and refresh digests without waiting for the release age of the tag.",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": null
+    },
     {
       "description": "Reserve major migrations for explicit maintainer approval.",
       "matchUpdateTypes": ["major"],
