@@ -13,6 +13,7 @@ import (
 	"sort"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -292,6 +293,10 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 		if bundle.OS+"/"+bundle.Arch != buildPlatform {
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q bundle platform differs from its exact build target", expected.Name)
 		}
+		member, err := imagerBundleMember(plan, expected.Name, buildPlatform, bundle)
+		if err != nil {
+			return LifecyclePayloadObservation{}, err
+		}
 		components = components[:0]
 		delivered := 0
 		for _, entry := range bundle.Entries {
@@ -302,8 +307,13 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 				delivered++
 				continue
 			}
-			components = append(components, entry.Name)
-			resultRecord, ok := checkedResults[entry.Name]
+			name := entry.Name
+			if member != "" && name == member && len(expected.Components) == 1 {
+				// An imager bundle names its one entry after the declared member.
+				name = expected.Components[0]
+			}
+			components = append(components, name)
+			resultRecord, ok := checkedResults[name]
 			if !ok || resultRecord.SHA256 != entry.SHA256 || resultRecord.Size != entry.Size {
 				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, entry.Name)
 			}
@@ -422,6 +432,20 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 		return nil, err
 	}
 	return outputs, nil
+}
+
+// imagerBundleMember returns the member an imager output declares, after
+// checking the bundle's inspected original binding. Other outputs return "".
+func imagerBundleMember(plan *Plan, output, platform string, bundle delivery.BinaryBundle) (string, error) {
+	for _, declared := range plan.Definition.Outputs {
+		if declared.Name != output || declared.Imager == nil {
+			continue
+		}
+		entry, err := bundle.BootMember(definition.BootImager{Output: output, Member: declared.Imager.Member,
+			Profile: declared.Imager.Profile, Platform: platform})
+		return entry.Name, err
+	}
+	return "", nil
 }
 
 func reproduceLifecyclePackage(ctx context.Context, plan *Plan, artifact Artifact, artifacts map[string]Artifact) (string, error) {

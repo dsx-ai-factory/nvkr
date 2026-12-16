@@ -116,6 +116,14 @@ func TestImagerPackageUsesOriginalDefinitionBinding(t *testing.T) {
 				if err != nil || entry.Size != int64(len(raw)) || entry.Mode != 0o644 || entry.InstallPath != "/efi/qcow-imager.efi" {
 					t.Fatalf("original binding changed: %+v, %v", entry, err)
 				}
+				// Lifecycle observation maps this member back to the one component.
+				if member, err := imagerBundleMember(plan, name, platform, bundle); err != nil || member != "qcow-imager.efi" {
+					t.Fatalf("lifecycle member = %q, %v", member, err)
+				}
+				plan.Definition.Outputs[0].Imager.Profile = "other-v2"
+				if _, err := imagerBundleMember(plan, name, platform, bundle); factoryErrorCode(err) != e.CodeVerifyFailed {
+					t.Fatalf("changed profile accepted: %v", err)
+				}
 			})
 		}
 	}
