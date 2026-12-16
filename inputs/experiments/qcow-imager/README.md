@@ -164,7 +164,8 @@ mkosi arguments:
   prefixes that manifest with the EFI checksum. The executable SBOM step checks the checksum
   against the observed EFI and uses the manifest for CycloneDX, not the download list below.
   The manifest is evidence, not a second bundle member. The selected Syft pin is a graph input;
-  this method does not run Syft on the compressed image.
+  this method does not run Syft on the compressed image. Only the amd64 Definition selects a
+  Syft pin; the arm64 Definition selects none, so its Runs emit no SBOM.
 - `--root-password=`: upstream sets the root password to `password`. The recipe clears that setting,
   so root keeps the distribution default, a locked account.
 - `--remove-files=/etc/ssh/ssh_host_*`: a guard. Installing an SSH server creates host keys while
@@ -210,8 +211,9 @@ downloaded its packages and passed `pe-uki-v1` inspection at packaging.
 | Run time | 533 s | 1222 s |
 | Acquire / mkosi | 358 s / 101 s | 974 s / 83 s |
 
-The amd64 measurement predates the arm64 branches in the two shared scripts. Their bytes enter
-Build identity, so the measurement does not describe a rebuild of the current amd64 producer.
+The amd64 measurement predates the arm64 branches in the shared scripts, and both predate the
+SBOM change to `imager.sh` and the `Dockerfile`. Those bytes enter Build identity, so neither
+measurement describes a rebuild of the current producer.
 The arm64 Run used a case-sensitive Linux volume. An earlier attempt on a macOS bind mount
 failed the prepared source comparison before the build. The cause of that mismatch is unknown.
 
