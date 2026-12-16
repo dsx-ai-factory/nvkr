@@ -1036,6 +1036,36 @@ func TestCollectLiveCancellationAndTimeout(t *testing.T) {
 	}
 }
 
+func TestLiveClientInterruptedInvalidResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+		code      e.Code
+	}{
+		{"canceled", true, e.CodeTimeout},
+		{"active", false, e.CodeFetchFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", nil)
+			o, err := admitLiveOptions(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client.guard.base = liveTestRT(func(*http.Request) (*http.Response, error) {
+				if tc.interrupt {
+					cancel()
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})
+			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+			assertLiveCode(t, err, tc.code)
+		})
+	}
+}
+
 type liveTestRT func(*http.Request) (*http.Response, error)
 
 func (f liveTestRT) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
