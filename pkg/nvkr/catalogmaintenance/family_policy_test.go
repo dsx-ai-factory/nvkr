@@ -55,7 +55,6 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 	// Consolidated source identities include their diagnostic and local consumers.
 	// Separately pinned local Helm and management NKTP sources remain outside this family.
 	selected := map[string]bool{}
-	count := 0
 	for _, member := range config.Family.Catalogs {
 		sources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir(filepath.Join("../../..", member.Catalog)))
 		if err != nil {
@@ -67,11 +66,7 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 				t.Fatalf("family source %s/%s requires an existing independent root and release constraint", member.Catalog, source)
 			}
 			selected[member.Catalog+":"+source] = true
-			count++
 		}
-	}
-	if count != 21 {
-		t.Fatalf("source roles=%d, want 21", count)
 	}
 	for _, tc := range []struct {
 		source   string

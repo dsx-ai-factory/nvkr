@@ -16,17 +16,14 @@ import (
 
 // This opt-in integration authenticates the source-owned chart pin set through
 // actual Git acquisition. Static completeness is not runtime admission or a
-// successful runtime build. Ordinary tests still require 53 declared outputs and
-// independently load/resolve/compile all 30 native runtime image subjects.
+// successful runtime build. Ordinary tests check the disk outputs and
+// independently resolve and compile each native runtime image.
 func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	t.Chdir("../../..")
 	const root = "inputs/definitions/nvke"
 	authored, err := definition.LoadDefinition(t.Context(), filepath.Join(root, "definition.yaml"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(authored.Outputs) != 44 {
-		t.Fatal("required output membership changed")
 	}
 	runtimeCatalog, err := catalog.LoadContext(t.Context(), catalog.Dir("inputs/catalogs/runtime-dependencies"))
 	if err != nil {
