@@ -110,9 +110,12 @@ Passing these checks proves contracts, not CI, signing-service or registry accep
 ## Merge upstream main into a feature branch
 
 Before pushing a feature branch, run `make prepush-check`. It fetches upstream `main` and
-lists any commits missing from your branch that touch the merge gate's `pipeline` paths.
+lists any commits missing from your branch that touch the merge gate's
+[`pipeline` paths](.github/workflows/merge-gate.yaml). A merge commit on `main` counts when it
+changes those paths against its first parent.
 If it lists commits, run `make merge-main` and review the regenerated files before pushing.
-Docs-only updates outside those paths pass. A failed fetch stops the check.
+Upstream commits that touch only paths outside those filters do not fail the check. A failed
+fetch, shallow history or missing matching commits cause a nonzero exit.
 
 This is a manual check, not a Git hook. It compares committed history without merging or
 regenerating files, and removes its temporary worktree ref on exit. It requires network

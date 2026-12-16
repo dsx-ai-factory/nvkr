@@ -65,9 +65,9 @@ AICR can create missing dynamic paths; this check rejects them, duplicate export
 and exports for unselected components. AICR separately rejects exports that
 intersect inventory-owned image fields.
 
-`make prepush-check` runs `merge-main.sh --check`. It exits nonzero if the upstream fetch fails
-or the branch lacks commits on `main` that touch the merge gate's `pipeline` paths. It lists
-those commits without merging or running generators.
+`make prepush-check` runs `merge-main.sh --check`. It exits nonzero if the clone is
+shallow, the upstream fetch fails or the branch lacks commits on `main` that touch the merge
+gate's `pipeline` paths. It lists those commits without merging or running generators.
 
 `merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
 fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create

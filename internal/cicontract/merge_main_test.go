@@ -210,14 +210,57 @@ func TestMergeMainCheckPipelinePaths(t *testing.T) {
 }
 
 func TestMergeMainCheck(t *testing.T) {
+	const catalog = "inputs/catalogs/test/registry.yaml"
+	// change commits one upstream edit and returns its listed form.
+	change := func(f *mergeMainFixture, path, body string) string {
+		f.write(f.upstream, path, body)
+		f.commit(f.upstream, "change "+path+" to "+strings.TrimSpace(body))
+		return f.must(f.upstream, "git", "log", "-1", "--format=%h %s")
+	}
 	for _, tc := range []struct {
-		name, path, failure string
+		name, failure string
+		dirty         bool
+		// setup changes upstream main and returns the commits the check must list.
+		setup func(*mergeMainFixture) []string
 	}{
-		{"contains main", "", ""},
-		{"docs only", "docs/guide.md", ""},
-		{"catalog", "inputs/catalogs/test/registry.yaml", "run make merge-main"},
-		{"generated output", ".github/nvkr-run-test/actions/build/action.yml", "run make merge-main"},
-		{"fetch failure", "", "upstream fetch failed"},
+		{name: "contains main"},
+		{name: "docs only", dirty: true, setup: func(f *mergeMainFixture) []string {
+			change(f, "docs/guide.md", "new\n")
+			return nil
+		}},
+		{name: "catalog", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			return []string{change(f, catalog, "new\n")}
+		}},
+		{name: "generated output", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			return []string{change(f, ".github/nvkr-run-test/actions/build/action.yml", "new\n")}
+		}},
+		{name: "reverted change", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			added := change(f, catalog, "new\n")
+			f.must(f.upstream, "git", "revert", "--no-edit", "HEAD")
+			return []string{added, f.must(f.upstream, "git", "log", "-1", "--format=%h %s")}
+		}},
+		{name: "docs merge after inherited change", setup: func(f *mergeMainFixture) []string {
+			// The docs branch forks before the pipeline change, so its merge differs from
+			// its second parent on pipeline paths but not from its first parent.
+			f.must(f.upstream, "git", "checkout", "-q", "-b", "docs")
+			change(f, "docs/guide.md", "new\n")
+			f.must(f.upstream, "git", "checkout", "-q", "main")
+			change(f, catalog, "new\n")
+			f.must(f.root, "git", "fetch", "-q", "origin", "main")
+			f.must(f.root, "git", "merge", "--no-edit", "-s", "ours", "FETCH_HEAD")
+			f.must(f.upstream, "git", "merge", "--no-ff", "--no-edit", "docs")
+			return nil
+		}},
+		{name: "shallow history", failure: "shallow clone", setup: func(f *mergeMainFixture) []string {
+			f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
+			return nil
+		}},
+		{name: "fetch failure", failure: "upstream fetch failed", setup: func(f *mergeMainFixture) []string {
+			if err := os.Rename(f.upstream, f.upstream+"-offline"); err != nil {
+				f.t.Fatal(err)
+			}
+			return nil
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -226,30 +269,49 @@ func TestMergeMainCheck(t *testing.T) {
 			f.must(f.root, "git", "fetch", "origin", "main")
 			f.must(f.root, "git", "merge", "--no-edit", "-s", "ours", f.base)
 			f.must(f.root, "git", "update-ref", "refs/worktree/nvkr-merge-main-base", f.base)
-			var missing string
-			if tc.path != "" {
-				f.write(f.upstream, tc.path, "new\n")
-				f.commit(f.upstream, "change "+tc.path)
-				missing = f.must(f.upstream, "git", "log", "-1", "--format=%h %s")
+			var missing []string
+			if tc.setup != nil {
+				missing = tc.setup(f)
+			}
+			if _, err := os.Stat(f.upstream); err == nil {
 				f.write(f.upstream, "docs/notes.md", "notes\n")
 				f.commit(f.upstream, "unrelated notes")
 			}
-			if tc.name == "fetch failure" {
-				if err := os.Rename(f.upstream, f.upstream+"-offline"); err != nil {
-					t.Fatal(err)
-				}
+			if tc.dirty {
+				// The check must not require or touch a clean worktree.
+				f.write(f.root, "authored.txt", "staged\n")
+				f.must(f.root, "git", "add", "authored.txt")
+				f.write(f.root, "feature.txt", "unstaged\n")
+				f.write(f.root, "scratch.txt", "untracked\n")
 			}
-			refs := f.must(f.root, "git", "for-each-ref")
+			snapshot := func() string {
+				return strings.Join([]string{
+					f.must(f.root, "git", "for-each-ref"), f.must(f.root, "git", "symbolic-ref", "HEAD"),
+					f.must(f.root, "git", "rev-parse", "FETCH_HEAD"), f.must(f.root, "git", "status", "--porcelain", "--untracked-files=all"),
+					f.must(f.root, "git", "diff"), f.must(f.root, "git", "diff", "--cached"),
+				}, "\n")
+			}
+			before := snapshot()
+			var untracked []byte
+			if tc.dirty {
+				untracked = readFile(t, filepath.Join(f.root, "scratch.txt"))
+			}
 			out, err := f.run("--check")
 			if (err != nil) != (tc.failure != "") || !strings.Contains(out, tc.failure) ||
 				(err != nil && !strings.Contains(out, "NVKR-E-USAGE")) {
 				t.Fatalf("check: %v\n%s", err, out)
 			}
-			if strings.Contains(out, "unrelated notes") || (tc.path != "" && tc.failure != "" && !strings.Contains(out, missing)) {
-				t.Fatalf("wrong missing commits:\n%s", out)
+			var listed []string
+			if _, list, found := strings.Cut(out, "affect generation:\n"); found {
+				list, _, _ = strings.Cut(list, "NVKR-E-USAGE")
+				listed = strings.Split(strings.TrimSpace(list), "\n")
 			}
-			if f.must(f.root, "git", "for-each-ref") != refs || f.must(f.root, "git", "symbolic-ref", "HEAD") != "refs/heads/feature" ||
-				f.must(f.root, "git", "rev-parse", "FETCH_HEAD") != f.base || f.must(f.root, "git", "status", "--porcelain") != "" {
+			slices.Sort(listed)
+			slices.Sort(missing)
+			if !slices.Equal(listed, missing) {
+				t.Fatalf("listed commits %q, want %q:\n%s", listed, missing, out)
+			}
+			if snapshot() != before || (tc.dirty && string(readFile(t, filepath.Join(f.root, "scratch.txt"))) != string(untracked)) {
 				t.Fatal("check changed refs, index or working tree")
 			}
 			if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {

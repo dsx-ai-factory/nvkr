@@ -78,9 +78,19 @@ check_pipeline() {
     'scripts/gate-plan-identities.sh' 'scripts/check-plan-index.sh'
     '.github/workflows/merge-gate.yaml'
   )
-  local missing
-  missing=$(git --glob-pathspecs log --full-history --format='%h %s' "$1..$2" -- "${pipeline[@]}") ||
+  local missing merge merges status
+  # List every non-merge commit, including side-branch edits and reverts. A merge
+  # counts only when it changes these paths against its first parent: a docs branch
+  # forked before a pipeline commit differs from its second parent without changing main.
+  missing=$(git --glob-pathspecs log --no-merges --full-history --format='%h %s' "$1..$2" -- "${pipeline[@]}") ||
     fail 'cannot inspect upstream main history'
+  merges=$(git rev-list --merges "$1..$2") || fail 'cannot inspect upstream main history'
+  for merge in $merges; do
+    if git --glob-pathspecs diff --quiet "$merge^1" "$merge" -- "${pipeline[@]}"; then continue; else status=$?; fi
+    [ "$status" -eq 1 ] || fail 'cannot inspect upstream main history'
+    missing+=$'\n'$(git log -1 --format='%h %s' "$merge") || fail 'cannot inspect upstream main history'
+  done
+  missing=${missing#$'\n'}
   if [ -n "$missing" ]; then
     printf 'Missing upstream main commits that affect generation:\n%s\n' "$missing" >&2
     fail 'run make merge-main before pushing'
@@ -123,6 +133,9 @@ main() {
     for path in rebase-merge rebase-apply CHERRY_PICK_HEAD REVERT_HEAD; do
       [ ! -e "$(git rev-parse --git-path "$path")" ] || fail 'finish the existing Git operation first'
     done
+    # A shallow boundary makes inherited upstream commits look missing; a plain fetch keeps it.
+    [ "$(git rev-parse --is-shallow-repository)" = false ] ||
+      fail 'shallow clone; run git fetch --unshallow, then rerun'
     if [ "$check" -eq 1 ]; then
       # Reserve a private ref without replacing a saved merge base. EXIT runs after main returns.
       check_ref=refs/worktree/nvkr-prepush-$$
