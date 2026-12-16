@@ -60,6 +60,9 @@ func TestStandaloneIdentityRefusesGrantedNestedBuild(t *testing.T) {
 			if err != nil || index == nil || index.BuildDigest != build.BuildDigest {
 				t.Fatalf("PerArtifact did not retain granted digest %s: index=%v err=%v", build.BuildDigest, index, err)
 			}
+			if len(index.Entries) != 1 || index.Entries[0].Artifact != name || index.Entries[0].ArtifactSHA != hashes[name] {
+				t.Fatalf("unexpected imager index entries: %+v", index.Entries)
+			}
 			set, err := sbom.BuildVerified(ctx, resolved, build.BuildDigest, hashes, nil, nil)
 			if !isBuildKitProfileRefusal(err) || set != nil {
 				t.Errorf("BuildVerified: returned set=%t err=%v; want BuildKit profile refusal only", set != nil, err)
