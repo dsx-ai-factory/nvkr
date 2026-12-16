@@ -107,12 +107,7 @@ nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit 40d44ae14961a415348180a0e666651e82e44eb7 qcow-imager-external-attacher
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit 5db9c6b3c3805a8549920111c097358d67b4c2c4 qcow-imager-nv-rms
-nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
-  --tag 0.37.24 cargo-make
 ```
-
-The `cargo-make` source and pin are unused. The amd64 recipe calls mkosi directly, so no producer or
-source preparation consumes that Git pin. It stays declared only because the lock is machine-managed.
 
 ## amd64 build
 
@@ -202,8 +197,8 @@ helpers remain: its generator, its proxy and the `ssh-access.target` unit. With 
 image they have no server to start. No boot has been observed.
 
 This is local diagnostic evidence from one host. It shows no hosted or signed Run, no boot, no
-imaging pass on hardware and nothing for arm64. An earlier build of the same package set produced a
-different digest, so the EFI is not reproducible bit for bit. The profile name `qcow-imager-v1` in
+imaging pass on hardware and nothing for arm64. No second build has shown the same digest, so bit-for-bit
+reproduction is not demonstrated. The profile name `qcow-imager-v1` in
 the Definition is the producer's declaration; nothing checks that the image behaves as that profile.
 
 ## Remaining build closure
