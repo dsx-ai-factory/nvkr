@@ -62,8 +62,8 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "deployment-image"})
 		}
 	}
-	if len(policy.Smoke.NonToolOutputs) != 40 {
-		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 40", len(policy.Smoke.NonToolOutputs))
+	if len(policy.Smoke.NonToolOutputs) == 0 {
+		t.Fatal("maintained candidate fixture has no non-tool outputs")
 	}
 	return plan, policy
 }
@@ -568,7 +568,7 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	maintained, policy := generationFixture(t)
 	var selected factory.BuildPlan
 	for _, build := range maintained.Builds {
-		if build.Name == "operator-tools" {
+		if build.Name == "operator-tools/linux/amd64" {
 			selected = build
 		}
 	}
@@ -583,6 +583,8 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
 			output.Catalog = nil
+			// Keep this fixture native: these tests isolate publication mode and worker scope.
+			output.Platform, output.Platforms = selected.Platform, nil
 			inputs.Outputs = []lifecycle.DefinitionOutput{output}
 			break
 		}

@@ -65,9 +65,19 @@ func bootPlanFixture(t *testing.T) (*Plan, *Plan) {
 
 func bootPlanFixtureWith(t *testing.T, edit func(*definition.Environment)) (*Plan, *Plan) {
 	t.Helper()
+	return bootPlanFixtureFor(t, nil, edit)
+}
+
+// bootPlanFixtureFor edits the Definition before both compilations and the
+// Environment after the boot selection is set.
+func bootPlanFixtureFor(t *testing.T, editDefinition func(*definition.Definition), edit func(*definition.Environment)) (*Plan, *Plan) {
+	t.Helper()
 	base := arcTestPlan(t, "linux/amd64")
 	input, environment := base.Definition.Clone(), base.Environment.Clone()
 	input.Outputs = append(input.Outputs, definition.DefinitionOutput{Name: "imager", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"agent"}})
+	if editDefinition != nil {
+		editDefinition(&input)
+	}
 	slices.SortFunc(input.Outputs, func(a, b definition.DefinitionOutput) int { return strings.Compare(a.Name, b.Name) })
 	environment.Publication.Mode = "per-output-v1"
 	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
