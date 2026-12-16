@@ -42,7 +42,7 @@ func TestCompileQCOWImagerExperiment(t *testing.T) {
 				t.Fatalf("want one linux/amd64 build, got %+v", plan.Builds)
 			}
 			output := plan.Definition.Outputs[0]
-			if output.Imager == nil || output.Imager.Member != "qcow-imager.efi" {
+			if output.Imager == nil || output.Imager.Member != "qcow-imager.efi" || output.Imager.Profile != "qcow-imager-v1" {
 				t.Fatalf("output lost its imager declaration: %+v", output)
 			}
 			builds := 0

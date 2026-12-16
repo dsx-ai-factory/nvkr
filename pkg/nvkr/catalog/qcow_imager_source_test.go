@@ -4,8 +4,9 @@
 package catalog
 
 import (
-	"bytes"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -82,6 +83,10 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 				if child.Path == "pxe/mkosi" && (child.Preparation == nil || len(child.Preparation.Patches) != 1) {
 					t.Fatal("mkosi patch was not bound to the child preparation")
 				}
+				if child.Path == "helm-prereqs/doca-platform" && (child.Preparation == nil || len(child.Preparation.Submodules) != 1 ||
+					child.Preparation.Submodules[0].Commit != candidate.Pins["qcow-imager-external-attacher"].Commit) {
+					t.Fatal("external-attacher pin was not bound to the doca-platform preparation")
+				}
 			}
 		})
 	}
@@ -97,11 +102,44 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if arm64.ExclusionReason == "" || arm64.FromSource || arm64.Prebuilt != nil || arm64.ToolchainImage != "" {
 		t.Fatal("arm64 producer enabled execution before its package inventory was admitted")
 	}
-	inventory, err := provider.ReadFile("imager/amd64.lock")
-	if err != nil {
-		t.Fatal(err)
+	read := func(name string) string {
+		t.Helper()
+		raw, err := provider.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
 	}
-	if bytes.Contains(inventory, []byte("\nopenssh-server ")) {
-		t.Fatal("amd64 inventory lists the SSH server that the image must not carry")
+	// Hosted CI does not build this recipe, so these text checks stand in for its own.
+	inventory, entry, previous := read("imager/amd64.lock"), regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]+) [A-Za-z0-9.+~:-]+ (amd64|all) [0-9a-f]{64}$`), ""
+	for line := range strings.SplitSeq(strings.TrimSuffix(inventory, "\n"), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		match := entry.FindStringSubmatch(line)
+		if match == nil || match[1] <= previous {
+			t.Fatalf("amd64 inventory line %q is malformed, unsorted or repeats a package", line)
+		}
+		previous = match[1]
+		for _, server := range []string{"openssh-server", "openssh-sftp-server", "dropbear", "tinysshd", "telnetd"} {
+			if strings.HasPrefix(match[1], server) {
+				t.Fatalf("amd64 inventory lists %s, a login server the image must not carry", match[1])
+			}
+		}
+	}
+	snapshot := regexp.MustCompile(`UBUNTU_SNAPSHOT=(\S+)`).FindStringSubmatch(read("scripts/build-imager.sh"))
+	if previous == "" || snapshot == nil || !strings.Contains(inventory, "# "+snapshot[1]+":") {
+		t.Fatal("amd64 inventory is empty or its header names another snapshot than the build uses")
+	}
+	script := read("imager/imager.sh")
+	for _, want := range []string{"sha256sum -c --strict ", " --with-network=no --cache-only=always ", " --root-password= ", `"--remove-files=/etc/ssh/ssh_host_*"`, `sed -i '/^ *openssh-server$/d'`} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("imager script lost %q", want)
+		}
+	}
+	dockerfile := read("imager/Dockerfile")
+	if strings.Count(dockerfile, "\nRUN ") != 4 || strings.Count(dockerfile, "\nRUN --network=none ") != 3 ||
+		strings.Count(dockerfile, "--security=insecure") != 1 || !strings.Contains(dockerfile, "\nRUN --network=none --security=insecure ") {
+		t.Fatal("only the acquire step may have network access, and only the offline mkosi step the insecure entitlement")
 	}
 }

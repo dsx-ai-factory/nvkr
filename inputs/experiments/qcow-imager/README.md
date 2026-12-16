@@ -118,7 +118,9 @@ source preparation consumes that Git pin. It stays declared only because the loc
 
 `definition-amd64.yaml` declares one executable output whose single member is `qcow-imager.efi`.
 `environment-local-amd64.yaml` grants the `rootless-nested-build-v1` profile on local Linux AMD64
-Docker. Without that grant the Definition does not compile. Run it on a Linux AMD64 host with Docker:
+Docker. Without that grant the Definition does not compile. Commands that compile without an Environment,
+such as `nvkr resolve`, refuse this component with `NVKR-E-ENGINE-CAPABILITY` (ADR-10). Run the build
+on a Linux AMD64 host with Docker:
 
 ```sh
 bin/nvkr run local \
@@ -171,14 +173,15 @@ base image's Ubuntu archive keyring. The `acquire` step then fails unless:
 - the download directory holds exactly the listed files;
 - each file's own package name, version and architecture match its line.
 
-Later steps have no network, and both package roots install only from that directory. A package
+Later steps have no network, and all three install only from that directory. A package
 outside the inventory cannot be installed, so a changed dependency fails the build.
 
 To refresh the inventory, choose a new snapshot timestamp and set it in
-`catalog/scripts/build-imager.sh`. Run an online mkosi build of the same profile against that
-snapshot, and list every `.deb` it downloads for the build host, the tools tree and the image, with
-the fields above, sorted by name. Review the diff, then run the build: its offline steps show
-whether the list is complete.
+`catalog/scripts/build-imager.sh` and in the header of `catalog/imager/amd64.lock`; a test compares
+the two. Run an online mkosi build of the same profile against that snapshot, with `openssh-server`
+removed from the profile as the build does, and list every `.deb` it downloads for the build host,
+the tools tree and the image, with the fields above, sorted by name. Review the diff, then run the
+build: its offline steps show whether the list is complete.
 
 ### What one local build shows
 
