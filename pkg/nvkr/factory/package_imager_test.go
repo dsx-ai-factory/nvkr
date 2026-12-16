@@ -145,6 +145,7 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			forge    func(*delivery.BinaryBundle)       // rewrite the packaged bundle's config
 			declare  func(*definition.DefinitionOutput) // change the Plan's declaration after packaging
 			producer bool                               // change the producer's bytes after packaging
+			inspect  bool                               // bundle inspection itself refuses the forged bundle
 			want     e.Code
 		}{
 			{name: "valid"},
@@ -163,7 +164,7 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			{name: "other producer bytes", producer: true, want: e.CodeVerifyFailed},
 			// The forged layer keeps the real bytes, so bundle inspection refuses this before
 			// the observer. A consistent size change needs other bytes, which the digest comparison refuses first.
-			{name: "config size differs from its layer", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, want: e.CodeVerifyFailed},
+			{name: "config size differs from its layer", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, inspect: true, want: e.CodeVerifyFailed},
 			{name: "extra entry", forge: func(b *delivery.BinaryBundle) {
 				extra := b.Entries[0]
 				extra.Name, extra.InstallPath = "zz-extra", "/efi/zz-extra"
@@ -236,6 +237,11 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 					forged := artifacts["package"]
 					forged.Path = forgeBinaryBundle(t, forged.Path, tc.forge)
 					artifacts["package"] = forged
+					// Pin the stage that refuses: inspection here, otherwise the observer.
+					_, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
+					if tc.inspect && factoryErrorCode(err) != e.CodeVerifyFailed || !tc.inspect && err != nil {
+						t.Fatalf("inspection of the forged bundle: %v", err)
+					}
 				}
 				if tc.declare != nil {
 					tc.declare(&plan.Definition.Outputs[0])
