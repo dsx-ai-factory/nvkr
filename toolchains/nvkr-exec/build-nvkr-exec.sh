@@ -25,7 +25,11 @@ RUNTIME_BASE="${RUNTIME_BASE:-quay.io/podman/stable@sha256:000000000000000000000
 IMAGE_REPO="${IMAGE_REPO:-ghcr.io/dsx-ai-factory/nvkr-exec}"
 runtime=""
 if [[ "${1:-}" == --image ]]; then
-  image_ref='^(\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\](:[0-9]+)?/)?[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
+  # Docker reference grammar: any-case host or bracketed IPv6, lowercase non-empty
+  # path components, optional tag, lowercase digest.
+  host='[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?'
+  path='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
+  image_ref="^((\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\]|$host(\.$host)*)(:[0-9]+)?/)?$path(/$path)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}\$"
   if [[ ! "$RUNTIME_BASE" =~ $image_ref || "$RUNTIME_BASE" =~ @sha256:0{64}$ ]]; then
     echo "--image requires RUNTIME_BASE in repository@sha256:<64 lowercase hex digits> form with a nonzero digest; only the reference format is checked" >&2
     exit 1

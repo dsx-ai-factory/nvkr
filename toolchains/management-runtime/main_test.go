@@ -76,6 +76,13 @@ func compilerBuildArg(t *testing.T, command []string, arch string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The pin is checked against this directory's Dockerfile, so require that BuildKit
+	// reads exactly that file for the requested platform.
+	if !strings.Contains(string(out), "\x00--local\x00dockerfile=/src/toolchains/management-runtime\x00") ||
+		!strings.Contains(string(out), "\x00--opt\x00platform=linux/"+arch+"\x00") ||
+		strings.Contains(string(out), "\x00filename=") {
+		t.Fatalf("build must read toolchains/management-runtime/Dockerfile for linux/%s: %q", arch, out)
+	}
 	args := strings.Split(string(out), "\x00")
 	var pins []string
 	for i, arg := range args {

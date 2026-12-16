@@ -59,6 +59,10 @@ func TestImageReferencePreflight(t *testing.T) {
 		{"localhost:5001/registry" + pin, true},
 		{"[::1]:5001/registry" + pin, true},
 		{"[2001:db8::1]/mirror/podman:stable" + pin, true},
+		{"Registry.example.com/team/runtime" + pin, true},
+		{"registry.example.com/Team/runtime" + pin, false},
+		{"[::1]:5001/mirror//podman" + pin, false},
+		{"registry.example.com/podman/" + pin, false},
 		{"[::1]:5001/registry:3", false},
 		{"[::1/registry" + pin, false},
 		{"[::ffff:127.0.0.1]:5001/registry" + pin, false},
@@ -73,9 +77,6 @@ func TestImageReferencePreflight(t *testing.T) {
 			{demo, "REGISTRY_IMAGE", "missing required command: docker", nil},
 			{helper, "RUNTIME_BASE", "--image requires Podman or Docker", []string{"--image"}},
 		} {
-			if tc.ref == placeholder && script.path == demo {
-				continue // Only the helper reserves the zero digest.
-			}
 			t.Run(script.variable+"/"+tc.ref, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
@@ -84,7 +85,8 @@ func TestImageReferencePreflight(t *testing.T) {
 				cmd.Env = []string{"PATH=" + root, "ATTEMPT=test", script.variable + "=" + tc.ref}
 				output, err := cmd.CombinedOutput()
 				want := script.variable
-				if tc.valid {
+				// The helper reserves the zero digest; the demo accepts it.
+				if tc.valid || (tc.ref == placeholder && script.path == demo) {
 					want = script.missing
 				}
 				if err == nil || !strings.Contains(string(output), want) {

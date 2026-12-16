@@ -23,6 +23,7 @@ Environment. Replace the example repository if using a mirror, and set `index_he
 a rootless Podman index covering Linux AMD64 and ARM64. Before replacing `out/` or the lock,
 `--image` checks for a runtime and rejects tag-only references and the all-zero placeholder.
 It checks the reference format only. The operator must verify the index and its platforms.
+The default binary-only build also replaces `out/` and rewrites the lock with null image digests.
 
 The script never pushes or signs. The committed lock has a placeholder runtime base
 and null image digests; its source reference and binary hashes describe that captured build, not the current

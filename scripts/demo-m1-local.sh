@@ -95,7 +95,11 @@ case "$ATTEMPT" in ""|*/*|*..*) demo_die "--attempt must be one clean name" ;; e
 WORKSPACE=$ATTEMPTS_ROOT/$ATTEMPT
 case "$CONSUME" in .nvkr/?*) ;; *) demo_die "--consume must be a repository-relative child of .nvkr" ;; esac
 [ "$WORKSPACE" != "$CONSUME" ] || demo_die "the Run attempt and --consume must differ"
-image_ref='^(\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\](:[0-9]+)?/)?[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
+# Docker reference grammar: any-case host or bracketed IPv6, lowercase non-empty
+# path components, optional tag, lowercase digest.
+host='[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?'
+path='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
+image_ref="^((\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\]|$host(\.$host)*)(:[0-9]+)?/)?$path(/$path)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}\$"
 [[ "$REGISTRY_IMAGE" =~ $image_ref ]] || demo_die "REGISTRY_IMAGE must be pinned by SHA-256 digest"
 
 demo_need_command docker
