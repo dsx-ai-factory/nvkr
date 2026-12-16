@@ -36,7 +36,9 @@ The Dockerfile defaults `BASE_IMAGE` and `DOWNLOAD_IMAGE` to the same multi-plat
 index digests that [local builds](build.sh) read from `toolchain.lock.json`. The
 [runtime producer](../../inputs/catalogs/tools/packer-runtime/scripts/build-runtime.sh)
 passes both digests explicitly to BuildKit. When updating either index, change the
-lock, Dockerfile default and source tag comment, and runtime producer together.
+lock, the Dockerfile default and its source tag comment, and the runtime producer.
+Then advance the runtime source pin, regenerate the dependent Plans and refresh
+the runtime Build Digests in [local-bindings.json](local-bindings.json).
 
 The November 9 source refresh selects snapshot `20261109T000000Z` and current
 Ubuntu 26.04 and download-helper indexes. Both architectures' release archives
@@ -166,8 +168,9 @@ digests admit execution. There is no separate runtime publication or pin-refresh
 The runtime catalog's explicit BuildKit arguments and the local build helper both follow
 `toolchain.lock.json` (and `nightly-packer.lock.json` for the nightly Packer/plugin pair).
 When changing locks or Dockerfile sources, update those authored arguments, advance the runtime
-source pin, and regenerate the dependent Plans together. The catalog contract test checks arguments,
-platform and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
+source pin, regenerate the dependent Plans and refresh the runtime Build Digests in `local-bindings.json`.
+The catalog contract test checks the Dockerfile defaults and stages, build arguments, platform
+and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
 helper and both locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
 when available; shallow checkouts need public source access for a bounded fetch into test scratch.
 Review the source diff at the selected commit before accepting the generated identities.
