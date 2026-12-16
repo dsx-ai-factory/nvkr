@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/build"
 	"io"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,8 +81,17 @@ func TestPartition(t *testing.T) {
 }
 func TestPackages(t *testing.T) {
 	var packages []string
+	names, paths := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
+		if g.name == "" || names[g.name] || paths[g.path] {
+			t.Fatalf("invalid or duplicate shard group: %+v", g)
+		}
+		names[g.name], paths[g.path] = true, true
 		if g.path != "" {
+			pkg, err := build.ImportDir(filepath.Join("../..", g.path), 0)
+			if err != nil || len(pkg.TestGoFiles)+len(pkg.XTestGoFiles) == 0 {
+				t.Fatalf("shard group %s requires a real test package at %s: %v", g.name, g.path, err)
+			}
 			packages = append(packages, "m/"+g.path)
 		}
 	}

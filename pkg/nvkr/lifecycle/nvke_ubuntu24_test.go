@@ -273,10 +273,11 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 			if got := build.CatalogSnapshot.Components["nvke-agent"].ToolchainImages[arch]; got != want {
 				t.Fatalf("Ubuntu 24 agent toolchain for %s = %q, want %q", arch, got, want)
 			}
-			if build.BuildDigest != nvkeUbuntu24Build(t, hosted, build.Name).BuildDigest {
+			hostedBuild := nvkeUbuntu24Build(t, hosted, build.Name)
+			if build.BuildDigest != hostedBuild.BuildDigest {
 				t.Fatal("local and hosted Ubuntu 24 selections must retain identical logical Build inputs")
 			}
-			if build.Platform != "linux/"+arch || !slices.Equal(build.Components, plan.Definition.Outputs[0].Components) ||
+			if build.Platform != "linux/"+arch || !slices.Equal(build.Components, hostedBuild.Components) ||
 				!slices.Contains(build.Components, "dsx-imds-node-attestor-agent") || !slices.Contains(build.Components, "guest-syft") {
 				t.Fatalf("local native closure = %s / %v", build.Platform, build.Components)
 			}

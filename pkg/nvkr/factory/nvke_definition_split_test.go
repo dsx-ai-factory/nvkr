@@ -70,10 +70,18 @@ var nvkeFamilyOnlyOutputs = map[string]struct {
 func TestNVKEUbuntu24DisksMatchDiagnostics(t *testing.T) {
 	nvkeSplitRepository(t)
 	family := nvkeSplitDefinition(t, "inputs/definitions/nvke/disks-ubuntu24.yaml")
+	const prefix = "inputs/definitions/diagnostics/ubuntu24/definition-github-"
+	diagnostics, err := filepath.Glob(prefix + "*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diagnostics) != len(family.Outputs) {
+		t.Fatalf("Ubuntu 24.04 has %d hosted diagnostics but %d maintained disks", len(diagnostics), len(family.Outputs))
+	}
 	for _, output := range family.Outputs {
 		t.Run(output.Name, func(t *testing.T) {
 			variant := strings.Replace(strings.TrimPrefix(output.Name, "nvke-node-"), "-ubuntu24", "", 1)
-			diagnostic := nvkeSplitDefinition(t, "inputs/definitions/diagnostics/ubuntu24/definition-github-"+variant+".yaml")
+			diagnostic := nvkeSplitDefinition(t, prefix+variant+".yaml")
 			if len(diagnostic.Outputs) != 1 || diagnostic.Outputs[0].Catalog == nil {
 				t.Fatalf("diagnostic %s does not select one catalog-scoped output", variant)
 			}

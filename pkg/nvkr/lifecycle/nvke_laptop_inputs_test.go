@@ -5,12 +5,15 @@ package lifecycle
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -41,6 +44,7 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 		output.Catalog = &catalog
 		return output
 	}
+	const site = "inputs/definitions/diagnostics/demo-arm64/site.json"
 	replaced := map[string]bool{}
 	for _, tc := range []struct {
 		file   string
@@ -54,7 +58,7 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 		{"inputs/definitions/diagnostics/demo-arm64/tools.json", "installer-tools-arm64", false},
 		{"inputs/definitions/diagnostics/demo-arm64/profiles.json", "controller-profiles", false},
 		// Installer-aligned selections replace the three older component slots.
-		{"inputs/definitions/diagnostics/demo-arm64/site.json", "", false},
+		{site, "", false},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			d, err := authored.LoadDefinition(t.Context(), filepath.Join(root, tc.file))
@@ -63,6 +67,9 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 			}
 			if tc.single != "" && (len(d.Outputs) != 1 || d.Outputs[0].Name != tc.single) {
 				t.Fatalf("diagnostic must select only %s", tc.single)
+			}
+			if tc.file == site {
+				assertLaptopOutputNames(t, d, []string{"controller-chart", "controller-profiles", "nktp", "nvke-controller", "nvkectl"})
 			}
 			hasDisk := false
 			for _, output := range d.Outputs {
@@ -77,13 +84,13 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 					all[output.Name] = output
 				} else {
 					if _, exists := parts[output.Name]; exists {
-						if tc.file == "inputs/definitions/diagnostics/demo-arm64/site.json" && output.Name == "controller-profiles" {
+						if tc.file == site && output.Name == "controller-profiles" {
 							if !reflect.DeepEqual(parts[output.Name], output) {
 								t.Fatal("site profile differs from the standalone diagnostic profile")
 							}
 							continue
 						}
-						if tc.file != "inputs/definitions/diagnostics/demo-arm64/site.json" || (output.Name != "nvke-controller" && output.Name != "controller-chart" && output.Name != "nvkectl") {
+						if tc.file != site || (output.Name != "nvke-controller" && output.Name != "controller-chart" && output.Name != "nvkectl") {
 							t.Fatalf("unexpected duplicate split output %s", output.Name)
 						}
 						replaced[output.Name] = true
@@ -142,6 +149,12 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertLaptopOutputNames(t, nativeInputs, slices.Sorted(maps.Keys(all)))
+	upstream, err := authored.LoadDefinition(t.Context(), filepath.Join(root, "inputs/definitions/demo/arm64-upstream-local-kvm.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLaptopOutputNames(t, upstream, laptopTCGNames(t, root, "upstream"))
 	nativeOutputs := map[string]authored.DefinitionOutput{}
 	for _, output := range nativeInputs.Outputs {
 		nativeOutputs[output.Name] = normalize(output, nativeInputs.Catalog, filepath.Dir(nativePath))
@@ -270,7 +283,6 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			assertLaptopOutputNames(t, doc, plan)
 			if plan.Qualification != tc.tier {
 				t.Fatalf("qualification = %s, want %s", plan.Qualification, tc.tier)
 			}
@@ -286,13 +298,44 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 	}
 }
 
-func assertLaptopOutputNames(t *testing.T, doc authored.Definition, plan *factory.Plan) {
+func laptopTCGNames(t *testing.T, root, variant string) []string {
 	t.Helper()
-	if !slices.EqualFunc(doc.Outputs, plan.LifecycleOutputs, func(want authored.DefinitionOutput, got factory.LifecycleOutputPlan) bool {
-		return want.Name == got.Name
-	}) {
-		t.Fatal("compiled output names differ from the Definition")
+	doc, err := authored.LoadDefinition(t.Context(), filepath.Join(root, "inputs/definitions/demo/arm64-"+variant+"-tcg.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return laptopOutputNames(doc)
+}
+
+func laptopOutputNames(doc authored.Definition) []string {
+	var names []string
+	for _, output := range doc.Outputs {
+		names = append(names, output.Name)
+	}
+	return names
+}
+
+func assertLaptopOutputNames(t *testing.T, doc authored.Definition, want []string) {
+	t.Helper()
+	if got := laptopOutputNames(doc); !slices.Equal(got, want) {
+		t.Fatalf("%s outputs = %v, want %v", doc.Metadata.Name, got, want)
+	}
+}
+
+func TestLaptopManagementDefinitionMembership(t *testing.T) {
+	t.Chdir("../../..")
+	doc, err := authored.LoadDefinition(t.Context(), "inputs/definitions/management-clusters/site-capnico-local-arm64.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("inputs/catalogs/management-clusters"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Collect(maps.Values(cat.Components["management-inventory-arm64"].Materials))
+	want = append(want, "site-capnico")
+	slices.Sort(want)
+	assertLaptopOutputNames(t, doc, want)
 }
 
 func TestLaptopARM64OSExecutionClassAdmission(t *testing.T) {
@@ -347,6 +390,15 @@ func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := laptopTCGNames(t, ".", "nvidia")
+	for i, name := range want {
+		if base, ok := strings.CutSuffix(name, "-arm64"); ok {
+			want[i] = base + "-amd64"
+		}
+	}
+	want = append(want, "native-tools-linux-amd64", "site-startup-tools-amd64")
+	slices.Sort(want)
+	assertLaptopOutputNames(t, d, want)
 	environmentPath := "inputs/environments/local-amd64-kvm.json"
 	env, err := authored.LoadEnvironment(t.Context(), environmentPath)
 	if err != nil {
@@ -376,7 +428,6 @@ func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertLaptopOutputNames(t, d, plan)
 			for _, build := range plan.Builds {
 				if build.Platform != "linux/amd64" {
 					t.Fatal("foreign build in AMD64 Plan", build.Name, build.Platform)
