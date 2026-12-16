@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,27 +28,56 @@ func commitModuleFixture(t *testing.T, root string) {
 		"commit", "-qm", "test: pin fixture module inputs")
 }
 
-func TestMergeGateModuleProxy(t *testing.T) {
-	jobs := readMergeGateJobs(t)
-	steps := func(job string, ids ...string) []mergeGateStep {
+func TestMergeGateModuleProxyEnvironment(t *testing.T) {
+	workflow := readPrivateStorageWorkflow(t, "merge-gate.yaml")
+	check := func(scope string, env map[string]string) {
 		t.Helper()
-		all := jobs[job].Steps
-		start := slices.IndexFunc(all, func(step mergeGateStep) bool { return step.ID == ids[0] })
-		for i, id := range ids {
-			if start < 0 || start+i >= len(all) || all[start+i].ID != id {
-				t.Fatalf("%s must provision Go modules in order: %v", job, ids)
+		for _, key := range []string{"GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOPRIVATE", "GOINSECURE", "GONOPROXY", "GOFLAGS", "GOMODCACHE", "GOPROXY"} {
+			if _, set := env[key]; set {
+				t.Errorf("%s must not override %s", scope, key)
 			}
 		}
-		return all[start : start+len(ids)]
 	}
-	producer := steps("check-paths", "modules", "fetch-modules", "save-modules")
-	lookup, fetch, save := producer[0], producer[1], producer[2]
-	if lookup.With["lookup-only"] != true || !moduleProxyCache("merge-gate.yaml", lookup.storageWorkflowStep) ||
+	check("workflow", workflow.Env)
+	fetchEnv := map[string]string{
+		"GOTOOLCHAIN": "local", "GOPROXY": "https://proxy.golang.org", "GOMODCACHE": "${{ runner.temp }}/go-proxy",
+	}
+	verifyEnv := map[string]string{
+		"GOTOOLCHAIN": "local",
+		"GOPROXY":     "${{ steps.modules.outputs.cache-hit == 'true' && format('file://{0}/go-proxy/cache/download', runner.temp) || 'https://proxy.golang.org' }}",
+	}
+	for name, job := range workflow.Jobs {
+		check(name, job.Env)
+		for _, step := range job.Steps {
+			switch {
+			case name == "check-paths" && step.ID == "fetch-modules":
+				if !maps.Equal(step.Env, fetchEnv) {
+					t.Errorf("unexpected public download environment: %v", step.Env)
+				}
+			case step.ID == "verify-modules":
+				if !maps.Equal(step.Env, verifyEnv) {
+					t.Errorf("%s: unexpected verification environment: %v", name, step.Env)
+				}
+			default:
+				check(name+"/"+step.Name, step.Env)
+			}
+		}
+	}
+}
+
+func TestMergeGateModuleProxy(t *testing.T) {
+	all := readMergeGateJobs(t)["check-paths"].Steps
+	start := slices.IndexFunc(all, func(step mergeGateStep) bool { return step.ID == "modules" })
+	if start < 0 || start+2 >= len(all) {
+		t.Fatal("missing module proxy lookup, fetch or save")
+	}
+	lookup, fetch, save := all[start], all[start+1], all[start+2]
+	if lookup.With["lookup-only"] != true || !strings.HasPrefix(lookup.Uses, "actions/cache/restore@") ||
+		fetch.ID != "fetch-modules" || save.ID != "save-modules" ||
 		fetch.If != "steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true'" ||
-		!moduleProxyCache("merge-gate.yaml", save.storageWorkflowStep) || !strings.HasPrefix(save.Uses, "actions/cache/save@") ||
+		!strings.HasPrefix(save.Uses, "actions/cache/save@") ||
 		save.If != "steps.fetch-modules.outputs.complete == 'true'" ||
-		fetch.Env["GOMODCACHE"] != "${{ runner.temp }}/go-proxy" || fetch.Env["GOPROXY"] != "https://proxy.golang.org" ||
-		fetch.ContinueOnError != nil {
+		fetch.ContinueOnError != nil || fetch.TimeoutMinutes != 1 {
 		t.Fatal("check-paths must populate an isolated public module proxy on a miss")
 	}
 	for _, tc := range []struct {
@@ -85,15 +115,39 @@ exit "$STATUS"
 			}
 		})
 	}
-	for _, name := range []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom", "workflows-regen", "notices-regen", "analyze"} {
-		consumer := steps(name, "modules", "verify-modules")
-		restore, verify := consumer[0], consumer[1]
-		if !moduleProxyCache("merge-gate.yaml", restore.storageWorkflowStep) || restore.With["lookup-only"] != nil ||
-			verify.Run != "bash scripts/ci-download-modules.sh" || verify.If != "" || verify.ContinueOnError != nil ||
-			verify.Env["GOPROXY"] != "${{ steps.modules.outputs.cache-hit == 'true' && format('file://{0}/go-proxy/cache/download', runner.temp) || 'https://proxy.golang.org' }}" ||
-			verify.Env["GOMODCACHE"] != "" {
-			t.Fatalf("%s must recheck proxy downloads in the runner's own cache", name)
+}
+
+func TestMergeGateModuleProxyConsumers(t *testing.T) {
+	var consumers []string
+	for name, job := range readMergeGateJobs(t) {
+		for i, step := range job.Steps {
+			if !strings.HasPrefix(step.Uses, "actions/cache") {
+				continue
+			}
+			if !allowedModuleCache("merge-gate.yaml", name, step.storageWorkflowStep) || step.ContinueOnError != true || step.TimeoutMinutes != 1 {
+				t.Fatalf("%s must use only the optional, bounded module cache", name)
+			}
+			if name == "check-paths" {
+				if step.ID != "modules" && step.ID != "save-modules" {
+					t.Fatalf("unexpected producer cache step %s", step.Name)
+				}
+				continue
+			}
+			consumers = append(consumers, name)
+			if step.ID != "modules" || step.If != "" || step.With["lookup-only"] != nil || i+1 >= len(job.Steps) {
+				t.Fatalf("%s must restore the module proxy before verification", name)
+			}
+			verify := job.Steps[i+1]
+			if verify.ID != "verify-modules" || verify.Run != "bash scripts/ci-download-modules.sh" ||
+				verify.If != "" || verify.ContinueOnError != nil || verify.TimeoutMinutes != 2 {
+				t.Fatalf("%s must recheck proxy downloads in the runner's own cache", name)
+			}
 		}
+	}
+	slices.Sort(consumers)
+	want := []string{"analyze", "boot-s3", "check", "file-sbom", "hello", "lint", "notices-regen", "tests", "vulnerabilities", "workflows-regen"}
+	if !slices.Equal(consumers, want) {
+		t.Fatalf("module proxy consumers = %v, want %v", consumers, want)
 	}
 }
 

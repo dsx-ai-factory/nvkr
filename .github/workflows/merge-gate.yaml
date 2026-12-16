@@ -309,15 +309,16 @@ jobs:
         # Don't hold the queue for a slow cold fill. Only a timeout defers
         # the fetch to the parallel jobs; never save an incomplete proxy.
         run: |
+          limit=45s
           status=0
-          timeout 45s bash scripts/ci-download-modules.sh || status=$?
+          timeout "$limit" bash scripts/ci-download-modules.sh || status=$?
           # A timeout can interrupt the script before its manifest check.
           git diff --exit-code HEAD -- go.mod go.sum
           if [ "$status" -eq 0 ]; then
             echo 'complete=true' >> "$GITHUB_OUTPUT"
           else
             if [ "$status" -ne 124 ]; then exit "$status"; fi
-            echo 'Cold download exceeded 45s; each job will fetch and verify its modules.'
+            echo "Cold download exceeded $limit; each job will fetch and verify its modules."
           fi
 
       - name: Save Go module downloads

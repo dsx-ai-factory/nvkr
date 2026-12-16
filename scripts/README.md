@@ -93,6 +93,10 @@ Docker errors other than an already absent container; `test` keeps its temporary
 Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
 signing or a produced disk.
 
+`ci-download-modules.sh` runs `go mod download` for the Merge Gate's root module. It retries
+transient network errors twice, after one and two seconds. Missing versions, checksum failures
+and changes to the committed `go.mod` or `go.sum` stop the download without a retry.
+
 `go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's twenty-three
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix

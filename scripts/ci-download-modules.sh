@@ -32,15 +32,16 @@ check_manifests() {
 
 git ls-files --error-unmatch -- go.mod go.sum >/dev/null
 check_manifests
-for attempt in 1 2 3; do
+readonly max_attempts=3
+for (( attempt=1; attempt<=max_attempts; attempt++ )); do
   status=0
   output=$(go mod download 2>&1) || status=$?
   if [[ -n $output ]]; then printf '%s\n' "$output" >&2; fi
   check_manifests
   if (( status == 0 )); then exit 0; fi
-  if (( attempt == 3 )) || ! transient <<<"$output"; then
+  if (( attempt == max_attempts )) || ! transient <<<"$output"; then
     exit "$status"
   fi
-  printf 'Transient Go module download error; retrying in %ds (%d/3)\n' "$attempt" "$((attempt + 1))" >&2
+  printf 'Transient Go module download error; retrying in %ds (%d/%d)\n' "$attempt" "$((attempt + 1))" "$max_attempts" >&2
   sleep "$attempt"
 done

@@ -104,11 +104,52 @@ func readActionSteps(t *testing.T, repo fs.FS) map[string][]storageWorkflowStep 
 // GOMODCACHE. Never widen this to extracted sources or the Go build cache.
 func moduleProxyCache(filename string, step storageWorkflowStep) bool {
 	action, _, _ := strings.Cut(step.Uses, "@")
+	_, fallback := step.With["restore-keys"]
 	return filename == "merge-gate.yaml" && pinnedActionRef.MatchString(step.Uses) &&
 		(action == "actions/cache/restore" || action == "actions/cache/save") &&
 		step.With["path"] == "${{ runner.temp }}/go-proxy/cache/download" &&
 		step.With["key"] == "nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}" &&
-		step.With["restore-keys"] == nil
+		!fallback
+}
+
+func allowedModuleCache(filename, job string, step storageWorkflowStep) bool {
+	return moduleProxyCache(filename, step) &&
+		(job == "check-paths" || strings.HasPrefix(step.Uses, "actions/cache/restore@"))
+}
+
+func TestModuleProxyCacheScope(t *testing.T) {
+	const (
+		workflow = "merge-gate.yaml"
+		path     = "${{ runner.temp }}/go-proxy/cache/download"
+		key      = "nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}"
+		pin      = "@0123456789abcdef0123456789abcdef01234567"
+		restore  = "actions/cache/restore" + pin
+		save     = "actions/cache/save" + pin
+	)
+	for _, tc := range []struct {
+		name, file, job, uses, path, key string
+		fallback, want                   bool
+	}{
+		{"producer", workflow, "check-paths", save, path, key, false, true},
+		{"consumer", workflow, "tests", restore, path, key, false, true},
+		{"second writer", workflow, "tests", save, path, key, false, false},
+		{"other workflow", "other.yml", "check-paths", save, path, key, false, false},
+		{"implicit save", workflow, "check-paths", "actions/cache" + pin, path, key, false, false},
+		{"tag", workflow, "tests", "actions/cache/restore@v6", path, key, false, false},
+		{"extra path", workflow, "check-paths", save, path + "\n~/.cache/go-build", key, false, false},
+		{"other key", workflow, "tests", restore, path, "other", false, false},
+		{"prefix fallback", workflow, "tests", restore, path, key, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			step := storageWorkflowStep{Uses: tc.uses, With: map[string]any{"path": tc.path, "key": tc.key}}
+			if tc.fallback {
+				step.With["restore-keys"] = "nvkr-go-proxy-"
+			}
+			if allowedModuleCache(tc.file, tc.job, step) != tc.want {
+				t.Fatalf("unexpected cache policy for %s/%s: %+v", tc.file, tc.job, step)
+			}
+		})
+	}
 }
 
 func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
@@ -127,8 +168,7 @@ func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
 					}
 					switch {
 					case strings.HasPrefix(step.Uses, "actions/cache"):
-						if !moduleProxyCache(workflow.Filename, step) ||
-							strings.HasPrefix(step.Uses, "actions/cache/save@") && jobID != "check-paths" {
+						if !allowedModuleCache(workflow.Filename, jobID, step) {
 							t.Fatalf("%s permits an unreviewed Actions cache", jobID)
 						}
 					case strings.HasPrefix(step.Uses, "actions/setup-go@"):

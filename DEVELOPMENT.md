@@ -500,6 +500,12 @@ private-storage policy. Local build caching still works normally. Ten minutes is
 test shard; end-to-end hosted performance, including runner queues and cold compilation, must be
 measured in an actual Run.
 
+Merge Gate shares public Go downloads for the root module across test shards and other checks.
+The cache key covers `.go-version`, `go.mod` and `go.sum`. Each job uses the restored files as a
+local proxy so Go verifies them in the runner's own module cache. If the shared download takes
+more than 45 seconds or the cache is unavailable, jobs download and verify independently.
+Nested modules and the initial matrix build do not use this cache.
+
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
 profiling commands.
 
