@@ -7,12 +7,12 @@ for each consumer and `make workflows-check` after changing a shared declaration
 
 | Owner | Declarations | Consumers |
 |---|---|---|
-| [build-actions](build-actions.yaml) | `checkout`, `download-artifact`, `setup-go`, `upload-artifact` | `nvke` |
+| [build-actions](build-actions.yaml) | `checkout`, `download-artifact`, `google-auth`, `setup-go`, `upload-artifact` | `nvke`, `nvidia-workload-identity` |
 | [capnico](capnico.yaml) | `capnico` | `capnico`, `nvke` |
 | [controller-profiles](controller-profiles.yaml) | `nvke-profiles` | `nvke` |
 | [installer-tools](installer-tools.yaml) | `clusterctl`, `helm-linux` (source and component), `kind`, `kubectl`, `oras` | `tools` |
 | [native-tools](native-tools.yaml) | `native-capi-exec-init-image` | `tools` |
-| [node-images](node-images.yaml) | `nvke-os`, `nvke-cni-calico-source`, `nvke-kubeadm-distro-source`, `nvke-spire-agent-source`, `nvke-node-sysconfig-source`, `nvke-node-sysconfig`, `nvke-doca-ovs-source`, `nvke-doca-ovs`, `nvke-image-inputs`, `nvke-patched-installer-iso`, `nvke-patched-installer-iso-amd64`, `nvke-spire-agent`, `ubuntu-installer-iso`, `ubuntu-installer-iso-amd64` | `node-images` |
+| [node-images](node-images.yaml) | `nvke-os`, `nvke-cni-calico-source`, `nvke-kubeadm-distro-source`, `nvke-spire-agent-source`, `nvke-node-sysconfig-source`, `nvke-node-sysconfig`, `nvke-node-boot`, `nvke-node-identity`, `nvke-doca-ovs-source`, `nvke-doca-ovs`, `nvke-image-inputs`, `nvke-patched-installer-iso`, `nvke-patched-installer-iso-amd64`, `nvke-spire-agent`, `ubuntu-installer-iso`, `ubuntu-installer-iso-amd64` | `node-images` |
 | [nvidia-workload-identity](nvidia-workload-identity.yaml) | `nvidia-workload-identity`, `dsx-imds-node-attestor-agent` | `nvidia-workload-identity`, `node-images` |
 | [nvke](nvke.yaml) | `nvke-cli`, `nvke-cli-local-site-arm64`, `nvke-controller` (source and component), `nvkectl`, `nvkectl-release` | `nvke` |
 | [syft](syft.yaml) | `syft-arm64`, `syft` | `nvke`, `tools` |
@@ -33,7 +33,7 @@ For example, a domain registry one directory below `catalogs/` can select the sh
 ```yaml
 imports:
   - path: ../shared/build-actions.yaml
-    sha256: 89919dde5a129554223e63b23d9ac4f610e9c9a0e369fe8ab188b3f13575723b
+    sha256: 9b03582303c0ee5f475c61f8e8fd2c755e1c1e70bba3434160bc412b832fbd51
     sources:
       checkout: checkout
 ```

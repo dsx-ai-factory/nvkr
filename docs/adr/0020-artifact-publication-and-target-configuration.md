@@ -1,6 +1,7 @@
 # ADR-20 — Artifact publication & target-registry configuration
 
-- **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14). njhensley accepted the selective boot-asset extension on
+  2026-12-15. The GitLab extension remains proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
@@ -217,7 +218,7 @@ serialized plan or transported source tree. Local and GitLab execution reject th
 adapters support equivalent credential isolation.
 
 OCI is the current v1 publication transport. Executable, APT-repository and Helm outputs can share a recursive
-OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs with generated execution, producer integration and rendering deferred. Credential values never enter serialized inputs.
+OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs and generated GitHub phase orchestration. Authenticated catalog-renderer producer integration and production rendering remain deferred. Credential values never enter serialized inputs.
 Transport settings stay replaceable by environment owners.
 
 The pipeline-attested disk transport uses a distinct OCI manifest over the unchanged QCOW2 payload. Its one
@@ -441,7 +442,8 @@ Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
-Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
+The pipeline-attested selective boot-asset publication contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514) is accepted;
+the catalog-owned downstream renderer design in §1 remains proposed. The core lifecycle APIs are implemented ([#515](https://github.com/dsx-ai-factory/nvkr/issues/515)).
 Existing full-mirror schemas, bytes and verification stay unchanged.
 Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
@@ -1600,6 +1602,15 @@ it cannot derive availability or qualification from a plan or caller-provided su
 - **ADR-16:** the completeness/promotion gate the release publish is bound to.
 
 ## Acceptance evidence
+
+The selective boot-asset contract tests in `pkg/nvkr/factory/boot_publication_github_test.go` generate
+and validate a GitHub workflow without a render step. They check that aggregate assembly waits for
+preparation and that final publication follows aggregate signing and verification. In the
+single-destination fixture, they also check that only the preparation and final selective-publication
+jobs receive the S3 writer role and serving credentials. Separate completed-run carrier tests check that
+inventory locators match their destinations. A Linux-only test checks that finalization requires
+successful preparation and publication jobs for the tested destination. These tests do not establish a maintained hosted Run, live
+S3 or HTTPS delivery, MachineImage rendering, or an EFI build or boot on `linux/amd64` or `linux/arm64`.
 
 The container-image delivery adapter has contract tests for exact OCI-export archive import, native image
 manifest/config/layer closure, decompressed layer identities, platform selection, safe archive members and

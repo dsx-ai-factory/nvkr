@@ -5,12 +5,17 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"sigs.k8s.io/yaml"
 )
 
 // Both kubeadm-distro build commands run against a synthetic NVKE tree whose
@@ -171,8 +176,112 @@ printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version"
 
 // expectedKubeadmDistroVersions is the inventory both producers must build, written out
 // independently of the catalog so that an accidental change to the catalog's versions
-// list cannot validate itself. Change it together with the catalog.
-const expectedKubeadmDistroVersions = "v1.37.2 v1.36.3 v1.35.3"
+// list cannot validate itself. Change it together with the catalog and run
+// TestKubeadmDistroVersionsMatchPinnedSource with NVKR_TEST_NVKE_SOURCE set.
+const expectedKubeadmDistroVersions = "v1.37.4 v1.36.8 v1.35.12"
+
+// Default catalog tests stay offline. Like the source-execution diagnostics,
+// this opt-in check requires an explicitly supplied source repository. Read Git
+// objects at the catalog's exact commit and verify its tree, rather than trusting
+// the supplied checkout's HEAD or working files. Make owns evaluation of its
+// variable syntax; this check does not implement a Makefile parser.
+func TestKubeadmDistroVersionsMatchPinnedSource(t *testing.T) {
+	repository := os.Getenv("NVKR_TEST_NVKE_SOURCE")
+	if repository == "" {
+		t.Skip("set NVKR_TEST_NVKE_SOURCE to a Git repository containing the pinned NVKE commit")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	const catalogDir = "../../../inputs/catalogs/node-images"
+	lock, err := LoadLockContext(ctx, catalogDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := lock.Pins["nvke-kubeadm-distro-source"]
+	if !fullSHA.MatchString(pin.Commit) || !fullSHA.MatchString(pin.TreeHash) {
+		t.Fatal("kubeadm-distro requires an exact source commit and tree")
+	}
+	git := func(args ...string) []byte {
+		t.Helper()
+		command := exec.CommandContext(ctx, "git", append([]string{"-C", repository}, args...)...)
+		raw, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("read pinned source: git %v: %v: %s", args, err, raw)
+		}
+		return raw
+	}
+	if got := strings.TrimSpace(string(git("rev-parse", pin.Commit+"^{tree}"))); got != pin.TreeHash {
+		t.Fatalf("source tree = %s, want %s", got, pin.TreeHash)
+	}
+	root := t.TempDir()
+	const packagePath = "os-image/packages/kubeadm-distro"
+	for _, path := range []string{packagePath + "/Makefile", "make/tool-versions.mk"} {
+		destination := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination, git("show", pin.Commit+":"+path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe := filepath.Join(root, packagePath, "nvkr-probe.mk")
+	if err := os.WriteFile(probe, []byte(".PHONY: nvkr-k8s-versions\nnvkr-k8s-versions:\n\t@printf '%s\\n' '$(K8S_VERSIONS_V)'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(ctx, "make", "--no-print-directory", "-s", "-f", "Makefile", "-f", probe, "nvkr-k8s-versions")
+	command.Dir = filepath.Join(root, packagePath)
+	// Do not let ambient Make flags or variable overrides change the source defaults.
+	command.Env = []string{"PATH=" + os.Getenv("PATH")}
+	raw, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("evaluate pinned Makefile: %v: %s", err, raw)
+	}
+	versions := strings.Fields(string(raw))
+	if got := strings.Join(versions, " "); got != expectedKubeadmDistroVersions {
+		t.Fatalf("pinned Makefile stages %q, producers require %q", got, expectedKubeadmDistroVersions)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, version := range versions {
+			path := packagePath + "/lock/" + arch + "/" + version + ".lock"
+			if len(bytes.TrimSpace(git("show", pin.Commit+":"+path))) == 0 {
+				t.Fatalf("empty pinned source lock: %s", path)
+			}
+		}
+	}
+	// Read the actual selected installer's template at its immutable commit.
+	// This rejects an installer default absent from the image's staged packages.
+	for _, nightly := range []bool{false, true} {
+		tools, err := LoadContext(ctx, Dir("../../../inputs/catalogs/tools"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nightly {
+			overlay, err := LoadOverlayContext(ctx, "../../../inputs/catalogs/tools/variants/nightly-go.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack, err := ApplyStack(tools, overlay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools = stack.Catalog
+		}
+		installer := tools.Components["nvke-installer-sources"]
+		var spec struct {
+			Cluster struct {
+				Version string `json:"k8sVersion"`
+			} `json:"cluster"`
+		}
+		if err := yaml.Unmarshal(git("show", installer.Commit+":cli/internal/bootstrap/sitespec/template.yaml"), &spec); err != nil {
+			t.Fatal(err)
+		}
+		if spec.Cluster.Version == "" || !slices.Contains(versions, "v"+spec.Cluster.Version) {
+			t.Fatalf("installer %s (nightly=%t) requests %q outside staged kubeadm versions %v", installer.Commit, nightly, spec.Cluster.Version, versions)
+		}
+	}
+	// Check both actual producer lists as well as the independent inventory.
+	t.Run("producer inventories", TestKubeadmDistroProducersShareOneVersionSet)
+}
 
 // The production and diagnostic kubeadm-distro producers must build the same
 // Kubernetes versions and pass that same set to build-deb.sh as its peers.
