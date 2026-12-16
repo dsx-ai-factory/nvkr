@@ -19,6 +19,14 @@ import (
 	"time"
 )
 
+func commitModuleFixture(t *testing.T, root string) {
+	t.Helper()
+	runIn(t, root, "git", "init", "-q")
+	runIn(t, root, "git", "add", "--", "go.mod", "go.sum")
+	runIn(t, root, "git", "-c", "user.name=Module Fixture", "-c", "user.email=fixture@example.invalid",
+		"commit", "-qm", "test: pin fixture module inputs")
+}
+
 func TestMergeGateModuleProxy(t *testing.T) {
 	jobs := readMergeGateJobs(t)
 	steps := func(job string, ids ...string) []mergeGateStep {
@@ -35,7 +43,7 @@ func TestMergeGateModuleProxy(t *testing.T) {
 	producer := steps("check-paths", "modules", "fetch-modules", "save-modules")
 	lookup, fetch, save := producer[0], producer[1], producer[2]
 	if lookup.With["lookup-only"] != true || !moduleProxyCache("merge-gate.yaml", lookup.storageWorkflowStep) ||
-		fetch.If != "steps.modules.outcome != 'skipped' && steps.modules.outputs.cache-hit != 'true'" ||
+		fetch.If != "steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true'" ||
 		!moduleProxyCache("merge-gate.yaml", save.storageWorkflowStep) || !strings.HasPrefix(save.Uses, "actions/cache/save@") ||
 		save.If != "steps.fetch-modules.outputs.complete == 'true'" ||
 		fetch.Env["GOMODCACHE"] != "${{ runner.temp }}/go-proxy" || fetch.Env["GOPROXY"] != "https://proxy.golang.org" ||
@@ -43,32 +51,41 @@ func TestMergeGateModuleProxy(t *testing.T) {
 		t.Fatal("check-paths must populate an isolated public module proxy on a miss")
 	}
 	for _, tc := range []struct {
-		name, status, output string
-		exit                 int
+		name, status, change, output string
+		exit                         int
 	}{
-		{"complete", "0", "complete=true\n", 0},
-		{"defer slow fill", "124", "", 0},
-		{"propagate failure", "1", "", 1},
+		{"complete", "0", "", "complete=true\n", 0},
+		{"defer slow fill", "124", "", "", 0},
+		{"propagate failure", "1", "", "", 1},
+		{"modified sum", "0", "go.sum", "", 1},
+		{"modified sum before timeout", "124", "go.sum", "", 1},
+		{"modified mod before timeout", "124", "go.mod", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			output := filepath.Join(root, "outputs")
 			for name, text := range map[string]string{
 				"outputs": "",
-				"git":     "#!/bin/sh\n[ \"$*\" = 'diff --exit-code -- go.mod go.sum' ]\n",
-				"timeout": "#!/bin/sh\n[ \"$*\" = '45s bash scripts/ci-download-modules.sh' ] || exit 99\nexit \"$STATUS\"\n",
+				"go.mod":  "module example.com/test\n",
+				"go.sum":  "",
+				"timeout": `#!/bin/sh
+[ "$*" = '45s bash scripts/ci-download-modules.sh' ] || exit 99
+if [ -n "$CHANGE" ]; then echo changed >> "$CHANGE"; fi
+exit "$STATUS"
+`,
 			} {
 				if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			log, code := runMergeGateStep(t, fetch, root, []string{"GITHUB_OUTPUT=" + output, "STATUS=" + tc.status})
+			commitModuleFixture(t, root)
+			log, code := runMergeGateStep(t, fetch, root, []string{"GITHUB_OUTPUT=" + output, "STATUS=" + tc.status, "CHANGE=" + tc.change})
 			if code != tc.exit || string(readFile(t, output)) != tc.output {
 				t.Fatalf("unexpected cache fill result: exit %d, %s", code, log)
 			}
 		})
 	}
-	for _, name := range []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"} {
+	for _, name := range []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom", "workflows-regen", "notices-regen", "analyze"} {
 		consumer := steps(name, "modules", "verify-modules")
 		restore, verify := consumer[0], consumer[1]
 		if !moduleProxyCache("merge-gate.yaml", restore.storageWorkflowStep) || restore.With["lookup-only"] != nil ||
@@ -83,11 +100,20 @@ func TestMergeGateModuleProxy(t *testing.T) {
 func TestDownloadModulesDiagnostics(t *testing.T) {
 	const reset = `go: example.com/dep@v1.0.0: read "https://proxy.golang.org/example.com/dep/@v/v1.0.0.zip": stream error: stream ID 277; INTERNAL_ERROR; received from peer`
 	script := string(readFile(t, "../../scripts/ci-download-modules.sh"))
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"))
+	writeFile(t, filepath.Join(root, "go.sum"))
+	commitModuleFixture(t, root)
 	for _, tc := range []struct {
 		name, diagnostic string
 		retries          int
 	}{
 		{"HTTP2", reset, 2},
+		{"no cause", strings.TrimSuffix(reset, "; received from peer"), 2},
+		{"lost connection", "go: Get: http2: client connection lost", 2},
+		{"GOAWAY", "go: Get: http2: server sent GOAWAY and closed the connection; LastStreamID=1", 2},
+		{"header timeout", "go: Get: context deadline exceeded (Client.Timeout exceeded while awaiting headers)", 2},
+		{"dial timeout", "go: dial tcp: connect: connection timed out", 2},
 		{"reset", "go: read tcp: read: connection reset by peer", 2},
 		{"mixed", reset + "\ngo: example.com/other@v1.0.0: 404 Not Found", 0},
 		{"unknown", "go: invalid module version", 0},
@@ -95,9 +121,32 @@ func TestDownloadModulesDiagnostics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			step := mergeGateStep{}
 			step.Run = "go() { echo \"$DIAGNOSTIC\" >&2; return 23; }\nsleep() { :; }\n" + script
-			out, code := runMergeGateStep(t, step, t.TempDir(), []string{"DIAGNOSTIC=" + tc.diagnostic})
+			out, code := runMergeGateStep(t, step, root, []string{"DIAGNOSTIC=" + tc.diagnostic})
 			if code != 23 || strings.Count(out, "retrying in") != tc.retries || !strings.Contains(out, tc.diagnostic) {
 				t.Fatalf("download failed with exit %d: %s", code, out)
+			}
+		})
+	}
+}
+
+func TestDownloadModulesRejectsManifestRepair(t *testing.T) {
+	script := string(readFile(t, "../../scripts/ci-download-modules.sh"))
+	for _, status := range []string{"0", "1"} {
+		t.Run("download exit "+status, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "go.mod"))
+			writeFile(t, filepath.Join(root, "go.sum"))
+			commitModuleFixture(t, root)
+			step := mergeGateStep{}
+			step.Run = `go() {
+  echo 'example.com/dep v1.0.0/go.mod h1:added' >> go.sum
+  echo 'go: read tcp: read: connection reset by peer' >&2
+  return "$STATUS"
+}
+` + script
+			out, code := runMergeGateStep(t, step, root, []string{"STATUS=" + status})
+			if code != 1 || !strings.Contains(out, "committed go.mod or go.sum") || strings.Contains(out, "retrying") {
+				t.Fatalf("manifest repair must stop even a retryable download: exit %d, %s", code, out)
 			}
 		})
 	}
@@ -165,6 +214,7 @@ example.com/dep v1.0.0/go.mod h1:L8zt7gT8yK3idf8rUKTb+LBrADR39oY0GsQxR7gNe/E=
 					t.Fatal(err)
 				}
 			}
+			commitModuleFixture(t, root)
 			download := func(proxy, cache string) (string, error) {
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
@@ -189,6 +239,16 @@ example.com/dep v1.0.0/go.mod h1:L8zt7gT8yK3idf8rUKTb+LBrADR39oY0GsQxR7gNe/E=
 				proxy := "file://" + filepath.Join(root, "producer/cache/download")
 				if out, err := download(proxy, "shard"); err != nil {
 					t.Fatalf("replay in empty shard cache: %v\n%s", err, out)
+				}
+				cachedMod := filepath.Join(root, "producer/cache/download/example.com/dep/@v/v1.0.0.mod")
+				if err := os.Chmod(cachedMod, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(cachedMod, []byte(mod+"// modified\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := download(proxy, "another-shard"); err == nil || !strings.Contains(out, "checksum mismatch") || strings.Contains(out, "retrying") {
+					t.Fatalf("tampered file proxy: %v\n%s", err, out)
 				}
 			}
 		})

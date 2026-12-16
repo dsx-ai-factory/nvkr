@@ -12,20 +12,32 @@ transient() {
   awk '
     /^\t/ { next }
     /reading https?:\/\/[^ ]+: (408|429|500|502|503|504) / ||
-    /stream error: stream ID [0-9]+; (INTERNAL_ERROR|REFUSED_STREAM); received from peer$/ ||
-    /: (connection reset by peer|i\/o timeout|TLS handshake timeout|unexpected EOF|EOF)$/ { retry = 1; next }
+    /stream error: stream ID [0-9]+; (INTERNAL_ERROR|REFUSED_STREAM)(; received from peer)?$/ ||
+    /http2: server sent GOAWAY and closed the connection;/ ||
+    /Client\.Timeout exceeded while awaiting headers\)?$/ ||
+    /: (http2: client connection lost|connection reset by peer|connection timed out|i\/o timeout|TLS handshake timeout|unexpected EOF|EOF)$/ { retry = 1; next }
     { permanent = 1 }
     END { exit !(retry && !permanent) }
   '
 }
 
-for attempt in 1 2 3; do
-  if output=$(go mod download 2>&1); then
-    exit 0
-  else
-    status=$?
+# Unlike a build, go mod download can rewrite the manifests even with
+# -mod=readonly. Never let a retry or subsequent check use repaired inputs.
+check_manifests() {
+  if ! git diff --exit-code HEAD -- go.mod go.sum; then
+    echo 'Go module inputs differ from the committed go.mod or go.sum' >&2
+    exit 1
   fi
-  printf '%s\n' "$output" >&2
+}
+
+git ls-files --error-unmatch -- go.mod go.sum >/dev/null
+check_manifests
+for attempt in 1 2 3; do
+  status=0
+  output=$(go mod download 2>&1) || status=$?
+  if [[ -n $output ]]; then printf '%s\n' "$output" >&2; fi
+  check_manifests
+  if (( status == 0 )); then exit 0; fi
   if (( attempt == 3 )) || ! transient <<<"$output"; then
     exit "$status"
   fi
