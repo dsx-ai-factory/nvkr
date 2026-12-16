@@ -140,9 +140,9 @@ func TestGitHubPartitionNestedQuoting(t *testing.T) {
 				t.Fatalf("secret names=%v, error=%v", names, err)
 			}
 			// The reader resumes after the first closing delimiter, ignores the literal between
-			// expressions and keeps the names from every expression.
-			multi := "${{ " + tc.got + " && secrets.FIRST }} secrets.OUTSIDE ${{ secrets.REAL }}"
-			if bodies, err := githubExpressions(multi); err != nil || len(bodies) != 2 || bodies[0] != " "+tc.got+" && secrets.FIRST " || bodies[1] != " secrets.REAL " {
+			// expressions and returns the names from every expression in sorted order.
+			multi := "${{ " + tc.got + " && secrets.REAL }} secrets.OUTSIDE ${{ secrets.FIRST }}"
+			if bodies, err := githubExpressions(multi); err != nil || len(bodies) != 2 || bodies[0] != " "+tc.got+" && secrets.REAL " || bodies[1] != " secrets.FIRST " {
 				t.Fatalf("multi expression bodies=%q, error=%v", bodies, err)
 			}
 			if names, err := githubPartitionSecretNames(githubYAMLString(multi)); err != nil || strings.Join(names, ",") != "FIRST,REAL" {
