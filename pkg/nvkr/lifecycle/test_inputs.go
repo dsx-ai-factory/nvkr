@@ -91,6 +91,8 @@ func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]deli
 
 // Publish the descriptive sibling first. Only lifecycle.json commits a Run;
 // an interrupted write cannot turn a test record into a completed attempt.
+// The bool reports that no failed record may follow: the Run record linked,
+// or the unlinked sibling could not be removed.
 func (deps localExecutionDependencies) writeLocalRecords(ctx context.Context, path string, plan *factory.Plan, run *Run,
 	subjects map[string][]delivery.BuildSubject, transaction *diskAttemptTransaction,
 ) (bool, error) {
@@ -112,7 +114,7 @@ func (deps localExecutionDependencies) writeLocalRecords(ctx context.Context, pa
 	}
 	if err != nil && inputsLinked && !linked && transaction == nil {
 		if cleanup := os.Remove(sibling); cleanup != nil {
-			return false, e.Wrap(e.CodeImmutableViolation, errors.Join(err, cleanup), "rolling back local test inputs")
+			return true, e.Wrap(e.CodeImmutableViolation, errors.Join(err, cleanup), "rolling back local test inputs")
 		}
 	}
 	return linked, err

@@ -22,10 +22,14 @@ import (
 )
 
 // An unlinked record failure on the ordinary local path records a failed
-// attempt. A linked one returns its cause and leaves the complete record.
+// attempt. A linked one returns the writer's error and leaves the complete
+// record. A sibling that cannot be rolled back stops before any failed record.
 func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
-	for _, linked := range []bool{false, true} {
-		t.Run(map[bool]string{false: "unlinked", true: "linked"}[linked], func(t *testing.T) {
+	for _, mode := range []string{"unlinked", "linked", "rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "rollback" && os.Geteuid() == 0 {
+				t.Skip("root ignores the read-only attempt directory")
+			}
 			root, prepared := capturedLocalFixture(t)
 			root, err := filepath.EvalSymlinks(root)
 			if err != nil {
@@ -33,6 +37,7 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 			}
 			t.Chdir(root)
 			cause := e.New(e.CodeImmutableViolation, "synthetic record failure")
+			var writerErr error
 			run, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{}, localExecutionDependencies{
 				admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
 				runFactory: func(_ context.Context, plan *factory.Plan, opts factory.LocalRunOptions) (localExecutionResult, error) {
@@ -44,28 +49,45 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 					return &fakeDiskExporter{}, nil
 				},
 				writeRecordState: func(ctx context.Context, path string, bound *Run) (bool, error) {
-					if linked {
-						return writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+					switch mode {
+					case "linked":
+						var linked bool
+						linked, writerErr = writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+						return linked, writerErr
+					case "rollback":
+						// Keep the sibling in place: its removal then fails.
+						dir := filepath.Dir(path)
+						if err := os.Chmod(dir, 0o500); err != nil {
+							t.Fatal(err)
+						}
+						t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 					}
 					return false, cause
 				},
 				beginDiskCommit: beginDiskAttemptTransaction,
 			})
 			if !errors.Is(err, cause) {
-				t.Fatalf("error = %v, want the record failure unchanged", err)
+				t.Fatalf("error = %v, want the record failure", err)
 			}
 			dir := LocalAttemptDirectory("", prepared.Description().Attempt)
+			_, statErr := os.Stat(filepath.Join(dir, testInputsFile))
+			raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
+			if mode == "rollback" {
+				assertCode(t, err, e.CodeImmutableViolation)
+				if run != nil || !errors.Is(readErr, os.ErrNotExist) || statErr != nil || strings.Contains(err.Error(), "recording failed run") {
+					t.Fatalf("rollback failure recorded an attempt: run=%v record=%v inputs=%v err=%v", run, readErr, statErr, err)
+				}
+				return
+			}
 			var stored struct {
 				Status string `json:"status"`
 			}
-			raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
 			if readErr != nil || json.Unmarshal(raw, &stored) != nil {
 				t.Fatalf("no attempt record: %q, %v", raw, readErr)
 			}
-			_, statErr := os.Stat(filepath.Join(dir, testInputsFile))
-			if linked {
-				if run != nil || stored.Status != RunComplete || statErr != nil || strings.Contains(err.Error(), "recording failed run") {
-					t.Fatalf("linked failure replaced the complete record: run=%v status=%q inputs=%v", run, stored.Status, statErr)
+			if mode == "linked" {
+				if err != writerErr || run != nil || stored.Status != RunComplete || statErr != nil {
+					t.Fatalf("linked failure replaced the complete record: err=%v run=%v status=%q inputs=%v", err, run, stored.Status, statErr)
 				}
 				return
 			}
@@ -304,6 +326,7 @@ func TestLocalTestInputsReferenceFinalization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantInputs := raw
 	got, err := testinput.Decode(raw)
 	if err != nil || got.Outputs[0].Producers[0].SubjectDigest != digest {
 		t.Fatalf("reference release subject lost: %+v, %v", got, err)
@@ -330,14 +353,20 @@ func TestLocalTestInputsReferenceFinalization(t *testing.T) {
 	release.subjects = map[string][]delivery.BuildSubject{"cli": {{Component: "kubectl", Digest: digest}}}
 	dir = t.TempDir()
 	cause := e.New(e.CodeImmutableViolation, "synthetic record sync failure")
+	var writerErr error
 	failed, err = finalizeLocalReferenceRelease(t.Context(), filepath.Join(dir, "lifecycle.json"), &pending,
 		prepared.plan, release, nil, localExecutionDependencies{writeRecordState: func(ctx context.Context, path string, bound *Run) (bool, error) {
-			return writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+			var linked bool
+			linked, writerErr = writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+			return linked, writerErr
 		}})
 	stored.Status = ""
 	raw, readErr = os.ReadFile(filepath.Join(dir, "lifecycle.json"))
-	if !errors.Is(err, cause) || strings.Contains(err.Error(), "recording failed run") || failed != nil || readErr != nil || json.Unmarshal(raw, &stored) != nil || stored.Status != RunComplete {
+	if err != writerErr || !errors.Is(err, cause) || failed != nil || readErr != nil || json.Unmarshal(raw, &stored) != nil || stored.Status != RunComplete {
 		t.Fatalf("linked failure: run=%v err=%v status=%q read=%v", failed, err, stored.Status, readErr)
+	}
+	if inputs, err := os.ReadFile(filepath.Join(dir, testInputsFile)); err != nil || !bytes.Equal(inputs, wantInputs) {
+		t.Fatalf("linked failure changed test inputs: %v", err)
 	}
 }
 

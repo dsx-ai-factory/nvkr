@@ -321,8 +321,8 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	// marker transaction is needed only when held disk bytes were staged and
 	// must be committed atomically with the Run record.
 	if len(diskExports.stages) == 0 {
-		if linked, err := deps.writeLocalRecords(ctx, recordPath, prepared.plan, bound, subjects, nil); err != nil {
-			if linked {
+		if settled, err := deps.writeLocalRecords(ctx, recordPath, prepared.plan, bound, subjects, nil); err != nil {
+			if settled {
 				return nil, err
 			}
 			return recordRunFailure(ctx, recordPath, &runForObservation, err, "recording failed run attempt")
