@@ -50,6 +50,7 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
 		{"empty week inside a closed outage not healthy", `[[null,0,{spanned:true}]] | levels($restore)`, `[null]`},
 		{"fast restore inside a closed outage not healthy", `[[10,1,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"slow restore inside a closed outage still breaches", `[[200,1,{spanned:true}]] | levels($restore)`, `["warning"]`},
 		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
 		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
 		{"empty skipped", `[[null,0]] | levels($two)`, `[null]`},
