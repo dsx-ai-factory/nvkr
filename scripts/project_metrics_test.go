@@ -107,6 +107,8 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"empty week", `weekly($now;[$g];[$d];5)[-3].ci_skipped_test_share.value`, "null", false},
 		{"current week", `weekly($now;[$g];[$d];5)[-1].in_progress`, "true", false},
 		{"count drop", `weekly($now;[$g];[$d,$d+{day:"2026-12-27",run_id:3,tests_top:110}];5)[-2].test_count_drop`, "true", false},
+		{"drop above 100 percent", `weekly($now;[$g];[$d];101)`, "invalid test drop", true},
+		{"display rounds only the text", `21 / 1049 | [. > 0.02, display]`, `[true,"0.02"]`, false},
 		{"even median", `[[40,10,30,20],[100,100,100,200,200,200],[1,2,3],[]] | map(median)`, "[25,150,2,null]", false},
 		{"no runs", `weekly($now;[];[$d];5)`, "empty gate", true},
 		{"no tests", `weekly($now;[$g];[{day:$d.day,run_id:null}];5)`, "empty gate", true},
@@ -155,6 +157,9 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"capitalized key", step + "  - Continue-On-Error: true\n", one, added},
 		{"tagged step", step + "  - !step\n    continue-on-error: true\n", one, added},
 		{"inline merge key", step + "  - <<: {continue-on-error: true}\n    run: test\n", one, literal},
+		{"aliased merge key", step + "  - &base {run: test}\n  - <<: *base\n    name: copy\n", one, literal},
+		{"tagged non-canonical boolean", step + "  - continue-on-error: !!bool yes\n", one, literal},
+		{"non-string action", step + "  - uses: [./.github/actions/new]\n", one, external},
 		{"second document", step + "---\n" + step, one, "use a single YAML document"},
 		{"script text", step + "  - run: |\n      cat <<EOF\n      continue-on-error: true\n      EOF\n", one, ""},
 		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, external},
@@ -224,6 +229,8 @@ func TestProjectMetricsCollector(t *testing.T) {
 	// Exercise both entry points, including the artifact handoff, without a token.
 	const gh = `#!/usr/bin/env bash
 set -eu
+# Record any request made after the failed one.
+if [[ -n ${FAILED:-} && -e $FAILED ]]; then touch "$FAILED.after"; fi
 if [[ -n ${UNEXPECTED_CALL:-} ]]; then touch "$UNEXPECTED_CALL"; exit 99; fi
 case "$*" in
   *workflows/merge-gate.yaml*created=2027-01-03*)
@@ -258,7 +265,7 @@ case "$*" in
   *runs/44/attempts/1)
     echo '{"id":44,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-04T09:10:00Z"}' ;;
   *runs/42/attempts/1)
-    if [[ $FAIL == yes ]]; then exit 17; fi
+    if [[ $FAIL == yes ]]; then touch "$FAILED"; exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
@@ -284,7 +291,7 @@ esac
 		marker := filepath.Join(dir, "called")
 		t.Setenv("UNEXPECTED_CALL", marker)
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) {
+		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "already holds metrics") {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})
@@ -298,10 +305,14 @@ esac
 			t.Setenv("FAIL", tc.fail)
 			dir := t.TempDir()
 			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
+			t.Setenv("FAILED", filepath.Join(dir, "failed"))
 			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
 			if tc.fail == "yes" {
 				if status == 0 || !strings.Contains(out, "NVKR-E-VERIFY-FAILED") {
 					t.Fatalf("missing collection error: exit %d: %s", status, out)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "failed.after")); !os.IsNotExist(err) {
+					t.Fatalf("collector made a request after the failed one: %s", out)
 				}
 				return
 			}

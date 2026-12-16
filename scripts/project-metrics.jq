@@ -81,7 +81,7 @@ def gate_facts($jobs; $attempts):
         then error("invalid earlier attempts")
         else . + {jobs:$suite.jobs, earlier_failed:any($earlier[];
                        .conclusion == "failure" or .conclusion == "timed_out")}
-          | timing($suite; $earlier) end);
+          | . + {suite:$suite, earlier:$earlier} | timing end);
 
 def daily:
   if (.day | midnight | day) != .day then error("invalid harvest day")
@@ -99,7 +99,7 @@ def weekly($now; $gate; $harvests; $drop):
   | ($harvests | map(daily | select(.run_id != null))) as $samples
   | if ($finished | length) == 0 or ($samples | length) == 0 then error("empty gate or test series")
     elif ($samples | unique_by(.day) | length) != ($samples | length) then error("duplicate sample")
-    elif ($drop | count_value | not) then error("invalid test drop threshold") else . end
+    elif ($drop | count_value | not) or $drop > 100 then error("invalid test drop threshold") else . end
   | [ ($now | weeks[]) as $w
       | ($finished | map(select((.created_at | fromdateiso8601 | week_start) == $w))) as $runs
       | ($runs | map(select(.conclusion == "success" and .earlier_failed)) | length) as $green
@@ -142,7 +142,7 @@ def report($now; $gate; $harvests; $queue):
   | evaluate($cfg.metrics; names)
   | map(.burn_in_weeks = $cfg.alerting.burn_in_weeks);
 
-def display: if . == null then "—" else tostring end;
+def display: if . == null then "—" elif type == "number" then (. * 1000 | round) / 1000 | tostring else tostring end;
 def reading:
   (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)" else "" end);
 
@@ -161,8 +161,8 @@ def overview:
   "", ($weeks[-2].merge_queue_pr_ejection_rate |
     "Queue: \(.ejections) failed-check removals across \(.ejected_prs) pull requests; " +
     "\(.manual_removals) manual removals; \(.conflict_prs) pull requests removed for conflicts."),
-  ($weeks[].main_mttr_minutes | select(.open) |
-    "Main still red: \(.open_minutes) minutes\(if .over_limit then " (over limit)" else "" end).");
+  ($weeks[-1].main_mttr_minutes | select(.open) |
+    "Main still red: \(.open_minutes|display) minutes\(if .over_limit then " (over limit)" else "" end).");
 
 def reliability:
   "## Merge Gate reliability", "",

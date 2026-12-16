@@ -71,12 +71,13 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		("2027-01-03T23:55:00Z"|timestamp) as $t
 		| {id:1,created_at:"2027-01-03T23:50:00Z",event:"push",head_branch:"main",jobs:2,
 		   first_conclusion:"timed_out",conclusion:"failure",first_done:$t,done:$t} as $red
-		| ($red+{id:2,created_at:"2027-01-04T00:01:00Z",first_conclusion:"success",conclusion:"success",done:($t+1200)}) as $green
+		| ($red+{id:2,created_at:"2027-01-04T00:01:00Z",first_conclusion:"success",conclusion:"success",done:($t+1200),restored:($t+1200)}) as $green
 		| [{week_start:"2026-12-28"},{week_start:"2027-01-04"}] as $weeks
 		| {event:"pull_request",run_attempt:1,jobs:2,created_at:"2027-01-01T00:00:00Z",conclusion:"failure"} as $pr
 		| {gate:[{completedAt:"2027-01-01T00:12:00Z"}],check:[{conclusion:"FAILURE"}]} as $suite
-		| {pr:5,kind:"added"} as $add
-		| {pr:5,kind:"removed",reason:"failed_checks"} as $remove
+		| def time(s; e): . + {suite:s, earlier:e} | timing;
+		{pr:5,kind:"added",t:$t} as $add
+		| {pr:5,kind:"removed",reason:"failed_checks",t:($t+60)} as $remove
 		| `
 	for _, tc := range []struct {
 		name, filter, want string
@@ -88,29 +89,38 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"percentile", `[4,1,2,3] | percentile(75)`, "3", false},
 		{"rounded index", `[5,6,7,8,9,10,11,900] | percentile(90)`, "11", false},
 		{"empty ratio", `ratio(0;0)`, "null", false},
-		{"includes failed code gate", `$pr | timing($suite;[]) | [.code,.gate_seconds]`, `[true,720]`, false},
-		{"skipped code check", `$pr | timing($suite|.check[0].conclusion="SKIPPED";[]) | .code`, "false", false},
-		{"rerun excluded", `$pr + {run_attempt:2} | timing($suite;[]) | .gate_seconds`, "null", false},
-		{"unfinished excluded", `$pr + {conclusion:null} | timing($suite;[]) | .gate_seconds`, "null", false},
+		{"includes failed code gate", `$pr | time($suite;[]) | [.code,.gate_seconds]`, `[true,720]`, false},
+		{"skipped code check", `$pr | time($suite|.check[0].conclusion="SKIPPED";[]) | .code`, "false", false},
+		{"rerun excluded", `$pr + {run_attempt:2} | time($suite;[]) | .gate_seconds`, "null", false},
+		{"unfinished excluded", `$pr + {conclusion:null} | time($suite;[]) | .gate_seconds`, "null", false},
 		{"ambiguous job", `{databaseId:42,checkSuite:{checkRuns:{totalCount:3},gate:{nodes:[{},{}]},check:{nodes:[{}]}}}
 			| check_suite`, "ambiguous check suite", true},
 		{"code only and missing gate", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true},
-			$pr+{gate_seconds:120,code:false},($pr | timing($suite|.gate=[];[]))];[];60)
+			$pr+{gate_seconds:120,code:false},($pr | time($suite|.gate=[];[]))];[];60)
 			| .[0].pr_code_gate_minutes_p90 | [.n,.value,.p50,.all_paths_p90,.untimed]`, "[1,1,1,2,1]", false},
-		{"malformed conclusion", `$pr | timing($suite|.check=[{}];[])`, "invalid check", true},
+		{"malformed conclusion", `$pr | time($suite|.check=[{}];[])`, "invalid check", true},
 		{"closed across Monday", `$weeks | gate_series($t+7200;[$green,$red];[];60) | map(.main_mttr_minutes.value)`, "[20,null]", false},
-		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes | .closed | map(.minutes)`, "[20]", false},
-		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600)}];[];60)
+		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
+		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		{"overlap clamps", `[$red,$green+{done:($t-1)}] | episodes | .closed[0].minutes`, "0", false},
+		{"green before the failure does not restore", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
+		{"simultaneous restore", `[$red,$green+{restored:$t}] | episodes($t) | .closed[0].minutes`, "0", false},
+		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
+		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
+			| time($suite;[{conclusion:"failure",updated_at:"2027-01-04T00:00:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:20:00Z"}])
+			| [.first_conclusion,.restored - .first_done]`, `["failure",1200]`, false},
+		{"open outage spans weeks", `$weeks | gate_series($t+8*86400;[$red];[];60) | map(.main_mttr_minutes.open)`, "[true,true]", false},
 		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$red,$green+{first_conclusion:` + canceled + `}];[];60)
 			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
 		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
-			| .[0].main_mttr_minutes | [.open_minutes,.over_limit]`, "[0,false]", false},
+			| .[0] | [.main_mttr_minutes.open,.main_red_rate.n]`, "[false,0]", false},
 		{"open excludes other branches", `$weeks | gate_series($t+7200;[$red,$green+{head_branch:"other"}];[];60)
 			| .[0].main_mttr_minutes | [.open,.n,.value,.over_limit]`, "[true,0,null,true]", false},
 		{"distinct queue entrants", `[$add,$add,$add+{pr:6},$remove,$remove,$remove+{pr:6,reason:"manual"},$remove+{pr:6,reason:"merge_conflict"}]
-			| queue_point("w") | [.value,.n,.ejected_prs,.ejections,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1]", false},
+			| queue_point("2026-12-28") | [.value,.n,.ejected_prs,.ejections,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1]", false},
+		{"entry week owns the ejection", `[$add+{pr:7},$remove+{pr:7,t:($t+600)}] | [queue_point("2026-12-28"),queue_point("2027-01-04")]
+			| map([.value,.n,.ejections])`, "[[1,1,0],[null,0,1]]", false},
+		{"ratio keeps precision", `[ratio(21;1049) > 0.02, ratio(1;3) * 3]`, "[true,1]", false},
 		{"queue cutoff", `[{nodes:([$t-1,$t,$t+1] | map({createdAt:todateiso8601,__typename:"AddedToMergeQueueEvent"})),
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | length`, "1", false},
 		{"missing cursor", `{nodes:[{}],pageInfo:{hasNextPage:true}}|connection`, "invalid GraphQL", true},

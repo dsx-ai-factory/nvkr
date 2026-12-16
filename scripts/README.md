@@ -112,21 +112,27 @@ without a green push has no sample, not a zero skip rate. `tests_top_fail` and
 empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
-progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
+progress into a fresh directory and refuses one that already holds metrics.
+It reads every retained daily harvest attempt and keeps the newest per day.
+`DIR/public/summary.txt` is the Markdown job
 summary. The weekly job reads Actions and pull request timelines. Each week's
 JSON includes the sample counts and the last week judged for each measure.
 Percentiles use the sorted observation at zero-based index
 `round((n - 1) * p / 100)`. With eight observations, p90 is the seventh.
+Thresholds compare unrounded values; the summary rounds to three decimals.
 
 - Gate time runs from creation to the end of the required `gate` job for
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs.
-  Queue ejections count distinct pull requests removed for failed checks,
-  divided by distinct entrants. Conflicts and manual removals appear separately.
+  Queue ejections divide the distinct pull requests that entered the queue in a
+  week and were later removed for failed checks by that week's distinct
+  entrants. Conflicts and manual removals appear separately.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
-  Time to restore starts at that failure and ends when the same run or a later
-  push finishes green. A failure spanning two weeks belongs to the week it
-  started. The summary lists an open incident separately from completed ones.
+  Time to restore starts at that failure and ends at the first green completion
+  of any attempt of the same run or a later push, ordered by completion time.
+  Verdicts after the report time are ignored. A failure spanning two weeks
+  belongs to the week it started. An open incident keeps every week since it
+  began from being judged healthy, and the summary lists it once.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a green push but no sample, the summary marks the week incomplete and
@@ -142,8 +148,8 @@ observations fail collection. `make test-ci-tools` exercises the collector
 without contacting GitHub.
 
 `make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
-Merge Gate with a local base commit; it requires Mike Farah yq v4. Pull requests cannot increase the number
-of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
+Merge Gate with a local base commit; it requires Mike Farah yq v4. Pull requests
+cannot increase the number of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
 in [thresholds.json](../.github/project-metrics/thresholds.json) to the remaining count.
 
 ## CLI artifact validation baseline

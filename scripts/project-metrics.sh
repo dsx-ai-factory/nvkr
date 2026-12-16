@@ -171,6 +171,10 @@ daily_samples() {
 
 collect() {
   local week thresholds="$scripts/../.github/project-metrics/thresholds.json"
+  if [[ -e $out/public ]]; then
+    echo "[NVKR-E-USAGE] $out already holds metrics; use a new METRICS_OUT directory" >&2
+    exit 2
+  fi
   mkdir "$out/public"
   jq -sec 'if length == 1 then .[0] else error("expected one thresholds file") end' \
     "$thresholds" > "$tmp/config"
