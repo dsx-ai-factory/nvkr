@@ -142,21 +142,26 @@ part of the Build identity.
 
 mkosi runs from the pinned submodule with the arguments of upstream's `mkosi-build-qcow-imager` task
 and the profile `qcow-imager`. The recipe uses neither Rust nor cargo-make, and it never calls the
-upstream setup that changes host sysctls. It adds these mkosi arguments:
+upstream setup that changes host sysctls.
+
+The recipe removes `openssh-server` from upstream's package list before mkosi runs, so the image
+carries no SSH server. The build fails if upstream stops listing that package. It also adds these
+mkosi arguments:
 
 - `--with-network=no`, `--cache-only=always`, `--package-directory` and
   `--tools-tree-package-directory`: the checked packages are the only package source for the image
   and for mkosi's tools tree. This overrides upstream's `WithNetwork=yes`.
 - `--root-password=`: upstream sets the root password to `password`. The recipe clears that setting,
   so root keeps the distribution default, a locked account.
-- `--remove-files=/etc/ssh/ssh_host_*`: installing `openssh-server` creates SSH host keys while the
-  image is built. Left in place, every copy of the EFI would carry the same private keys.
+- `--remove-files=/etc/ssh/ssh_host_*`: a guard. Installing an SSH server creates host keys while
+  the image is built, and every copy of the EFI would then carry the same private keys. No package
+  in the image creates them now.
 
 No stage is pushed, tagged or reused by a later Run.
 
 ### Package inventory
 
-`catalog/imager/amd64.lock` lists every Ubuntu package the build may read: 530 packages for the
+`catalog/imager/amd64.lock` lists every Ubuntu package the build may read: 528 packages for the
 build host, mkosi's tools tree and the image. Each line gives name, version, architecture and SHA-256.
 The packages come from the Ubuntu snapshot service at `20261215T000000Z`, suites `resolute`,
 `resolute-updates` and `resolute-security`. APT checks the snapshot's signed release files with the
@@ -182,15 +187,16 @@ on 2026-12-16:
 
 | | |
 |---|---|
-| EFI SHA-256 | `0f99460b97254e45c9ea36bfa6c1a536aceb20b0cf6c2b276d10ffe8e919522d` |
-| Size | 330606592 bytes |
-| Run time | 510 s, of which 332 s download the inventory and 103 s run mkosi |
+| EFI SHA-256 | `9af11e208fe1e7f99e3870a028a0e4a04db61d00658e571bd078bd47217768dd` |
+| Size | 328769024 bytes |
+| Run time | 533 s, of which 358 s download the inventory and 101 s run mkosi |
 | Run | `complete`, lane `unqualified-local-execution` |
 | Inspection | `pe-uki-v1` passed |
 
-In that EFI, root's password field is locked, no account has a usable password and `/etc/ssh` holds
-no host keys. `sshd-keygen.service` is set to create host keys on first boot; no boot has been
-observed.
+In that EFI, root's password field is locked and no account has a usable password. The image has no
+`sshd` binary, no SSH client, no SSH service or socket unit and no host keys. systemd's own SSH
+helpers remain: its generator, its proxy and the `ssh-access.target` unit. With no `sshd` in the
+image they have no server to start. No boot has been observed.
 
 This is local diagnostic evidence from one host. It shows no hosted or signed Run, no boot, no
 imaging pass on hardware and nothing for arm64. An earlier build of the same package set produced a

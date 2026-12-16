@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"bytes"
 	"path/filepath"
 	"testing"
 
@@ -95,5 +96,12 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	}
 	if arm64.ExclusionReason == "" || arm64.FromSource || arm64.Prebuilt != nil || arm64.ToolchainImage != "" {
 		t.Fatal("arm64 producer enabled execution before its package inventory was admitted")
+	}
+	inventory, err := provider.ReadFile("imager/amd64.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(inventory, []byte("\nopenssh-server ")) {
+		t.Fatal("amd64 inventory lists the SSH server that the image must not carry")
 	}
 }

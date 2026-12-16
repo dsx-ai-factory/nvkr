@@ -102,9 +102,8 @@ runtime() {
 }
 
 # The same mkosi call as upstream's build-qcow-imager task, without its task
-# runner. Added: no network, the verified packages as the only package source
-# for the image and for mkosi's tools tree, no root password, and no SSH host
-# keys from the build left in the image.
+# runner. Changed: no network, the verified packages as the only package source
+# for the image and for mkosi's tools tree, no root password and no SSH server.
 build() {
     profile=$1
     work=/nvkr/work
@@ -113,6 +112,13 @@ build() {
     cp -a /nvkr/source/pxe "$work/pxe"
     cp "$work/pxe/common_files/disk_imaging.sh" "$stage/opt/forge/disk_imaging.sh"
     cd "$work/pxe"
+    # Take the SSH server out of upstream's package list.
+    conf=mkosi.profiles/$profile/mkosi.conf
+    grep -q '^ *openssh-server$' "$conf" || {
+        echo 'upstream profile no longer lists openssh-server' >&2
+        exit 1
+    }
+    sed -i '/^ *openssh-server$/d' "$conf"
     PATH=$PATH:/sbin mkosi/bin/mkosi --profile "$profile" --output-dir="$work/out" \
         --package-cache-directory="$work/package-cache" --extra-tree="$stage" \
         --with-network=no --cache-only=always --cache-directory="$work/cache" \
