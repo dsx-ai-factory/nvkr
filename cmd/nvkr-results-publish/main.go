@@ -84,7 +84,7 @@ func selectionFlags(flags *flag.FlagSet) func() (qualificationoutcome.Selection,
 	sourceWorkflow := flags.String("source-workflow", "", "the producer workflow path")
 	sourceBranch := flags.String("source-branch", "", "the branch the producer runs on")
 	qualifyWorkflow := flags.String("qualify-workflow", "", "this qualify workflow's path")
-	result := flags.String("qualify-result", "", "the qualify job's result: success, failure, cancelled or skipped") //nolint:misspell // GitHub's job result spelling.
+	result := flags.String("qualify-result", "", "the qualify job's result: success, failure, cancelled or skipped")
 	attempt := flags.String("qualify-attempt", "", "the run attempt the qualify job last ran in; empty when its report step did not run")
 	written := flags.String("outcome-written", "", "whether that attempt wrote an outcome, true or false; empty when its report step did not run")
 	return func() (qualificationoutcome.Selection, error) {

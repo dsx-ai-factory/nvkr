@@ -13,7 +13,7 @@ inputs/
   definitions/   # Release, demo variants and focused diagnostics
   catalogs/      # Shared producer owners, including explicit version/packaging variants
   environments/  # Execution, credentials, signing and publication policy
-  policies/      # Verification policy and maintained generation selections
+  policies/      # Verification policy, maintained generation selections and Definition/Environment pairs for compile tests
   testing/       # Retained downstream test inputs, the validator catalog and the validation planners; maintained hosted nightly configuration lives in demos/
   experiments/   # Producers outside the maintained release catalog
 ```

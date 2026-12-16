@@ -43,6 +43,14 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
+On native Linux AMD64 or ARM64, `make ci-check` also runs
+[`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation).
+Hosted runs took about 3 to 4.5 minutes, and over 40 when the Ubuntu snapshot mirror was
+slow. Use Docker with a container-backed Buildx builder and network access to the
+Ubuntu snapshot mirror and upstream release hosts. A failed check keeps its attempt
+directory and tagged toolchain image; a passing one tries to remove them and logs any leftover. On macOS, `make ci-check`
+reports a skip for this check.
+
 The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
 Native Linux prepares these diagnostic inputs from catalog pins automatically.
@@ -514,6 +522,17 @@ private-storage policy. Local build caching still works normally. Ten minutes is
 test shard; end-to-end hosted performance, including runner queues and cold compilation, must be
 measured in an actual Run.
 
+Merge Gate shares public Go downloads for the root module across test shards and other checks.
+The cache key covers `.go-version`, `go.mod` and `go.sum`. On a cache miss in a non-pull-request run
+or a pull request that changes code, `check-paths` fills the shared cache once and gives that download
+45 seconds. The participating root-module jobs (check, lint, tests, vulnerabilities, hello, boot-s3,
+file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
+so Go verifies them in the runner's own module cache. If the fill takes longer, the cache is
+unavailable or no fill ran, those jobs download and verify independently. Each cache step has a
+one-minute limit; a step that reaches it fails its job, so rerun that job.
+Nested modules, standalone tools, the docs job and the test-matrix build in `check-paths` do not use
+this cache; the docs job downloads its root-module dependencies without the retry helper.
+
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
 profiling commands.
 
@@ -630,6 +649,7 @@ Catalog resolution, pin maintenance, and producer admission have distinct files 
 | Complete compilation, output joins, scheduling, packaging and provider generation | `pkg/nvkr/factory` |
 | Catalog/pins, resolution and canonical identity | `catalog`, `buildgraph`, `target`, `ir`, `canonical` |
 | Producer execution and observations | `pipeline` |
+| Test input record and interfaces for reading verified bytes | `pkg/nvkr/testinput` — `factory` projects the Plan and `lifecycle` provides local Run inputs |
 | External test output descriptions, wrapper validation and deterministic serialization (no execution or authority) | `pkg/nvkr/testresults` |
 | Qualification outcome schema, triggering-event description, text scrubbing and publish selection (no authority) | `pkg/nvkr/qualificationoutcome` |
 | Release manifest issuance, outcome-input admission and outcome classification | `pkg/nvkr/releasemanifest` |

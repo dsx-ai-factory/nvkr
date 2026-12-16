@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/packertransport"
@@ -1223,7 +1224,7 @@ func TestPackerToolchainRejectsNonELFExecutableFormats(t *testing.T) {
 
 func TestPackerToolchainRejectsInvalidPinsAndPluginSymlinks(t *testing.T) {
 	packerPath, packerDigest := writeFakePacker(t)
-	if _, err := OpenPackerToolchain(nil, packerPath, packerDigest, nil, "", nil); packerErrorCode(err) != nvkrerr.CodeUsage { //nolint:staticcheck // nil-context contract
+	if _, err := OpenPackerToolchain(testutil.NilContext(), packerPath, packerDigest, nil, "", nil); packerErrorCode(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil context error = %v", err)
 	}
 	if _, err := OpenPackerToolchain(t.Context(), packerPath, "latest", nil, "", nil); packerErrorCode(err) != nvkrerr.CodeUnpinnedInput {

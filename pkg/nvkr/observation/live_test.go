@@ -40,6 +40,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
@@ -1324,8 +1325,7 @@ func TestCollectLiveBadOptions(t *testing.T) {
 			}
 		})
 	}
-	//nolint:staticcheck // SA1012: the nil context is the case under test.
-	snap, err := CollectLive(nil, LiveOptions{})
+	snap, err := CollectLive(testutil.NilContext(), LiveOptions{})
 	assertLiveCode(t, err, e.CodeUsage)
 	if snap != nil {
 		t.Fatal("nil context accepted")

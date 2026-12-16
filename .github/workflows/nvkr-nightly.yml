@@ -129,4 +129,24 @@ jobs:
           # TestEndToEnd reserves two hours inside this deadline for owned cleanup.
           (( remaining > 125 * 60 ))
           go -C demos/nvke test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -v \
-            -exec "env --chdir \"$GITHUB_WORKSPACE\"" -timeout "${remaining}s"
+            -exec "env --chdir \"$GITHUB_WORKSPACE\"" -timeout "${remaining}s" 2>&1 |
+            tee "$RUNNER_TEMP/nightly-e2e.log"
+      - name: Summarize nightly failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/nightly-e2e.log"
+          {
+            echo '### Nightly failure: last phases and coded errors'
+            echo
+            if [[ ! -L "$log" && -f "$log" ]]; then
+              # Indent as literal Markdown and bound both line length and count.
+              LC_ALL=C awk '/^Demo phase: |NVKR-E-/ {
+                gsub(/[[:cntrl:]]/, " ")
+                print "    " substr($0, 1, 1024)
+                found = 1
+              } END { if (!found) print "No phase or error code recorded. See the test log." }' "$log" | tail -n 200
+            else
+              echo 'No regular E2E log available. See the failed step.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -36,7 +37,7 @@ type Facts struct {
 func FactsFromDescription(description releaseview.Description) (Facts, error) {
 	facts := Facts{
 		outputs: make(map[string]outputFacts, len(description.Outputs)),
-		known:   make(map[string]bool, 2*len(description.Outputs)),
+		known:   make(map[string]bool, prealloc.Hint(len(description.Outputs), len(description.Outputs))),
 	}
 	for _, output := range description.Outputs {
 		if !outputNamePattern.MatchString(output.Name) {

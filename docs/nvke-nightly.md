@@ -50,6 +50,81 @@ committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
 
+## Reproduce build preparation
+
+On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
+root with the pinned Go version, Git, jq, Docker and a container-backed Buildx
+builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
+and the host architecture's catalog pins. It does not follow NVKE `main`, build
+NVKE artifacts, start VMs or publish anything. Each run writes diagnostics to
+`.nvkr/native-build/preflight-<id>` and tags a toolchain image of several GiB as
+`localhost/nvkr-packer-toolchain:laptop-preflight-<id>`. A passing run tries to
+remove both. Removal is best effort: a failure is logged in the test output and
+the run still passes, so check that output for `remove preflight` lines. A failed
+run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps both for inspection.
+`NVKR_NIGHTLY_PREFLIGHT_KEEP` accepts only unset, empty, `0` or `1`. Unset,
+empty or `0` removes both after a passing run. Any other value, such as `false`,
+fails the test before configuration and Docker preparation.
+To remove them by hand, delete the directory and remove the image from the daemon
+the build used. That is always the default socket, so clear any Docker context:
+
+```sh
+env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm localhost/nvkr-packer-toolchain:laptop-preflight-<id>
+```
+
+`make clean` does not remove either.
+
+The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
+on manual runs and on pull requests that change the native NVIDIA demo Definitions,
+local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
+The filter also covers the nightly configuration, all non-test demo package code,
+the Definition, build-graph, derived-output, lifecycle, material, Plan view and
+target packages, the factory code that compiles, validates and locally builds the Plan,
+the canonical, catalog, execution, IR, errors and held-file packages that the
+coverage check imports, Go version and module files, Makefile and both workflows.
+Markdown and `*_test.go` changes alone do not trigger the build, except the
+preflight test itself and its configuration helper (`nightly_preflight_test.go` and
+`e2e_test.go` in the demo package). Changes elsewhere, such as other `pkg/nvkr`
+packages the demo imports, are verified only by the nightly. Merge groups and
+pushes to `main` skip it. `make ci-check` includes it on Linux and reports a skip on macOS.
+
+Preparation usually took about three minutes in the December 2–15 hosted AMD64
+nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
+check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
+mirror is slow, retry later. On pull requests, the hosted `make nightly-preflight`
+step, including compilation, took 3 min 42 s and 4 min 28 s on AMD64 and 2 min 59 s
+and 3 min 27 s on ARM64 in [one run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49710204521)
+and [the next](https://github.com/dsx-ai-factory/nvkr/actions/runs/49726423829).
+In [a later run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470) a slow
+mirror held the utility bootstrap for about 41 minutes on AMD64 and 46 on ARM64,
+and the step took 42 min 31 s
+on AMD64 and 46 min 45 s on ARM64. The gate waits for both jobs. The test has 80 minutes, including a minute to stop
+active work before the test binary exits. Preflight compiles both plans within
+that shared budget, even with a warm Buildx cache. The full nightly still limits
+each plan compilation to two minutes.
+
+On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
+lines from the public test log. Look for the phase before the error. The times
+below are approximate intervals between markers in the
+[December 12 AMD64 nightly](https://github.com/dsx-ai-factory/nvkr/actions/runs/48925377459),
+not time limits. The functions are in [native build preparation](../demos/nvke/internal/nvkedemo/native_build_preparation.go).
+
+| Demo phase | Owner | KVM | Time |
+|---|---|---|---|
+| `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | under 1 s |
+| `native-build-baseline` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-admission` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s; [26](https://github.com/dsx-ai-factory/nvkr/actions/runs/48706381059)–[66 min](https://github.com/dsx-ai-factory/nvkr/actions/runs/48465080217) with a slow mirror |
+| `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | under 1 s |
+| `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
+
+Preflight stops at coverage. Failures in `selected-build-admission`
+([`prepareSelectedBuild`](../demos/nvke/internal/nvkedemo/build_selection.go)) or
+`build-all` ([`buildLocalArtifacts`](../demos/nvke/internal/nvkedemo/build.go))
+require the full build. The nightly admits KVM before it starts that build.
+
 ## Run a workflow branch before merging
 
 The following branch-dispatch instructions concern the unsigned NVKE E2E workflow.
