@@ -285,7 +285,7 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 				"ovn-kube-ubuntu", "ovn-kubernetes-chart", "ubuntu-installer-iso" + suffix}
 			if build.Platform != "linux/"+arch || !slices.Equal(build.Components, hostedBuild.Components) ||
 				!slices.Equal(build.Components, wantComponents) {
-				t.Fatalf("local native closure = %s / %v", build.Platform, build.Components)
+				t.Fatalf("local native closure = %s / %v, want linux/%s / %v", build.Platform, build.Components, arch, wantComponents)
 			}
 			for _, node := range build.Graph.Nodes {
 				if node.BuilderType == ir.BuilderVMImage && (node.ExecutionBinding == nil ||

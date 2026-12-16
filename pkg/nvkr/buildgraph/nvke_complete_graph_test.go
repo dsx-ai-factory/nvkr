@@ -152,7 +152,7 @@ func nvkeBuildCount(doc definition.Definition) int {
 	count := len(doc.InternalTools)
 	for _, output := range doc.Outputs {
 		if output.Derived == nil {
-			// Count platforms independently of TargetPlatforms, which compilation uses.
+			// Count platforms independently of production platform expansion.
 			count += max(1, len(output.Platforms))
 		}
 	}
