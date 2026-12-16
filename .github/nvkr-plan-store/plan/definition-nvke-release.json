@@ -19,18 +19,6 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/management-clusters"
-      },
-      "components": [
-        "management-aicr-runtime"
-      ],
-      "format": "oci",
-      "name": "management-runtime",
-      "platform": "linux/amd64",
-      "result": "management-aicr-runtime"
-    },
-    {
-      "catalog": {
         "base": "../../catalogs/tools/packer-runtime"
       },
       "components": [
@@ -148,7 +136,7 @@
   ],
   "kind": "Definition",
   "metadata": {
-    "description": "Publish NVKE, its inventories and the site-capnico bundle as one Release.",
+    "description": "Publish NVKE and its package-derived inventory as one Release.",
     "name": "nvke-release"
   },
   "outputs": [
@@ -503,142 +491,6 @@
       "format": "oci",
       "name": "local-path-provisioner-image-arm64",
       "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-chart"
-      ],
-      "format": "helm-oci",
-      "name": "management-nktp",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-collector-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-collector-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-kube-state-metrics-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-kube-state-metrics-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-kubectl-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-kubectl-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-lgtm-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-lgtm-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-metrics-server-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-metrics-server-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-node-exporter-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-node-exporter-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-operator-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-operator-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "management-nktp-target-allocator-image"
-      ],
-      "format": "oci",
-      "name": "management-nktp-target-allocator-image",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ]
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/management-clusters"
-      },
-      "components": [
-        "management-inventory",
-        "site-capnico",
-        "site-capnico-recipe"
-      ],
-      "format": "bundle-oci",
-      "name": "management-site-capnico",
-      "platform": "linux/amd64"
     },
     {
       "catalog": {
@@ -1052,18 +904,10 @@
       ],
       "format": "executable",
       "name": "nvkectl",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nvkectl-module-tags"
-      ],
-      "format": "executable",
-      "name": "nvkectl-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -1075,19 +919,10 @@
       ],
       "format": "executable",
       "name": "operator-tools",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/tools"
-      },
-      "components": [
-        "helm-operator",
-        "kubectl-operator"
-      ],
-      "format": "executable",
-      "name": "operator-tools-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {

@@ -12,18 +12,6 @@
     "sbomArtifactId": "sbom/internal/capnico-chart-runtime"
   },
   {
-    "artifactId": "artifact/internal/management-runtime/management-aicr-runtime",
-    "buildDigest": "sha256:a3fdd76c71a7d816e1b1d4cbf47afc84cd69345e8586bca1207a33c0bc1d909a",
-    "buildTarget": "internal/management-runtime",
-    "component": "management-aicr-runtime",
-    "format": "oci",
-    "name": "management-runtime",
-    "observationArtifactId": "observation/internal/management-runtime",
-    "platform": "linux/amd64",
-    "resultArtifactId": "result/internal/management-runtime/management-aicr-runtime",
-    "sbomArtifactId": "sbom/internal/management-runtime"
-  },
-  {
     "artifactId": "artifact/internal/nvke-node-fde-amd64-runtime/nvkr-packer-runtime",
     "buildDigest": "sha256:53573cb6cc6cd962821e762efb848acb68fc89e920c64ec9197188c1dea2fbac",
     "buildTarget": "internal/nvke-node-fde-amd64-runtime",

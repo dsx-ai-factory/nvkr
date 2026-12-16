@@ -141,56 +141,6 @@
       "kind": "oci",
       "repositorySuffix": "releases-local-path-provisioner-image-arm64"
     },
-    "output-management-nktp": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp"
-    },
-    "output-management-nktp-collector-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-collector-image"
-    },
-    "output-management-nktp-kube-state-metrics-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-kube-state-metrics-image"
-    },
-    "output-management-nktp-kubectl-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-kubectl-image"
-    },
-    "output-management-nktp-lgtm-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-lgtm-image"
-    },
-    "output-management-nktp-metrics-server-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-metrics-server-image"
-    },
-    "output-management-nktp-node-exporter-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-node-exporter-image"
-    },
-    "output-management-nktp-operator-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-operator-image"
-    },
-    "output-management-nktp-target-allocator-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-nktp-target-allocator-image"
-    },
-    "output-management-site-capnico": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-management-site-capnico"
-    },
     "output-nico": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
@@ -266,20 +216,10 @@
       "kind": "oci",
       "repositorySuffix": "releases-nvkectl"
     },
-    "output-nvkectl-linux-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nvkectl-linux-arm64"
-    },
     "output-operator-tools": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-operator-tools"
-    },
-    "output-operator-tools-linux-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-operator-tools-linux-arm64"
     },
     "output-postgresql": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
