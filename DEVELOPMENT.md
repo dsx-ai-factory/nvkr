@@ -48,7 +48,7 @@ On native Linux AMD64 or ARM64, `make ci-check` also runs
 Hosted runs took about 3 to 4.5 minutes, and over 40 when the Ubuntu snapshot mirror was
 slow. Use Docker with a container-backed Buildx builder and network access to the
 Ubuntu snapshot mirror and upstream release hosts. A failed check keeps its attempt
-directory and tagged toolchain image; a passing one removes them. On macOS, `make ci-check`
+directory and tagged toolchain image; a passing one tries to remove them and logs any leftover. On macOS, `make ci-check`
 reports a skip for this check.
 
 The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart

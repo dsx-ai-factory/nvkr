@@ -63,10 +63,10 @@ remove both. Removal is best effort: a failure is logged in the test output and
 the run still passes, so check that output for `remove preflight` lines. A failed
 run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps both for inspection.
 To remove them by hand, delete the directory and remove the image from the daemon
-the build used, which is always the default socket:
+the build used. That is always the default socket, so clear any Docker context:
 
 ```sh
-DOCKER_HOST=unix:///var/run/docker.sock docker image rm localhost/nvkr-packer-toolchain:laptop-preflight-<id>
+env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm localhost/nvkr-packer-toolchain:laptop-preflight-<id>
 ```
 
 `make clean` does not remove either.
