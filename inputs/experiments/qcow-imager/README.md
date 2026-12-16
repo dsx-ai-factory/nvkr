@@ -148,6 +148,11 @@ hook that decompresses gzip kernels. Its finalize hook removes the entire firmwa
 the amd64 hook keeps CPU microcode. The recipe uses neither Rust nor cargo-make, and it never calls
 the upstream setup that changes host sysctls.
 
+The `qcow-imager-aarch64` profile also carries separate key files under `mkosi.apt`.
+The `acquire` step has no access to the upstream source tree and uses the base image's Ubuntu
+archive keyring. The recorded arm64 initrd contains the Ubuntu archive keyring but none of the
+`mkosi.apt` key files.
+
 The recipe removes `openssh-server` from upstream's package list before mkosi runs, so the image
 carries no SSH server. The build fails if upstream stops listing that package. It also adds these
 mkosi arguments:
@@ -203,7 +208,7 @@ its packages and passed `pe-uki-v1` inspection at packaging.
 The amd64 measurement predates the arm64 branches in the two shared scripts. Their bytes enter
 Build identity, so the measurement does not describe a rebuild of the current amd64 producer.
 The arm64 Run used a case-sensitive Linux volume. An earlier attempt on a macOS bind mount
-failed the prepared source comparison before the build.
+failed the prepared source comparison before the build. The cause of that mismatch is unknown.
 
 In both EFIs, root's password field is locked and no account has a usable password. Neither image has an
 `sshd` binary, SSH client, SSH service or socket unit, or host keys. systemd's own SSH

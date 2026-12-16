@@ -5,6 +5,7 @@ package inputcontract_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -33,8 +34,9 @@ func TestCompileQCOWImagerExperiment(t *testing.T) {
 			plan, err := lifecycle.CompileFiles(t.Context(), definition, tc.environment, "test")
 			if !tc.granted {
 				coded, ok := errors.AsType[*e.Error](err)
-				if plan != nil || !ok || coded.Code != e.CodeEngineCapability {
-					t.Fatalf("want an engine capability refusal without the grant, got %v", err)
+				want := `Environment does not allow BuildKit profile "rootless-nested-build-v1" for qcow-imager-` + tc.arch
+				if plan != nil || !ok || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want an engine capability refusal containing %q, got %v", want, err)
 				}
 				return
 			}

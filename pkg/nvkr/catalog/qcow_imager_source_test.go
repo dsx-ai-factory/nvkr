@@ -110,6 +110,16 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	}
 	// Hosted CI does not build this recipe, so these text checks stand in for its own.
 	build, script, dockerfile := read("scripts/build-imager.sh"), read("imager/imager.sh"), read("imager/Dockerfile")
+	_, acquire, ok := strings.Cut(script, "\nacquire() {\n")
+	acquire, _, _ = strings.Cut(acquire, "\n}")
+	const archCase = `    case "$arch" in
+        amd64|arm64) ;;
+        *) echo 'unsupported imager architecture' >&2; exit 1 ;;
+    esac`
+	if !ok || !strings.Contains(acquire, "\n"+archCase+"\n") {
+		t.Fatal("acquire must admit exactly amd64 and arm64")
+	}
+	buildLines := strings.Split(build, "\n")
 	for _, tc := range []struct{ arch, profile, kernel string }{
 		{"amd64", "qcow-imager", "linux-image-nvidia-hwe-26.04"},
 		{"arm64", "qcow-imager-aarch64", "linux-image-nvidia-64k-hwe-26.04"},
@@ -123,8 +133,11 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 			}
 			inventory := read("imager/" + tc.arch + ".lock")
 			want := []string{"sh", "-ec", build, "qcow-imager", tc.arch, dockerfile, script, inventory}
-			if !slices.Equal(c.BuildCommand, want) || !strings.Contains(build, tc.arch+") profile="+tc.profile+" ;;") {
+			if !slices.Equal(c.BuildCommand, want) {
 				t.Fatal("producer must use the shared recipe with its own profile and inventory")
+			}
+			if !slices.Contains(buildLines, "  "+tc.arch+") profile="+tc.profile+" ;;") {
+				t.Fatalf("expected %s to select mkosi profile %q", tc.arch, tc.profile)
 			}
 			checkImagerInventory(t, inventory, build, tc.arch, tc.kernel)
 		})

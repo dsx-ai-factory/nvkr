@@ -512,7 +512,9 @@ retries and an offline final build are recipe obligations that this admission pa
 does not enforce. The declared regular EFI file is inspected by the imager package
 owner before consumption. The qcow-imager experiment uses this profile for native
 Linux AMD64 and ARM64 builds. One local Run on each architecture completed and
-passed imager inspection. These are diagnostic results, not hosted Run or boot evidence.
+passed imager inspection. The AMD64 Run predates the current AMD64 producer:
+adding ARM64 support changed the shared scripts in its Build identity.
+These are diagnostic results, not hosted Run or boot evidence.
 This experiment is the first producer recipe using this profile, and its own security
 review is still open. No maintained Definition selects it, and none may select it until
 that review's outcome is recorded here. The review must account for `ResolveBuild` and
