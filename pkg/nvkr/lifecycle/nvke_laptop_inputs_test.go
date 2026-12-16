@@ -283,6 +283,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
+			assertPlanOutputNames(t, plan, doc)
 			if plan.Qualification != tc.tier {
 				t.Fatalf("qualification = %s, want %s", plan.Qualification, tc.tier)
 			}
@@ -319,6 +320,19 @@ func assertLaptopOutputNames(t *testing.T, doc authored.Definition, want []strin
 	t.Helper()
 	if got := laptopOutputNames(doc); !slices.Equal(got, want) {
 		t.Fatalf("%s outputs = %v, want %v", doc.Metadata.Name, got, want)
+	}
+}
+
+// assertPlanOutputNames requires the compiled Plan to keep exactly the authored outputs.
+func assertPlanOutputNames(t *testing.T, plan *factory.Plan, doc authored.Definition) {
+	t.Helper()
+	var got []string
+	for _, output := range plan.LifecycleOutputs {
+		got = append(got, output.Name)
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(laptopOutputNames(doc))); !slices.Equal(got, want) {
+		t.Fatalf("compiled outputs = %v, want %v", got, want)
 	}
 }
 
@@ -428,6 +442,7 @@ func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			assertPlanOutputNames(t, plan, d)
 			for _, build := range plan.Builds {
 				if build.Platform != "linux/amd64" {
 					t.Fatal("foreign build in AMD64 Plan", build.Name, build.Platform)
