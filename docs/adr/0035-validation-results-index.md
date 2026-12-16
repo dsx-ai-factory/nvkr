@@ -33,9 +33,8 @@ publishing them must grant no authority.
 ADR-31 calls the two path segments under `groups/nvkr/` the group and the Definition. This ADR calls them the
 dashboard and the tab, which are TestGrid's own terms for the same two positions.
 
-ADR-31 is under revision in #818, which proposes signed proofs and a public NVKR-owned dashboard. The TestGrid index
-described here is the internal route. This ADR describes it without relying on ADR-31's text, so it stands whichever
-way #818 goes, and the Decision part feeds either route.
+The TestGrid index described here is the internal route. Signed public validation results are a separate route,
+proposed in ADR-36, and the Decision part here feeds both.
 
 ## Decision
 
@@ -134,7 +133,7 @@ protects the verdict that an `nvke-e2e-gotest` writer states.
 
 ## Publication to TestGrid
 
-This part describes the internal TestGrid route. It is needed whether or not the public route in #818 is adopted.
+This part describes the internal TestGrid route. It is needed whether or not the public route in ADR-36 is adopted.
 
 ### 4. Further checks
 
@@ -388,5 +387,5 @@ None of the following exists. Each is required before this decision can be accep
 - Comparing a result's bound inputs, test origin and environment with its target's.
 - TestGrid configuration: list `release` in the `nvkr` header list and its column labels, so the board shows which
   release a build validated.
-- Producing a signed proof of each run, as #818 describes, from the same plan, target and result, and publishing it to
-  TestGrid in place of the unsigned description.
+- Producing signed public evidence of each run, as ADR-36 describes, from the same plan, target and result. It goes to
+  the public route; this internal description stays.
