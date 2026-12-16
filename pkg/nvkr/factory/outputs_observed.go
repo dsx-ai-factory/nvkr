@@ -450,8 +450,9 @@ func imagerBundleMember(plan *Plan, output, platform string, bundle delivery.Bin
 		if err != nil {
 			return "", err
 		}
-		// Packaging writes exactly this one regular member.
-		if len(bundle.Entries) != 1 || entry.Mode != 0o644 || entry.InstallPath != "/efi/"+entry.Name {
+		// Packaging writes exactly this one regular member and no release metadata.
+		if len(bundle.Entries) != 1 || entry.Mode != 0o644 || entry.InstallPath != "/efi/"+entry.Name ||
+			bundle.ReleaseSetDigest != "" || bundle.InventoryDigest != "" {
 			return "", e.New(e.CodeVerifyFailed, "imager output %q bundle differs from its one packaged member", output)
 		}
 		return entry.Name, nil

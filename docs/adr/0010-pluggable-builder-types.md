@@ -473,9 +473,9 @@ authenticates the pinned service on a same-architecture daemon, then probes user
 mount and network namespaces with networking disabled. The service image may be
 materialized before that probe. The probe starts rootlesskit from a shell inside the
 container. On the one Ubuntu 24.04 host exercised, which restricts unprivileged user
-namespaces, the host's AppArmor profile for rootlesskit applies only when a process
-inside the container starts it; rootlesskit as the container's first process is refused.
-Hosted runners are not exercised. The probe exercises the outer container, not a
+namespaces, executing rootlesskit from the initial shell allowed the host profile to
+apply; launching rootlesskit directly was refused, despite the container's unconfined
+AppArmor setting. Hosted runners have not yet been exercised with this probe. The probe exercises the outer container, not a
 BuildKit build step; it runs before each fetch in the build and again at build admission.
 An opaque process-local receipt binds the exact instruction and observed image/runtime;
 launch reauthenticates the image without pulling. A passing probe does not guarantee

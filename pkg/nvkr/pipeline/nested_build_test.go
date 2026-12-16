@@ -141,7 +141,7 @@ func TestNestedBuildAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := string(raw)
-			for _, required := range []string{"--pull=never", "--network=none", "--user 1000:1000", "sh -ec exec rootlesskit unshare -Urnm"} {
+			for _, required := range []string{"--pull=never", "--network=none", "--user 1000:1000", "sh -ec exec rootlesskit unshare -Urnm sh -ec 'mount -t tmpfs tmpfs /tmp; umount /tmp'"} {
 				if !strings.Contains(calls, required) {
 					t.Fatalf("probe omits %q: %s", required, calls)
 				}
