@@ -200,10 +200,10 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 
 func TestExecutableIndexAnnotations(t *testing.T) {
 	for _, test := range []struct {
-		name                              string
-		omit, multiple, sources, untagged bool
+		name                                        string
+		omit, multiple, sources, untagged, unpinned bool
 	}{
-		{name: "single with companion"}, {name: "untagged shared source", untagged: true}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true},
+		{name: "single with companion"}, {name: "untagged shared source", untagged: true}, {name: "independent GHCR", omit: true}, {name: "operator tools", multiple: true, sources: true}, {name: "unpinned file companion", unpinned: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := executableRequest(t)
@@ -213,6 +213,8 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 			if test.omit {
 				request.Identity.SourcePolicy = ExecutableSourceOmitted
 			}
+			request.Identity.UnpinnedProducers = test.unpinned
+			mixed := test.sources || test.unpinned
 			if test.sources {
 				source := request.Identity.Sources[0]
 				source.Repository = "https://example.com/other"
@@ -238,25 +240,25 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				t.Fatal("missing common annotations")
 			}
 			_, hasSource := annotations[ociIdentityPrefix+"source"]
-			if hasSource == (test.omit || test.sources) {
+			if hasSource == (test.omit || mixed) {
 				t.Fatal("incorrect source omission")
 			}
 			if hasSource && annotations[ociIdentityPrefix+"source"] != "https://example.com/project" {
 				t.Fatal("source differs from pinned repository")
 			}
 			_, hasVersion := annotations[ociIdentityPrefix+"version"]
-			if hasVersion == (test.sources || test.untagged) {
+			if hasVersion == (mixed || test.untagged) {
 				t.Fatal("incorrect source identity selection")
 			}
 			if hasVersion && annotations[ociIdentityPrefix+"version"] != "v1.2.3" {
 				t.Fatal("version differs from pinned tag")
 			}
-			if !test.sources && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:07:36Z") {
+			if !mixed && (annotations[ociIdentityPrefix+"revision"] != strings.Repeat("a", 40) || annotations[ociIdentityPrefix+"created"] != "1970-01-01T00:07:36Z") {
 				t.Fatal("pinned identity changed")
 			}
 			for _, key := range []string{"revision", "created"} {
-				if _, present := annotations[ociIdentityPrefix+key]; present == test.sources {
-					t.Fatalf("%s presence = %t with distinct sources = %t", key, present, test.sources)
+				if _, present := annotations[ociIdentityPrefix+key]; present == mixed {
+					t.Fatalf("%s presence = %t with mixed sources = %t", key, present, mixed)
 				}
 			}
 			if _, present := wire.Annotations[executablePathAnnotation]; present {

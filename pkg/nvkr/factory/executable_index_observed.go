@@ -12,6 +12,7 @@ import (
 	"sort"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -159,6 +160,12 @@ func executableIndexIdentity(plan *Plan, outputName string, required *Executable
 						continue
 					}
 					found++
+					// Catalog admission forbids a pinned-tool producer from declaring a source,
+					// so its bound file companion makes the selection's sources mixed (ADR-28).
+					if component.BuilderType == catalog.BuilderPinnedTool {
+						identity.UnpinnedProducers = true
+						continue
+					}
 					source := delivery.ExecutableSourceIdentity{Repository: component.Repo, Tag: component.Tag, Commit: component.Commit, SourceDateEpoch: component.SourceDate}
 					raw, err := canonical.Marshal(source)
 					if err != nil {

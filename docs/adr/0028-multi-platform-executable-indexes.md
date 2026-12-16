@@ -238,9 +238,10 @@ referrers on each child:  NVKR signature, SLSA provenance, SBOM; verified upstre
   the pinned epoch formatted as UTC RFC 3339 with whole seconds. An absent tag omits version. These values
   never come from the packaging clock, host, registry tag or first component.
   For a bundle with distinct source identities, omit the source, version, revision and created annotations;
-  signed per-component records retain those identities. Description, URL, vendor and licenses are omitted
-  until an authored, validated source for each is admitted; do not infer them from repository ownership or
-  file names. The image config remains free of creation time.
+  signed per-component records retain those identities. A selected producer without a pinned source, such as a
+  bound pinned-tool file companion, makes the sources distinct; the signed identity marks it as unpinned.
+  Description, URL, vendor and licenses are omitted until an authored, validated source for each is admitted;
+  do not infer them from repository ownership or file names. The image config remains free of creation time.
 - **Payload type annotation.** The index, each child descriptor and each child manifest carry
   `com.nvidia.artifact.type: binary`. This annotation describes executable payloads without changing OCI media
   types or setting `artifactType`; it does not select a verifier or grant execution authority.
