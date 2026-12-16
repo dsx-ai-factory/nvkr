@@ -94,6 +94,23 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 }
 
+// TestNightlyPreflightRejectsKeepFirst reruns the preflight in a child test binary
+// whose timeout fails the later deadline check, so the bad keep value must win.
+func TestNightlyPreflightRejectsKeepFirst(t *testing.T) {
+	if os.Getenv("NVKR_NIGHTLY_PREFLIGHT") != "" {
+		t.Skip("the child run reads the preflight switches itself")
+	}
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNightlyPreflight$", "-test.timeout=30s")
+	child.Env = append(os.Environ(), "NVKR_NIGHTLY_PREFLIGHT=1", "NVKR_NIGHTLY_PREFLIGHT_KEEP=false")
+	output, err := child.CombinedOutput()
+	if err == nil {
+		t.Fatalf("preflight accepted NVKR_NIGHTLY_PREFLIGHT_KEEP=false:\n%s", output)
+	}
+	if want := "[NVKR-E-USAGE] NVKR_NIGHTLY_PREFLIGHT_KEEP must be unset, 0 or 1"; !strings.Contains(string(output), want) {
+		t.Fatalf("preflight output lacks %q:\n%s", want, output)
+	}
+}
+
 // removePreflightAttempt removes the attempt directory and toolchain image one run
 // creates, so repeated make ci-check runs do not accumulate several GiB each.
 // Removal is best effort: a leftover is logged with its path, not a failure.
