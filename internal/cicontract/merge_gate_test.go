@@ -117,7 +117,7 @@ func TestNightlyPreflightInputs(t *testing.T) {
 		"demos/nvke/internal/nvkedemo/!(*_test).go",
 		"demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go",
 		"cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go",
-		"pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,target}/!(*_test).go",
+		"pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,planview,target}/!(*_test).go",
 		"pkg/nvkr/factory/{local,compile}!(*_test).go",
 		"pkg/nvkr/factory/{build_plan,execute,plan_carrier,validate}.go",
 		"pkg/nvkr/{canonical,catalog,execution,ir,errors,internal/heldfile}/!(*_test).go",

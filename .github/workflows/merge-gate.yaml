@@ -152,7 +152,7 @@ jobs:
               - 'demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go'
               # Match production plan, compile and local build code, not *_test.go.
               - 'cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go'
-              - 'pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,target}/!(*_test).go'
+              - 'pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,planview,target}/!(*_test).go'
               - 'pkg/nvkr/factory/{local,compile}!(*_test).go'
               - 'pkg/nvkr/factory/{build_plan,execute,plan_carrier,validate}.go'
               # In-repo packages the toolchain coverage comparison imports.

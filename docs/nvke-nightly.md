@@ -67,8 +67,8 @@ The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
 on manual runs and on pull requests that change the native NVIDIA demo Definitions,
 local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
 The filter also covers the nightly configuration, all non-test demo package code,
-the Definition, build-graph, derived-output, lifecycle, material and target
-packages, the factory code that compiles, validates and locally builds the Plan,
+the Definition, build-graph, derived-output, lifecycle, material, Plan view and
+target packages, the factory code that compiles, validates and locally builds the Plan,
 the canonical, catalog, execution, IR, errors and held-file packages that the
 coverage check imports, Go version and module files, Makefile and both workflows.
 Markdown and `*_test.go` changes alone do not trigger the build, except the
@@ -80,7 +80,13 @@ pushes to `main` skip it. `make ci-check` includes it on Linux and reports a ski
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
 check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
-mirror is slow, retry later. The test has 80 minutes, including a minute to stop
+mirror is slow, retry later. On pull requests, the hosted `make nightly-preflight`
+step, including compilation, took 3 min 42 s and 4 min 28 s on AMD64 and 2 min 59 s
+and 3 min 27 s on ARM64 in [one run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49710204521)
+and [the next](https://github.com/dsx-ai-factory/nvkr/actions/runs/49726423829).
+In [a later run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470) a slow
+mirror held the AMD64 utility bootstrap for 41 minutes, and the step took 42 min 31 s
+on AMD64 and 46 min 45 s on ARM64. The gate waits for both jobs. The test has 80 minutes, including a minute to stop
 active work before the test binary exits. Preflight compiles both plans within
 that shared budget, even with a warm Buildx cache. The full nightly still limits
 each plan compilation to two minutes.
