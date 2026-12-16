@@ -520,8 +520,10 @@ or a pull request that changes code, `check-paths` fills the shared cache once a
 45 seconds. The participating root-module jobs (check, lint, tests, vulnerabilities, hello, boot-s3,
 file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
 so Go verifies them in the runner's own module cache. If the fill takes longer, the cache is
-unavailable or no fill ran, those jobs download and verify independently.
-Nested modules, standalone tools and the test-matrix build in `check-paths` do not use this cache.
+unavailable or no fill ran, those jobs download and verify independently. Each cache step has a
+one-minute limit; a step that reaches it fails its job, so rerun that job.
+Nested modules, standalone tools, the docs job and the test-matrix build in `check-paths` do not use
+this cache; the docs job downloads its root-module dependencies without the retry helper.
 
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
 profiling commands.

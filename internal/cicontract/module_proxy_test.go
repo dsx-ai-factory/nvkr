@@ -133,8 +133,8 @@ func TestMergeGateModuleProxyConsumers(t *testing.T) {
 			if !strings.HasPrefix(step.Uses, "actions/cache") {
 				continue
 			}
-			if !allowedModuleCache("merge-gate.yaml", name, step.storageWorkflowStep) || step.ContinueOnError != true || step.TimeoutMinutes != 1 {
-				t.Fatalf("%s must use only the optional, bounded module cache", name)
+			if !allowedModuleCache("merge-gate.yaml", name, step.storageWorkflowStep) || step.ContinueOnError != nil || step.TimeoutMinutes != 1 {
+				t.Fatalf("%s must use only the bounded module cache, with no report-only step", name)
 			}
 			if name == "check-paths" {
 				if step.ID != "modules" && step.ID != "save-modules" {
@@ -245,6 +245,7 @@ example.com/dep v1.0.0/go.mod h1:L8zt7gT8yK3idf8rUKTb+LBrADR39oY0GsQxR7gNe/E=
 		backoff, wantError     string
 	}{
 		{"recovers", 503, 2, 3, "12", ""},
+		{"rate limited", 429, 2, 3, "12", ""},
 		{"exhausted", 502, 4, 3, "12", "502 Bad Gateway"},
 		{"missing", 404, 1, 1, "", "404 Not Found"},
 		{"gone", 410, 1, 1, "", "410 Gone"},

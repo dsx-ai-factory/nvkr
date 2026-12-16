@@ -300,7 +300,6 @@ jobs:
         if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
-        continue-on-error: true
         with:
           key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
           path: ${{ runner.temp }}/go-proxy/cache/download
@@ -334,7 +333,6 @@ jobs:
         if: steps.fetch-modules.outputs.complete == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
-        continue-on-error: true
         with: &module-proxy
           key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
           path: ${{ runner.temp }}/go-proxy/cache/download
@@ -388,12 +386,13 @@ jobs:
       # Treat the restore as a file proxy, not a trusted GOMODCACHE. Go
       # checks the archives again in the runner's own module cache. If the
       # cache service missed or was unavailable, use the same bounded fetch.
+      # Cache steps are not report-only: the action reports service errors
+      # as a miss, and a step still running at its limit fails the job.
       - &restore-modules
         name: Restore Go module downloads
         id: modules
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
-        continue-on-error: true
         with: *module-proxy
       - &download-modules
         name: Download and verify Go modules
