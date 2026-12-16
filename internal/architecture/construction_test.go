@@ -90,6 +90,7 @@ type bindings struct {
 	values   map[types.Object][]ast.Expr
 	grows    map[types.Object]bool
 	prefixes map[types.Object]string
+	checked  map[ast.Node]bool // Right-hand sides checked before their assignment applied.
 }
 
 func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
@@ -102,6 +103,7 @@ func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
 		values:   map[types.Object][]ast.Expr{},
 		grows:    map[types.Object]bool{},
 		prefixes: map[types.Object]string{},
+		checked:  map[ast.Node]bool{},
 	}
 	config := types.Config{Importer: contextOnlyImporter{}, Error: func(error) {}}
 	_, _ = config.Check(files[0].Name.Name, fset, files, &b.Info)
@@ -196,7 +198,7 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 	if obj := b.ObjectOf(id); obj != nil && obj != types.Universe.Lookup("make") {
 		return nil
 	}
-	if _, slice := call.Args[0].(*ast.ArrayType); slice && isHintCall(call.Args[1]) {
+	if b.isSlice(call.Args[0]) && isHintCall(call.Args[1]) {
 		return call.Args[1] // Hint may truncate; a slice length must be exact.
 	}
 	for _, size := range call.Args[1:] {
@@ -205,6 +207,17 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 		}
 	}
 	return nil
+}
+
+// Prefer the checked type, so named slices and aliases count; fall back to syntax.
+func (b *bindings) isSlice(expr ast.Expr) bool {
+	if typ := b.TypeOf(expr); typ != nil {
+		if _, ok := typ.Underlying().(*types.Slice); ok {
+			return true
+		}
+	}
+	_, ok := ast.Unparen(expr).(*ast.ArrayType)
+	return ok
 }
 
 func isHintCall(expr ast.Expr) bool {
@@ -268,6 +281,9 @@ var (
 )
 
 func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
+	if b.checked[node] {
+		return nil
+	}
 	var expr ast.Expr
 	var appendTo types.Object
 	switch x := node.(type) {
@@ -284,6 +300,10 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		b.replacePrefixes(lhs, x.Values, true)
 		return nil
 	case *ast.AssignStmt:
+		// Go evaluates the right-hand side with the incoming values.
+		if found := b.checkFirst(x.Rhs); found != nil {
+			return found
+		}
 		if x.Tok == token.ASSIGN || x.Tok == token.DEFINE {
 			b.replacePrefixes(x.Lhs, x.Rhs, b.straight[x])
 		}
@@ -315,6 +335,21 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		b.prefixes[appendTo] = text
 	}
 	return nil
+}
+
+func (b *bindings) checkFirst(exprs []ast.Expr) ast.Expr {
+	var found ast.Expr
+	for _, expr := range exprs {
+		ast.Inspect(expr, func(node ast.Node) bool {
+			if found != nil || node == nil {
+				return false
+			}
+			found = b.quotedOperand(node)
+			b.checked[node] = true
+			return found == nil
+		})
+	}
+	return found
 }
 
 // A replaced string no longer ends with an appended prefix. Track the new value,
@@ -417,6 +452,8 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"skipped replace", `s := "needs['"; if n > 0 { s = "label: " }; return s + id`, (*bindings).quotedOperand, 1},
 		{"var snapshot", `p := "needs['"; var q = p; p = "label: "; return q + id + "']"`, (*bindings).quotedOperand, 1},
 		{"swap", `x, y := "needs['", "label: "; x, y = y, x; return y + id + "']"`, (*bindings).quotedOperand, 1},
+		{"swap with operand", `x, y := "label: ", "needs['"; x, y = y+id, x; return x`, (*bindings).quotedOperand, 1},
+		{"swap without operand", `x, y := "needs['", "label: "; x, y = y+id, x; return x`, (*bindings).quotedOperand, 0},
 		// A package variable declared later is not a snapshot, so repeated uses expand.
 		{"repeated package var", `return "${{ x == '" + part + part + "' }}" }; var part = "release"; func tail() {`, (*bindings).quotedOperand, 0},
 		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
@@ -460,6 +497,10 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"hint", `_ = make([]int, 0, prealloc.Hint(len(a), 1))`, (*bindings).makeSize, 0},
 		{"hint as length", `_ = make([]byte, prealloc.Hint(n))`, (*bindings).makeSize, 1},
 		{"hint as map hint", `_ = make(map[int]int, prealloc.Hint(n))`, (*bindings).makeSize, 0},
+		{"hint as named slice length", `type bytes []byte; _ = make(bytes, prealloc.Hint(n))`, (*bindings).makeSize, 1},
+		{"hint as alias length", `type bytes = []byte; _ = make(bytes, prealloc.Hint(n))`, (*bindings).makeSize, 1},
+		{"hint as named slice capacity", `type bytes []byte; _ = make(bytes, 0, prealloc.Hint(n))`, (*bindings).makeSize, 0},
+		{"hint as named map hint", `type set map[int]bool; _ = make(set, prealloc.Hint(n))`, (*bindings).makeSize, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
