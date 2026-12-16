@@ -92,6 +92,7 @@ test "$1 $2 $3 $4 $5" = "--offline --no-exec --config cliff.toml --output"
 if [ "$#" -eq 7 ]; then
     tag=$(git for-each-ref --points-at "$7" --format='%(refname:strip=2)' refs/tags)
     test -n "$tag"
+    test "$7" = "$(git rev-parse "refs/tags/$tag^{commit}")"
     printf '## [%s](fix)\n\n- Fix\n\n%s\n' "$tag" "$RENDER" > "$6"
 else
     printf '%s' "$RENDER" > "$6"
