@@ -471,7 +471,11 @@ The profile is admitted for native Linux Docker execution, locally or on an admi
 runner. Podman is refused at compilation. Before source fetching, the executor
 authenticates the pinned service on a same-architecture daemon, then probes user,
 mount and network namespaces with networking disabled. The service image may be
-materialized before that probe. The probe exercises the outer container, not a
+materialized before that probe. The probe starts rootlesskit from a shell inside the
+container. On the one Ubuntu 24.04 host exercised, which restricts unprivileged user
+namespaces, executing rootlesskit from the initial shell allowed the host profile to
+apply; launching rootlesskit directly was refused, despite the container's unconfined
+AppArmor setting. Hosted runners have not yet been exercised with this probe. The probe exercises the outer container, not a
 BuildKit build step; it runs before each fetch in the build and again at build admission.
 An opaque process-local receipt binds the exact instruction and observed image/runtime;
 launch reauthenticates the image without pulling. A passing probe does not guarantee

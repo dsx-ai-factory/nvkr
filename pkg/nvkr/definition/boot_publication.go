@@ -44,8 +44,8 @@ func (selection BootSelection) Clone() BootSelection {
 	return selection
 }
 
-// OutputNames returns the sorted disk and imager output names, duplicates kept,
-// so planning and preparation project one selection the same way.
+// OutputNames returns a non-nil, sorted list of disk and imager output names.
+// It preserves duplicates; Validate checks uniqueness.
 func (selection BootSelection) OutputNames() []string {
 	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
 	for _, disk := range selection.Disks {
