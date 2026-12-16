@@ -472,40 +472,18 @@ func timedDiskPlan(t *testing.T, envPath string, sysconfigSeconds uint64) *Plan 
 
 func TestGitHubDiskTwoNewTimeoutsWithoutReclaim(t *testing.T) {
 	t.Chdir("../../..")
-	for _, tc := range []struct {
-		environment string
-		wantMinutes int
-	}{
-		{"github-development", 0},
-		{"github-nvke-disks", 1415}, // 1404m plus 603s rounded up
-	} {
-		t.Run(tc.environment, func(t *testing.T) {
-			plan := timedDiskPlan(t, "inputs/environments/"+tc.environment+".yaml", 0)
+	for _, environment := range []string{"github-development", "github-nvke-disks"} {
+		t.Run(environment, func(t *testing.T) {
+			plan := timedDiskPlan(t, "inputs/environments/"+environment+".yaml", 0)
 			if err := admitGitHubRequirements(plan, "test"); err != nil {
 				t.Fatal(err)
 			}
+			// With boot and identity in the maintained closure, ARM64 also
+			// exceeds the unstaged limit if sysconfig keeps its default hour.
 			stages, _, err := githubStages(plan)
-			if tc.wantMinutes == 0 {
-				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-				if stages != nil || !strings.Contains(err.Error(), "headroom") {
-					t.Fatalf("expected staged job to exceed the cap: %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			disks := 0
-			for _, stage := range stages {
-				if stage.DiskOutput != "" {
-					disks++
-					if stage.diskJobTimeoutMinutes != tc.wantMinutes {
-						t.Fatalf("job %s got %d minutes, want %d", stage.ID, stage.diskJobTimeoutMinutes, tc.wantMinutes)
-					}
-				}
-			}
-			if disks != 2 {
-				t.Fatalf("got %d disks, want one per architecture", disks)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if stages != nil || !strings.Contains(err.Error(), "headroom") {
+				t.Fatalf("expected job to exceed the cap: %v", err)
 			}
 		})
 	}
@@ -534,8 +512,14 @@ func TestGitHubDiskTimedMaterials(t *testing.T) {
 			continue
 		}
 		disks++
-		// 1379m - 60m + (600+301+302)s, plus 61m outside the helper.
-		if stage.diskExecutionBudget != 1339*time.Minute+3*time.Second || doc.Jobs[stage.ID].TimeoutMinutes != 1401 {
+		// The maintained AMD64 closure saves another 30m on its patched installer.
+		wantHelper := 1369*time.Minute + 3*time.Second
+		wantJob := 1431
+		if strings.HasSuffix(stage.DiskOutput, "-amd64") {
+			wantHelper -= 30 * time.Minute
+			wantJob -= 30
+		}
+		if stage.diskExecutionBudget != wantHelper || doc.Jobs[stage.ID].TimeoutMinutes != wantJob {
 			t.Fatalf("%s: helper %s/job %d", stage.ID, stage.diskExecutionBudget, doc.Jobs[stage.ID].TimeoutMinutes)
 		}
 		timed := 0
@@ -578,7 +562,7 @@ func TestGitHubDiskTimedMaterials(t *testing.T) {
 	if disks != 2 {
 		t.Fatalf("got %d disks, want one per architecture", disks)
 	}
-	// One second past the staged job ceiling must fail before emission.
+	// AMD64 is one second past the staged ceiling; ARM64 is already over it.
 	over := timedDiskPlan(t, envPath, 2998)
 	partial, err := RenderGitHub(t.Context(), over)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
@@ -588,27 +572,32 @@ func TestGitHubDiskTimedMaterials(t *testing.T) {
 }
 
 // Exercise the maintained compiler and scheduler at the development provider
-// boundary. Restoring the former VM deadline must fail, not consume a reserve.
+// boundary, including both maintained composites. Every declared material keeps
+// its native class and the full provider, staging and cleanup reserves.
 func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 	repo, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
-	for _, family := range []string{"disks", "disks-ubuntu24"} {
-		t.Run(family, func(t *testing.T) {
-			definitionPath := "inputs/definitions/nvke/" + family + ".yaml"
-			environmentPath := "inputs/environments/github-development.yaml"
-			d, err := definition.LoadDefinition(t.Context(), definitionPath)
+	for _, tc := range []struct {
+		name, definition, environment string
+		disks, reserves               int
+	}{
+		{"disks", "disks.yaml", "github-development", 4, 61},
+		{"disks-ubuntu24", "disks-ubuntu24.yaml", "github-development", 4, 61},
+		{"development", "nvke.composite.yaml", "github-development", 8, 61},
+		{"release", "nvke-release.composite.yaml", "github-nvke", 8, 25},
+		{"nightly", "nvke-release.composite.yaml", "github-nvke-nightly", 8, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			definitionPath := "inputs/definitions/nvke/" + tc.definition
+			environmentPath := "inputs/environments/" + tc.environment + ".yaml"
+			plan, err := CompileAuthoredFiles(t.Context(), repo, definitionPath, environmentPath, "dev (unknown)")
 			if err != nil {
 				t.Fatal(err)
 			}
-			env, err := definition.LoadEnvironment(t.Context(), environmentPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, err := CompileDocuments(t.Context(), definitionPath, d, environmentPath, env, "dev (unknown)")
-			if err != nil {
+			if _, err := RenderGitHub(t.Context(), plan); err != nil {
 				t.Fatal(err)
 			}
 			stages, jobs, err := githubStages(plan)
@@ -621,10 +610,15 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 					continue
 				}
 				disks++
-				if stage.diskExecutionBudget != 1379*time.Minute || stage.diskJobTimeoutMinutes != 1440 {
-					t.Fatalf("%s: helper %s/job %d; want 1379m/1440m", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes)
+				wantHelper, wantDeclarations := 1379, 4
+				if strings.HasSuffix(stage.DiskOutput, "-amd64") {
+					wantHelper, wantDeclarations = 1349, 5
 				}
-				sysconfig, root := false, -1
+				if stage.diskExecutionBudget != time.Duration(wantHelper)*time.Minute || stage.diskJobTimeoutMinutes != wantHelper+tc.reserves {
+					t.Fatalf("%s: helper %s/job %d; want %dm/%dm", stage.ID, stage.diskExecutionBudget, stage.diskJobTimeoutMinutes, wantHelper, wantHelper+tc.reserves)
+				}
+				t.Logf("%s: helper=%dm job=%dm", stage.DiskOutput, wantHelper, stage.diskJobTimeoutMinutes)
+				sysconfig, boot, root, declarations := -1, -1, -1, 0
 				for i, node := range stage.Nodes {
 					if node.ExecutionBinding != nil && execution.RequiresKVM(node.Requirements) {
 						root = i
@@ -632,16 +626,24 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 							t.Fatalf("%s changed producer deadline or class ceiling", node.ID)
 						}
 					}
-					if node.IRNode == "build-nvke-node-sysconfig" {
-						sysconfig = true
+					switch node.IRNode {
+					case "build-nvke-node-boot", "build-nvke-node-identity", "build-nvke-node-sysconfig", "build-nvke-image-inputs", "build-nvke-patched-installer-iso-amd64":
+						declarations++
 						seconds, err := githubDiskProducerTimeoutSeconds(node)
-						if err != nil || seconds != 3600 {
-							t.Fatalf("sysconfig allowance: %d, %v", seconds, err)
+						if err != nil || seconds != 1800 || !producerTimeoutOnly(node.Requirements) || node.ExecutionBinding == nil ||
+							string(node.ExecutionBinding.Class.HostPlatform) != node.Platform || node.ExecutionBinding.Class.RunsOn != githubARCRunner(node.Platform) {
+							t.Fatalf("%s lost its 1800-second declaration or platform-matched ARC class: %+v, %v", node.ID, node, err)
 						}
 					}
+					if node.IRNode == "build-nvke-node-sysconfig" {
+						sysconfig = i
+					}
+					if node.IRNode == "build-nvke-node-boot" {
+						boot = i
+					}
 				}
-				if !sysconfig || root < 0 {
-					t.Fatalf("%s lacks sysconfig or VM root", stage.ID)
+				if sysconfig < 0 || boot < 0 || root < 0 || declarations != wantDeclarations {
+					t.Fatalf("%s lacks sysconfig, boot or VM root", stage.ID)
 				}
 				// No source coalescing or new cross-job runtime receipt is introduced.
 				for _, node := range plan.Graph.Nodes {
@@ -663,32 +665,41 @@ func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						if fetch.Commit == instruction.SourceCommit && jobs[source.ID] == stage.ID {
+						if fetch.Commit == instruction.SourceCommit && fetch.Dest == instruction.SourceDest && jobs[source.ID] == stage.ID {
 							t.Fatal("unvendored sysconfig fetch entered the disk stage")
 						}
 					}
 				}
-				// Copy the mutable timeout so this probe cannot alter the admitted Plan.
-				previous := stage
-				previous.Nodes = append([]Node(nil), stage.Nodes...)
-				previous.Nodes[root].Requirements = execution.Clone(stage.Nodes[root].Requirements)
-				previous.Nodes[root].Requirements.TimeoutSeconds = 21600
-				_, _, err = githubDiskStageBudget(plan, previous)
+				// Probe the development boundary as a budget-only projection;
+				// release and nightly omit the 36m destination-staging reserve.
+				development := *plan
+				development.Environment = plan.Environment.Clone()
+				development.Environment.GitHubDevelopment = true
+				boundary := stage
+				boundary.Nodes = append([]Node(nil), stage.Nodes...)
+				boundary.Nodes[sysconfig].Requirements = execution.Clone(stage.Nodes[sysconfig].Requirements)
+				boundary.Nodes[sysconfig].Requirements.TimeoutSeconds += uint64((1440 - wantHelper - 61) * 60)
+				_, minutes, err := githubDiskStageBudget(&development, boundary)
+				if err != nil || minutes != 1440 {
+					t.Fatalf("exact staged boundary: job %d: %v", minutes, err)
+				}
+				boundary.Nodes[boot].Requirements = execution.Clone(stage.Nodes[boot].Requirements)
+				boundary.Nodes[boot].Requirements.TimeoutSeconds++
+				_, _, err = githubDiskStageBudget(&development, boundary)
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-				// One additional second beyond the new whole-minute boundary still fails.
-				previous.Nodes[root].Requirements.TimeoutSeconds = 21541
-				_, _, err = githubDiskStageBudget(plan, previous)
-				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if err == nil || !strings.Contains(err.Error(), "has no provider/cleanup headroom") {
+					t.Fatalf("expected provider/cleanup headroom rejection, got %v", err)
+				}
 				production := *plan
 				production.Environment = plan.Environment.Clone()
 				production.Environment.GitHubDevelopment = false
 				budget, minutes, err := githubDiskStageBudget(&production, stage)
-				if err != nil || budget != 1379*time.Minute || minutes != 1404 {
+				if err != nil || budget != time.Duration(wantHelper)*time.Minute || minutes != wantHelper+25 {
 					t.Fatalf("production helper %s/job %d: %v", budget, minutes, err)
 				}
 			}
-			if disks != 4 {
-				t.Fatalf("got %d native disk stages, want four", disks)
+			if disks != tc.disks {
+				t.Fatalf("got %d native disk stages, want %d", disks, tc.disks)
 			}
 		})
 	}

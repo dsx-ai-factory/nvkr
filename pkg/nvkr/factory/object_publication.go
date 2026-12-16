@@ -43,13 +43,17 @@ func bootReaderTokenExpression(destination definition.ObjectStoreDestination) st
 // job that publishes to that destination. A literal owner travels in the Plan.
 const ObjectBucketOwnerEnv = "NVKR_S3_BUCKET_OWNER"
 
+func githubVariableExpression(ref string) string {
+	return "${{ vars" + githubIndex(strings.TrimPrefix(ref, "github:")) + " }}"
+}
+
 // objectBucketOwnerExpression is the run-time reference of a destination whose
 // expected bucket owner is a GitHub variable; a literal owner receives none.
 func objectBucketOwnerExpression(destination definition.ObjectStoreDestination) string {
 	if destination.S3 == nil || destination.S3.ExpectedBucketOwnerRef == "" {
 		return ""
 	}
-	return "${{ vars['" + strings.TrimPrefix(destination.S3.ExpectedBucketOwnerRef, "github:") + "'] }}"
+	return githubVariableExpression(destination.S3.ExpectedBucketOwnerRef)
 }
 
 func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job githubJob) error {
@@ -59,7 +63,7 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 		if err != nil {
 			return err
 		}
-		wantRole = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+		wantRole = githubVariableExpression(destination.S3.RoleRef)
 		wantOwner = objectBucketOwnerExpression(destination)
 		wantReader = bootReaderTokenExpression(destination)
 		permissions, err := githubStagePermissions(plan, stage)

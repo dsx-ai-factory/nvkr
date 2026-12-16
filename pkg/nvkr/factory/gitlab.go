@@ -246,11 +246,18 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 	}
 	for _, platform := range platforms {
 		route := plan.Environment.GitLab.Runners[platform]
-		document[gitlabBootstrapJob(platform)] = gitlabBootstrap(route.BootstrapImage, platform, gitlabBootstrapDirectory(platform), route.Tags, flags, release)
+		job, err := gitlabBootstrap(route.BootstrapImage, platform, gitlabBootstrapDirectory, route.Tags, flags, release)
+		if err != nil {
+			return nil, err
+		}
+		document[gitlabBootstrapJob(platform)] = job
 	}
 	for _, platform := range projection.DiskPlatforms {
 		route := plan.Environment.GitLab.Runners[platform]
-		job := gitlabBootstrap(route.BootstrapImage, platform, gitlabDiskBootstrapDirectory(platform), route.Disk.Tags, flags, release)
+		job, err := gitlabBootstrap(route.BootstrapImage, platform, gitlabDiskBootstrapDirectory, route.Disk.Tags, flags, release)
+		if err != nil {
+			return nil, err
+		}
 		job["rules"] = gitlabDiskRules()
 		document[gitlabDiskBootstrapJob(platform)] = job
 	}
@@ -331,14 +338,38 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 
 // Both routes acquire the same native helper; only placement, protection and
 // the artifact directory differ. Keep ordinary bootstrap bytes unchanged.
-func gitlabBootstrap(image, platform, dir string, tags []string, flags string, release githubRunnerRelease) map[string]any {
-	install := githubRunnerInstallCommand("CGO_ENABLED=0 GOOS=linux GOARCH="+strings.TrimPrefix(platform, "linux/"), flags, release)
+func gitlabBootstrap(image, platform string, directory func(string) string, tags []string, flags string, release githubRunnerRelease) (map[string]any, error) {
+	// Select fixed tokens for both shells and the artifact path. Never copy
+	// a Plan string into the host check or the nested installer environment.
+	var arch string
+	switch platform {
+	case "linux/amd64":
+		arch = "amd64"
+	case "linux/arm64":
+		arch = "arm64"
+	default:
+		return nil, e.New(e.CodeEngineCapability, "unsupported GitLab bootstrap platform %q", platform)
+	}
+	host := "linux/" + arch
+	dir := directory(host)
+	install := githubRunnerInstallCommand("CGO_ENABLED=0 GOOS=linux GOARCH="+arch, flags, release)
 	version := "$(cat .go-version)"
 	if release.GoVersion != "" {
 		version = release.GoVersion
 	}
-	script := "set -eu\nset +x\nexport GOTOOLCHAIN=local\ntest \"$(go env GOVERSION)\" = \"go" + version + "\"\ntest \"$(go env GOHOSTOS)/$(go env GOHOSTARCH)\" = " + shellQuote(platform) + "\nRUNNER_TEMP=$(mktemp -d)\nexport RUNNER_TEMP\ntrap 'rm -rf -- \"$RUNNER_TEMP\"' EXIT\n" + "mkdir -p \"$RUNNER_TEMP/home\"\n" + "env -i PATH=\"$PATH\" HOME=\"$RUNNER_TEMP/home\" GOTOOLCHAIN=local RUNNER_TEMP=\"$RUNNER_TEMP\" /bin/sh -c " + shellQuote(install) + "\nmkdir -p " + shellQuote(dir) + "\nmv nvkr-exec " + shellQuote(dir+"/nvkr-exec") + "\n(cd " + shellQuote(dir) + " && sha256sum nvkr-exec > SHA256SUMS)\n"
-	return map[string]any{"stage": "nvkr-bootstrap", "image": image, "tags": tags, "timeout": "15 minutes", "script": []string{script}, "artifacts": map[string]any{"paths": []string{dir}, "access": "developer", "expire_in": "1 day"}, "allow_failure": false}
+	script := strings.Join([]string{
+		"set -eu", "set +x", "export GOTOOLCHAIN=local",
+		`test "$(go env GOVERSION)" = "go` + version + `"`,
+		`test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = ` + shellQuote(host),
+		"RUNNER_TEMP=$(mktemp -d)", "export RUNNER_TEMP",
+		`trap 'rm -rf -- "$RUNNER_TEMP"' EXIT`,
+		`mkdir -p "$RUNNER_TEMP/home"`,
+		`env -i PATH="$PATH" HOME="$RUNNER_TEMP/home" GOTOOLCHAIN=local RUNNER_TEMP="$RUNNER_TEMP" /bin/sh -c ` + shellQuote(install),
+		"mkdir -p " + shellQuote(dir),
+		"mv nvkr-exec " + shellQuote(dir+"/nvkr-exec"),
+		"(cd " + shellQuote(dir) + " && sha256sum nvkr-exec > SHA256SUMS)",
+	}, "\n") + "\n"
+	return map[string]any{"stage": "nvkr-bootstrap", "image": image, "tags": tags, "timeout": "15 minutes", "script": []string{script}, "artifacts": map[string]any{"paths": []string{dir}, "access": "developer", "expire_in": "1 day"}, "allow_failure": false}, nil
 }
 
 func gitlabDiskRules() []map[string]any {

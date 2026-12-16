@@ -3,7 +3,7 @@
   "kind": "Definition",
   "metadata": {
     "name": "nvke-local-dev-arm64-upstream-ovn-kvm-conformance",
-    "description": "Native Linux ARM64 KVM build of the local demo; retains the selected source pins, materials and network artifacts. Adds version-matched Kubernetes conformance tools in the same fresh Run."
+    "description": "Native Linux ARM64 KVM build of the local demo; retains the selected source pins, materials and network artifacts. Adds version-matched Kubernetes 1.37.4 conformance tools in the same fresh Run."
   },
   "catalog": {
     "base": "../../catalogs/nvke"
@@ -71,7 +71,7 @@
         "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
-        "conformance-image-1-36"
+        "conformance-image-1-37"
       ],
       "format": "oci"
     },
@@ -213,7 +213,6 @@
         "nvke-cni-calico": "nvke-node-image-upstream-ovn-arm64-runtime",
         "nvke-doca-ovs": "nvke-node-image-upstream-ovn-arm64-runtime",
         "nvke-image-inputs": "nvke-node-image-upstream-ovn-arm64-runtime",
-        "nvke-node-sysconfig": "nvke-node-image-upstream-ovn-arm64-runtime",
         "nvke-kubeadm-distro": "nvke-node-image-upstream-ovn-arm64-runtime",
         "nvke-node-image": "nvke-node-image-upstream-ovn-arm64-runtime",
         "nvke-patched-installer-iso": "nvke-node-image-upstream-ovn-arm64-runtime",
@@ -238,7 +237,6 @@
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
         "nvke-node-image",
-        "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
         "nvke-spire-agent",
         "ovn-kube-ubuntu",
