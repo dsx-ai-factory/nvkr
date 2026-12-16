@@ -119,6 +119,10 @@ fi
 			if got := string(readFile(t, filepath.Join(dir, "CHANGELOG.md"))); got != want {
 				t.Fatalf("changelog = %q, want %q", got, want)
 			}
+			// Scratch state lives below the ignored .nvkr/ and is removed on exit.
+			if scratch, err := os.ReadDir(filepath.Join(dir, ".nvkr")); err != nil && !os.IsNotExist(err) || len(scratch) != 0 {
+				t.Fatalf("changelog scratch left behind: %v %v", scratch, err)
+			}
 		})
 	}
 }

@@ -5,7 +5,8 @@
 # Run via make changelog from a full clone with the canonical release tags.
 set -euo pipefail
 export LC_ALL=C
-work=$(mktemp -d .CHANGELOG.XXXXXX)
+mkdir -p .nvkr
+work=$(mktemp -d .nvkr/changelog.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 rendered=$work/CHANGELOG.md
 cliff=(tools/git-cliff/node_modules/.bin/git-cliff --offline --no-exec --config cliff.toml)
