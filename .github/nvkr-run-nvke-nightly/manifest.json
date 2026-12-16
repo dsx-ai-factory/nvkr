@@ -23,19 +23,19 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@c2de80585fcd.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@005f02f1b0b5.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-node-images@f031dc061962.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-node-images@410844dd37a9.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@e0f9ddebd909.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@d6104f35cf4d.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@e09504f0e42f.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@9027e40b9534.json"
     },
     {
       "mode": 420,
@@ -43,7 +43,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-tools@9e14933af68b.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-tools@42169195b933.json"
     },
     {
       "mode": 420,
@@ -211,11 +211,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@42e0a585cc88.sh"
-    },
-    {
-      "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@6d8f33ef6fe2.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@2536829d319e.sh"
     },
     {
       "mode": 420,
@@ -223,7 +219,11 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@a05256108d5c.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@a0924abed279.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-agent/build@a7deb772f617.sh"
     },
     {
       "mode": 420,
@@ -295,19 +295,19 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro-diagnostic/build@117488647731.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro-diagnostic/build@0bc96d4bfdbc.sh"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@117488647731.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@0bc96d4bfdbc.sh"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@495fe39a6d14.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@4b73089cf8a8.sh"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@57d605984893.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@daed5fc4f0c5.sh"
     },
     {
       "mode": 420,
@@ -332,6 +332,14 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-nico-reference-profiles/build@4d76ee144899.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-node-boot/build@cf37ed0a3bb3.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-node-identity/build@3a6f4682f1bb.sh"
     },
     {
       "mode": 420,

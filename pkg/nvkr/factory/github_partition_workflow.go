@@ -353,7 +353,7 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 		required = parents
 	}
 	for _, parent := range required {
-		result := "fromJSON(inputs.dependencies)['" + parent + "']"
+		result := "fromJSON(inputs.dependencies)" + githubIndex(parent)
 		if owners != nil {
 			result = githubPartitionResultExpression(parent, owners)
 		}
