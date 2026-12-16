@@ -76,13 +76,19 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 		}
 	}
 	// Every declaration whose image is a tag, not a digest, must resolve natively.
+	type declaration struct {
+		Source   string
+		Prebuilt *struct{ Image string }
+	}
+	tagged := map[string]declaration{}
 	var components []string
 	for component, raw := range declarations.Components {
-		var declared struct{ Prebuilt *struct{ Image string } }
+		var declared declaration
 		if err := json.Unmarshal(raw, &declared); err != nil {
 			t.Fatal(err)
 		}
 		if declared.Prebuilt != nil && !strings.Contains(declared.Prebuilt.Image, "@sha256:") {
+			tagged[component] = declared
 			components = append(components, component)
 		}
 	}
@@ -93,14 +99,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	arches := []string{"amd64", "arm64"}
 	for _, component := range components {
 		t.Run(component, func(t *testing.T) {
-			raw := declarations.Components[component]
-			var selected struct {
-				Source   string
-				Prebuilt struct{ Image string }
-			}
-			if err := json.Unmarshal(raw, &selected); err != nil {
-				t.Fatal(err)
-			}
+			raw, selected := declarations.Components[component], tagged[component]
 			pin, exists := lock.Artifacts[component]
 			if !exists || len(pin.Digests) != len(arches) || pin.ImageParentDigest == "" {
 				t.Fatalf("%s must retain both native artifact pins", component)
