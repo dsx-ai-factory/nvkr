@@ -132,11 +132,21 @@ type ResultImage struct {
 // ResultVerdict is a suite's verdict; Status is null when the suite never ran.
 // Interpreter names the versioned result interpreter that interpreted the
 // output, even when a later execution error replaced its verdict; it is null
-// when none did.
+// when none did. Skipped lists the first skipped tests the interpreter
+// recorded, and SkippedCount how many it found; both are omitted when it
+// recorded none.
 type ResultVerdict struct {
-	Status      *SuiteStatus `json:"status"`
-	Reason      string       `json:"reason,omitempty"`
-	Interpreter *string      `json:"interpreter"`
+	Status       *SuiteStatus        `json:"status"`
+	Reason       string              `json:"reason,omitempty"`
+	Interpreter  *string             `json:"interpreter"`
+	Skipped      []ResultSkippedTest `json:"skipped,omitempty"`
+	SkippedCount int                 `json:"skippedCount,omitempty"`
+}
+
+// ResultSkippedTest is a skipped test and the reason its results gave.
+type ResultSkippedTest struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // ResultCleanup records whether the suite's owned resources were removed.
@@ -288,6 +298,10 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 		interpreter := execution.Interpreter
 		record.Results.Interpreter = &interpreter
 	}
+	for _, skipped := range execution.Skipped {
+		record.Results.Skipped = append(record.Results.Skipped, ResultSkippedTest(skipped))
+	}
+	record.Results.SkippedCount = execution.SkippedCount
 	if execution.State == ExecutionNotStarted && execution.Reason == "" {
 		record.Results.Reason = "not started: validation was canceled"
 	}

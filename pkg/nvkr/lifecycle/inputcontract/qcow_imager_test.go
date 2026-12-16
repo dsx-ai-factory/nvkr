@@ -5,6 +5,7 @@ package inputcontract_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -18,28 +19,32 @@ import (
 func TestCompileQCOWImagerExperiment(t *testing.T) {
 	t.Chdir("../../../..")
 	t.Setenv("PATH", t.TempDir()) // Pinned inputs must not need Git.
-	const definition = "inputs/experiments/qcow-imager/definition-amd64.yaml"
+	const dir = "inputs/experiments/qcow-imager/"
 	for _, tc := range []struct {
-		name, environment string
-		granted           bool
+		arch, name, environment string
+		granted                 bool
 	}{
-		{"granted", "inputs/experiments/qcow-imager/environment-local-amd64.yaml", true},
-		{"not granted", "inputs/environments/local-linux-amd64-kvm.yaml", false},
+		{"amd64", "granted", dir + "environment-local-amd64.yaml", true},
+		{"amd64", "not granted", "inputs/environments/local-linux-amd64-kvm.yaml", false},
+		{"arm64", "granted", dir + "environment-local-arm64.yaml", true},
+		{"arm64", "not granted", "inputs/environments/local-linux-arm64-kvm.yaml", false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.arch+"/"+tc.name, func(t *testing.T) {
+			definition := dir + "definition-" + tc.arch + ".yaml"
 			plan, err := lifecycle.CompileFiles(t.Context(), definition, tc.environment, "test")
 			if !tc.granted {
 				coded, ok := errors.AsType[*e.Error](err)
-				if plan != nil || !ok || coded.Code != e.CodeEngineCapability {
-					t.Fatalf("want an engine capability refusal without the grant, got %v", err)
+				want := `Environment does not allow BuildKit profile "rootless-nested-build-v1" for qcow-imager-` + tc.arch
+				if plan != nil || !ok || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want an engine capability refusal containing %q, got %v", want, err)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.Builds) != 1 || plan.Builds[0].Platform != "linux/amd64" {
-				t.Fatalf("want one linux/amd64 build, got %+v", plan.Builds)
+			if len(plan.Builds) != 1 || plan.Builds[0].Platform != "linux/"+tc.arch {
+				t.Fatalf("want one linux/%s build, got %+v", tc.arch, plan.Builds)
 			}
 			output := plan.Definition.Outputs[0]
 			if output.Imager == nil || output.Imager.Member != "qcow-imager.efi" || output.Imager.Profile != "qcow-imager-v1" {
@@ -51,7 +56,7 @@ func TestCompileQCOWImagerExperiment(t *testing.T) {
 					continue
 				}
 				builds++
-				if node.Component != "qcow-imager-amd64" || node.BuilderType != ir.BuilderBuildKit ||
+				if node.Component != "qcow-imager-"+tc.arch || node.BuilderType != ir.BuilderBuildKit ||
 					node.BuildKitProfile != execution.RootlessNestedBuildProfile || node.BuildKitProfileGrant != node.BuildKitProfile ||
 					!node.SourceReadOnly || node.WriteDir != "nvkr-output" || len(node.Materials) != 0 || node.ToolchainProducer != nil {
 					t.Fatalf("unexpected nested build node: %+v", node)

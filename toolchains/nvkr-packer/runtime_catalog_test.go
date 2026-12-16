@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,13 @@ func readAcquisitionLocks(t *testing.T) (lock, nightly acquisitionLock) {
 // separately authored runtime catalog against drifting from acquisition locks.
 func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 	lock, nightly := readAcquisitionLocks(t)
+	// Matching the lock isn't enough if both inputs move to a mutable tag.
+	pinned := regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
+	for _, image := range []string{lock.BaseImage, lock.DownloadImage} {
+		if !pinned.MatchString(image) {
+			t.Fatalf("runtime base image %q is not digest-pinned", image)
+		}
+	}
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)

@@ -237,9 +237,11 @@ grep -nF '](' .agents/skills/nvkr-operator/SKILL.md \
   .agents/skills/nvkr-operator/references/*.md README.md docs/README.md docs/use-with-agents.md
 ```
 
-Review each local target against the current tree and each section against its target document. This is a
-manual audit, not a Markdown parser or automated broken-link gate. `make docs-check` covers only the Fern
-pages listed in `docs/index.yml`, which do not include this skill or the documentation map.
+Review each local target against the current tree and each section against its target document. The manual
+audit complements the [pull request link check](.github/workflows/docs-links.yml) for local links and anchors;
+see [CONTRIBUTING.md](CONTRIBUTING.md#local-development-equals-ci) for the local command.
+`make docs-check` covers only the Fern pages listed in `docs/index.yml`, which do not include
+this skill or the documentation map.
 
 ## Completion gate
 

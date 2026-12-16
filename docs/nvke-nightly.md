@@ -63,7 +63,7 @@ remove both. Removal is best effort: a failure is logged in the test output and
 the run still passes, so check that output for `remove preflight` lines. A failed
 run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps both for inspection.
 `NVKR_NIGHTLY_PREFLIGHT_KEEP` accepts only unset, empty, `0` or `1`. Unset,
-empty or `0` removes both after a passing run. Any other value, such as `false`,
+empty or `0` attempts to remove both after a passing run. Any other value, such as `false`,
 fails the test before configuration and Docker preparation.
 To remove them by hand, delete the directory and remove the image from the daemon
 the build used. That is always the default socket, so clear any Docker context:

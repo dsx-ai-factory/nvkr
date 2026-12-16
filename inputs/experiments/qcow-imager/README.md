@@ -1,11 +1,10 @@
 # qcow-imager EFI experiment
 
-This experiment builds the amd64 `qcow-imager.efi` from pinned source for
-[the EFI producer work](https://github.com/dsx-ai-factory/nvkr/issues/516). The amd64 producer runs
-under the nested rootless BuildKit profile; the arm64 producer is still excluded. No maintained
+This experiment builds `qcow-imager.efi` from pinned source for
+[the EFI producer work](https://github.com/dsx-ai-factory/nvkr/issues/516). The amd64 and arm64
+producers share a nested rootless BuildKit recipe and run natively on each platform. No maintained
 Definition selects this catalog. No prebuilt or published custom toolchain image is selected.
-The [amd64 build](#amd64-build) section describes the recipe, its package inventory and what
-the recorded local builds do and do not show.
+See [Native builds](#native-builds) for the recipe, inventories and local build evidence.
 
 ## Source selection
 
@@ -109,24 +108,30 @@ nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
   --commit 5db9c6b3c3805a8549920111c097358d67b4c2c4 qcow-imager-nv-rms
 ```
 
-## amd64 build
+## Native builds
 
-`definition-amd64.yaml` declares one executable output whose single member is `qcow-imager.efi`.
-`environment-local-amd64.yaml` grants the `rootless-nested-build-v1` profile on local Linux AMD64
-Docker. Without that grant the Definition does not compile. Commands that compile without an Environment,
+Each Definition declares one executable output whose single member is `qcow-imager.efi`.
+Its matching local Linux Docker Environment grants `rootless-nested-build-v1`.
+Without that grant the Definition does not compile. Commands that compile without an Environment,
 such as `nvkr resolve`, refuse this component with `NVKR-E-ENGINE-CAPABILITY` (ADR-10). Run the build
-on a Linux AMD64 host with Docker:
+on a Linux host with Docker, setting `arch` to the host architecture:
 
 ```sh
+arch=arm64 # or amd64
 bin/nvkr run local \
-  --definition inputs/experiments/qcow-imager/definition-amd64.yaml \
-  --environment inputs/experiments/qcow-imager/environment-local-amd64.yaml \
-  --attempt qcow-imager-amd64-001 --ui=plain
+  --definition "inputs/experiments/qcow-imager/definition-$arch.yaml" \
+  --environment "inputs/experiments/qcow-imager/environment-local-$arch.yaml" \
+  --attempt "qcow-imager-$arch-001" --ui=plain
 ```
 
+| Architecture | Upstream mkosi profile | Kernel package | Inventory |
+|---|---|---|---|
+| amd64 | `qcow-imager` | `linux-image-nvidia-hwe-26.04` | `catalog/imager/amd64.lock` |
+| arm64 | `qcow-imager-aarch64` | `linux-image-nvidia-64k-hwe-26.04` | `catalog/imager/arm64.lock` |
+
 The producer runs one Dockerfile build inside the pinned rootless BuildKit service. Its files are
-`catalog/scripts/build-imager.sh`, `catalog/imager/Dockerfile`, `catalog/imager/imager.sh` and
-`catalog/imager/amd64.lock`. The catalog inlines all four into the build command, so their bytes are
+`catalog/scripts/build-imager.sh`, `catalog/imager/Dockerfile`, `catalog/imager/imager.sh` and the
+selected inventory. The catalog inlines all four into the build command, so their bytes are
 part of the Build identity.
 
 | Step | Network | Privilege | What it does |
@@ -137,9 +142,16 @@ part of the Build identity.
 | script test | none | ordinary step | Runs upstream's `disk_imaging_test.sh` |
 | `build` | none | `security.insecure` | Runs mkosi and exports `qcow-imager.efi` and its package manifest |
 
-mkosi runs from the pinned submodule with the arguments of upstream's `mkosi-build-qcow-imager` task
-and the profile `qcow-imager`. The recipe uses neither Rust nor cargo-make, and it never calls the
-upstream setup that changes host sysctls.
+mkosi runs from the pinned submodule with the arguments of upstream's build task for that profile.
+The arm64 profile includes an Ubuntu archive keyring in `mkosi.skeleton` and a `mkosi.postinst.chroot`
+hook that decompresses gzip kernels. Its finalize hook removes the entire firmware directory;
+the amd64 hook keeps CPU microcode. The recipe uses neither Rust nor cargo-make, and it never calls
+the upstream setup that changes host sysctls.
+
+The `qcow-imager-aarch64` profile also carries separate key files under `mkosi.apt`.
+The `acquire` step has no access to the upstream source tree and uses the base image's Ubuntu
+archive keyring. The recorded arm64 initrd contains the Ubuntu archive keyring but none of the
+`mkosi.apt` key files.
 
 The recipe removes `openssh-server` from upstream's package list before mkosi runs, so the image
 carries no SSH server. The build fails if upstream stops listing that package. It also adds these
@@ -163,8 +175,8 @@ No stage is pushed, tagged or reused by a later Run.
 
 ### Package inventory
 
-`catalog/imager/amd64.lock` lists every Ubuntu package the build may read: 528 packages for the
-build host, mkosi's tools tree and the image. Each line gives name, version, architecture and SHA-256.
+Each inventory lists every Ubuntu package the build may read for the build host, mkosi's tools tree
+and the image. Each line gives name, version, architecture and SHA-256.
 The packages come from the Ubuntu snapshot service at `20261215T000000Z`, suites `resolute`,
 `resolute-updates` and `resolute-security`. APT checks the snapshot's signed release files with the
 base image's Ubuntu archive keyring. The `acquire` step then fails unless:
@@ -176,32 +188,39 @@ base image's Ubuntu archive keyring. The `acquire` step then fails unless:
 Later steps have no network, and all three install only from that directory. A package
 outside the inventory cannot be installed, so a changed dependency fails the build.
 
-To refresh the inventory, choose a new snapshot timestamp and set it in
-`catalog/scripts/build-imager.sh` and in the header of `catalog/imager/amd64.lock`; a test compares
-the two. Run an online mkosi build of the same profile against that snapshot, with `openssh-server`
+To refresh the inventories, choose a new snapshot timestamp and set it in
+`catalog/scripts/build-imager.sh` and both inventory headers; a test compares them.
+On each architecture, run an online mkosi build of its profile against that snapshot, with `openssh-server`
 removed from the profile as the build does, and list every `.deb` it downloads for the build host,
 the tools tree and the image, with the fields above, sorted by name. Review the diff, then run the
 build: its offline steps show whether the list is complete.
 
-### What the local builds show
+### Local builds
 
-Before the in-build SBOM change, one cold build ran through `nvkr run local` on a Linux AMD64 host (Ubuntu 24.04, Docker 29.10.2)
-on 2026-12-16:
+On 2026-12-16, before the in-build SBOM change, one cold `nvkr run local` per architecture
+completed in the `unqualified-local-execution` lane. Each started with empty nested BuildKit state,
+downloaded its packages and passed `pe-uki-v1` inspection at packaging.
 
-| | |
-|---|---|
-| EFI SHA-256 | `9af11e208fe1e7f99e3870a028a0e4a04db61d00658e571bd078bd47217768dd` |
-| Size | 328769024 bytes |
-| Run time | 533 s, of which 358 s download the inventory and 101 s run mkosi |
-| Run | `complete`, lane `unqualified-local-execution` |
-| Inspection | `pe-uki-v1` passed |
+| | amd64 | arm64 |
+|---|---|---|
+| Host | Ubuntu 24.04, Docker 29.10.2 | Docker Desktop Linux VM, Docker 29.4.2 |
+| Packages | 528 | 523 |
+| EFI SHA-256 | `9af11e208fe1e7f99e3870a028a0e4a04db61d00658e571bd078bd47217768dd` | `d758a9a4025e90144532e0bb46cb55231b42c7d694013f123b6f636f52a4e62e` |
+| Size | 328769024 bytes | 299674624 bytes |
+| Run time | 533 s | 1222 s |
+| Acquire / mkosi | 358 s / 101 s | 974 s / 83 s |
 
-In that EFI, root's password field is locked and no account has a usable password. The image has no
-`sshd` binary, no SSH client, no SSH service or socket unit and no host keys. systemd's own SSH
+The amd64 measurement predates the arm64 branches in the two shared scripts. Their bytes enter
+Build identity, so the measurement does not describe a rebuild of the current amd64 producer.
+The arm64 Run used a case-sensitive Linux volume. An earlier attempt on a macOS bind mount
+failed the prepared source comparison before the build. The cause of that mismatch is unknown.
+
+In both EFIs, root's password field is locked and no account has a usable password. Neither image has an
+`sshd` binary, SSH client, SSH service or socket unit, or host keys. systemd's own SSH
 helpers remain: its generator, its proxy and the `ssh-access.target` unit. With no `sshd` in the
 image they have no server to start. No boot has been observed.
 
-A second Linux AMD64 Run on 2026-12-16 completed with `mkosi-manifest/v1` and 266 packages.
+A later Linux AMD64 Run on 2026-12-16 completed with `mkosi-manifest/v1` and 266 packages.
 Rehashing the EFI gave the same SHA-256 as the in-build checksum, producer result, CycloneDX
 subject and index. The recomputed typed SBOM digest also matched the index.
 
@@ -211,18 +230,17 @@ subject and index. The recomputed typed SBOM digest also matched the index.
 | EFI (328768000 bytes) | `sha256:53b77040bf9b7bd89203e2908b5dc149d229ac6e8f5461f4bfa5d81f14f0ab37` |
 | CycloneDX SBOM | `sha256:4418750df10b6854a5bdf9e6f508b53a4b9026e0d98c696d66efc1b2ff11a474` |
 
-This is local diagnostic evidence from one host. It shows no hosted or signed Run, no boot, no
-imaging pass on hardware and nothing for arm64. No second build has shown the same digest, so bit-for-bit
-reproduction is not demonstrated. The profile name `qcow-imager-v1` in
+That Run also predates the arm64 branches in the shared scripts, and no arm64 build has produced
+an image manifest or SBOM.
+
+These local builds show no hosted or signed Run, no boot and no imaging pass on hardware.
+No second build has shown the same digest, so bit-for-bit reproduction is not demonstrated.
+The profile name `qcow-imager-v1` in
 the Definition is the producer's declaration; nothing checks that the image behaves as that profile.
 
 ## Remaining build closure
 
-The arm64 producer stays excluded. Its upstream profile uses the kernel package
-`linux-image-nvidia-64k-hwe-26.04`, and it needs its own package inventory from a native arm64 build
-before it can be enabled.
-
-The amd64 inventory pins package bytes. It does not make the EFI reproducible: no second build has
+The inventories pin package bytes. They do not make the EFI reproducible: no second build has
 shown the same digest.
 
 The original binary bundle must bind the exact `qcow-imager.efi` member, bytes, size, architecture and
@@ -243,14 +261,14 @@ architecture headers (`HdrS`, boot protocol 2.12 or newer, and the
 [64-bit x86 load flag](https://docs.kernel.org/arch/x86/boot.html)
 within the kernel's file-backed virtual bytes; `ARM\x64` for an arm64 Image, or Linux zboot
 signatures plus a bounded embedded ARM64 PE machine header). The tests use structural fixtures.
-Native amd64 builds passed this inspection; the first native arm64 build must still establish
-that kernel's format. The entry point must be within file-backed
+The recorded arm64 EFI contains a Linux zboot kernel (`7.0.0-2026-nvidia-bos-64k`).
+The entry point must be within file-backed
 virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no
 required flag combination, and structural inspection is not loader acceptance. It does not execute
 the stub or validate the complete kernel, initrd behavior, or profile compatibility. An executable
 Definition output with one component may declare `imager: {member: qcow-imager.efi, profile: <versioned-name>}`;
 factory packaging then invokes this inspection boundary and binds the original declaration.
 The Environment's boot selection cannot supply that declaration. This wiring is contract-tested,
-and the amd64 builds exercised it; the excluded arm64 producer still cannot build. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
+and both native builds exercised it. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
 still owns compatible script arguments and imaging/reboot acceptance. Source preparation establishes
 neither native build acceptance nor boot compatibility, Secure Boot trust or qualified reproduction.
