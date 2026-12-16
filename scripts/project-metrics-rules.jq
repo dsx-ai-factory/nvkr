@@ -16,7 +16,9 @@ def positive_integer: type == "number" and . > 0 and floor == .;
 
 # Reject a misspelled field before any default applies.
 def known_fields($allowed):
-  if . == null or (type == "object" and (keys - $allowed) == []) then . else error("unknown threshold field") end;
+  if . == null or (type == "object" and (keys - $allowed) == []) then .
+  elif type == "object" then error("unknown threshold field: \(keys - $allowed | join(", "))")
+  else error("unknown threshold field: expected an object") end;
 
 # Evaluate oldest first. A skipped point preserves both the last judgment
 # and the streak. A provisional value can only increase as repairs arrive.
@@ -36,6 +38,8 @@ def states($m; $in_progress):
       | compare($m.warning; $p.value) as $breach
       | (if $m.ratchet != null then compare($m.ratchet; $p.value) else false end) as $worse
       | (if $p.week_start == $in_progress then null
+         # A restore with an unknown start has no exact duration to judge.
+         elif ($p.unknown_start // 0) > 0 then null
          elif $p.value == null then
            if $m.empty_is_healthy and $p.n == 0 and ($p.open | not) then "healthy" else null end
          elif $p.n < $m.min_n then null

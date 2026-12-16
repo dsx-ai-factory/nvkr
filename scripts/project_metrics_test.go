@@ -128,6 +128,7 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"quoted key", step + `    "continue-on-error": true`, one, true},
 		{"anchored step reused", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, true},
 		{"aliased action", step + "  - uses: *local\n", one, true},
+		{"punctuated anchor", "  - &.r\n    name: diagnostic\n    continue-on-error: true\n  - *.r\n", one, true},
 		{"merge key", step + "  - <<: {continue-on-error: true}\n", one, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -255,7 +256,7 @@ esac
 		marker := filepath.Join(dir, "called")
 		t.Setenv("UNEXPECTED_CALL", marker)
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "already exists") {
+		if _, err := os.Stat(marker); status != 2 || !os.IsNotExist(err) || !strings.Contains(out, "[NVKR-E-USAGE]") || !strings.Contains(out, "already exists") {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})

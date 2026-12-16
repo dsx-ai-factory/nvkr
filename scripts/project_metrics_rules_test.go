@@ -111,7 +111,10 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| [(.first_conclusion | IN("failure","timed_out")), (.done - .failed_done) / 60]`, "[false,20]", false},
 		{"unknown start excluded", `$weeks | gate_series($t+7200;[$red,$green];[];60)
 			| .[0].main_mttr_minutes | [.n,.value,.unknown_start,.incomplete]`, "[0,null,1,true]", false},
-		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field", true},
+		{"unknown start unjudged", `[{week_start:"a",n:0,value:null,open:false,unknown_start:1,incomplete:true}]
+			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
+			| .[0] | [.judged,.state]`, "[false,null]", false},
+		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
 		{"unknown metric field", `[] | states({min_n:1,empty_is_healty:true,warning:{}};"w")`, "unknown threshold field", true},
 		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
 			| .[0].main_mttr_minutes | [.open_minutes,.over_limit]`, "[0,false]", false},
