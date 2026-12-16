@@ -187,7 +187,7 @@ func shareGitHubActions(plan *Plan, raw []byte, files map[string][]byte, actions
 }
 
 func githubParametersExpression(part string) string {
-	return "${{ fromJSON(steps." + githubContextStepID + ".outputs.data)['" + part + "'] }}"
+	return "${{ fromJSON(steps." + githubContextStepID + ".outputs.data)" + githubIndex(part) + " }}"
 }
 
 func githubParameterExpression(key string) string {

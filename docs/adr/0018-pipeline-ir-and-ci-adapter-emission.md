@@ -1054,19 +1054,27 @@ transfers fit. Runner capacity and transfer headroom require separate operationa
 
 The maintained NVKE native plain and FDE producers declare a 359-minute (21,540-second) VM deadline,
 instead of 360 minutes, through the existing `buildRequirements.timeoutSeconds` contract. This is a
-one-minute producer-deadline contract change, not an adapter budget exception. The sysconfig material
-keeps its own default 60-minute Build allowance and its independently pinned source; its unvendored
-fetch stays outside the disk job. All other material/runtime producer allowances and the shared completion
-hour remain unchanged. With that closure, the helper budget is 1,379 minutes. Development destination
-staging adds its existing one-minute writer preflight and 35-minute push allowance to the 25 minutes
-of provider, cleanup and failure-diagnostic reserves: the complete job is exactly 1,440 minutes.
-Without destination staging it is 1,404 minutes. Development has no spare time. Adding two package
-builds there requires shorter declarations on existing builds (for example, sysconfig) that save at
-least the combined deadlines of the new packages. The class ceiling remains 360 minutes; the authored
-producer deadline wins. These same four native recipes feed the Ubuntu 24 variants and local native
-selections; alternative TCG recipes retain their existing deadlines. A build that needs the removed
-minute now fails with timeout. No hosted execution evidence establishes that representative bakes or
-transfers fit these bounds. There is no receipt handoff between jobs.
+one-minute producer-deadline contract change, not an adapter budget exception. Boot, identity,
+sysconfig, image inputs and the AMD64 patched installer each declare a 1,800-second (30-minute)
+allowance. These timed ARC builds bind to platform-matched execution classes under the timeout
+contract above. The sysconfig source retains its own declaration and unvendored fetch outside the disk job,
+but is pinned in lockstep with `nvke-os`. In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14),
+builds and acquires took about 11 minutes and source fetches plus the internal runtime about 8 more: 19 minutes
+total, with no non-VM step over 189 seconds. The VM producer took 1,474 seconds. The run predates boot and
+identity, so measured only sysconfig (33 seconds), image inputs (78 seconds) and the patched installer
+(90 seconds) of the five declared producers. This supports the allowance choice without proving every future build or transfer fits it.
+The AMD64 plain and FDE closures each have 18 build/acquire producers totaling 1,229 minutes
+(`359 + 5 × 30 + 12 × 60`); the internal runtime SBOM and shared completion hour bring the helper
+to 1,349 minutes. Development destination staging adds its existing one-minute writer preflight
+and 35-minute push allowance to the 25 minutes of provider, cleanup and failure-diagnostic reserves:
+all 61 minutes remain reserved, giving a 1,410-minute job, 30 below the unchanged 1,440-minute ceiling.
+Without destination staging the job is 1,374 minutes. ARM64 retains its patched installer's default
+hour, so its helper is 1,379 minutes and its staged/unstaged jobs are 1,440/1,404 minutes.
+The class ceiling remains 360 minutes; the authored producer deadline wins. These same four native
+recipes feed the Ubuntu 24 variants and local native selections; alternative TCG recipes retain
+their existing deadlines. A build that needs the removed minute now fails with timeout. Beyond the run cited above,
+no hosted execution evidence establishes that representative bakes or transfers fit these bounds. There is
+no receipt handoff between jobs.
 
 On failure the sealed Packer sink can emit one exact diagnostic-route description. The generated job uploads
 only that bounded route, with one-day retention (14 days for the dispatch-frozen multi-source lane)
@@ -1913,7 +1921,10 @@ existing production and development retention remains unchanged. The production 
 unsigned qualification outcome (ADR-17 §4) otherwise retains seven days. It is uploaded
 as `nvkr-qualification-outcome-<run>-<attempt>` for any result except a canceled job (`!cancelled()`), and
 the job output `outcome-written` reports whether the command wrote it. The upload is best effort and never
-fails the job. In a public repository anyone who can read the repository can download the artifact while it
+fails the job. When the Environment declares `qualificationResults`, the job also reports `qualify-attempt`,
+and the workflow gains the ADR-31 publish job. It requests OIDC only for the results store, in its own GitHub
+Environment, and receives no registry credential. Any errored outcome it
+builds is uploaded as `nvkr-qualification-outcome-<run>-<attempt>-built` with the same retention. In a public repository anyone who can read the repository can download the artifact while it
 is kept, so redaction, not retention, protects it. Provider cancellation or runner loss can
 prevent finalization. Release finalizers have a dedicated two-hour job budget for bootstrap, bounded
 carrier acquisition/restoration, complete-release authentication and record uploads; the fifteen-minute

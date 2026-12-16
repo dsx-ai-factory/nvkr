@@ -16,10 +16,10 @@ members:
     digest: sha256:c2685e3466269c5756ea0df496ad59aa94f3ece82c57ef29dfdb0d5e63b61700
   - name: nvke-disks
     definition: disks.yaml
-    digest: sha256:da3f60f63d3c4d7058861739d9a897a881e9e631f6524f954597120dcd90e206
+    digest: sha256:8a6ebb02faf248d1eebcfdb8c77ee4ba8d3fc5acc213e45d62137d3673310259
   - name: nvke-disks-ubuntu24
     definition: disks-ubuntu24.yaml
-    digest: sha256:373d9cda9f27d96c9f410ffd4737742e4c3a2e0aca3ba7146ad547bf6ab773fe
+    digest: sha256:3a27bbba8245e5b899b22ca522c4d08574b1317ec0d0024c70dca87e75900767
   - name: nvke-services
     definition: services.yaml
     digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
