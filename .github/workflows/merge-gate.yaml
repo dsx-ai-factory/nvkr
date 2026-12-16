@@ -48,9 +48,9 @@ name: Merge Gate
 # keeps PR feedback cheap by only running checks whose inputs the PR touched,
 # which means a merge that is individually clean can still break a derived
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
-# touch. The push run is that watchdog, and it forces every check-paths output
-# true because a merged commit has no base to diff against.
-# Merge groups also run every category against the combined queue commit.
+# touch. The push run is that watchdog. Merge groups also check the combined
+# queue commit. Nightly preflight runs only on matching PRs and manual
+# dispatches: a cold toolchain build must not hold up the merge queue.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
@@ -80,7 +80,10 @@ jobs:
 
   check-paths:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # More than the original five minutes plus the three one-minute module
+    # cache steps, so slow cache work cannot time out the classifier before
+    # jobs fall back; the extra minute covers step setup between them.
+    timeout-minutes: 9
     # `pull-requests: read` is required by dorny/paths-filter: on a
     # pull_request event it lists changed files via
     # GET /repos/{owner}/{repo}/pulls/{n}/files. On a public repository that
@@ -90,15 +93,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # Every output is forced true on anything that is not a pull request.
+    # Except for preflight, force every category on outside pull requests.
     # Path filtering exists to keep PR feedback cheap by diffing against the
     # base; a push to main has no such base, and a watchdog that only re-checks
     # the paths a merge happened to touch would miss exactly the case it is
     # here for. A workflow_dispatch likewise has no base — filtering there
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
-    # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
+      preflight: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name != 'pull_request' && 'false' || steps.changes.outputs.preflight }}
       management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
@@ -128,16 +131,41 @@ jobs:
           matrix=$("$RUNNER_TEMP/ci-test-shard" --matrix)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-      # Pull requests only: the outputs above already force every category
-      # true elsewhere, and on a push event this action diffs against
-      # github.event.before,
-      # which is all-zeros for a new branch and after history rewrites. The
-      # step then errors, failing check-paths and taking the whole gate down.
+      # Use only the PR files API. Never diff a push against github.event.before,
+      # which may be all zeros.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         if: github.event_name == 'pull_request'
         with:
           filters: |
+            preflight:
+              # Both native demo selections, their catalogs and Packer bootstrap.
+              - 'inputs/definitions/demo/{amd64,arm64}-nvidia-local-kvm.json'
+              - 'inputs/environments/local-{amd64,arm64}-kvm.json'
+              - 'inputs/catalogs/{capnico,node-images,nvke,ovn/nvidia,runtime-dependencies,tools,tools/packer-runtime}/{registry,pins.lock}.yaml'
+              - 'inputs/catalogs/shared/*.yaml'
+              - 'inputs/catalogs/{nvke,tools}/variants/nightly-go.json'
+              - 'inputs/catalogs/node-images/variants/{native-local-kvm,native-nvidia,nvidia-amd64-kvm}.json'
+              - 'inputs/catalogs/{node-images,nvke,ovn/nvidia,tools}/**/*.{patch,sh,tmpl}'
+              - 'toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}'
+              - 'scripts/nvke-os-plan.jq'
+              - 'demos/nightly-nvke.yaml'
+              - 'demos/nvke/internal/nvkedemo/!(*_test).go'
+              # The preflight test and its configuration helper.
+              - 'demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go'
+              # Match production plan, compile and local build code, not *_test.go.
+              - 'cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go'
+              - 'pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,planview,target}/!(*_test).go'
+              - 'pkg/nvkr/factory/{local,compile}!(*_test).go'
+              - 'pkg/nvkr/factory/{build_plan,execute,plan_carrier,validate}.go'
+              # In-repo packages the toolchain coverage comparison imports.
+              - 'pkg/nvkr/{canonical,catalog,execution,ir,errors,internal/heldfile}/!(*_test).go'
+              - 'go.{mod,sum}'
+              - 'demos/nvke/go.{mod,sum}'
+              - '.go-version'
+              - 'Makefile'
+              - '.github/workflows/merge-gate.yaml'
+              - '.github/workflows/nvkr-nightly.yml'
             management:
               - 'inputs/catalogs/management-clusters/**'
               - 'inputs/catalogs/nvke/**'
@@ -250,6 +278,8 @@ jobs:
               - 'Makefile'
               - 'scripts/gate-plan-identities.sh'
               - 'scripts/check-plan-index.sh'
+              # workflows-regen and notices-regen run this download prerequisite.
+              - 'scripts/ci-download-modules.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -259,6 +289,7 @@ jobs:
               - 'demos/nvke/**'
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
+              - 'scripts/ci-download-modules.sh'
               - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'
@@ -285,6 +316,51 @@ jobs:
               - 'tools/fern/**'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
+
+      # One writer before fan-out. Share only public proxy responses, never
+      # extracted sources or compiled output. Both Linux architectures use
+      # the same module archives. A warm run only looks up the key here.
+      - name: Look up Go module downloads
+        id: modules
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with:
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
+          lookup-only: true
+
+      - name: Fetch public Go modules
+        id: fetch-modules
+        if: steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true'
+        timeout-minutes: 1
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: https://proxy.golang.org
+          GOMODCACHE: ${{ runner.temp }}/go-proxy
+        # Don't hold the queue for a slow cold fill. Only a timeout defers
+        # the fetch to the parallel jobs; never save an incomplete proxy.
+        run: |
+          limit=45s
+          status=0
+          timeout "$limit" bash scripts/ci-download-modules.sh || status=$?
+          # A timeout can interrupt the script before its manifest check.
+          git diff --exit-code HEAD -- go.mod go.sum
+          if [ "$status" -eq 0 ]; then
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          else
+            if [ "$status" -ne 124 ]; then exit "$status"; fi
+            echo "Cold download exceeded $limit; each job will fetch and verify its modules."
+          fi
+
+      - name: Save Go module downloads
+        id: save-modules
+        if: steps.fetch-modules.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with: &module-proxy
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
 
       - name: Dependency changes (report-only)
         id: dependency-review
@@ -321,7 +397,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,6 +407,26 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      # Treat the restore as a file proxy, not a trusted GOMODCACHE. Go
+      # checks the archives again in the runner's own module cache. If the
+      # cache service missed or was unavailable, use the same bounded fetch.
+      # Cache steps are not report-only: the action reports service errors
+      # as a miss, and a step still running at its limit fails the job.
+      - &restore-modules
+        name: Restore Go module downloads
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with: *module-proxy
+      - &download-modules
+        name: Download and verify Go modules
+        id: verify-modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: ${{ steps.modules.outputs.cache-hit == 'true' && format('file://{0}/go-proxy/cache/download', runner.temp) || 'https://proxy.golang.org' }}
+        run: bash scripts/ci-download-modules.sh
 
       - name: fmt-check
         run: make fmt-check
@@ -359,7 +455,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -369,6 +465,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      - *restore-modules
+      - *download-modules
 
       # Verify the public tool archive before extraction. Keep the binary in
       # runner-local temporary storage instead of rebuilding it on every PR.
@@ -466,6 +565,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: Go vulnerability check
         run: make vulncheck
 
@@ -512,6 +614,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: test (ordinary suite shard)
         id: tests
         shell: bash
@@ -552,6 +657,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Build and verify hello
         run: make demo-hello
 
@@ -574,6 +681,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Publish and verify selected boot assets through S3
         env:
           TMPDIR: ${{ runner.temp }}
@@ -596,6 +705,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Scan file payloads with native catalog-pinned Syft
         env:
           TMPDIR: ${{ runner.temp }}
@@ -744,6 +855,9 @@ jobs:
           timeout 300 git -C .nvkr-inputs/nvke -c credential.helper= fetch https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
           git -C .nvkr-inputs/nvke checkout --detach FETCH_HEAD
 
+      - *restore-modules
+      - *download-modules
+
       - name: Verify committed producer, qualification and catalog refresh generation is current
         id: drift
         env:
@@ -821,6 +935,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      - *restore-modules
+      - *download-modules
 
       - name: Verify THIRD_PARTY_NOTICES.md is current
         run: make notices-check
@@ -920,6 +1037,9 @@ jobs:
             exit 1
           fi
 
+      - *restore-modules
+      - *download-modules
+
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         env:
           CODEQL_OVERLAY_DATABASE_MODE: none
@@ -982,6 +1102,38 @@ jobs:
     steps:
       - run: echo 'Management catalog inputs unchanged'
 
+  nightly-preflight:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.preflight == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    # Allow ten minutes for setup and compilation outside the test budget.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+          cache-binary: false
+      - run: make nightly-preflight
+
+  nightly-preflight-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.preflight != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Nightly build preparation not required for this event or change'
+
   gate:
     if: always()
     needs:
@@ -1008,6 +1160,8 @@ jobs:
       - docs-skip
       - management-catalog
       - management-catalog-skip
+      - nightly-preflight
+      - nightly-preflight-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
@@ -1052,6 +1206,8 @@ jobs:
                  run: flag($paths.code; "code classification")},
                 {skip: "management-catalog-skip", jobs: ["management-catalog"],
                  run: flag($paths.management; "management classification")},
+                {skip: "nightly-preflight-skip", jobs: ["nightly-preflight"],
+                 run: flag($paths.preflight; "preflight classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],

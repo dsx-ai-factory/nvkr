@@ -262,8 +262,9 @@ git diff --check
 ```
 
 `make check` runs the code gate, including the license header check, shellcheck, CI tooling contracts
-and the Go vulnerability scan. `make ci-check` adds the build, actionlint, notices, workflow drift and Fern
-checks; workflow drift needs network access to the public NVKE source. New source files need the two-line SPDX
+and the Go vulnerability scan. `make ci-check` adds the build, actionlint, notices, workflow drift, Fern
+and, on Linux, `make nightly-preflight` (Docker Buildx and network required; skipped on macOS).
+Workflow drift needs network access to the public NVKE source. New source files need the two-line SPDX
 header; `make license` adds it. The direct commands above also include uncached tests and `git diff --check`. Tests that need local listeners may require execution
 outside a restricted sandbox. `make vulncheck` needs access to the Go module proxy and vulnerability database;
 run it with network access or report it as unverified. Default tests omit expensive capacity and integration

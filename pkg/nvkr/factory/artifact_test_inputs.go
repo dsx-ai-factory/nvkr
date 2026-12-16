@@ -4,98 +4,66 @@
 package factory
 
 import (
-	"context"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
 // ArtifactTestComponent is the producer component whose test inputs validation
-// admits. Selection below also accepts explicit CLI recipe variants.
+// admits. Remove when validation consumes test inputs (ADR-36 follow-up 1).
 const ArtifactTestComponent = "nvkectl"
 
-// CLIArtifactTestInputs describes a validated Plan's CLI test runner inputs.
-// It authenticates neither supplied artifact bytes nor membership in a Run.
-type CLIArtifactTestInputs struct {
-	Output          string `json:"output"`
-	BuildDigest     string `json:"buildDigest"`
-	Platform        string `json:"platform"`
-	Repo            string `json:"repo"`
-	Commit          string `json:"commit"`
-	TreeHash        string `json:"treeHash"`
-	ToolchainImage  string `json:"toolchainImage"`
-	ExpectedVersion string `json:"expectedVersion"`
+// CLIArtifactTestInputs temporarily preserves the validator catalog's field
+// names. Remove this alias and its selector when validation consumes test
+// inputs (ADR-36 follow-up 1).
+type CLIArtifactTestInputs = struct {
+	Output          string
+	BuildDigest     string
+	Platform        string
+	Repo            string
+	Commit          string
+	TreeHash        string
+	ToolchainImage  string
+	ExpectedVersion string
 }
 
-// LoadCLIArtifactTestInputs validates the complete generated Plan before selecting
-// a standalone CLI producer. The compiled node owns native toolchain selection
-// and permitted registry relocation; the diagnostic must not reconstruct either.
-func LoadCLIArtifactTestInputs(ctx context.Context, path, output string) (*CLIArtifactTestInputs, error) {
-	plan, err := LoadPlanContext(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return selectCLIArtifactTestInputs(plan, output)
-}
-
-// SelectCLIArtifactTestInputs derives the test inputs of one explicitly named
-// native CLI build target from an already validated Plan, such as one replayed from a
-// completed Run. An executable index child is named <output>/<os>/<arch>.
-// It never infers the target, and refuses a target built from
-// any component other than the named one.
+// SelectCLIArtifactTestInputs keeps the existing catalog's admission rules
+// separate from the descriptive projection until it consumes testinput directly.
 func SelectCLIArtifactTestInputs(plan *Plan, output, component string) (*CLIArtifactTestInputs, error) {
 	if plan == nil || output == "" || component == "" {
 		return nil, e.New(e.CodeUsage, "CLI test input selection requires a Plan, an explicit output and a component")
 	}
-	inputs, err := selectCLIArtifactTestInputs(plan, output)
+	record, err := TestInputs(plan)
 	if err != nil {
 		return nil, err
 	}
-	// Selection admits CLI recipe variants; the caller names the one it accepts.
-	for _, build := range plan.Builds {
-		if build.Name == inputs.Output && len(build.Components) == 1 && build.Components[0] != component {
-			return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, build.Components[0], component)
+	var selected testinput.Output
+	for _, out := range record.Outputs {
+		if out.Name == output {
+			selected = out
+			break
 		}
 	}
-	return inputs, nil
-}
-
-func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInputs, error) {
-	var selected *BuildPlan
-	for i := range plan.Builds {
-		build := &plan.Builds[i]
-		if len(build.Components) != 1 || (output != "" && build.Name != output) {
-			continue
-		}
-		// Catalog consolidation retains explicit CLI recipe variants. Names select
-		// diagnostics only; the validated producer and toolchain checks below still apply.
-		switch build.Components[0] {
-		case "nvkectl", "nvkectl-module-tags", "nvkectl-local-site", "nvkectl-native-site":
-		default:
-			continue
-		}
-		if selected != nil {
-			return nil, e.New(e.CodeUsage, "multiple CLI build targets; select --output from matching Plan targets (for example %s or %s); a listed target may still be refused by artifact-test checks; inspect all builds with nvkr run plan --plan <path> --pretty", selected.Name, build.Name)
-		}
-		selected = build
+	if len(selected.Producers) != 1 || selected.MultiPlatform {
+		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
 	}
-	if selected == nil {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output (select a native build target; an executable index child is <output>/<os>/<arch>, for example nvkectl/linux/arm64)")
+	producer := selected.Producers[0]
+	switch producer.Component {
+	case ArtifactTestComponent, "nvkectl-module-tags", "nvkectl-local-site", "nvkectl-native-site":
+	default:
+		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
 	}
 	if selected.Platform != "linux/amd64" && selected.Platform != "linux/arm64" {
 		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require Linux AMD64 or ARM64")
 	}
-	componentName := selected.Components[0]
-	component := selected.CatalogSnapshot.Components[componentName]
-	for _, output := range plan.Definition.Outputs {
-		if output.Name == selected.Name && output.Format != "executable" {
-			return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require an executable output")
-		}
+	if selected.Format != definition.OutputExecutable {
+		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require an executable output")
 	}
 	version := ""
 	for _, key := range []string{"NVKECTL_VERSION", "NKECTL_VERSION"} {
-		value, present := component.VersionStamp[key]
+		value, present := producer.VersionStamps[key]
 		if !present {
 			continue
 		}
@@ -107,32 +75,20 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 	if version == "" {
 		return nil, e.New(e.CodeInvalidCatalog, "CLI version stamp is required")
 	}
-	var producer *ir.Node
-	for i := range selected.Graph.Nodes {
-		node := &selected.Graph.Nodes[i]
-		if node.Kind == ir.KindBuild && node.Component == componentName {
-			if producer != nil {
-				return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require one CLI build node")
-			}
-			producer = node
-		}
+	switch {
+	case !producer.ExecutableMember:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q lacks an executable member", output)
+	case producer.Source == nil:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q requires a source build", output)
+	case !producer.ToolchainLocal:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q requires a toolchain image admitted for local use", output)
 	}
-	if producer == nil || producer.BuilderType != ir.BuilderOCIHermetic || producer.Toolchain == "" || !component.FromSource || producer.OutputType != "host-package" {
-		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require a source-built container toolchain")
-	}
-	classifier, err := plan.Environment.ToolchainAccess.ImageClassifier()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := plan.resolveImageUse(classifier, "local", ImageUse{
-		ConsumerID: selected.Name + "/diagnostic", Role: "diagnostic", Reference: producer.Toolchain,
-		Platform: producer.ToolchainPlatform, Placement: "local",
-	}, false); err != nil {
-		return nil, err
+	if producer.Component != component {
+		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, producer.Component, component)
 	}
 	return &CLIArtifactTestInputs{
 		Output: selected.Name, BuildDigest: selected.BuildDigest, Platform: selected.Platform,
-		Repo: component.Repo, Commit: component.Commit, TreeHash: component.TreeHash,
-		ToolchainImage: producer.Toolchain, ExpectedVersion: version,
+		Repo: producer.Source.Repository, Commit: producer.Source.Commit, TreeHash: producer.Source.Tree,
+		ToolchainImage: producer.ToolchainImage, ExpectedVersion: version,
 	}, nil
 }

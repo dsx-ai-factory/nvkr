@@ -452,8 +452,8 @@ func TestWorkflowJobsAreGatedAndConfineCredentials(t *testing.T) {
 	for name, want := range map[string]struct{ needs, condition string }{
 		"discover":     {"", "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"},
 		"refresh":      {"discover", ""},
-		"select":       {"refresh", "${{ !cancelled() && needs.refresh.result != 'skipped' }}"},                                    //nolint:misspell // GitHub status function uses this exact spelling.
-		"pull-request": {"select", "${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.legs != '[]' }}"}, //nolint:misspell // GitHub status function uses this exact spelling.
+		"select":       {"refresh", "${{ !cancelled() && needs.refresh.result != 'skipped' }}"},
+		"pull-request": {"select", "${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.legs != '[]' }}"},
 	} {
 		job := workflow.Jobs[name]
 		if job.Needs != want.needs || job.If != want.condition {

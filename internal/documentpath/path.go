@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"go.yaml.in/yaml/v3"
 )
@@ -164,7 +165,7 @@ func validateNode(node *yaml.Node, depth int, count *int) error {
 		if node.Tag != "!!map" {
 			return e.New(e.CodeInvalidCatalog, "document has unsupported mapping tag %q", node.Tag)
 		}
-		seen := make(map[string]bool, len(node.Content)/2)
+		seen := make(map[string]bool, prealloc.Hint(len(node.Content)/2))
 		for index := 0; index < len(node.Content); index += 2 {
 			key := node.Content[index]
 			if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {

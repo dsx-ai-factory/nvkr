@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -26,7 +27,7 @@ func (publication *Publication) WriteLayout(ctx context.Context, out string) err
 	if publication.closed || len(publication.files) == 0 {
 		return e.New(e.CodeGateUnmet, "publication is not open")
 	}
-	writers := make(map[string]func(io.Writer) error, len(publication.files)+len(publication.diskPayloads))
+	writers := make(map[string]func(io.Writer) error, prealloc.Hint(len(publication.files), len(publication.diskPayloads)))
 	for _, file := range publication.files[1:] {
 		writers[file.Digest()] = func(writer io.Writer) error {
 			_, err := file.WriteToContext(ctx, writer)

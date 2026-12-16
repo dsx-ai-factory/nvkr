@@ -153,7 +153,7 @@ func (run partitionedRun) partitioned(t *testing.T, injected map[string]runir.Ou
 
 var githubOutcomeNames = map[runir.Outcome]string{
 	runir.Succeeded: "success", runir.Failed: "failure",
-	runir.Canceled: "cancelled", runir.Skipped: "skipped", //nolint:misspell // GitHub result enum spelling.
+	runir.Canceled: "cancelled", runir.Skipped: "skipped",
 }
 
 // providerResults encodes the finalizer's provider description in the exact
@@ -394,7 +394,7 @@ func TestGitHubPartitionedRunRefusesIncompleteReportsBeforeRecovery(t *testing.T
 		}, e.CodeInvalidCatalog},
 		{"collector canceled", t.Context(), func(t *testing.T) string {
 			reports := valid(t)
-			reports[collector].(map[string]any)["result"] = "cancelled" //nolint:misspell // GitHub result enum spelling.
+			reports[collector].(map[string]any)["result"] = "cancelled"
 			return carrierTestJSON(t, reports)
 		}, e.CodeInvalidCatalog},
 		{"finalizer canceled", canceled, func(t *testing.T) string { return carrierTestJSON(t, valid(t)) }, e.CodeTimeout},

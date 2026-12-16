@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -32,6 +33,7 @@ func (store *s3ObjectStore) putMultipart(ctx context.Context, object Object, bod
 	}()
 	reader := &objectReaderAt{body: body}
 	partSize := store.partSize(object.Size)
+	partHint := prealloc.Hint(int((object.Size-1)/partSize), 1)
 	attempts := &objectAttempts{}
 	for attempt := 0; attempt < store.options.MaxUploadAttempts; attempt++ {
 		started, err := store.api.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String(store.options.Bucket), ExpectedBucketOwner: aws.String(store.options.ExpectedBucketOwner),
@@ -45,7 +47,7 @@ func (store *s3ObjectStore) putMultipart(ctx context.Context, object Object, bod
 			return stored, nil, objectFailure(ctx, nil, "multipart initiation returned no ID; provider expiry required")
 		}
 		uploadID = *started.UploadId
-		parts := make([]types.CompletedPart, 0, (object.Size-1)/partSize+1)
+		parts := make([]types.CompletedPart, 0, partHint)
 		for offset := int64(0); offset < object.Size; offset += partSize {
 			length := min(partSize, object.Size-offset)
 			number := int32(len(parts) + 1)

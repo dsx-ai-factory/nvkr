@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -24,8 +25,7 @@ func TestPinNetworkOperationsRejectCanceledContextBeforeSubprocess(t *testing.T)
 }
 
 func TestPinNetworkOperationsRejectNilContext(t *testing.T) {
-	//nolint:staticcheck // The exported boundary must reject a nil context before subprocess I/O.
-	if _, err := ListTags(nil, "must-not-be-contacted.invalid/repo"); pinErrorCode(err) != nvkrerr.CodeUsage {
+	if _, err := ListTags(testutil.NilContext(), "must-not-be-contacted.invalid/repo"); pinErrorCode(err) != nvkrerr.CodeUsage {
 		t.Fatalf("ListTags nil-context code = %q, want %q: %v", pinErrorCode(err), nvkrerr.CodeUsage, err)
 	}
 }
