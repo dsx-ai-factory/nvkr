@@ -6,6 +6,7 @@ package validationplan
 import (
 	"context"
 	stderrors "errors"
+	"slices"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -112,6 +113,7 @@ func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, 
 		own := bySource[o.Name]
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
+			Platforms:         slices.Clone(o.Platforms),
 			Components:        o.Components,
 			PayloadDigest:     o.PayloadDigest,
 			Sources:           own,

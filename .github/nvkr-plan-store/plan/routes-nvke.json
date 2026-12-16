@@ -215,19 +215,9 @@
     "target": "output-nvkectl"
   },
   {
-    "input": "package/publication-nvkectl-linux-arm64",
-    "name": "output-nvkectl-linux-arm64",
-    "target": "output-nvkectl-linux-arm64"
-  },
-  {
     "input": "package/publication-operator-tools",
     "name": "output-operator-tools",
     "target": "output-operator-tools"
-  },
-  {
-    "input": "package/publication-operator-tools-linux-arm64",
-    "name": "output-operator-tools-linux-arm64",
-    "target": "output-operator-tools-linux-arm64"
   },
   {
     "input": "package/publication-postgresql",
