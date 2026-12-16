@@ -259,7 +259,7 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		in.results[job] = result
 		return in
 	}
-	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"} //nolint:misspell // GitHub result enum spelling.
+	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"}
 	for _, pair := range mergeGatePairs {
 		modes := map[string]mergeGateInputs{
 			"selected":   newMergeGateInputs(allTrue(nil), false),
@@ -293,7 +293,7 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	for _, output := range mergeGateCategories {
 		cases = append(cases, gateCase{"unknown " + output + " classification", newMergeGateInputs(allTrue(map[string]string{output: ""}), false), false})
 	}
-	for _, result := range []string{"failure", "cancelled", "skipped"} { //nolint:misspell // GitHub result enum spelling.
+	for _, result := range []string{"failure", "cancelled", "skipped"} {
 		in := newMergeGateInputs(allTrue(nil), false)
 		in.checkPaths = result
 		cases = append(cases, gateCase{"classifier " + result, in, false})

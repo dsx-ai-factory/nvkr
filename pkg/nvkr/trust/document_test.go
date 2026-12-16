@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
@@ -96,7 +97,7 @@ func TestAuthenticateRejectsNilOrCanceledContextBeforeFilesystemIO(t *testing.T)
 		Role:    RoleValidationVector,
 		Policy:  testPolicy(t, RoleValidationVector),
 	}
-	if _, err := auth.Authenticate(nil, request); code(err) != nvkrerr.CodeUsage { //nolint:staticcheck // intentional nil-context admission test
+	if _, err := auth.Authenticate(testutil.NilContext(), request); code(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil context returned %v, want usage before filesystem I/O", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

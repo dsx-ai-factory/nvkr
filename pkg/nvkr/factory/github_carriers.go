@@ -509,7 +509,7 @@ func (parser *githubProviderParser) job() (githubProviderJob, error) {
 				return githubProviderJob{}, err
 			}
 			switch job.result {
-			case "success", "failure", "cancelled", "skipped": //nolint:misspell // GitHub result enum spelling.
+			case "success", "failure", "cancelled", "skipped":
 			default:
 				return githubProviderJob{}, e.New(e.CodeInvalidCatalog, "GitHub job results contain an unsupported result")
 			}
@@ -560,7 +560,7 @@ func githubExecutionOutcome(result string) runir.Outcome {
 		return runir.Succeeded
 	case "failure":
 		return runir.Failed
-	case "cancelled": //nolint:misspell // GitHub result enum spelling.
+	case "cancelled":
 		return runir.Canceled
 	case "skipped":
 		return runir.Skipped

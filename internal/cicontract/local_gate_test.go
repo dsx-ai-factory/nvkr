@@ -407,7 +407,7 @@ func requireUnconditional(job string, step mergeGateStep) error {
 	condition := step.If
 	// This check remains required after either drift verdict. Its condition
 	// broadens execution beyond GitHub's implicit success-only default.
-	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}" //nolint:misspell // GitHub expression function spelling.
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}"
 	if job == "workflows-regen" && step.ID == "plan-index" && step.Run == "make plan-index-check" && condition == afterDrift {
 		condition = ""
 	}

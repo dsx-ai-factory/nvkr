@@ -957,7 +957,7 @@ func writePrivateFile(ctx context.Context, path string, data []byte) error {
 // assertPrivateFileUnchanged proves the child consumed the exact bytes NVKR
 // wrote: a predicate that changed mid-run would attest something else.
 func assertPrivateFileUnchanged(path string, want []byte) error {
-	got, err := os.ReadFile(path) //nolint:gosec // owner-only path this package created
+	got, err := os.ReadFile(path)
 	if err != nil {
 		return e.Wrap(e.CodeSignatureInvalid, err, "rechecking the private attestation predicate")
 	}

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
 )
@@ -435,12 +436,10 @@ func TestTransportRejectsNilAndCanceledContextBeforeIO(t *testing.T) {
 	missingRoot := filepath.Join(t.TempDir(), "missing-root")
 	missingArchive := filepath.Join(t.TempDir(), "missing.tar")
 
-	//nolint:staticcheck // Passing nil is the admission behavior under test.
-	if err := Pack(nil, missingArchive, missingRoot, []string{"allowed"}); transportCode(err) != nvkrerr.CodeUsage {
+	if err := Pack(testutil.NilContext(), missingArchive, missingRoot, []string{"allowed"}); transportCode(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil pack context error = %v, want usage", err)
 	}
-	//nolint:staticcheck // Passing nil is the admission behavior under test.
-	if err := Unpack(nil, missingArchive, missingRoot, []string{"allowed"}); transportCode(err) != nvkrerr.CodeUsage {
+	if err := Unpack(testutil.NilContext(), missingArchive, missingRoot, []string{"allowed"}); transportCode(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil unpack context error = %v, want usage", err)
 	}
 

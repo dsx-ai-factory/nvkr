@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
@@ -509,7 +510,7 @@ func TestDownloadNativeSmokeAdmissionCancellationAndRevocation(t *testing.T) {
 		}
 	}
 	fixture := newNativeSmokeFixture(t)
-	_, err := fixture.github(t).DownloadNativeSmoke(nil, fixture.invocation, []string{"linux/amd64"}) //nolint:staticcheck // Nil-context refusal is part of the public contract.
+	_, err := fixture.github(t).DownloadNativeSmoke(testutil.NilContext(), fixture.invocation, []string{"linux/amd64"})
 	assertCode(t, err, e.CodeUsage)
 	if len(fixture.requests) != 0 {
 		t.Fatal("nil context reached IO")

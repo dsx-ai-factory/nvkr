@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
@@ -70,7 +71,7 @@ func TestToolSmokeAdmission(t *testing.T) {
 			}
 		})
 	}
-	if _, err := OpenToolSmokeContainer(nil, smokeSelection()); code(err) != e.CodeUsage { //nolint:staticcheck // Deliberately exercise the coded nil-context boundary.
+	if _, err := OpenToolSmokeContainer(testutil.NilContext(), smokeSelection()); code(err) != e.CodeUsage {
 		t.Fatalf("nil context: %v", err)
 	}
 	if runtime.GOOS != "linux" {

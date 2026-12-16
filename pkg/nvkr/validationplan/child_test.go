@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -221,7 +222,7 @@ func TestChildRefusesAnUnusableCommand(t *testing.T) {
 			t.Errorf("%s: err = %v, want a usage error", name, err)
 		}
 	}
-	if _, err := (Child{Name: "fake", Command: []string{"x"}}).Plan(nil, Input{}); err == nil || codeOf(t, err) != e.CodeUsage { //nolint:staticcheck // a nil context is the case under test
+	if _, err := (Child{Name: "fake", Command: []string{"x"}}).Plan(testutil.NilContext(), Input{}); err == nil || codeOf(t, err) != e.CodeUsage {
 		t.Errorf("a nil context: err = %v, want a usage error", err)
 	}
 }
