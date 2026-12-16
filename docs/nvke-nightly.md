@@ -56,11 +56,12 @@ On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
 root with the pinned Go version, Git, jq, Docker and a container-backed Buildx
 builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
 and the host architecture's catalog pins. It does not follow NVKE `main`, build
-NVKE artifacts, start VMs or publish anything. Local runs retain diagnostics
-and a toolchain image that can consume several GiB. After inspecting a run,
-remove its `.nvkr/native-build/preflight-<id>` directory and use `docker image rm`
-on the matching `localhost/nvkr-packer-toolchain:laptop-preflight-<id>` tag
-printed by the bootstrap. `make clean` does not remove either.
+NVKE artifacts, start VMs or publish anything. Each run writes diagnostics to
+`.nvkr/native-build/preflight-<id>` and tags a toolchain image of several GiB as
+`localhost/nvkr-packer-toolchain:laptop-preflight-<id>`. A passing run removes
+both. A failed run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps them for
+inspection: afterwards remove the directory and use `docker image rm` on the tag.
+`make clean` does not remove either.
 
 The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
 on manual runs and on pull requests that change the native NVIDIA demo Definitions,

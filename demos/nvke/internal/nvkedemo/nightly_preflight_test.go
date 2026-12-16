@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -71,9 +73,37 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 	// Keep repeated checks separate from each other and the nightly attempt.
 	build.AttemptPrefix = fmt.Sprintf("preflight-%d", time.Now().UnixNano())
+	if os.Getenv("NVKR_NIGHTLY_PREFLIGHT_KEEP") != "1" {
+		// Keep a failed attempt for inspection.
+		t.Cleanup(func() {
+			if !t.Failed() {
+				removePreflightAttempt(t, build.Repository, build.AttemptPrefix)
+			}
+		})
+	}
 	runner := Runner{Env: env, Progress: build.Progress, output: build.Progress, privateCaptureStdout: true}
 	// Recompile both plans within the remaining test budget, even on a warm builder.
 	if err := prepareDefaultNativeBuild(ctx, runner, &build, platform, 0); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// removePreflightAttempt removes the attempt directory and toolchain image one run
+// creates, so repeated make ci-check runs do not accumulate several GiB each.
+// Removal is best effort: a leftover is logged with its path, not a failure.
+func removePreflightAttempt(t *testing.T, repository, attempt string) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(repository, ".nvkr", "native-build", attempt)); err != nil {
+		t.Logf("remove preflight attempt: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	tag := "localhost/nvkr-packer-toolchain:laptop-" + attempt
+	// Nothing to remove if no image carries the tag.
+	if exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run() != nil {
+		return
+	}
+	if output, err := exec.CommandContext(ctx, "docker", "image", "rm", tag).CombinedOutput(); err != nil {
+		t.Logf("remove preflight toolchain image %s: %v: %s", tag, err, output)
 	}
 }
