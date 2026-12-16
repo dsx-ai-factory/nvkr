@@ -80,7 +80,10 @@ jobs:
 
   check-paths:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # More than the original five minutes plus the three one-minute module
+    # cache steps, so slow cache work cannot time out the classifier before
+    # jobs fall back; the extra minute covers step setup between them.
+    timeout-minutes: 9
     # `pull-requests: read` is required by dorny/paths-filter: on a
     # pull_request event it lists changed files via
     # GET /repos/{owner}/{repo}/pulls/{n}/files. On a public repository that
@@ -250,6 +253,8 @@ jobs:
               - 'Makefile'
               - 'scripts/gate-plan-identities.sh'
               - 'scripts/check-plan-index.sh'
+              # workflows-regen and notices-regen run this download prerequisite.
+              - 'scripts/ci-download-modules.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -259,6 +264,7 @@ jobs:
               - 'demos/nvke/**'
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
+              - 'scripts/ci-download-modules.sh'
               - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'
@@ -285,6 +291,51 @@ jobs:
               - 'tools/fern/**'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
+
+      # One writer before fan-out. Share only public proxy responses, never
+      # extracted sources or compiled output. Both Linux architectures use
+      # the same module archives. A warm run only looks up the key here.
+      - name: Look up Go module downloads
+        id: modules
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with:
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
+          lookup-only: true
+
+      - name: Fetch public Go modules
+        id: fetch-modules
+        if: steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true'
+        timeout-minutes: 1
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: https://proxy.golang.org
+          GOMODCACHE: ${{ runner.temp }}/go-proxy
+        # Don't hold the queue for a slow cold fill. Only a timeout defers
+        # the fetch to the parallel jobs; never save an incomplete proxy.
+        run: |
+          limit=45s
+          status=0
+          timeout "$limit" bash scripts/ci-download-modules.sh || status=$?
+          # A timeout can interrupt the script before its manifest check.
+          git diff --exit-code HEAD -- go.mod go.sum
+          if [ "$status" -eq 0 ]; then
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          else
+            if [ "$status" -ne 124 ]; then exit "$status"; fi
+            echo "Cold download exceeded $limit; each job will fetch and verify its modules."
+          fi
+
+      - name: Save Go module downloads
+        id: save-modules
+        if: steps.fetch-modules.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with: &module-proxy
+          key: nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}
+          path: ${{ runner.temp }}/go-proxy/cache/download
 
       - name: Dependency changes (report-only)
         id: dependency-review
@@ -321,7 +372,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,6 +382,26 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      # Treat the restore as a file proxy, not a trusted GOMODCACHE. Go
+      # checks the archives again in the runner's own module cache. If the
+      # cache service missed or was unavailable, use the same bounded fetch.
+      # Cache steps are not report-only: the action reports service errors
+      # as a miss, and a step still running at its limit fails the job.
+      - &restore-modules
+        name: Restore Go module downloads
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with: *module-proxy
+      - &download-modules
+        name: Download and verify Go modules
+        id: verify-modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: ${{ steps.modules.outputs.cache-hit == 'true' && format('file://{0}/go-proxy/cache/download', runner.temp) || 'https://proxy.golang.org' }}
+        run: bash scripts/ci-download-modules.sh
 
       - name: fmt-check
         run: make fmt-check
@@ -359,7 +430,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -369,6 +440,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      - *restore-modules
+      - *download-modules
 
       # Verify the public tool archive before extraction. Keep the binary in
       # runner-local temporary storage instead of rebuilding it on every PR.
@@ -466,6 +540,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: Go vulnerability check
         run: make vulncheck
 
@@ -512,6 +589,9 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - *restore-modules
+      - *download-modules
+
       - name: test (ordinary suite shard)
         id: tests
         shell: bash
@@ -552,6 +632,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Build and verify hello
         run: make demo-hello
 
@@ -574,6 +656,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Publish and verify selected boot assets through S3
         env:
           TMPDIR: ${{ runner.temp }}
@@ -596,6 +680,8 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - *restore-modules
+      - *download-modules
       - name: Scan file payloads with native catalog-pinned Syft
         env:
           TMPDIR: ${{ runner.temp }}
@@ -744,6 +830,9 @@ jobs:
           timeout 300 git -C .nvkr-inputs/nvke -c credential.helper= fetch https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
           git -C .nvkr-inputs/nvke checkout --detach FETCH_HEAD
 
+      - *restore-modules
+      - *download-modules
+
       - name: Verify committed producer, qualification and catalog refresh generation is current
         id: drift
         env:
@@ -821,6 +910,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+
+      - *restore-modules
+      - *download-modules
 
       - name: Verify THIRD_PARTY_NOTICES.md is current
         run: make notices-check
@@ -919,6 +1011,9 @@ jobs:
             echo '::error::[NVKR-E-ENGINE-CAPABILITY] CodeQL debug reruns upload compiled databases; rerun with debug logging disabled.'
             exit 1
           fi
+
+      - *restore-modules
+      - *download-modules
 
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         env:

@@ -327,6 +327,15 @@ func hostedMakeTargets(jobs map[string]mergeGateJob) ([]string, error) {
 				continue
 			}
 			for _, step := range job.Steps {
+				if moduleProxyCache("merge-gate.yaml", step.storageWorkflowStep) {
+					continue
+				}
+				if step.Run == "bash scripts/ci-download-modules.sh" {
+					if err := requireUnconditional(name, step); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if step.Uses != "" {
 					if slices.ContainsFunc(provisioningActions, func(prefix string) bool { return strings.HasPrefix(step.Uses, prefix) }) {
 						continue
