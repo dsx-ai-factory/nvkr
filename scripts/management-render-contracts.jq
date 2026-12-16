@@ -66,7 +66,7 @@ def image_args($flag; $images):
     oidc: (.spire | configs("oidc-discovery-provider.conf") | map(.documents |= map(.workload_api | {trust_domain})))
   },
   nktpOperatorImages: [.nktp[] | select(.kind == "Deployment" and .metadata.name == "nktp-operator") |
-    .spec.template.spec.containers[] | select(.name == "manager") | {
+    identity as $id | .spec.template.spec.containers[] | select(.name == "manager") | $id + {
       image: $images[.image],
       collector: image_args("--collector-image"; $images),
       targetAllocator: image_args("--target-allocator-image"; $images)

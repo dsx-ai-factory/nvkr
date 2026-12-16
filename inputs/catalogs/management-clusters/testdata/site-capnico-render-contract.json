@@ -1028,10 +1028,14 @@
   ],
   "nktpOperatorImages": [
     {
+      "apiVersion": "apps/v1",
       "collector": [
         "nktp-collector-image"
       ],
       "image": "nktp-operator-image",
+      "kind": "Deployment",
+      "name": "nktp-operator",
+      "namespace": "nktp",
       "targetAllocator": [
         "nktp-target-allocator-image"
       ]

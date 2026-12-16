@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 	type target struct {
 		Component  string
 		ValuesFile string `yaml:"valuesFile"`
+		Write      map[string]string
 	}
 	var bindings struct {
 		Images           map[string]struct{ Targets []target }
@@ -38,7 +40,25 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(raw), &bindings); err != nil {
 		t.Fatal(err)
 	}
-	nktp := target{Component: "nktp", ValuesFile: "components/nktp/site-values.yaml"}
+	// Pin each image to the exact NKTP values it writes, so swapped or misdirected
+	// bindings fail here and not only in the Linux render check.
+	const stack = "/opentelemetry-kube-stack/"
+	ref := func(path string) map[string]string { return map[string]string{"reference": path} }
+	writes := map[string][]map[string]string{
+		"nktp-collector-image":          {ref("/otelcol_image/repository"), ref(stack + "opentelemetry-operator/manager/collectorImage/repository")},
+		"nktp-kube-state-metrics-image": {ref("/kube-state-metrics/image/repository")},
+		"nktp-kubectl-image": {{
+			"repository": stack + "cleanupJob/image/repository",
+			"digest":     stack + "cleanupJob/image/digest",
+			"clearTag":   stack + "cleanupJob/image/tag",
+		}, ref("/namespace/labeling/image/repository")},
+		"nktp-lgtm-image":             {ref("/otel-lgtm/image/repository")},
+		"nktp-metrics-server-image":   {ref("/metrics-server/image/repository")},
+		"nktp-node-exporter-image":    {ref("/node-exporter/image/repository")},
+		"nktp-operator-image":         {ref(stack + "opentelemetry-operator/manager/image/repository")},
+		"nktp-target-allocator-image": {ref("/targetallocator_image/repository"), ref(stack + "opentelemetry-operator/manager/targetAllocatorImage/repository")},
+		"spire-test-busybox-image":    {ref(stack + "opentelemetry-operator/testFramework/image/repository")},
+	}
 	for _, tc := range []struct {
 		catalog, prefix string
 		images          []string
@@ -67,8 +87,17 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 				if _, ignored := bindings.IgnoredArtifacts[image]; ignored {
 					t.Fatalf("%s must not be ignored", image)
 				}
-				if !slices.Contains(bindings.Images[image].Targets, nktp) {
-					t.Fatalf("%s must target the NKTP site values", image)
+				var got []map[string]string
+				for _, target := range bindings.Images[image].Targets {
+					if target.Component == "nktp" {
+						if target.ValuesFile != "components/nktp/site-values.yaml" {
+							t.Fatalf("%s writes NKTP values file %q", image, target.ValuesFile)
+						}
+						got = append(got, target.Write)
+					}
+				}
+				if !slices.EqualFunc(got, writes[image], maps.Equal) {
+					t.Fatalf("%s NKTP writes = %v, want %v", image, got, writes[image])
 				}
 				output := tc.prefix + image
 				for _, arch := range []string{"amd64", "arm64"} {
