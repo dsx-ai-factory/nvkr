@@ -162,7 +162,7 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			}, declare: func(o *definition.DefinitionOutput) { o.Imager = nil }, want: e.CodeVerifyFailed},
 			{name: "other producer bytes", producer: true, want: e.CodeVerifyFailed},
 			// The forged layer keeps the real bytes, so bundle inspection refuses this before
-			// the observer. A consistent size change needs other bytes: "other producer bytes".
+			// the observer. A consistent size change needs other bytes, which the digest comparison refuses first.
 			{name: "config size differs from its layer", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, want: e.CodeVerifyFailed},
 			{name: "extra entry", forge: func(b *delivery.BinaryBundle) {
 				extra := b.Entries[0]
