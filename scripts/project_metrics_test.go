@@ -277,7 +277,7 @@ case "$*" in
   *workflows/project-metrics.yml*)
     echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
   *runs/55/artifacts?per_page=100)
-    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},{"id":78,"name":"project-metrics-ci-tests-2","expired":false},{"id":79,"name":"project-metrics-ci-tests-3","expired":false}]}' ;;
+    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},{"id":79,"name":"project-metrics-ci-tests-3","expired":false},{"id":78,"name":"project-metrics-ci-tests-2","expired":false}]}' ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
