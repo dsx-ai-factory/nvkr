@@ -246,7 +246,7 @@ esac
 				}
 				err = prepareDefaultNativeBuild(ctx, runner, &cfg, "linux/"+arch, planTimeout)
 				if mode == "inherited plan deadline" {
-					// A zero plan timeout must end with the caller's deadline, not a default limit.
+					// A zero plan timeout must stop at the caller's deadline, not outlive it.
 					raw, _ := os.ReadFile(calls)
 					if err == nil || ctx.Err() == nil || time.Since(started) >= 4*time.Second ||
 						!strings.Contains(string(raw), "nvkr:run plan") || strings.Contains(string(raw), "bootstrap:") {
