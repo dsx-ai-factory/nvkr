@@ -38,12 +38,12 @@ func TestChangelogRefresh(t *testing.T) {
 	const (
 		previous = "## [v1.0.0](old)\n"
 		current  = "## [v1.0.0](new)\n"
-		hotfix   = "## [v1.0.1](fix)\n\n- Fix\n"
 	)
 	for _, tc := range []struct {
 		name, requested, render, want, failure string
-		shallow, noTags, shared, hotfix        bool
+		shallow, noTags, shared                bool
 		newTag                                 string
+		hotfixes                               []string
 	}{
 		{name: "refresh", render: current, want: current},
 		{name: "shallow", shallow: true, failure: "requires full Git history"},
@@ -53,7 +53,9 @@ func TestChangelogRefresh(t *testing.T) {
 		{name: "unlisted tag omitted", newTag: "v1.1.0-rc.1", render: current, failure: "missing release v1.1.0-rc.1"},
 		{name: "empty render", failure: "missing release v1.0.0"},
 		{name: "shared commit", shared: true, render: current, failure: "v1.0.0 and v1.0.0-rc.1 share commit"},
-		{name: "hotfix outside main", hotfix: true, requested: "v1.0.1", render: current, want: current + "\n" + hotfix},
+		// Appended sections follow version order, not lexical order.
+		{name: "hotfixes outside main", hotfixes: []string{"v1.0.10", "v1.0.2"}, requested: "v1.0.10", render: current,
+			want: current + "\n## [v1.0.2](fix)\n\n- Fix\n\n## [v1.0.10](fix)\n\n- Fix\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -75,10 +77,12 @@ func TestChangelogRefresh(t *testing.T) {
 			case tc.newTag != "":
 				git("commit", "--allow-empty", "-m", "feat: new release")
 				git("tag", "-a", tc.newTag, "-m", "release")
-			case tc.hotfix:
+			case len(tc.hotfixes) > 0:
 				git("switch", "-c", "maintenance")
-				git("commit", "--allow-empty", "-m", "fix: hotfix")
-				git("tag", "-a", "v1.0.1", "-m", "hotfix")
+				for _, tag := range tc.hotfixes {
+					git("commit", "--allow-empty", "-m", "fix: hotfix "+tag)
+					git("tag", "-a", tag, "-m", "hotfix")
+				}
 				git("switch", "main")
 			}
 
@@ -86,8 +90,9 @@ func TestChangelogRefresh(t *testing.T) {
 set -eu
 test "$1 $2 $3 $4 $5" = "--offline --no-exec --config cliff.toml --output"
 if [ "$#" -eq 7 ]; then
-    test "$7" = "$(git rev-parse 'refs/tags/v1.0.1^{commit}')"
-    printf '%s\n' "$HOTFIX" > "$6"
+    tag=$(git for-each-ref --points-at "$7" --format='%(refname:strip=2)' refs/tags)
+    test -n "$tag"
+    printf '## [%s](fix)\n\n- Fix\n\n%s\n' "$tag" "$RENDER" > "$6"
 else
     printf '%s' "$RENDER" > "$6"
 fi
@@ -110,7 +115,6 @@ fi
 			t.Setenv("PATH", filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("RELEASE_TAG", tc.requested)
 			t.Setenv("RENDER", tc.render)
-			t.Setenv("HOTFIX", hotfix+"\n"+current)
 			output, err := makeTarget(t, makefile, dir, "changelog")
 			if (err != nil) != (tc.failure != "") || !strings.Contains(output, tc.failure) {
 				t.Fatalf("make changelog: %v\n%s\nwant %q", err, output, tc.failure)
