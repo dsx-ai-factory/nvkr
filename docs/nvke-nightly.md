@@ -67,9 +67,9 @@ on manual runs and on pull requests that change the native NVIDIA demo Definitio
 local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
 The filter also covers the nightly configuration, all non-test demo package code,
 the Definition, build-graph, derived-output, lifecycle, material and target
-packages and the factory code that compile and validate the Plan, local build
-code, the canonical, catalog, execution, IR, errors and held-file packages that
-the coverage check imports, Go version and module files, Makefile and both workflows.
+packages, the factory code that compiles, validates and locally builds the Plan,
+the canonical, catalog, execution, IR, errors and held-file packages that the
+coverage check imports, Go version and module files, Makefile and both workflows.
 Markdown and `*_test.go` changes alone do not trigger the build, except the
 preflight test itself and its configuration helper (`nightly_preflight_test.go` and
 `e2e_test.go` in the demo package). Changes elsewhere, such as other `pkg/nvkr`
