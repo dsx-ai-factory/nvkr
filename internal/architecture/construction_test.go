@@ -220,7 +220,7 @@ func (b *bindings) isSlice(expr ast.Expr) bool {
 	return ok
 }
 
-// Follow conversions and local bindings to a Hint call.
+// Follow conversions, local bindings and local helpers to a Hint call.
 func (b *bindings) hintFlows(expr ast.Expr, seen map[types.Object]bool) bool {
 	switch x := ast.Unparen(expr).(type) {
 	case *ast.CallExpr:
@@ -229,6 +229,9 @@ func (b *bindings) hintFlows(expr ast.Expr, seen map[types.Object]bool) bool {
 		}
 		if b.Types[x.Fun].IsType() && len(x.Args) == 1 {
 			return b.hintFlows(x.Args[0], seen)
+		}
+		if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
+			return b.hintFlows(id, seen) // A local helper returning Hint.
 		}
 	case *ast.Ident:
 		obj := b.ObjectOf(x)
@@ -528,6 +531,9 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"hint as named map hint", `type set map[int]bool; _ = make(set, prealloc.Hint(n))`, (*bindings).makeSize, 0},
 		{"hoisted hint as length", `size := prealloc.Hint(n); _ = make([]byte, size)`, (*bindings).makeSize, 1},
 		{"converted hint as length", `_ = make([]byte, int(prealloc.Hint(n)))`, (*bindings).makeSize, 1},
+		{"bound conversion as length", `size := int(prealloc.Hint(n)); _ = make([]byte, size)`, (*bindings).makeSize, 1},
+		{"helper hint as length", `_ = make([]byte, hint(n))`, (*bindings).makeSize, 1},
+		{"hint cycle", `a := n; b := a; a = b; _ = make([]byte, a)`, (*bindings).makeSize, 0},
 		{"hoisted hint as capacity", `size := prealloc.Hint(n); _ = make([]byte, 0, size)`, (*bindings).makeSize, 0},
 		{"hoisted hint as map hint", `size := prealloc.Hint(n); _ = make(map[int]int, size)`, (*bindings).makeSize, 0},
 	} {
@@ -536,7 +542,7 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 			const prefix = `package qualification
 import ("fmt"; "crypto/sha256")
 const open = "needs['"
-func sum(a,b []int) int { return len(a)+len(b) }; func count(n int) (size int) { size = n + 1; return }
+func sum(a,b []int) int { return len(a)+len(b) }; func hint(n int) int { return prealloc.Hint(n) }; func count(n int) (size int) { size = n + 1; return }
 func probe(id string, n int, a,b []int) string { `
 			const name = "pkg/nvkr/qualification/plain.go"
 			file, err := parser.ParseFile(fset, name, prefix+tc.body+" }", parser.SkipObjectResolution)
