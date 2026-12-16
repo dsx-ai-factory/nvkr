@@ -129,7 +129,8 @@ pushing, inspect the tag/release triggers in `.github/workflows/`; source
 release documentation is not a switch that disables existing automation.
 
 After pushing the tag, refresh the [changelog](CHANGELOG.md) on a branch
-from `main`. Use a full clone of the canonical repository with Node.js, npm
+from `main`. For releases cut from `main`, the branch must contain the
+release commit. Use a full clone of the canonical repository with Node.js, npm
 and no local-only release tags. Set `RELEASE_TAG` to the tag just pushed.
 Check its signer and commit against the approved release record before
 running `make`:
@@ -150,8 +151,9 @@ git diff -- CHANGELOG.md
 Commits by release using [cliff.toml](cliff.toml). The refresh fails if the
 requested tag, any matching release tag or a previously listed version has
 no heading. If two release tags share a commit, git-cliff can render only one.
-The refresh stops and names both tags. Preserve the tags and report the
-missing section to the release owner. Review the generated changes against
+The refresh names both tags and leaves the file unchanged. This also blocks
+later refreshes until the generator supports both tags. Preserve the tags
+and notify the release owner of the conflict. Review the generated changes against
 the tag and submit `CHANGELOG.md` in a follow-up pull request to `main`.
 
 Publish release notes with the tag and full commit, links to the tagged build
@@ -175,7 +177,7 @@ security-sensitive reports.
 
 Run the same refresh from a branch off `main` with `RELEASE_TAG` set to the
 hotfix tag. If the tagged commit is outside `main`'s history, the target
-renders its history separately and appends only the hotfix section. Submit
+renders its history separately and adds only the hotfix section at the end of the file. Submit
 the generated file to `main` even when the fix itself needs no backport.
 
 For a partial release, preserve its tag, commit and evidence, identify the

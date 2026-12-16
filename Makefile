@@ -212,7 +212,7 @@ notices-check: ## Verify THIRD_PARTY_NOTICES.md matches the linked module set (d
 	./scripts/gen-notices.sh --check
 
 .PHONY: changelog
-changelog: ## Regenerate CHANGELOG.md from tags; RELEASE_TAG requires that version (full history, node and npm).
+changelog: ## Regenerate CHANGELOG.md from release tags; RELEASE_TAG=<tag> requires a heading for that tag (full history, Node.js and npm).
 	@test "$$(git rev-parse --is-shallow-repository)" = false || { echo "changelog requires full Git history" >&2; exit 1; }
 	npm ci --prefix tools/git-cliff --include=optional --ignore-scripts --no-audit --no-fund
 	bash scripts/generate-changelog.sh
