@@ -23,7 +23,7 @@
 #       so a target the plan lacks can never stand in for one it has; a run that dispatched fewer
 #       targets than the plan names is incomplete. Each node image record must name the exact URL and
 #       sha256 the substitution record carries and the method it names. The summary says how the image
-#       was checked, whether this run observed that (http-get did; s3-readback repeats what a
+#       was checked, whether this run observed that (http-get and s3-get did; s3-readback repeats what a
 #       publication run reported and this run did not see), what the check saw, where the image came
 #       from and whether its NVKE version differs from the subject's, computed here and rechecked by
 #       `assert`.
@@ -90,7 +90,7 @@ def rule($message; test): try (if test then empty else $message end) catch $mess
     rule("each node image slot must appear once"; ([.nodeImages[].slot] | length) == ([.nodeImages[].slot] | unique | length)),
     rule("every leg architecture must have its node image"; ([.legs[].arch] | unique | all(. as $a | $s.nodeImages | any(.slot == "os-image-\($a)")))),
     rule("each node image must name its source: a release digest or a CI run, and an NVKE version"; .nodeImages | all(.source | keys_are(["kind","reference","version"]) and (.version | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$")) and (if .kind == "nvkr-release" then (.reference | test("^oci://[^[:space:]@]+@sha256:[0-9a-f]{64}$")) elif .kind == "ci-run" then (.reference | test("^https://[^[:space:]@]+$")) else false end))),
-    rule("each node image must record how it was checked, whether this run observed that, and what the check saw"; .nodeImages | all(.checked | type == "object" and (.bytes | type == "number" and . >= 1 and . == floor) and (.qcow2Version == 2 or .qcow2Version == 3) and (.virtualSizeBytes | type == "number" and . >= 1 and . == floor) and (if .method == "http-get" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","rangeSupported","virtualSizeBytes"]) and .observedByThisRun == true and (.rangeSupported | type == "boolean")) elif .method == "s3-readback" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","run","virtualSizeBytes"]) and .observedByThisRun == false and (.run | type == "string" and test("^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))) else false end))),
+    rule("each node image must record how it was checked, whether this run observed that, and what the check saw"; .nodeImages | all(.checked | type == "object" and (.bytes | type == "number" and . >= 1 and . == floor) and (.qcow2Version == 2 or .qcow2Version == 3) and (.virtualSizeBytes | type == "number" and . >= 1 and . == floor) and (if .method == "http-get" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","rangeSupported","virtualSizeBytes"]) and .observedByThisRun == true and (.rangeSupported | type == "boolean")) elif .method == "s3-get" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","virtualSizeBytes"]) and .observedByThisRun == true) elif .method == "s3-readback" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","run","virtualSizeBytes"]) and .observedByThisRun == false and (.run | type == "string" and test("^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))) else false end))),
     rule("nodeImageVersionSkew must say whether any node image version differs from the subject version"; (.nodeImageVersionSkew | type == "boolean") and .nodeImageVersionSkew == ([.nodeImages[].source.version] | any(. != $s.subject.version))),
     rule("overrides must list, sorted and once, the plan components a person supplied for this run"; .overrides | type == "array" and all(keys_are(["component","target"]) and (.target | type == "string" and test("^e2e/[A-Za-z0-9._-]+$")) and (.component | type == "string" and test("^[a-z0-9-]+$"))) and . == (sort_by([.target, .component]) | unique)),
     rule("plannedTargets must be at least 1"; .plannedTargets | type == "number" and . >= 1 and . == floor),
@@ -220,7 +220,7 @@ cmd_write() {
     node_images+=("$(jq -n -e --slurpfile c "$check" --slurpfile s "$subs" '
       $c[0] as $chk
       | select($chk.schema == "nvkr.dev/hardware-e2e-node-image-check/v1")
-      | select(($chk.method == "http-get" and $chk.observedByThisRun == true)
+      | select((($chk.method == "http-get" or $chk.method == "s3-get") and $chk.observedByThisRun == true)
                or ($chk.method == "s3-readback" and $chk.observedByThisRun == false))
       | [$s[0].replaced[] | select(.slot == $chk.slot and (.slot | startswith("os-image-")))] as $named
       | select($named | length == 1)
@@ -235,11 +235,14 @@ cmd_write() {
          checked: (if $chk.method == "http-get" then
                      {method: "http-get", observedByThisRun: true, bytes: $chk.bytes, qcow2Version: $chk.qcow2.version,
                       rangeSupported: $chk.rangeSupported, virtualSizeBytes: $chk.qcow2.virtualSizeBytes}
+                   elif $chk.method == "s3-get" then
+                     {method: "s3-get", observedByThisRun: true, bytes: $chk.bytes, qcow2Version: $chk.qcow2.version,
+                      virtualSizeBytes: $chk.qcow2.virtualSizeBytes}
                    elif $chk.method == "s3-readback" then
                      {method: "s3-readback", observedByThisRun: false, run: $chk.run, bytes: $chk.bytes,
                       qcow2Version: $chk.qcow2.version, virtualSizeBytes: $chk.qcow2.virtualSizeBytes}
                    else error("unknown node image check method") end)}')") ||
-      fail NVKR-E-UNSUPPORTED "node image check $check has an unsupported schema or method, an observation flag that does not fit its method (http-get was observed by this run, s3-readback was not), or names a slot the substitution record does not carry" 13
+      fail NVKR-E-UNSUPPORTED "node image check $check has an unsupported schema or method, an observation flag that does not fit its method (http-get and s3-get were observed by this run, s3-readback was not), or names a slot the substitution record does not carry" 13
   done
   node_array=$(printf '%s\n' "${node_images[@]}" | jq -s -c 'sort_by(.slot)')
   mismatch=$(jq -n -r --argjson n "$node_array" '[$n[] | select(.url != .urlChecked or .sha256 != .sha256Checked) | .slot] | join(", ")')

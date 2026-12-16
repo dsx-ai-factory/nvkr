@@ -174,10 +174,12 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 		},
 		// The imagers are declared by the planner's own inputs. A URL here is an optional planner override, so no
 		// default may pin one: a default would silently replace what the planner declares.
-		"bootloader-amd64-url":          {Type: "string", Default: ""},
-		"bootloader-arm64-url":          {Type: "string", Default: ""},
-		"producer-run-id":               {Type: "string", Default: ""},
-		"outputs-manifest":              {Type: "string", Default: ""},
+		"bootloader-amd64-url": {Type: "string", Default: ""},
+		"bootloader-arm64-url": {Type: "string", Default: ""},
+		"producer-run-id":      {Type: "string", Default: ""},
+		"outputs-manifest":     {Type: "string", Default: ""},
+		// s3-get is the default because the CDN refuses a hosted runner's address, so http-get cannot pass from one.
+		"node-image-check":              {Type: "choice", Default: "s3-get", Options: []string{"s3-get", "http-get"}},
 		"stage":                         {Type: "choice", Default: "full", Options: []string{"provision", "bootstrap", "deployment", "full"}},
 		"harness-commit":                {Type: "string", Default: ""},
 		"node-user":                     {Type: "string", Default: ""},
@@ -193,8 +195,8 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 			t.Fatalf("input %q is %+v, want %+v", name, got, want)
 		}
 	}
-	if len(inputs) != 15 {
-		t.Fatalf("the workflow takes exactly fifteen inputs, got %d", len(inputs))
+	if len(inputs) != 16 {
+		t.Fatalf("the workflow takes exactly sixteen inputs, got %d", len(inputs))
 	}
 	// The plan names its own artifacts, so no input chooses where the node's software comes from, and the plan
 	// is generated in the run, so no input names a committed one.
@@ -220,8 +222,14 @@ func TestHardwareE2EWorkflowJobsUseHostedRunnersAndNamedPermissions(t *testing.T
 		needs       []string
 	}{
 		// packages: read pulls the Release root the plan is generated from.
-		"plan":               {permissions: map[string]string{"contents": "read", "packages": "read"}},
-		"verify-node-images": {permissions: map[string]string{"contents": "read"}, needs: []string{"plan"}},
+		"plan": {permissions: map[string]string{"contents": "read", "packages": "read"}},
+		// The check job runs in the hardware environment because that is the identity the read-only node image
+		// role trusts. id-token: write lets it ask for that identity; it holds no hardware site credential.
+		"verify-node-images": {
+			permissions: map[string]string{"contents": "read", "id-token": "write"},
+			environment: "nvke-hardware-e2e",
+			needs:       []string{"plan"},
+		},
 		"hardware-e2e": {
 			permissions: map[string]string{"contents": "read", "packages": "read", "id-token": "write"},
 			environment: "nvke-hardware-e2e",
@@ -330,6 +338,66 @@ func TestHardwareE2EWorkflowKeepsExpressionsOutOfScripts(t *testing.T) {
 	}
 }
 
+// The node image check reads the images through the object store with a read-only role. The role's trust names the
+// hardware environment, and the legs run NVKE's harness code in that same environment, so what keeps the role from
+// the legs is that no leg step names it, and what keeps the check job read-only is that the role is.
+func TestHardwareE2EWorkflowNodeImageCheckAssumesOnlyTheReadRole(t *testing.T) {
+	doc, raw := hardwareE2ELoadWorkflow(t)
+	check := doc.Jobs["verify-node-images"]
+
+	methodsAt, methods := hardwareE2EWorkflowStepNamed(t, check, "See which node images are read through the object store")
+	roleAt, role := hardwareE2EWorkflowStepNamed(t, check, "Assume the node image read role")
+	checkAt, each := hardwareE2EWorkflowStepNamed(t, check, "Check each node image")
+	if !(methodsAt < roleAt && roleAt < checkAt) {
+		t.Fatal("the job learns which images need the role, assumes it, and only then checks the images")
+	}
+	if methods.ID != "methods" || !strings.Contains(methods.Run, `.verification.method == "s3-get"`) ||
+		!strings.Contains(methods.Run, `plan-out/substitutions.json`) {
+		t.Fatalf("the role is needed only when the plan's substitution record names s3-get, got %+v", methods)
+	}
+	if role.If != "steps.methods.outputs.s3-get == 'true'" {
+		t.Fatalf("the role is assumed only when an image is read through the object store, got %q", role.If)
+	}
+	if !strings.HasPrefix(role.Uses, "aws-actions/configure-aws-credentials@") {
+		t.Fatalf("the role is assumed by the reviewed AWS credentials action, got %q", role.Uses)
+	}
+	if role.With["role-to-assume"] != "${{ secrets.NODE_IMAGE_READ_ROLE_ARN }}" || role.With["aws-region"] != "${{ vars.NODE_IMAGE_S3_REGION }}" {
+		t.Fatalf("the role ARN is a secret and the region a variable of the hardware environment, got %v", role.With)
+	}
+	for name := range role.With {
+		switch name {
+		case "role-to-assume", "aws-region", "role-session-name":
+		default:
+			t.Fatalf("the credentials step takes only the role, region and session name, got input %q", name)
+		}
+	}
+	// No static key may stand in for the role, in this job or any other.
+	for _, forbidden := range []string{"aws-access-key-id", "aws-secret-access-key", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
+		if strings.Contains(raw, forbidden) {
+			t.Fatalf("the workflow must not name %q: access comes from the assumed role only", forbidden)
+		}
+	}
+	if each.Env["NODE_IMAGE_S3_BUCKET"] != "${{ vars.NODE_IMAGE_S3_BUCKET }}" || !strings.Contains(each.Run, `bucket=(--s3-bucket "$NODE_IMAGE_S3_BUCKET")`) {
+		t.Fatalf("the check reads the bucket from the hardware environment's variable, got %+v", each)
+	}
+
+	// The role reaches this job only. No other job assumes a role, names the role's ARN, or holds the bucket.
+	for name, job := range doc.Jobs {
+		if name == "verify-node-images" {
+			continue
+		}
+		serialized, err := json.Marshal(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"NODE_IMAGE_READ_ROLE_ARN", "NODE_IMAGE_S3_", "aws-actions/"} {
+			if strings.Contains(string(serialized), forbidden) {
+				t.Fatalf("job %s must not reach for the node image read role: it names %q", name, forbidden)
+			}
+		}
+	}
+}
+
 func TestHardwareE2EWorkflowHoldsCredentialsOnlyWhereTheyAreUsed(t *testing.T) {
 	doc, raw := hardwareE2ELoadWorkflow(t)
 	secretRef := regexp.MustCompile(`secrets\.([A-Z0-9_]+)`)
@@ -341,6 +409,9 @@ func TestHardwareE2EWorkflowHoldsCredentialsOnlyWhereTheyAreUsed(t *testing.T) {
 		"HARDWARE_E2E_JUMP_HOST":        true,
 		"HARDWARE_E2E_SITE_2_JUMP_HOST": true,
 		"NGC_API_KEY":                   true,
+		// The ARN of the read-only node image role. Only the node image check's credentials step reads it, which
+		// TestHardwareE2EWorkflowNodeImageCheckAssumesOnlyTheReadRole pins.
+		"NODE_IMAGE_READ_ROLE_ARN": true,
 	}
 	if strings.Contains(raw, "vars.FORGE_") || strings.Contains(raw, "secrets.FORGE_") {
 		t.Fatal("repository variables and secrets are NVKR's and use HARDWARE_E2E_* names, not the harness's FORGE_* spelling")
@@ -358,7 +429,13 @@ func TestHardwareE2EWorkflowHoldsCredentialsOnlyWhereTheyAreUsed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(serialized), "secrets.") || strings.Contains(string(serialized), "vars.HARDWARE_E2E_") {
+		text := string(serialized)
+		if name == "verify-node-images" {
+			// The one admitted exception: the read-only node image role's ARN. It is not a hardware site credential,
+			// and the test below pins the one step that reads it.
+			text = strings.ReplaceAll(text, "${{ secrets.NODE_IMAGE_READ_ROLE_ARN }}", "")
+		}
+		if strings.Contains(text, "secrets.") || strings.Contains(text, "vars.HARDWARE_E2E_") {
 			t.Fatalf("job %s must not hold hardware site credentials or secrets; they belong to the protected-environment job", name)
 		}
 	}
@@ -598,6 +675,7 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		"BOOTLOADER_ARM64":     "${{ inputs.bootloader-arm64-url }}",
 		"PRODUCER_RUN_ID":      "${{ inputs.producer-run-id }}",
 		"MANIFEST":             "${{ inputs.outputs-manifest }}",
+		"NODE_IMAGE_CHECK":     "${{ inputs.node-image-check }}",
 	} {
 		if plan.Env[name] != want {
 			t.Fatalf("the plan job's %s = %q, want %q", name, plan.Env[name], want)
@@ -732,7 +810,7 @@ func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.
 		`--subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION"`,
 		`generated/selected-plan.json "$manifest" plan-out`,
 		`manifest="nvkr/$MANIFEST"`,
-		`flags+=(--producer-run-id "$PRODUCER_RUN_ID")`,
+		`flags+=(--producer-run-id "$PRODUCER_RUN_ID" --node-image-check "$NODE_IMAGE_CHECK")`,
 		`if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi`,
 		`${flags[@]+"${flags[@]}"}`,
 	} {
@@ -1130,7 +1208,7 @@ func TestHardwareE2EWorkflowChecksEachNodeImageByTheMethodItsOutputNamed(t *test
 	for _, want := range []string{
 		"set -euo pipefail",
 		"for slot in os-image-amd64 os-image-arm64; do",
-		`"$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" check-node-image --slot "$slot" --substitutions plan-out/substitutions.json --out "checks/$slot.json"`,
+		`"$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" check-node-image --slot "$slot" --substitutions plan-out/substitutions.json ${bucket[@]+"${bucket[@]}"} --out "checks/$slot.json"`,
 	} {
 		if !strings.Contains(check.Run, want) {
 			t.Fatalf("the node image check lacks %q", want)
@@ -1143,10 +1221,17 @@ func TestHardwareE2EWorkflowChecksEachNodeImageByTheMethodItsOutputNamed(t *test
 			t.Fatalf("the node image check must take everything from the substitution record, not %q", forbidden)
 		}
 	}
-	// The lane never holds an object store credential: publishing and checking are separate runs.
-	for _, forbidden := range []string{"configure-aws-credentials", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "role-to-assume", "S3_PUBLISH", "aws s3"} {
+	// The lane never holds a static object store credential, never names the publishing role, and runs no aws command
+	// of its own: the publication workflow owns writes. The one thing it does is read, through the read-only node
+	// image role, once, in the check job. TestHardwareE2EWorkflowNodeImageCheckAssumesOnlyTheReadRole pins that step.
+	for _, forbidden := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "S3_PUBLISH", "aws s3"} {
 		if strings.Contains(raw, forbidden) {
 			t.Fatalf("the hardware E2E workflow must not contain %q: the publication workflow owns the object store", forbidden)
+		}
+	}
+	for _, once := range []string{"configure-aws-credentials", "role-to-assume"} {
+		if got := strings.Count(raw, once); got != 1 {
+			t.Fatalf("the hardware E2E workflow names %q %d times, want exactly once, for the read-only node image role", once, got)
 		}
 	}
 }

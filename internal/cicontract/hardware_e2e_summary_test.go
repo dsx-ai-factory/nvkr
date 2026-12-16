@@ -212,6 +212,20 @@ func hardwareE2ENodeImageCheck(manifest map[string]any, slot string) map[string]
 			"qcow2":             map[string]any{"version": verification["qcow2Version"], "virtualSizeBytes": verification["virtualSizeBytes"]},
 		}
 	}
+	if image["verification"].(map[string]any)["method"] == "s3-get" {
+		// The check read the object through the object store: this run observed the bytes, and there is no server
+		// whose Range support it could describe.
+		return map[string]any{
+			"schema":            "nvkr.dev/hardware-e2e-node-image-check/v1",
+			"slot":              slot,
+			"method":            "s3-get",
+			"observedByThisRun": true,
+			"url":               image["url"],
+			"sha256":            image["sha256"],
+			"bytes":             hardwareE2ENodeImageBytes,
+			"qcow2":             map[string]any{"version": 3, "virtualSizeBytes": 12 << 30, "clusterSizeBytes": 65536},
+		}
+	}
 	return map[string]any{
 		"schema":            "nvkr.dev/hardware-e2e-node-image-check/v1",
 		"slot":              slot,
@@ -1305,6 +1319,72 @@ func TestHardwareE2ESummaryStatesHowEachNodeImageWasCheckedAndWhetherThisRunSawI
 			t.Errorf("methods = %v, want amd64 fetched and arm64 read back", methods)
 		}
 	})
+
+	useS3Get := func(manifest map[string]any, slots ...string) {
+		for _, slot := range slots {
+			hardwareE2ESlots(manifest)[slot].(map[string]any)["verification"] = map[string]any{"method": "s3-get"}
+		}
+	}
+
+	t.Run("an image read through the object store is recorded as observed by this run", func(t *testing.T) {
+		manifest := hardwareE2EOutputs()
+		useS3Get(manifest, "os-image-amd64", "os-image-arm64")
+		summary := writeSummary(t, manifest)
+		if len(summary.NodeImages) != 2 {
+			t.Fatalf("%d node images, want 2", len(summary.NodeImages))
+		}
+		for _, image := range summary.NodeImages {
+			got := image.Checked
+			if got.Method != "s3-get" || !got.ObservedByThisRun || got.Run != "" || got.Bytes != hardwareE2ENodeImageBytes ||
+				got.QCOW2Version != 3 || got.VirtualSizeBytes != 12<<30 || got.RangeSupported {
+				t.Errorf("%s checked = %+v, want a read this run observed, with no range claim", image.Slot, got)
+			}
+		}
+	})
+
+	t.Run("s3-get and http-get can be mixed, each image keeping its own", func(t *testing.T) {
+		manifest := hardwareE2EOutputs()
+		useS3Get(manifest, "os-image-arm64")
+		summary := writeSummary(t, manifest)
+		methods := map[string]string{}
+		for _, image := range summary.NodeImages {
+			methods[image.Slot] = image.Checked.Method
+			if !image.Checked.ObservedByThisRun {
+				t.Errorf("%s was not recorded as observed by this run", image.Slot)
+			}
+		}
+		if methods["os-image-amd64"] != "http-get" || methods["os-image-arm64"] != "s3-get" {
+			t.Errorf("methods = %v, want amd64 fetched and arm64 read through the object store", methods)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		edit    func(m map[string]any)
+		exit    int
+		code    string
+		message string
+	}{
+		{"an s3-get check that says this run did not observe it", func(m map[string]any) { m["observedByThisRun"] = false },
+			13, unsupported, "observation flag that does not fit its method"},
+		{"an s3-get record whose check says it fetched the URL", func(m map[string]any) {
+			m["method"], m["rangeSupported"], m["acceptRanges"] = "http-get", false, ""
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"an s3-get check that names other bytes than the record", func(m map[string]any) { m["sha256"] = hardwareE2EDigest("9") },
+			22, verify, "names other bytes than the substitution record for: os-image-amd64"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := hardwareE2EOutputs()
+			useS3Get(manifest, "os-image-amd64", "os-image-arm64")
+			in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest)
+			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), tc.edit)
+			out := in.path("summary.json")
+			hardwareE2EExpectFailure(t, hardwareE2ERun(t, hardwareE2ESummaryTool, in.writeArgs(out)...), tc.exit, tc.code, tc.message)
+			if _, err := os.Lstat(out); err == nil {
+				t.Errorf("a refused summary left %s behind", out)
+			}
+		})
+	}
 
 	refusals := []struct {
 		name     string

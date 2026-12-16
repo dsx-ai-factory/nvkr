@@ -250,6 +250,55 @@ func TestHardwareE2EPlanIntakeAcceptsATargetWithNoTestParams(t *testing.T) {
 	}
 }
 
+// s3-get has the check read the object through the object store, and takes no other field.
+func TestHardwareE2EPlanIntakeAcceptsAnS3GetVerification(t *testing.T) {
+	plan, manifest := hardwareE2EValidationPlan(), hardwareE2EOutputs()
+	for _, slot := range []string{"os-image-amd64", "os-image-arm64"} {
+		hardwareE2EVerification(manifest, slot)["method"] = "s3-get"
+	}
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, manifest)
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var record struct {
+		Replaced []struct {
+			Slot         string         `json:"slot"`
+			Verification map[string]any `json:"verification"`
+		} `json:"replaced"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "substitutions.json"), &record)
+	if len(record.Replaced) != 2 {
+		t.Fatalf("replaced %d node images, want 2", len(record.Replaced))
+	}
+	for _, replaced := range record.Replaced {
+		if !reflect.DeepEqual(replaced.Verification, map[string]any{"method": "s3-get"}) {
+			t.Errorf("%s verification = %v, want exactly {method: s3-get}", replaced.Slot, replaced.Verification)
+		}
+	}
+
+	// It names no bucket, run or size: the check reads those from the object store, and a field the lane does not
+	// read would be a claim nothing checks.
+	extra := hardwareE2EOutputs()
+	for _, slot := range []string{"os-image-amd64", "os-image-arm64"} {
+		hardwareE2EVerification(extra, slot)["method"] = "s3-get"
+	}
+	hardwareE2EVerification(extra, "os-image-amd64")["bucket"] = "some-bucket"
+	planFile, outputs, out = hardwareE2EIntakeFiles(t, plan, extra)
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 49 {
+		t.Errorf("an s3-get verification with another field: exit %d, want 49:\n%s", result.exit, result.output)
+	}
+}
+
+// --node-image-check chooses the method of a derived manifest. A manifest file names its own, so the flag beside one
+// would be a second, silent choice.
+func TestHardwareE2EPlanIntakeRefusesANodeImageCheckBesideAManifest(t *testing.T) {
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, hardwareE2EValidationPlan(), hardwareE2EOutputs())
+	result := hardwareE2EIntake(t, "--node-image-check", "s3-get", planFile, outputs, out)
+	if result.exit != 2 || !strings.Contains(result.output, "a manifest file names its own verification") {
+		t.Errorf("exit %d, output %q; want usage error 2 saying a manifest names its own verification", result.exit, result.output)
+	}
+}
+
 func TestHardwareE2EPlanIntakeAccepts(t *testing.T) {
 	plan, manifest := hardwareE2EValidationPlan(), hardwareE2EOutputs()
 	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, manifest)

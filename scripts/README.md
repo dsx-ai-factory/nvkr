@@ -151,7 +151,7 @@ flowchart TD
     A4 -. "coded error, no output" .-> STOP(["Run stops"])
 
     subgraph J2["Job 2: check the node images"]
-        B1["Fetch the image and hash it against the plan's payloadDigest<br/>(http-get)"]
+        B1["Read the image through the object store<br/>with a read-only role and hash it against<br/>the plan's payloadDigest (s3-get),<br/>or fetch it over the CDN (http-get)"]
         B2["Or take a recorded read-back<br/>marked as not observed by this run<br/>(s3-readback)"]
     end
     J1 --> J2
@@ -220,10 +220,10 @@ exact release output in the repository the plan's release sits in, and its versi
 (exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the harness commit (the subject's unless `--harness-commit` names
 another) and, when it names a tag, the dispatch's version, which only a harness at the subject can carry (exit 22), and the tag may carry a monorepo module prefix. A release component may carry the `payloadDigest` the planner records, and `kube`
 and `cni-ovn` may be `resolved`. `OUTPUTS` is the node image manifest, or `-` with `--producer-run-id ID` for the images the plan's own
-release published and the lane fetches (the script derives one entry per image: source `nvkr-release` at the plan's version,
-verification `http-get`). A manifest file is the only way to cite an `s3-readback`, and it is refused beside `--producer-run-id`. A manifest is narrowed to
+release published and the lane checks (the script derives one entry per image: source `nvkr-release` at the plan's version,
+verification the `--node-image-check` it is given, `http-get` by default or `s3-get`). A manifest file is the only way to cite an `s3-readback`, and it is refused beside `--producer-run-id` and `--node-image-check`. A manifest is narrowed to
 the two node image entries: a source and a named verification, plus a `url` and `sha256` that are optional and must
-equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
+equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, `s3-get`, which takes no other field, or `s3-readback` citing the publication run and what it read back). The source is
 `nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
 as the NVKE run that published a release image), and only the first is NVKR-built. A node image another CI run
 published at another NVKE version than the subject's is refused unless `--allow-node-image-version-skew` is given; a
@@ -241,8 +241,11 @@ authenticates the release, and this script does not.
   is silently left out and nothing it does not name runs.
 - `hwe2e check-node-image` checks a node image by the method its output names. With `--url` and `--sha256` it
   fetches the URL the way the hardware site's imager will (anonymous GET, no redirects, streamed SHA-256, qcow2 header) and
-  records what the URL served. With `--substitutions` it takes the URL, SHA-256 and `s3-readback` verification from
-  `substitutions.json`, fetches nothing and records the read-back as not observed by this run.
+  records what the URL served. With `--substitutions` it takes the URL, SHA-256 and verification from
+  `substitutions.json`. An `s3-get` image is read from the bucket `--s3-bucket` names through the AWS CLI, under the
+  credentials the job assumed, and held to the same digest, length and qcow2 checks; the key is the URL's path, the
+  CLI's output is redacted before it is printed, and a stream that sends nothing for the inactivity limit is stopped.
+  An `s3-readback` image fetches nothing and records the read-back as not observed by this run.
 - `hardware-e2e-stage-inputs.sh` stages one target: it pulls the controller and capi-provisioned images by the digests the
   target names, pulls nvkectl from the plan's release with `nvkr release pull`, retags the images under a `localhost/`
   name and saves the archives the suite loads onto the node. It records what it pulled by digest, and records the node

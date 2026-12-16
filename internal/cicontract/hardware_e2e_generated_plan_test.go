@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +100,66 @@ func TestHardwareE2EGeneratedPlanIntakeDerivesTheManifestFromTheRelease(t *testi
 	// The planner's own inputs declare the imagers, so a plan with no dispatched URL carries no override.
 	if len(record.Overrides) != 0 {
 		t.Errorf("overrides = %v, want none when the dispatch names no bootloader URL", record.Overrides)
+	}
+}
+
+// A derived manifest says how each image is checked. http-get is the default, and --node-image-check s3-get has the
+// check read the same object through the object store, because the CDN refuses a hosted runner's address.
+func TestHardwareE2EGeneratedPlanIntakeNamesTheNodeImageCheck(t *testing.T) {
+	read := func(t *testing.T, extra ...string) (hardwareE2EResult, map[string]string) {
+		t.Helper()
+		result, out := hardwareE2EDerivedIntake(t, hardwareE2EGeneratedPlan(), append([]string{"--producer-run-id", hardwareE2EProducerRun}, extra...)...)
+		methods := map[string]string{}
+		if result.exit == 0 {
+			var record struct {
+				Replaced []struct {
+					Slot         string `json:"slot"`
+					Verification struct {
+						Method string `json:"method"`
+					} `json:"verification"`
+				} `json:"replaced"`
+			}
+			hardwareE2EReadJSON(t, filepath.Join(out, "substitutions.json"), &record)
+			for _, replaced := range record.Replaced {
+				methods[replaced.Slot] = replaced.Verification.Method
+			}
+		}
+		return result, methods
+	}
+	for name, test := range map[string]struct {
+		extra []string
+		want  string
+	}{
+		"no flag keeps http-get":      {nil, "http-get"},
+		"http-get named":              {[]string{"--node-image-check", "http-get"}, "http-get"},
+		"s3-get named":                {[]string{"--node-image-check", "s3-get"}, "s3-get"},
+		"s3-get with the other flags": {[]string{"--node-image-check", "s3-get", "--allow-node-image-version-skew"}, "s3-get"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, methods := read(t, test.extra...)
+			if result.exit != 0 {
+				t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+			}
+			if len(methods) != 2 || methods["os-image-amd64"] != test.want || methods["os-image-arm64"] != test.want {
+				t.Errorf("verification methods = %v, want %s for both node images", methods, test.want)
+			}
+		})
+	}
+	for name, test := range map[string]struct {
+		extra    []string
+		fragment string
+	}{
+		"s3-readback is not derivable": {[]string{"--node-image-check", "s3-readback"}, "must be http-get or s3-get"},
+		"an unknown method":            {[]string{"--node-image-check", "head-object"}, "must be http-get or s3-get"},
+		"an empty method":              {[]string{"--node-image-check", ""}, "must be http-get or s3-get"},
+		"named twice":                  {[]string{"--node-image-check", "s3-get", "--node-image-check", "http-get"}, "hardware-e2e-plan.sh"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, _ := read(t, test.extra...)
+			if result.exit != 2 || !strings.Contains(result.output, test.fragment) {
+				t.Errorf("exit %d, output %q; want a usage error (2) containing %q", result.exit, result.output, test.fragment)
+			}
+		})
 	}
 }
 

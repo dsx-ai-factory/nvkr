@@ -836,9 +836,10 @@ func decoded(t *testing.T, value any) any {
 }
 
 func TestParseVerification(t *testing.T) {
-	t.Run("accepts the two methods", func(t *testing.T) {
+	t.Run("accepts the three methods", func(t *testing.T) {
 		cases := map[string]any{
 			"http-get":      map[string]any{"method": "http-get"},
+			"s3-get":        map[string]any{"method": "s3-get"},
 			"read-back":     readback(nil),
 			"another run":   readback(map[string]any{"run": "https://github.com/dsx-ai-factory/nvkr/actions/runs/9"}),
 			"qcow2 version": readback(map[string]any{"qcow2Version": 2}),
@@ -871,10 +872,10 @@ func TestParseVerification(t *testing.T) {
 			{"not an object", nil, "must be an object"},
 			{"a string", "http-get", "must be an object"},
 			{"a list", []any{map[string]any{"method": "http-get"}}, "must be an object"},
-			{"no method", map[string]any{}, "verification method must be http-get or s3-readback, got null"},
-			{"an unknown method", map[string]any{"method": "head-object"}, `verification method must be http-get or s3-readback, got "head-object"`},
-			{"a method in another case", map[string]any{"method": "HTTP-GET"}, `verification method must be http-get or s3-readback, got "HTTP-GET"`},
-			{"a method that is not text", map[string]any{"method": 5}, "verification method must be http-get or s3-readback, got 5"},
+			{"no method", map[string]any{}, "verification method must be http-get, s3-get or s3-readback, got null"},
+			{"an unknown method", map[string]any{"method": "head-object"}, `verification method must be http-get, s3-get or s3-readback, got "head-object"`},
+			{"a method in another case", map[string]any{"method": "HTTP-GET"}, `verification method must be http-get, s3-get or s3-readback, got "HTTP-GET"`},
+			{"a method that is not text", map[string]any{"method": 5}, "verification method must be http-get, s3-get or s3-readback, got 5"},
 			{"http-get with a field", map[string]any{"method": "http-get", "run": testRun}, "takes no other field"},
 			{"read-back without run", readback(map[string]any{"run": missing{}}), "needs exactly"},
 			{"read-back without bytes", readback(map[string]any{"bytes": missing{}}), "needs exactly"},

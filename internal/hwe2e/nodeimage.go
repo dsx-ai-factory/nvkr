@@ -21,7 +21,9 @@ package main
 // whether the URL serves the named bytes.
 //
 // With --substitutions the URL, the digest and the method come from the substituted plan's record, where the
-// outputs manifest named how each image was checked. http-get is the fetch above. s3-readback fetches nothing:
+// outputs manifest named how each image was checked. http-get is the fetch above. s3-get reads the same bytes
+// through the S3 API under the role the job assumed, and holds them to the same digest, length and qcow2 checks,
+// for a CDN that a hosted runner is refused at (see nodeimage_s3.go); it needs --s3-bucket. s3-readback fetches nothing:
 // the publication workflow already read the object back from the object store with credentials, because the
 // HTTPS front end can sit behind an address allowlist that a hosted runner is not on. The record then says what
 // that run reported, which run it was and that this run did not observe it. Nothing here authenticates the cited
@@ -58,6 +60,7 @@ const (
 	nodeImageSchema      = "nvkr.dev/hardware-e2e-node-image-check/v1"
 	substitutionsSchema  = "nvkr.dev/hardware-e2e-substitutions/v1"
 	methodGet            = "http-get"
+	methodS3Get          = "s3-get"
 	methodReadback       = "s3-readback"
 	chunkBytes           = 1 << 20
 	defaultMaxBytes      = int64(64) << 30
@@ -65,7 +68,7 @@ const (
 	defaultMaxSecs       = 1800
 	nodeImageUserAgent   = "nvkr-hardware-e2e-check-node-image"
 	imageURLMessage      = "the node image must be a plain https URL to a content-addressed blob (.../blobs/sha256/HEX), with no credentials, query or fragment"
-	checkNodeImageUsage  = "--slot SLOT (--substitutions FILE | --url URL --sha256 DIGEST) --out FILE [--timeout SECONDS] [--max-seconds SECONDS] [--max-bytes BYTES]"
+	checkNodeImageUsage  = "--slot SLOT (--substitutions FILE | --url URL --sha256 DIGEST) --out FILE [--s3-bucket BUCKET] [--timeout SECONDS] [--max-seconds SECONDS] [--max-bytes BYTES]"
 	maxVerificationBytes = 16 << 20
 )
 
@@ -430,6 +433,32 @@ func (c *imageChecker) check(ctx context.Context, slot, rawURL, expectedSHA256 s
 	}, nil
 }
 
+// checkS3 reads the object the URL names through the object store and describes what it held. It holds the bytes to
+// the same digest, declared length and qcow2 checks as check, and has no range probe: Range is a question for the
+// server that fronts the image to the imager, and this read does not go through it.
+func (c *imageChecker) checkS3(ctx context.Context, slot, rawURL, expectedSHA256 string) (map[string]any, error) {
+	if !imageURLPattern.MatchString(rawURL) {
+		return nil, unsupported("%s", imageURLMessage)
+	}
+	if _, err := s3KeyOf(rawURL); err != nil {
+		return nil, err
+	}
+	size, info, err := c.stream(ctx, rawURL, expectedSHA256)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"schema":            nodeImageSchema,
+		"slot":              slot,
+		"method":            methodS3Get,
+		"observedByThisRun": true,
+		"url":               rawURL,
+		"sha256":            expectedSHA256,
+		"bytes":             size,
+		"qcow2":             info.record(),
+	}, nil
+}
+
 // verification is how the outputs manifest says a node image was checked.
 type verification struct {
 	method       string
@@ -463,11 +492,11 @@ func parseVerification(value any) (verification, error) {
 	sort.Strings(keys)
 	method, _ := object["method"].(string)
 	switch method {
-	case methodGet:
+	case methodGet, methodS3Get:
 		if strings.Join(keys, ",") != "method" {
-			return verification{}, unsupported("verification %s takes no other field, got %v", methodGet, keys)
+			return verification{}, unsupported("verification %s takes no other field, got %v", method, keys)
 		}
-		return verification{method: methodGet}, nil
+		return verification{method: method}, nil
 	case methodReadback:
 		if strings.Join(keys, ",") != strings.Join(readbackKeys, ",") {
 			return verification{}, unsupported("verification %s needs exactly %v, got %v", methodReadback, readbackKeys, keys)
@@ -487,7 +516,7 @@ func parseVerification(value any) (verification, error) {
 		}
 		return verification{method: methodReadback, run: run, bytes: size, virtualBytes: virtual, qcow2Version: int(version)}, nil
 	}
-	return verification{}, unsupported("verification method must be %s or %s, got %s", methodGet, methodReadback, describeJSON(object["method"]))
+	return verification{}, unsupported("verification method must be %s, %s or %s, got %s", methodGet, methodS3Get, methodReadback, describeJSON(object["method"]))
 }
 
 // describeJSON renders a decoded value as the JSON it was written as, so a message can say what it found: null
@@ -620,6 +649,7 @@ func checkNodeImage(ctx context.Context, args []string, stdout, stderr io.Writer
 		return nil
 	})
 	substitutions := set.fs.String("substitutions", "", "take the URL, digest and method from the substitution record")
+	s3Bucket := set.fs.String("s3-bucket", "", "the bucket an s3-get verification reads from, with the credentials the job assumed")
 	out := set.fs.String("out", "", "record to create; must not exist")
 	timeout := positiveFlag(set, "timeout", defaultTimeoutSecs, "seconds per read")
 	maxSeconds := positiveFlag(set, "max-seconds", defaultMaxSecs, "seconds for the whole body")
@@ -651,10 +681,20 @@ func checkNodeImage(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	var record map[string]any
 	var err error
-	if method.method == methodGet {
+	switch method.method {
+	case methodGet:
 		checker := newImageChecker(fetch, now, time.Duration(*timeout)*time.Second, time.Duration(*maxSeconds)*time.Second, *maxBytes)
 		record, err = checker.check(ctx, *slot, imageURL, imageDigest)
-	} else {
+	case methodS3Get:
+		if !given["s3-bucket"] {
+			return usageError("the verification of %s is %s, which reads the bucket's object: give --s3-bucket", *slot, methodS3Get)
+		}
+		if !bucketPattern.MatchString(*s3Bucket) {
+			return usageError("--s3-bucket must be a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens")
+		}
+		checker := newImageChecker(s3FetcherFor(*s3Bucket), now, time.Duration(*timeout)*time.Second, time.Duration(*maxSeconds)*time.Second, *maxBytes)
+		record, err = checker.checkS3(ctx, *slot, imageURL, imageDigest)
+	default:
 		record, err = recorded(*slot, imageURL, imageDigest, method)
 	}
 	if err != nil {
@@ -667,9 +707,12 @@ func checkNodeImage(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err := writeNewFile(*out, data, 0o600); err != nil {
 		return err
 	}
-	if record["method"] == methodGet {
+	switch record["method"] {
+	case methodGet:
 		fmt.Fprintf(stdout, "nvkr: node image ok: %s, %d bytes, sha256 %s, range %s\n", *slot, record["bytes"], record["sha256"], record["rangeProbe"])
-	} else {
+	case methodS3Get:
+		fmt.Fprintf(stdout, "nvkr: node image ok: %s, %d bytes, sha256 %s, read through the object store\n", *slot, record["bytes"], record["sha256"])
+	default:
 		fmt.Fprintf(stdout, "nvkr: node image recorded, not fetched: %s, %d bytes, sha256 %s, read back by %s\n", *slot, record["bytes"], record["sha256"], record["run"])
 	}
 	return nil

@@ -1245,12 +1245,25 @@ plan job's exact command and refuses to run unless it matches the digest the pla
 passed between jobs as an artifact), and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
 `payloadDigest` of its bytes, which is the digest of the file served, not the digest in its release reference; the
 URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
-how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
-read-back a publication run recorded (`s3-readback`), which the lane records without fetching and labels as not
-observed by its own run. A dispatch that gives no manifest file has the intake derive one from the plan's own
-Release: each image's source is that Release at the version the plan names, its verification is `http-get`, and the
+how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), read
+through the object store and hashed under a read-only role the check job assumes (`s3-get`), or the read-back a
+publication run recorded (`s3-readback`), which the lane records without fetching and labels as not observed by its
+own run. The CDN that serves node images sits behind an address allowlist that a GitHub-hosted runner is not on, and
+the allowlist is not widened to the runner ranges, so `http-get` cannot pass from a hosted runner. `s3-get` holds the
+bytes to the same digest, declared length and qcow2 checks as `http-get`, observed by this run, and has no range
+probe, because its read does not go through the server that fronts the image. It shows this run read the object the
+URL names; it does not show the hardware site can fetch the image through the CDN, which the provision stage does.
+The check job runs in the hardware environment, because that is the identity the role trusts. The role's trust
+admits that environment on `main` and the pull request mirror branches; its policy allows `s3:GetObject` on the
+content-addressed blob prefix and nothing else, so a leg, which runs NVKE's harness code in the same environment,
+can read the images and cannot write one. No leg names the role, and the workflow runs no `aws` command of its own:
+the check tool does, with an environment reduced to the role's credentials. The role ARN is an environment secret,
+and the bucket and region are environment variables. What the tool prints of a failed command is redacted of ARNs,
+account numbers and the bucket name before it reaches the public run log. A dispatch that gives no manifest file has
+the intake derive one from the plan's own Release: each image's source is that Release at the version the plan
+names, its verification is the `node-image-check` the dispatch names (`s3-get` by default, or `http-get`), and the
 dispatch names the publication run that produced the Release. A manifest file is the only way to cite an
-`s3-readback`, and it carries its own producer run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
+`s3-readback`, it names each image's verification itself, and it carries its own producer run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
 equal the plan's, or the intake refuses the run. The manifest also names each node image's source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
 NVKE run that published a release image, is recorded and summarized as not NVKR-built, and the run summary is
 refused if it claims otherwise in either direction. A node image another CI run published at another NVKE version than the subject's is

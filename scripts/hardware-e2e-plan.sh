@@ -52,8 +52,9 @@
 #
 # OUTPUTS is the node image manifest, or "-" with --producer-run-id ID when the release published the images
 # and the lane fetches each itself: the script then writes one entry per node image whose source is the plan's
-# own release (nvkr-release, at the version the plan names for that image) and whose verification is http-get.
-# ID is the publication run that produced the release, a whole number. A real manifest is still read from a
+# own release (nvkr-release, at the version the plan names for that image) and whose verification is the one
+# --node-image-check names: http-get, the default, or s3-get. ID is the publication run that produced the
+# release, a whole number. --node-image-check is refused with a manifest file, which names its own. A real manifest is still read from a
 # file, which is the only way to cite an s3-readback, and --producer-run-id is refused with one. A manifest has
 # one entry for each of os-image-amd64 and os-image-arm64. The plan
 # says where a node image is served and the sha256 of its bytes (url and payloadDigest), so the entry
@@ -69,9 +70,11 @@
 # nobody has run before. It does not make it a tested one.
 #
 # Each node image names its verification: {method: http-get} has the lane fetch the URL from a hosted
-# runner, and {method: s3-readback, run, bytes, qcow2Version, virtualSizeBytes} cites the publication run
-# that read the object back from the object store. The second exists because the HTTPS front end can sit
-# behind an address allowlist that a hosted runner is not on. This script checks the shape only; it does
+# runner, {method: s3-get} has the lane read the same object through the object store with the role the
+# check job assumes and hold it to the same digest, and {method: s3-readback, run, bytes, qcow2Version,
+# virtualSizeBytes} cites the publication run that read the object back from the object store. The last
+# two exist because the HTTPS front end can sit behind an address allowlist that a hosted runner is not
+# on; s3-get observes the bytes in this run and s3-readback does not. This script checks the shape only; it does
 # not authenticate the cited run, and the summary says this run did not observe it. The two sizes must be
 # whole numbers, and a whole number spelled 538.0 is recorded as 538, so the record never carries a
 # spelling that the image check, which reads integers, would refuse.
@@ -96,14 +99,15 @@ umask 077
 
 fail() { printf 'nvkr: [%s] %s\n' "$1" "$2" >&2; exit "$3"; }
 usage() {
-  fail NVKR-E-USAGE 'hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--producer-run-id ID] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT' 2
+  fail NVKR-E-USAGE 'hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--node-image-check http-get|s3-get] [--producer-run-id ID] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT' 2
 }
 
-allow_skew=false harness_given=false
-subject_commit='' subject_version='' harness_commit='' producer_run_id=''
+allow_skew=false harness_given=false node_image_check_given=false
+subject_commit='' subject_version='' harness_commit='' producer_run_id='' node_image_check=http-get
 while [[ ${1:-} == -* ]]; do
   case $1 in
     --allow-node-image-version-skew) [[ $allow_skew == false ]] || usage; allow_skew=true; shift ;;
+    --node-image-check) [[ $# -ge 2 && $node_image_check_given == false ]] || usage; node_image_check_given=true; node_image_check=$2; shift 2 ;;
     --subject-commit) [[ $# -ge 2 && -z $subject_commit ]] || usage; subject_commit=$2; shift 2 ;;
     --subject-version) [[ $# -ge 2 && -z $subject_version ]] || usage; subject_version=$2; shift 2 ;;
     --harness-commit) [[ $# -ge 2 && $harness_given == false ]] || usage; harness_given=true; harness_commit=$2; shift 2 ;;
@@ -124,10 +128,14 @@ command -v jq >/dev/null || fail NVKR-E-ENGINE-CAPABILITY 'missing jq' 29
 if [[ $outputs == - ]]; then
   [[ $producer_run_id =~ ^[1-9][0-9]{0,19}$ ]] ||
     fail NVKR-E-USAGE '"-" for the node image manifest needs --producer-run-id, the publication run, a whole number' 2
+  [[ $node_image_check == http-get || $node_image_check == s3-get ]] ||
+    fail NVKR-E-USAGE '--node-image-check must be http-get or s3-get' 2
   inputs_to_check=("$plan")
 else
   [[ -z $producer_run_id ]] ||
     fail NVKR-E-USAGE '--producer-run-id goes with "-" for the node image manifest, and a manifest file carries its own producerRunId' 2
+  [[ $node_image_check_given == false ]] ||
+    fail NVKR-E-USAGE '--node-image-check goes with "-" for the node image manifest, and a manifest file names its own verification' 2
   inputs_to_check=("$plan" "$outputs")
 fi
 for input in "${inputs_to_check[@]}"; do
@@ -271,11 +279,11 @@ jq -e --argjson slots "$image_slots" '
 if [[ $outputs == - ]]; then
   derived=$(mktemp)
   trap 'rm -f -- "$derived"' EXIT
-  jq -n --argjson slots "$image_slots" --slurpfile p "$plan" --arg run "$producer_run_id" '
+  jq -n --argjson slots "$image_slots" --slurpfile p "$plan" --arg run "$producer_run_id" --arg method "$node_image_check" '
     {schema: "nvkr.dev/hardware-e2e-outputs/v1", producerRunId: $run,
      outputs: ($slots | map({key: ., value: {
        source: {kind: "nvkr-release", version: $p[0].targets[0].inputs.components[.].version, reference: ("oci://" + $p[0].release.reference)},
-       verification: {method: "http-get"}}}) | from_entries)}' >"$derived"
+       verification: {method: $method}}}) | from_entries)}' >"$derived"
   outputs=$derived
 fi
 jq -e -s 'length == 1 and (.[0] | type == "object")' "$outputs" >/dev/null 2>&1 ||
@@ -306,13 +314,13 @@ jq -e '
 jq -e '
   def whole: type == "number" and . >= 1 and . == floor;
   def verification_ok: type == "object" and (
-    (.method == "http-get" and (keys == ["method"]))
+    ((.method == "http-get" or .method == "s3-get") and (keys == ["method"]))
     or (.method == "s3-readback" and (keys == ["bytes","method","qcow2Version","run","virtualSizeBytes"])
         and (.run | type == "string" and test("^https://github\\.com/dsx-ai-factory/nvkr/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))
         and (.bytes | whole) and (.virtualSizeBytes | whole)
         and (.qcow2Version == 2 or .qcow2Version == 3)));
   .outputs | to_entries | all(.value.verification | verification_ok)' "$outputs" >/dev/null ||
-  fail NVKR-E-UNPINNED-INPUT 'node images must name their verification: {method: http-get} or {method: s3-readback, run: the https URL of a GitHub Actions run, bytes, qcow2Version: 2|3, virtualSizeBytes}' 49
+  fail NVKR-E-UNPINNED-INPUT 'node images must name their verification: {method: http-get}, {method: s3-get} or {method: s3-readback, run: the https URL of a GitHub Actions run, bytes, qcow2Version: 2|3, virtualSizeBytes}' 49
 
 # An image the release published is cited by the release's publication root. The plan's release is the
 # one it came from, or the plan would describe one release and the node image another.

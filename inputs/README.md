@@ -106,7 +106,7 @@ policy lists, and the dispatch's `targets` input selects the ids to run, one leg
 The imager bootloaders are not Release outputs. The planners' own inputs declare them, and the plan carries each as
 a `resolved` URL with no payload digest. A dispatch's optional `bootloader-*-url` inputs replace one as a planner
 override, which the plan records with origin `override` and the run summary lists. A dispatch may name a node image manifest under `qualification/` only to cite an `s3-readback`; without one it names
-the publication run that produced the Release, and each node image is fetched over `http-get`.
+the publication run that produced the Release, and each node image is checked by the dispatch's `node-image-check`: `s3-get`, the default, reads it through the object store with a read-only role, and `http-get` fetches the CDN URL from the runner.
 `scripts/hardware-e2e-plan.sh` owns the manifest schema.
 
 ## Management-cluster inputs

@@ -20,8 +20,9 @@ name: NVKR NVKE hardware E2E
 #
 # What the node runs is what the plan's targets name: the controller, capi-provisioned and nvkectl NVKR
 # built, pulled by digest from the Release the plan names, and the node image the plan serves at an https
-# url with the payloadDigest of its bytes, checked by http-get from the runner, or by the s3-readback an
-# optional node image manifest cites, before any machine is taken. A node image
+# url with the payloadDigest of its bytes, checked before any machine is taken by s3-get (read through the
+# object store with a read-only role), by http-get from the runner, or by the s3-readback an optional node
+# image manifest cites. A node image
 # from an NVKR release is NVKR-built. One another CI run published, such as an NVKE release image, is not,
 # and the summary says so. The deploy path, the imager EFI and the site profiles are NVKE's. Each target
 # holds two CPU machines and one GPU machine for about an hour on the hardware site NVKE's own lanes use.
@@ -69,9 +70,14 @@ name: NVKR NVKE hardware E2E
         type: string
         default: ''
       outputs-manifest:
-        description: Optional. A path under inputs/qualification/ to a node image manifest, the way to cite an s3-readback. Empty means each node image is fetched over http-get and producer-run-id is required.
+        description: Optional. A path under inputs/qualification/ to a node image manifest, the way to cite an s3-readback. Empty means each node image is checked by node-image-check and producer-run-id is required.
         type: string
         default: ''
+      node-image-check:
+        description: How each node image's bytes are checked when there is no outputs-manifest. s3-get reads them through the object store with a read-only role, because the CDN refuses a hosted runner's address. http-get fetches the CDN URL from the runner. Ignored with an outputs-manifest, which names its own.
+        type: choice
+        default: s3-get
+        options: [s3-get, http-get]
       stage:
         description: provision stops at a booted node, bootstrap adds Kubernetes, deployment adds the NVKE stack, full adds a tenant and every check.
         type: choice
@@ -128,6 +134,7 @@ jobs:
       BOOTLOADER_ARM64: ${{ inputs.bootloader-arm64-url }}
       PRODUCER_RUN_ID: ${{ inputs.producer-run-id }}
       MANIFEST: ${{ inputs.outputs-manifest }}
+      NODE_IMAGE_CHECK: ${{ inputs.node-image-check }}
       SUBJECT_COMMIT_INPUT: ${{ inputs.subject-commit }}
       SUBJECT_VERSION: ${{ inputs.subject-version }}
       HARNESS_INPUT: ${{ inputs.harness-commit }}
@@ -168,7 +175,7 @@ jobs:
           if [ -n "$MANIFEST" ]; then
             [[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]] ||
               die "outputs-manifest must be a .json file directly under inputs/qualification/"
-            [ -z "$PRODUCER_RUN_ID" ] || die "producer-run-id goes with the http-get path only; a manifest carries its own producerRunId"
+            [ -z "$PRODUCER_RUN_ID" ] || die "producer-run-id goes with no outputs-manifest only; a manifest carries its own producerRunId"
           else
             [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]] ||
               die "without an outputs-manifest, producer-run-id must be the publication run's number"
@@ -309,7 +316,7 @@ jobs:
       # component of another version than the dispatch's and a node image the lane cannot fetch. It
       # writes the plan, the record of what the manifest supplied, and the plan in the shape NVKE's
       # harness reads, so the harness's own matrix and stream steps decide what a stream is. With no manifest
-      # it derives one from the plan's own Release, fetched over http-get.
+      # it derives one from the plan's own Release, checked by the method node-image-check names.
       - name: Read the plan
         env:
           SUBJECT: ${{ steps.commits.outputs.subject }}
@@ -322,7 +329,7 @@ jobs:
             manifest="nvkr/$MANIFEST"
           else
             manifest=-
-            flags+=(--producer-run-id "$PRODUCER_RUN_ID")
+            flags+=(--producer-run-id "$PRODUCER_RUN_ID" --node-image-check "$NODE_IMAGE_CHECK")
           fi
           nvkr/scripts/hardware-e2e-plan.sh ${flags[@]+"${flags[@]}"} \
             --subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION" \
@@ -356,17 +363,25 @@ jobs:
           retention-days: 30
 
   # Checks each node image the plan names before any machine is taken, by the method the outputs
-  # manifest names for it. http-get fetches the URL exactly as the hardware site's imager will. s3-readback
-  # fetches nothing and records what the publication run reported, because the HTTPS front end can
-  # refuse a hosted runner's address; the summary says this run did not observe it. Neither shows that
-  # the hardware site can fetch the image: the provision stage does.
+  # manifest names for it. http-get fetches the URL exactly as the hardware site's imager will. s3-get reads
+  # the same object through the object store with a read-only role this job assumes, and holds it to the
+  # same digest, length and qcow2 checks; it exists because the HTTPS front end sits behind an address
+  # allowlist that a hosted runner is not on. s3-readback fetches nothing and records what a publication
+  # run reported; the summary says this run did not observe it. None of them shows that the hardware site
+  # can fetch the image: the provision stage does.
+  #
+  # The job runs in the hardware environment because that is the identity the read-only role trusts, so the
+  # role ARN, the bucket and the region are that environment's and no other job's. The role can read
+  # blobs/sha256/ in the node image bucket and nothing else, and the job holds no hardware site credential.
   verify-node-images:
     name: Check the node images
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    environment: nvke-hardware-e2e
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Check out NVKR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,12 +413,36 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/hwe2e-bin"
           go build -trimpath -o "$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" ./internal/hwe2e
 
+      # Only when a node image names s3-get. The role ARN is a secret, so the log masks it; the bucket and
+      # region are variables of the same environment.
+      - name: See which node images are read through the object store
+        id: methods
+        run: |
+          set -euo pipefail
+          if jq -e '[.replaced[] | select(.verification.method == "s3-get")] | length > 0' plan-out/substitutions.json >/dev/null; then
+            echo 's3-get=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 's3-get=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assume the node image read role
+        if: steps.methods.outputs.s3-get == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NODE_IMAGE_READ_ROLE_ARN }}
+          aws-region: ${{ vars.NODE_IMAGE_S3_REGION }}
+          role-session-name: nvkr-hardware-e2e-node-image-check
+
       - name: Check each node image
+        env:
+          NODE_IMAGE_S3_BUCKET: ${{ vars.NODE_IMAGE_S3_BUCKET }}
         run: |
           set -euo pipefail
           mkdir checks
+          bucket=()
+          if [ -n "$NODE_IMAGE_S3_BUCKET" ]; then bucket=(--s3-bucket "$NODE_IMAGE_S3_BUCKET"); fi
           for slot in os-image-amd64 os-image-arm64; do
-            "$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" check-node-image --slot "$slot" --substitutions plan-out/substitutions.json --out "checks/$slot.json"
+            "$GITHUB_WORKSPACE/hwe2e-bin/hwe2e" check-node-image --slot "$slot" --substitutions plan-out/substitutions.json ${bucket[@]+"${bucket[@]}"} --out "checks/$slot.json"
           done
 
       - name: Upload the node image checks
