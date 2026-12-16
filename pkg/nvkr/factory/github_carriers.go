@@ -245,7 +245,7 @@ func githubCarrierContext(ctx context.Context) error {
 }
 
 // githubFinalizerJobs is shared with emission so recovery accepts exactly the
-// finalizer's stage and runner-bootstrap dependencies, including grouped stages.
+// finalizer's preflight, stage and runner-bootstrap dependencies, including grouped stages.
 func githubFinalizerJobs(plan *Plan, nodeJobs map[string]string) ([]string, error) {
 	preflight, err := githubImagePreflightJobs(plan)
 	if err != nil {
