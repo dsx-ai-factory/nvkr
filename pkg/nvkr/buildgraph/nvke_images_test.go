@@ -75,10 +75,20 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	components := []string{
-		"csi-node-driver-registrar-image", "spiffe-csi-image", "spire-agent-image",
-		"spire-controller-manager-image", "spire-oidc-image", "spire-server-image",
-		"spire-tpm-server-image", "temporal-admin-tools-image", "temporal-server-image", "temporal-ui-image",
+	// Every declaration whose image is a tag, not a digest, must resolve natively.
+	var components []string
+	for component, raw := range declarations.Components {
+		var declared struct{ Prebuilt *struct{ Image string } }
+		if err := json.Unmarshal(raw, &declared); err != nil {
+			t.Fatal(err)
+		}
+		if declared.Prebuilt != nil && !strings.Contains(declared.Prebuilt.Image, "@sha256:") {
+			components = append(components, component)
+		}
+	}
+	slices.Sort(components)
+	if len(components) == 0 {
+		t.Fatal("no tag-backed runtime images declared")
 	}
 	arches := []string{"amd64", "arm64"}
 	for _, component := range components {
