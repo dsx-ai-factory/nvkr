@@ -277,7 +277,19 @@ case "$*" in
     if [[ $FAIL == yes ]]; then touch "$FAILED"; exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
-    echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}]}' ;;
+    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
+    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's attempt 3.
+    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"success","run_attempt":1}'
+    if [[ ${SECOND_RUN:-} == yes ]]; then
+      echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
+    else
+      echo '{"total_count":1,"workflow_runs":['"$run55"']}'
+    fi ;;
+  *runs/56/artifacts?per_page=100)
+    echo '{"total_count":1,"artifacts":[{"id":80,"name":"project-metrics-ci-tests-1","expired":false}]}' ;;
+  'run download 56 '*'-n project-metrics-ci-tests-1 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 7' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
   *runs/55/artifacts?per_page=100)
     older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
     newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
@@ -314,16 +326,19 @@ esac
 		}
 	})
 	for _, tc := range []struct {
-		name, fail, newerFirst string
+		name, fail, newerFirst, secondRun, row string
 	}{
-		{"failed request stops collection", "yes", "no"},
+		{"failed request stops collection", "yes", "no", "no", ""},
 		// Same-day artifacts in both API orders: the highest ID wins either way.
-		{"high rates are report only, newer artifact last", "no", "no"},
-		{"high rates are report only, newer artifact first", "no", "yes"},
+		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
+		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
 			t.Setenv("NEWER_FIRST", tc.newerFirst)
+			t.Setenv("SECOND_RUN", tc.secondRun)
 			dir := t.TempDir()
 			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
 			t.Setenv("FAILED", filepath.Join(dir, "failed"))
@@ -344,7 +359,7 @@ esac
 				t.Fatalf("collect: %s", out)
 			}
 			out, status = swapRun(t, "", "bash", "project-metrics.sh", "scorecard", dir)
-			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 |") ||
+			if status != 0 || !strings.Contains(out, tc.row) ||
 				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
