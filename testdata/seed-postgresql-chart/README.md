@@ -19,7 +19,7 @@ path still resolves. Omit `--dry-run` to execute the producers.
 ```sh
 make build
 arch=amd64
-attempt="seed-postgresql-$arch-$(date -u +%Y%m%d%H%M%S)"
+attempt="seed-postgresql-$arch-$(date -u +%Y%m%d-%H%M%S)-$$"
 (
   set -eu
   def=$(mktemp testdata/seed-postgresql-chart/native.XXXXXXXX)
