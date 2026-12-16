@@ -31,11 +31,11 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@d8d066b9ec88.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@d6104f35cf4d.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d8434eb07992.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@9027e40b9534.json"
     },
     {
       "mode": 420,
@@ -535,10 +535,6 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/seed-postgresql-chart/build@fa2d9ddfd6d0.sh"
-    },
-    {
-      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/aicr-inventory/linux-amd64.json"
     },
     {
@@ -795,19 +791,19 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl-linux-arm64/linux-arm64.json"
-    },
-    {
-      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-amd64.json"
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools-linux-arm64/linux-arm64.json"
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-arm64.json"
     },
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-arm64.json"
     },
     {
       "mode": 420,

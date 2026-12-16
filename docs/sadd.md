@@ -114,7 +114,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
+to the same 62 member payloads, for 63 outputs. Development retains the 62-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
@@ -137,8 +137,10 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Native tool selection, executable platform-set admission, compilation, publication and consumption are
-implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
+Native tool selection, executable platform-set admission, compilation, publication, consumption and hosted
+qualification are implemented. Local diagnostic and validation consumers that select a native executable
+remain deferred. Maintained NVKE CLI and operator-tool outputs use indexes; other migrations,
+local qualification rehearsal and Tekton index execution remain deferred. Hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -543,7 +545,11 @@ owns index assembly, child membership, publication and Helm binding. Contract te
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
 The separate executable-index contract implements platform-set admission, native compilation, held packaging,
-publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
+publication, consumption and hosted qualification (ADR-28). Local diagnostic and validation consumers that
+select a native executable remain deferred. Qualification authenticates the index and every
+child, then requires native smoke coverage for every selected tool on every platform. Hosted acceptance
+remains unexercised; local qualification rehearsal and Tekton index execution remain deferred. It specifies
+OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve

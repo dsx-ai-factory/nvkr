@@ -35,7 +35,7 @@ Omit it to use the existing registry transport. It retains its accepted values d
 two-minor-release window; non-default runtime values still fail before catalog reads.
 The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
 
-The maintained NVKE family selects 21 source roles across four domain catalogs used by the maintained Plans.
+The `family` selection in the maintained NVKE policy lists the source roles to update in each domain catalog.
 Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
 and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
@@ -248,7 +248,7 @@ maintenance transaction; it neither adds `pinnedBy` nor invents upstream provena
 
 Existing declared pin sets keep their existing meaning. Updating an umbrella resolves its source and
 acquired members together, validates exact upstream membership, and writes the complete lock using the
-existing compare-and-swap transaction. The NVKE umbrella derives its four external chart pins. A changed
+existing compare-and-swap transaction. The NVKE umbrella derives its external chart pins. A changed
 upstream chart list, failed download, conflicting same-release selection, or concurrent lock edit fails
 without committing a partial pin set. No source constraints, toolchain declarations or component commands
 are rewritten by the refresh command.

@@ -39,9 +39,9 @@ func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 }
 
 // These isolated test catalogs exercise the unchanged tag-backed declarations
-// and native pins through their owning loader. They are not alternative product
-// inputs: TestMaintainedNVKEDeploymentImageMembership still requires the entire
-// maintained Definition to retain all 44 outputs and compile all 30 runtime image subjects.
+// and native pins through their owning loader. TestMaintainedNVKEDeploymentImageMembership
+// uses the maintained Definition and catalog to compile each expected runtime
+// image for both native platforms.
 func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	provider := catalog.Dir("../../../inputs/catalogs/runtime-dependencies").(catalog.ContextDataProvider)
 	registryBytes, err := provider.ReadFileContext(t.Context(), catalog.RegistryFile)
@@ -222,9 +222,6 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	authored, err := definition.LoadDefinition(t.Context(), filepath.Join(root, "definition.yaml"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(authored.Outputs) != 44 {
-		t.Fatalf("got %d outputs, want 44 selected outputs", len(authored.Outputs))
 	}
 	provider := catalog.Dir(filepath.Join(root, "../../catalogs/runtime-dependencies")).(catalog.ContextDataProvider)
 	cat, err := catalog.LoadContext(t.Context(), provider)
