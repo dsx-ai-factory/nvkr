@@ -132,8 +132,10 @@ The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exac
 worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
 baseline from that commit, regenerates producer overlays, the catalog index and maintained
 workflows through their owners, runs `make workflows-check`, and creates a cryptographically
-signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
-above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+signed merge commit with your DCO sign-off. It requires full (non-shallow) Git history, the
+workflow-generation prerequisites above, `jq`, and `timeout` or `gtimeout`; fetching and
+regeneration require network access.
+In a shallow clone it stops before fetching; run `git fetch --unshallow`, then rerun.
 It never pushes. When the branch already contains current upstream main it exits without a commit.
 
 Hand-written conflicts stop before restoration or generation and list the files to resolve.

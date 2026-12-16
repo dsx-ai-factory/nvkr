@@ -251,6 +251,14 @@ func TestMergeMainCheck(t *testing.T) {
 			f.must(f.upstream, "git", "merge", "--no-ff", "--no-edit", "docs")
 			return nil
 		}},
+		{name: "merge of pipeline branch", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			// A side-branch change merged with --no-ff lists both the change and the merge.
+			f.must(f.upstream, "git", "checkout", "-q", "-b", "side")
+			side := change(f, catalog, "new\n")
+			f.must(f.upstream, "git", "checkout", "-q", "main")
+			f.must(f.upstream, "git", "merge", "--no-ff", "--no-edit", "side")
+			return []string{side, f.must(f.upstream, "git", "log", "-1", "--format=%h %s")}
+		}},
 		{name: "shallow history", failure: "shallow clone", setup: func(f *mergeMainFixture) []string {
 			f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
 			return nil
@@ -273,7 +281,8 @@ func TestMergeMainCheck(t *testing.T) {
 			if tc.setup != nil {
 				missing = tc.setup(f)
 			}
-			if _, err := os.Stat(f.upstream); err == nil {
+			// "contains main" keeps upstream at the merged base to reach the already-integrated path.
+			if _, err := os.Stat(f.upstream); err == nil && tc.name != "contains main" {
 				f.write(f.upstream, "docs/notes.md", "notes\n")
 				f.commit(f.upstream, "unrelated notes")
 			}
@@ -300,6 +309,9 @@ func TestMergeMainCheck(t *testing.T) {
 			if (err != nil) != (tc.failure != "") || !strings.Contains(out, tc.failure) ||
 				(err != nil && !strings.Contains(out, "NVKR-E-USAGE")) {
 				t.Fatalf("check: %v\n%s", err, out)
+			}
+			if tc.name == "contains main" && !strings.Contains(out, "Already contains upstream main") {
+				t.Fatalf("check did not take the already-integrated path:\n%s", out)
 			}
 			var listed []string
 			if _, list, found := strings.Cut(out, "affect generation:\n"); found {
@@ -374,7 +386,7 @@ func TestMergeMainAuthoredConflictResume(t *testing.T) {
 }
 
 func TestMergeMainRefusesUnsafeStart(t *testing.T) {
-	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "main tag collision", "fetch", "continue"} {
+	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "main tag collision", "fetch", "shallow", "continue"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			f := newMergeMainFixture(t, false)
@@ -395,6 +407,8 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 			case "fetch":
 				f.must(f.root, "git", "config", "--unset-all", "url."+f.upstream+".insteadOf")
 				f.must(f.root, "git", "config", "url."+filepath.Join(f.root, "missing")+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
+			case "shallow":
+				f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
 			case "continue":
 				args = []string{"--continue"}
 			}
@@ -405,7 +419,7 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 				"untracked": "commit or set aside all tracked and untracked changes first",
 				"detached":  "check out a named feature branch first",
 				"main":      "refusing to merge into main", "main tag collision": "refusing to merge into main",
-				"fetch": "upstream fetch failed", "continue": "no merge to continue",
+				"fetch": "upstream fetch failed", "shallow": "shallow clone", "continue": "no merge to continue",
 			}
 			if out, err := f.run(args...); err == nil || !strings.Contains(out, "NVKR-E-USAGE") || !strings.Contains(out, messages[scenario]) {
 				t.Fatal(err, out)

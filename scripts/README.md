@@ -71,7 +71,8 @@ gate's `pipeline` paths. It lists those commits without merging or running gener
 
 `merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
 fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
-a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
+a signed DCO merge on the current feature branch. It refuses shallow clones, leaves failures
+uncommitted and never pushes.
 
 `test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
 outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
