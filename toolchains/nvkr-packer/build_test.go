@@ -406,7 +406,8 @@ esac
 						"--build-arg " + name + "_ARCHIVE_SHA256=" + strings.TrimPrefix(pin.Archives[arch], "sha256:"),
 						"--build-arg " + name + "_BINARY_SHA256=" + strings.TrimPrefix(pin.Binaries[arch], "sha256:"),
 					} {
-						if strings.HasSuffix(flag, "=") || strings.Count(string(calls), flag+" ") != 1 {
+						key, _, _ := strings.Cut(flag, "=")
+						if strings.HasSuffix(flag, "=") || strings.Count(string(calls), flag+" ") != 1 || strings.Count(string(calls), key+"=") != 1 {
 							t.Fatalf("expected exactly one %q", flag)
 						}
 					}

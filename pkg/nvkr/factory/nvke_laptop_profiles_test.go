@@ -537,7 +537,7 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 					producers++
 					if node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" || node.WriteDir != "bin" ||
 						node.ArtifactPath != "bin/nvke-local-profiles-arm64.oci.tar" || !node.SourceReadOnly ||
-						node.Toolchain != profile.ToolchainImage {
+						node.Toolchain != profile.ToolchainImage || !strings.Contains(profile.ToolchainImage, "-rootless@sha256:") {
 						t.Fatalf("unexpected producer: %+v, want BuildKit image %q", node, profile.ToolchainImage)
 					}
 					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" ||

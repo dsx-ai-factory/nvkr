@@ -584,6 +584,8 @@ moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it ch
 Today the exact `v0.25.0-rc.5` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, and the qualification policy's `nonToolOutputs`.
+Compare the deployment's image set at the selected NVKE commit with the runtime catalog, then reconcile those
+references, locks, outputs, and policy entries together.
 `TestMaintainedNVKEDeploymentImageMembership` points to this section when the selection commit differs
 from the controller's NVKE commit. Maintenance does not coordinate or check these updates.
 
