@@ -707,10 +707,11 @@ for real local publication, signing and verification against literal-loopback se
 generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
 Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
 full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
-There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
-deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
-proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
-selection, neither of which release builds contain (ADR-20 §6).
+The experimental amd64 and arm64 qcow-imager producers emit imager boot bindings
+([#516](https://github.com/dsx-ai-factory/nvkr/issues/516)). There is no ordinary local disk-to-boot path yet:
+release builds refuse local disk packaging, which needs the deferred grouped executor and a KVM host.
+The local boot proof still uses a test-only mock disk producer and an imager boot binding synthesized from
+the Environment's boot selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Guest inventory describes packages in the running guest before shutdown and binds

@@ -39,7 +39,7 @@ acquire() {
         *) echo 'invalid Ubuntu snapshot timestamp' >&2; exit 1 ;;
     esac
     case "$arch" in
-        amd64) ;;
+        amd64|arm64) ;;
         *) echo 'unsupported imager architecture' >&2; exit 1 ;;
     esac
 
