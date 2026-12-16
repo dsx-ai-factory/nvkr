@@ -764,6 +764,24 @@ func TestAnOutputsVersionKeepsTheExactTag(t *testing.T) {
 	}
 }
 
+func TestReleaseFromBuildPreservesIndexPlatforms(t *testing.T) {
+	o := output("cli", "a")
+	o.Platforms = []string{"linux/amd64", "linux/arm64"}
+	o.Components = []string{"nvkectl"}
+	o.Sources = []lifecycle.PublishedSource{recorded("nvkectl", "https://example.test/nvke", "cli/v0.23.0", strings.Repeat("a", 40), strings.Repeat("e", 40))}
+	release, err := ReleaseFromBuild(lifecycle.ReleaseBuild{Release: reference, Outputs: []lifecycle.PublishedOutput{o}}, reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(release.Outputs[0].Platforms, ",") != "linux/amd64,linux/arm64" {
+		t.Fatal("lost index platforms")
+	}
+	release.Outputs[0].Platforms[0] = "changed"
+	if o.Platforms[0] != "linux/amd64" {
+		t.Fatal("platform projection aliases its input")
+	}
+}
+
 func TestBuildRefusesARequestWithNoAdmission(t *testing.T) {
 	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
 	_, err := Build(context.Background(), Request{Release: Release{Reference: reference}})

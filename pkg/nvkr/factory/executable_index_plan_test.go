@@ -61,6 +61,33 @@ func TestExecutableIndexMultiBinaryPlan(t *testing.T) {
 	}
 }
 
+func TestNVKEExecutableIndexPreservesNativeBuildIdentity(t *testing.T) {
+	for _, name := range []string{"nvkectl", "operator-tools"} {
+		t.Run(name, func(t *testing.T) {
+			indexed := executableIndexTestPlanFor(t, name)
+			for _, child := range indexed.LifecycleOutputs[0].ExecutableIndex.Children {
+				fixture := *indexed
+				fixture.Definition.Outputs = append([]authored.DefinitionOutput(nil), indexed.Definition.Outputs...)
+				fixture.Definition.Outputs[0].Platforms = nil
+				fixture.Definition.Outputs[0].Platform = child.Platform
+				native := compileImageIndexFixture(t, &fixture, fixture.Environment)
+				if len(native.Builds) != 1 || native.Builds[0].BuildDigest != child.BuildDigest {
+					t.Fatalf("%s changed its native Build Digest", child.Platform)
+				}
+				for _, build := range indexed.Builds {
+					if build.Platform != child.Platform {
+						continue
+					}
+					build.Name = native.Builds[0].Name
+					if !reflect.DeepEqual(build, native.Builds[0]) {
+						t.Fatalf("%s changed its native build graph or resolved inputs", child.Platform)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestExecutableIndexPlanNativeClosure(t *testing.T) {
 	plan := executableIndexTestPlan(t)
 	if len(plan.LifecycleOutputs) != 1 || len(plan.Builds) != 2 {
@@ -155,11 +182,15 @@ func TestExecutableIndexSourcePolicy(t *testing.T) {
 
 func TestExecutableIndexQualificationAdmission(t *testing.T) {
 	plan := executableIndexTestPlan(t)
-	assertFactoryErrorCode(t, AdmitQualificationHandoff(plan), e.CodeEngineCapability)
-	assertFactoryErrorCode(t, AdmitQualificationReplay(plan), e.CodeEngineCapability)
+	if err := AdmitQualificationHandoff(plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdmitQualificationReplay(plan); err != nil {
+		t.Fatal(err)
+	}
 	err := AdmitDevelopmentQualification(plan)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if !strings.Contains(err.Error(), "executable index qualification") {
+	if !strings.Contains(err.Error(), "development qualification requires signed per-output development publication") {
 		t.Fatalf("development qualification was refused for another reason: %v", err)
 	}
 }
@@ -171,6 +202,21 @@ func TestExecutableIndexSingletonTektonAdmission(t *testing.T) {
 		plan.Definition.Outputs[i].Platforms = []string{"linux/amd64"}
 	}
 	plan = compileImageIndexFixture(t, plan, plan.Environment)
+	for _, tc := range []struct {
+		name  string
+		admit func(*Plan) error
+	}{
+		{"handoff", AdmitQualificationHandoff},
+		{"replay", AdmitQualificationReplay},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.admit(plan)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "Tekton qualification does not admit executable indexes") {
+				t.Fatalf("qualification was refused for another reason: %v", err)
+			}
+		})
+	}
 	bundle, err := Render(t.Context(), plan, "tekton")
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	if bundle != nil {
