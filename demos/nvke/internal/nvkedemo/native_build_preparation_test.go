@@ -175,7 +175,7 @@ func TestDefaultLinuxPreparationBuildsAndBindsLocalToolchain(t *testing.T) {
 	// The fake runner owns its Git inputs; terminal-injected core.* settings are not local source redirects.
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image", "selected plan timeout"} {
+		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image", "baseline plan timeout", "selected plan timeout"} {
 			t.Run(arch+"/"+mode, func(t *testing.T) {
 				repo, bin := t.TempDir(), t.TempDir()
 				plan, err := canonical.Marshal(nativeCapturedBuildPlanFixture(t))
@@ -193,9 +193,9 @@ set -eu
 printf '%s\n' "nvkr:$*" >>"$CALLS"
 case "$1:$2" in
  run:plan)
-   if [ "$TEST_MODE" = 'selected plan timeout' ] && [ "$4" = .nvkr/native-build/first/definition.json ]; then
-     exec sleep 5
-   fi
+   case "$TEST_MODE:$4" in
+     'baseline plan timeout':inputs/definitions/demo/*|'selected plan timeout':.nvkr/native-build/first/definition.json) exec sleep 5;;
+   esac
    cat "$FIXTURE_PLAN";;
  factory:local-toolchain-scopes)
    test "$TEST_MODE" != 'uncovered selection' || exit 42
@@ -232,14 +232,18 @@ esac
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
 				var planTimeout time.Duration // Preflight inherits the caller's deadline.
-				if mode == "selected plan timeout" {
+				timeoutPhase := map[string]string{
+					"baseline plan timeout": "native-build-baseline",
+					"selected plan timeout": "native-build-selected-plan",
+				}[mode]
+				if timeoutPhase != "" {
 					planTimeout = time.Second
 				}
 				err = prepareDefaultNativeBuild(ctx, runner, &cfg, "linux/"+arch, planTimeout)
-				if mode == "selected plan timeout" {
+				if timeoutPhase != "" {
 					var child *CommandError
-					if !errors.As(err, &child) || child.Phase != "native-build-selected-plan" || !errors.Is(err, errCommandDeadline) || ctx.Err() != nil {
-						t.Fatalf("expected an independent selected-plan deadline, got %v", err)
+					if !errors.As(err, &child) || child.Phase != timeoutPhase || !errors.Is(err, errCommandDeadline) || ctx.Err() != nil {
+						t.Fatalf("expected an independent %s deadline, got %v", timeoutPhase, err)
 					}
 					return
 				}

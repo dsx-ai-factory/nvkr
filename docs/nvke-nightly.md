@@ -62,10 +62,13 @@ remove its `.nvkr/native-build/preflight-<id>` directory and use `docker image r
 on the matching `localhost/nvkr-packer-toolchain:laptop-preflight-<id>` tag
 printed by the bootstrap. `make clean` does not remove either.
 
-The merge gate checks both architectures when a pull request changes the CLI,
-demo, inputs, toolchains, scripts or the check itself. Manual gate runs include
-it. Merge groups and pushes to `main` skip it so that slow downloads cannot hold
-up the queue. `make ci-check` includes it on Linux and reports a skip on macOS.
+The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
+on manual runs and on pull requests that change the native NVIDIA demo Definitions,
+local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
+The filter also covers the nightly configuration, demo preparation code, plan and
+local build code, Go version and module files, Makefile and both workflows.
+Markdown and `*_test.go` changes alone do not trigger the build. Merge groups and
+pushes to `main` skip it. `make ci-check` includes it on Linux and reports a skip on macOS.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
@@ -92,9 +95,10 @@ not time limits. The functions are in [native build preparation](../demos/nvke/i
 | `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
 | `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
 
-Preflight stops at coverage. Failures in `build-prepare` or `build-all` belong to
-[`prepareLocalArtifacts` and `buildLocalArtifacts`](../demos/nvke/internal/nvkedemo/build.go)
-and require the full build. The nightly admits KVM before it starts that build.
+Preflight stops at coverage. Failures in `selected-build-admission`
+([`prepareSelectedBuild`](../demos/nvke/internal/nvkedemo/build_selection.go)) or
+`build-all` ([`buildLocalArtifacts`](../demos/nvke/internal/nvkedemo/build.go))
+require the full build. The nightly admits KVM before it starts that build.
 
 ## Run a workflow branch before merging
 

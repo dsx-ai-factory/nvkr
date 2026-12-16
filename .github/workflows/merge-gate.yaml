@@ -136,17 +136,26 @@ jobs:
         with:
           filters: |
             preflight:
-              - 'cmd/**'
-              - 'client/**'
-              - 'pkg/**'
-              - 'internal/**'
-              - 'go.mod'
-              - 'go.sum'
+              # Both native demo selections, their catalogs and Packer bootstrap.
+              - 'inputs/definitions/demo/{amd64,arm64}-nvidia-local-kvm.json'
+              - 'inputs/environments/local-{amd64,arm64}-kvm.json'
+              - 'inputs/catalogs/{capnico,node-images,nvke,ovn/nvidia,runtime-dependencies,tools,tools/packer-runtime}/{registry,pins.lock}.yaml'
+              - 'inputs/catalogs/shared/*.yaml'
+              - 'inputs/catalogs/{nvke,tools}/variants/nightly-go.json'
+              - 'inputs/catalogs/node-images/variants/{native-local-kvm,native-nvidia,nvidia-amd64-kvm}.json'
+              - 'inputs/catalogs/{node-images,nvke,ovn/nvidia,tools}/**/*.{patch,sh,tmpl}'
+              - 'toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}'
+              - 'scripts/nvke-os-plan.jq'
+              - 'demos/nightly-nvke.yaml'
+              - 'demos/nvke/internal/nvkedemo/{build,build_selection,config,environment,native_build_preparation,support}.go'
+              # Match production plan and local build code, not *_test.go.
+              - 'cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go'
+              - 'pkg/nvkr/lifecycle/compile.go'
+              - 'pkg/nvkr/factory/{local,compile}!(*_test).go'
+              - 'pkg/nvkr/factory/{build_plan,execute}.go'
+              - 'go.{mod,sum}'
+              - 'demos/nvke/go.{mod,sum}'
               - '.go-version'
-              - 'demos/**'
-              - 'inputs/**'
-              - 'toolchains/**'
-              - 'scripts/**'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
               - '.github/workflows/nvkr-nightly.yml'
@@ -1022,7 +1031,7 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.preflight != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 5
     steps:
       - run: echo 'Nightly build preparation not required for this event or change'
 

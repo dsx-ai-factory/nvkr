@@ -52,8 +52,6 @@ func BuildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 	return result, nil
 }
 
-// TestNightlyPreflight mirrors default input selection, resolution and runner
-// setup through prepareDefaultNativeBuild without admitting a deployment.
 func buildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 	if err := admitLocalNVKESource(cfg, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
 		return BuiltInputs{}, err
@@ -84,6 +82,8 @@ func buildArtifacts(ctx context.Context, cfg BuildConfig) (BuiltInputs, error) {
 	if cfg.Jobs < 1 {
 		return BuiltInputs{}, errors.New("jobs must be positive")
 	}
+	// TestNightlyPreflight mirrors default input selection, resolution and runner
+	// setup through prepareDefaultNativeBuild without admitting a deployment.
 	nativeDefault := false
 	if cfg.Definition == "" && !(runtime.GOOS == "linux" && (cfg.Prepared || cfg.QualifyLocal || cfg.QualificationPolicy != "")) {
 		executable := cfg.DemoExecutable

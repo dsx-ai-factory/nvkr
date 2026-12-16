@@ -139,7 +139,7 @@ jobs:
           {
             echo '### Nightly failure: last phases and coded errors'
             echo
-            if [[ -f "$log" ]]; then
+            if [[ ! -L "$log" && -f "$log" ]]; then
               # Indent as literal Markdown and bound both line length and count.
               LC_ALL=C awk '/^Demo phase: |NVKR-E-/ {
                 gsub(/[[:cntrl:]]/, " ")
@@ -147,6 +147,6 @@ jobs:
                 found = 1
               } END { if (!found) print "No phase or error code recorded. See the test log." }' "$log" | tail -n 200
             else
-              echo 'The job failed before the E2E test started. See the failed step.'
+              echo 'No regular E2E log available. See the failed step.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

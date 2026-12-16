@@ -59,8 +59,10 @@ func TestNightlyFailureSummaryLimits(t *testing.T) {
 	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
 	summary := mergeGateStep{storageWorkflowStep: steps[len(steps)-1]}
 	const phase = "Demo phase: "
+	const noLog = "No regular E2E log available. See the failed step.\n"
 	for _, tc := range []struct{ name, log, want string }{
-		{"missing log", "", "The job failed before the E2E test started. See the failed step.\n"},
+		{"missing log", "", noLog},
+		{"symlink", phase + "unrelated\n", noLog},
 		{"no matches", "unrelated\n", "No phase or error code recorded. See the test log.\n"},
 		{"last 200", strings.Repeat(phase+"old\n", 100) + strings.Repeat(phase+"new\n", 200),
 			strings.Repeat("    "+phase+"new\n", 200)},
@@ -70,7 +72,14 @@ func TestNightlyFailureSummaryLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.log != "" {
-				if err := os.WriteFile(filepath.Join(root, "nightly-e2e.log"), []byte(tc.log), 0o600); err != nil {
+				log := filepath.Join(root, "nightly-e2e.log")
+				if tc.name == "symlink" {
+					if err := os.Symlink("other.log", log); err != nil {
+						t.Fatal(err)
+					}
+					log = filepath.Join(root, "other.log")
+				}
+				if err := os.WriteFile(log, []byte(tc.log), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -103,9 +103,25 @@ func TestNightlyPreflightInputs(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"cmd/**", "client/**", "internal/**", "pkg/**", "go.mod", "go.sum", ".go-version",
-		"demos/**", "inputs/**", "toolchains/**", "scripts/**", "Makefile",
-		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml"}
+	want := []string{
+		"inputs/definitions/demo/{amd64,arm64}-nvidia-local-kvm.json",
+		"inputs/environments/local-{amd64,arm64}-kvm.json",
+		"inputs/catalogs/{capnico,node-images,nvke,ovn/nvidia,runtime-dependencies,tools,tools/packer-runtime}/{registry,pins.lock}.yaml",
+		"inputs/catalogs/shared/*.yaml",
+		"inputs/catalogs/{nvke,tools}/variants/nightly-go.json",
+		"inputs/catalogs/node-images/variants/{native-local-kvm,native-nvidia,nvidia-amd64-kvm}.json",
+		"inputs/catalogs/{node-images,nvke,ovn/nvidia,tools}/**/*.{patch,sh,tmpl}",
+		"toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}",
+		"scripts/nvke-os-plan.jq",
+		"demos/nightly-nvke.yaml",
+		"demos/nvke/internal/nvkedemo/{build,build_selection,config,environment,native_build_preparation,support}.go",
+		"cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go",
+		"pkg/nvkr/lifecycle/compile.go",
+		"pkg/nvkr/factory/{local,compile}!(*_test).go",
+		"pkg/nvkr/factory/{build_plan,execute}.go",
+		"go.{mod,sum}", "demos/nvke/go.{mod,sum}", ".go-version", "Makefile",
+		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml",
+	}
 	slices.Sort(want)
 	slices.Sort(filters["preflight"])
 	if !slices.Equal(filters["preflight"], want) {
@@ -120,24 +136,35 @@ func TestNightlyPreflightInputs(t *testing.T) {
 }
 
 func TestNightlyPreflightBudget(t *testing.T) {
-	// Inspect the Linux recipe even when the contract runs on macOS.
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "uname"), []byte("#!/bin/sh\necho Linux\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "make", "-C", "../..", "-n", "nightly-preflight")
-	cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("inspect preflight recipe: %v: %s", err, raw)
-	}
 	// Reserve ten minutes for runner setup and compiling both binaries.
-	minutes := readMergeGateJobs(t)["nightly-preflight"].TimeoutMinutes - 10
-	want := fmt.Sprintf("-test.timeout=%dm", minutes)
-	if minutes < 80 || !slices.Contains(strings.Fields(string(raw)), want) {
-		t.Fatalf("expected %s and at least 80 minutes for preflight, got:\n%s", want, raw)
+	jobs := readMergeGateJobs(t)
+	minutes := jobs["nightly-preflight"].TimeoutMinutes - 10
+	if minutes < 80 || jobs["nightly-preflight-skip"].TimeoutMinutes != 5 {
+		t.Fatal("allow at least 80 minutes for preflight and five minutes for the skip job")
+	}
+	for _, tc := range []struct{ os, goals, want string }{
+		{"Linux", "nightly-preflight", fmt.Sprintf("-test.timeout=%dm", minutes)},
+		{"Darwin", "nightly-preflight", "ERROR: nightly-preflight"},
+		{"Darwin", "ci-check", "SKIP nightly-preflight"},
+		{"Darwin", "ci-check nightly-preflight", "ERROR: nightly-preflight"},
+		{"Darwin", "nightly-preflight ci-check", "ERROR: nightly-preflight"},
+	} {
+		t.Run(tc.os+"/"+tc.goals, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "uname"), []byte("#!/bin/sh\necho "+tc.os+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			// Isolate the preflight recipe, including when ci-check selects it.
+			args := append([]string{"-C", "../..", "-n", "CI_CHECKS=nightly-preflight"}, strings.Fields(tc.goals)...)
+			cmd := exec.CommandContext(ctx, "make", args...)
+			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
+			raw, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("expected %q in preflight recipe: %v\n%s", tc.want, err, raw)
+			}
+		})
 	}
 }
 
