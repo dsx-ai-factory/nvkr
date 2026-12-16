@@ -10,7 +10,7 @@ instructions live in the catalog; the Definition selects and packages outputs; t
 runtime, destination and signing.
 
 The committed production workflow uses the [NVKE candidate](../../../inputs/definitions/nvke/README.md).
-The development workflow runs the 66-output GPU site composite, four NVKE family Definitions and the GB200 AICR bundle.
+The development workflow runs the 62-output GPU site composite, four NVKE family Definitions and the GB200 AICR bundle.
 This three-output Definition retains a smaller unsigned development example for scratch generation.
 Its [historical hosted run](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-09-10-combined-run.md)
 passed real signing, complete Run finalization and independent consumption in a personal namespace.
@@ -119,7 +119,7 @@ packaging contract.
 For feature-branch generator changes, use `make workflows-generate` and `make workflows-check`, then
 commit and push your reviewed branch. `make pipeline-dev-run PIPELINE_DEV_REPO=dsx-ai-factory/nvkr`
 dispatches the current pushed commit after preflight using the development Environment for the
-66-output GPU site composite, four NVKE family Definitions and GB200 AICR bundle.
+62-output GPU site composite, four NVKE family Definitions and GB200 AICR bundle.
 Development Environments generate `.github/workflows/nvkr-dev.yml` and `.github/nvkr-dev/`, independently
 of the production paths below. Generate this smaller unsigned example only into a scratch root.
 See [pipeline development](../../../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) for one-time

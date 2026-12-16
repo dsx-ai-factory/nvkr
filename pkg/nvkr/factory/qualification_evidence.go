@@ -55,9 +55,12 @@ func AdmitQualificationHandoff(plan *Plan) error {
 }
 
 func admitExecutableIndexQualification(plan *Plan) error {
+	if plan.Environment.Tekton == nil {
+		return nil
+	}
 	for _, output := range plan.Definition.Outputs {
 		if output.Format == authored.OutputExecutable && len(output.Platforms) > 0 {
-			return e.New(e.CodeEngineCapability, "executable index qualification requires native artifact checks")
+			return e.New(e.CodeEngineCapability, "Tekton qualification does not admit executable indexes")
 		}
 	}
 	return nil

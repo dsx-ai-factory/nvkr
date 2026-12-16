@@ -21,6 +21,9 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	}
 	component := base.Components["containerd"]
 	component.Platforms = []string{"linux/amd64", "linux/arm64"}
+	if mode == "mixed-platforms" {
+		component.Platforms = []string{"darwin/arm64", "linux/amd64", "linux/arm64"}
+	}
 	component.VersionStamp = map[string]string{"NKECTL_VERSION": "v1"}
 	if mode == "missing-version" {
 		component.VersionStamp = nil
@@ -82,6 +85,9 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	if outputs == 2 {
 		other := definition.Outputs[0]
 		other.Name = "other-cli"
+		if mode == "mixed-platforms" {
+			other.Platform = "darwin/arm64"
+		}
 		definition.Outputs = append([]authored.DefinitionOutput{other}, definition.Outputs...)
 	}
 	if mode == "relocated" {
@@ -125,12 +131,44 @@ func TestCLIArtifactTestToolchains(t *testing.T) {
 func TestCLIArtifactTestSelection(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 2)
 	for _, output := range []string{"", "missing"} {
-		_, err := SelectCLIArtifactTestInputs(plan, output, ArtifactTestComponent)
+		inputs, err := SelectCLIArtifactTestInputs(plan, output, ArtifactTestComponent)
 		assertFactoryErrorCode(t, err, e.CodeUsage)
+		if inputs != nil {
+			t.Fatal("omitted or missing output returned inputs")
+		}
 	}
-	inputs, err := SelectCLIArtifactTestInputs(plan, "other-cli", ArtifactTestComponent)
-	if err != nil || inputs.Output != "other-cli" {
-		t.Fatalf("explicit selection: %+v, %v", inputs, err)
+	for _, output := range []string{"other-cli", "renamed-cli"} {
+		inputs, err := SelectCLIArtifactTestInputs(plan, output, ArtifactTestComponent)
+		if err != nil || inputs.Output != output {
+			t.Fatalf("explicit selection %q: %+v, %v", output, inputs, err)
+		}
+	}
+}
+
+func TestCLIArtifactTestMixedPlatformSelection(t *testing.T) {
+	plan := cliTestPlan(t, "arm64", "mixed-platforms", 2)
+	for _, test := range []struct {
+		name   string
+		output string
+		code   e.Code
+		hint   string
+	}{
+		{"supported Linux target", "renamed-cli", "", ""},
+		{"unsupported Darwin target", "other-cli", e.CodeEngineCapability, "CLI artifact tests require Linux AMD64 or ARM64"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			inputs, err := SelectCLIArtifactTestInputs(plan, test.output, ArtifactTestComponent)
+			if test.code == "" {
+				if err != nil || inputs == nil || inputs.Output != test.output || inputs.Platform != "linux/arm64" {
+					t.Fatalf("Linux selection: %+v, %v", inputs, err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, test.code)
+			if inputs != nil || !strings.Contains(err.Error(), test.hint) {
+				t.Fatalf("refused selection: %+v, %v", inputs, err)
+			}
+		})
 	}
 }
 
