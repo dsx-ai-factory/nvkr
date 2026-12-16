@@ -4,9 +4,13 @@
 package factory
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -318,6 +322,10 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 	configDescriptor := manifest["config"].(map[string]any)
 	oldConfig := configDescriptor["digest"].(string)
 	configDescriptor["digest"], configDescriptor["size"] = write(config)
+	// Inspection streams the layer, so it must carry the forged members as well.
+	layerDescriptor := manifest["layers"].([]any)[0].(map[string]any)
+	oldLayer := layerDescriptor["digest"].(string)
+	layerDescriptor["digest"], layerDescriptor["size"] = write(forgeBinaryLayer(t, filepath.Join(src, blob(oldLayer)), bundle.Entries))
 	manifestRaw, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -332,14 +340,14 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 	if err := os.WriteFile(filepath.Join(dst, "index.json"), indexRaw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Carry every other file over unchanged: the layout marker and the layer.
+	// Carry every other file over unchanged: the layout marker.
 	keep := []string{"oci-layout"}
 	entries, err := os.ReadDir(filepath.Join(src, "blobs", "sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if digest := "sha256:" + entry.Name(); digest != oldManifest && digest != oldConfig {
+		if digest := "sha256:" + entry.Name(); digest != oldManifest && digest != oldConfig && digest != oldLayer {
 			keep = append(keep, blob(digest))
 		}
 	}
@@ -353,4 +361,57 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 		}
 	}
 	return dst
+}
+
+// forgeBinaryLayer rewrites a bundle layer to hold exactly the given entries.
+// A member keeps its original bytes; a new member copies the first original one.
+func forgeBinaryLayer(t *testing.T, src string, entries []delivery.BinaryEntry) []byte {
+	t.Helper()
+	file, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := map[string][]byte{}
+	var first []byte
+	for reader := tar.NewReader(gz); ; {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = raw
+		}
+		original[header.Name] = raw
+	}
+	var layer bytes.Buffer
+	out := gzip.NewWriter(&layer)
+	writer := tar.NewWriter(out)
+	for _, entry := range entries {
+		raw, ok := original["files/"+entry.Name]
+		if !ok {
+			raw = first
+		}
+		if err := writer.WriteHeader(&tar.Header{Name: "files/" + entry.Name, Mode: int64(entry.Mode), Typeflag: tar.TypeReg, Size: int64(len(raw))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return layer.Bytes()
 }
