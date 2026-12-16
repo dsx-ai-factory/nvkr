@@ -16,7 +16,7 @@ func cmdArtifactTestInputs() *cli.Command {
 		Usage: "describe validated CLI test inputs; grants no artifact or Run authority",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "plan", Required: true},
-			&cli.StringFlag{Name: "output", Usage: "standalone CLI output name"},
+			&cli.StringFlag{Name: "output", Usage: "native CLI build target; an executable index child is <output>/<os>/<arch>, for example nvkectl/linux/arm64"},
 		},
 		Action: func(c *cli.Context) error {
 			if c.Args().Present() {

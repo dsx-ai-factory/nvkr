@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"sigs.k8s.io/yaml"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 )
@@ -177,6 +180,162 @@ func (f *mergeMainFixture) assertMerged() {
 	}
 }
 
+func TestMergeMainCheckPipelinePaths(t *testing.T) {
+	steps := readMergeGateJobs(t)["check-paths"].Steps
+	i := slices.IndexFunc(steps, func(step mergeGateStep) bool { return step.ID == "changes" })
+	if i < 0 {
+		t.Fatal("missing merge gate changes step")
+	}
+	raw, ok := steps[i].With["filters"].(string)
+	if !ok {
+		t.Fatal("missing merge gate path filters")
+	}
+	var filters map[string][]string
+	if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
+		t.Fatal(err)
+	}
+	script := string(readFile(t, "../../scripts/merge-main.sh"))
+	_, rest, found := strings.Cut(script, "local -a pipeline=(")
+	body, _, closed := strings.Cut(rest, ")")
+	if !found || !closed || len(filters["pipeline"]) == 0 {
+		t.Fatal("missing pre-push array or pipeline filter")
+	}
+	var want []string
+	for _, pattern := range filters["pipeline"] {
+		want = append(want, "'"+pattern+"'")
+	}
+	if got := strings.Fields(body); !slices.Equal(got, want) {
+		t.Fatalf("pre-push paths %v differ from merge gate pipeline %v", got, want)
+	}
+}
+
+func TestMergeMainCheck(t *testing.T) {
+	const catalog = "inputs/catalogs/test/registry.yaml"
+	// change commits one upstream edit and returns its listed form.
+	change := func(f *mergeMainFixture, path, body string) string {
+		f.write(f.upstream, path, body)
+		f.commit(f.upstream, "change "+path+" to "+strings.TrimSpace(body))
+		return f.must(f.upstream, "git", "log", "-1", "--format=%h %s")
+	}
+	for _, tc := range []struct {
+		name, failure string
+		dirty         bool
+		// setup changes upstream main and returns the commits the check must list.
+		setup func(*mergeMainFixture) []string
+	}{
+		{name: "contains main"},
+		{name: "docs only", dirty: true, setup: func(f *mergeMainFixture) []string {
+			change(f, "docs/guide.md", "new\n")
+			return nil
+		}},
+		{name: "catalog", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			return []string{change(f, catalog, "new\n")}
+		}},
+		{name: "generated output", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			return []string{change(f, ".github/nvkr-run-test/actions/build/action.yml", "new\n")}
+		}},
+		{name: "reverted change", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			added := change(f, catalog, "new\n")
+			f.must(f.upstream, "git", "revert", "--no-edit", "HEAD")
+			return []string{added, f.must(f.upstream, "git", "log", "-1", "--format=%h %s")}
+		}},
+		{name: "docs merge after inherited change", setup: func(f *mergeMainFixture) []string {
+			// The docs branch forks before the pipeline change, so its merge differs from
+			// its second parent on pipeline paths but not from its first parent.
+			f.must(f.upstream, "git", "checkout", "-q", "-b", "docs")
+			change(f, "docs/guide.md", "new\n")
+			f.must(f.upstream, "git", "checkout", "-q", "main")
+			change(f, catalog, "new\n")
+			f.must(f.root, "git", "fetch", "-q", "origin", "main")
+			f.must(f.root, "git", "merge", "--no-edit", "-s", "ours", "FETCH_HEAD")
+			f.must(f.upstream, "git", "merge", "--no-ff", "--no-edit", "docs")
+			return nil
+		}},
+		{name: "merge of pipeline branch", failure: "run make merge-main", setup: func(f *mergeMainFixture) []string {
+			// A side-branch change merged with --no-ff lists both the change and the merge.
+			f.must(f.upstream, "git", "checkout", "-q", "-b", "side")
+			side := change(f, catalog, "new\n")
+			f.must(f.upstream, "git", "checkout", "-q", "main")
+			f.must(f.upstream, "git", "merge", "--no-ff", "--no-edit", "side")
+			return []string{side, f.must(f.upstream, "git", "log", "-1", "--format=%h %s")}
+		}},
+		{name: "shallow history", failure: "shallow clone", setup: func(f *mergeMainFixture) []string {
+			f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
+			return nil
+		}},
+		{name: "fetch failure", failure: "upstream fetch failed", setup: func(f *mergeMainFixture) []string {
+			if err := os.Rename(f.upstream, f.upstream+"-offline"); err != nil {
+				f.t.Fatal(err)
+			}
+			return nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			// Start with main in the branch history but keep the feature tree distinct.
+			f.must(f.root, "git", "fetch", "origin", "main")
+			f.must(f.root, "git", "merge", "--no-edit", "-s", "ours", f.base)
+			f.must(f.root, "git", "update-ref", "refs/worktree/nvkr-merge-main-base", f.base)
+			var missing []string
+			if tc.setup != nil {
+				missing = tc.setup(f)
+			}
+			// "contains main" keeps upstream at the merged base to reach the already-integrated path.
+			if _, err := os.Stat(f.upstream); err == nil && tc.name != "contains main" {
+				f.write(f.upstream, "docs/notes.md", "notes\n")
+				f.commit(f.upstream, "unrelated notes")
+			}
+			if tc.dirty {
+				// The check must not require or touch a clean worktree.
+				f.write(f.root, "authored.txt", "staged\n")
+				f.must(f.root, "git", "add", "authored.txt")
+				f.write(f.root, "feature.txt", "unstaged\n")
+				f.write(f.root, "scratch.txt", "untracked\n")
+			}
+			snapshot := func() string {
+				return strings.Join([]string{
+					f.must(f.root, "git", "for-each-ref"), f.must(f.root, "git", "symbolic-ref", "HEAD"),
+					f.must(f.root, "git", "rev-parse", "FETCH_HEAD"), f.must(f.root, "git", "status", "--porcelain", "--untracked-files=all"),
+					f.must(f.root, "git", "diff"), f.must(f.root, "git", "diff", "--cached"),
+				}, "\n")
+			}
+			before := snapshot()
+			var untracked []byte
+			if tc.dirty {
+				untracked = readFile(t, filepath.Join(f.root, "scratch.txt"))
+			}
+			out, err := f.run("--check")
+			if (err != nil) != (tc.failure != "") || !strings.Contains(out, tc.failure) ||
+				(err != nil && !strings.Contains(out, "NVKR-E-USAGE")) {
+				t.Fatalf("check: %v\n%s", err, out)
+			}
+			if tc.name == "contains main" && !strings.Contains(out, "Already contains upstream main") {
+				t.Fatalf("check did not take the already-integrated path:\n%s", out)
+			}
+			var listed []string
+			if _, list, found := strings.Cut(out, "affect generation:\n"); found {
+				list, _, _ = strings.Cut(list, "NVKR-E-USAGE")
+				listed = strings.Split(strings.TrimSpace(list), "\n")
+			}
+			slices.Sort(listed)
+			slices.Sort(missing)
+			if !slices.Equal(listed, missing) {
+				t.Fatalf("listed commits %q, want %q:\n%s", listed, missing, out)
+			}
+			if snapshot() != before || (tc.dirty && string(readFile(t, filepath.Join(f.root, "scratch.txt"))) != string(untracked)) {
+				t.Fatal("check changed refs, index or working tree")
+			}
+			if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+				t.Fatal("check started a merge")
+			}
+			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+				t.Fatal("check ran generators")
+			}
+		})
+	}
+}
+
 func TestMergeMainGeneratedConflicts(t *testing.T) {
 	t.Parallel()
 	f := newMergeMainFixture(t, false)
@@ -227,7 +386,7 @@ func TestMergeMainAuthoredConflictResume(t *testing.T) {
 }
 
 func TestMergeMainRefusesUnsafeStart(t *testing.T) {
-	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "main tag collision", "fetch", "continue"} {
+	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "main tag collision", "fetch", "shallow", "continue"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			f := newMergeMainFixture(t, false)
@@ -248,6 +407,8 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 			case "fetch":
 				f.must(f.root, "git", "config", "--unset-all", "url."+f.upstream+".insteadOf")
 				f.must(f.root, "git", "config", "url."+filepath.Join(f.root, "missing")+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
+			case "shallow":
+				f.must(f.root, "git", "fetch", "-q", "--depth", "1", "origin", "main")
 			case "continue":
 				args = []string{"--continue"}
 			}
@@ -258,7 +419,7 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 				"untracked": "commit or set aside all tracked and untracked changes first",
 				"detached":  "check out a named feature branch first",
 				"main":      "refusing to merge into main", "main tag collision": "refusing to merge into main",
-				"fetch": "upstream fetch failed", "continue": "no merge to continue",
+				"fetch": "upstream fetch failed", "shallow": "shallow clone", "continue": "no merge to continue",
 			}
 			if out, err := f.run(args...); err == nil || !strings.Contains(out, "NVKR-E-USAGE") || !strings.Contains(out, messages[scenario]) {
 				t.Fatal(err, out)
