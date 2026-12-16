@@ -10,7 +10,7 @@ import (
 )
 
 // The dedicated NVIDIA Workload Identity catalog owns one source-built host-package
-// producer for the public v1.15.0 DSX IMDS NodeAttestor agent. These checks protect
+// producer for the public DSX IMDS NodeAttestor agent. These checks protect
 // the authored declarations and the resolved pin identities; they do not execute a
 // producer or establish hosted acceptance.
 func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
@@ -65,10 +65,9 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if !ok {
 		t.Fatal("lock does not pin the workload-identity source")
 	}
-	want := Pin{Tag: "v1.15.0", Commit: "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
-		TreeHash: "b9c85948e417d42d7529d2306f1b80db61c629ae", SourceDateEpoch: 1792708538}
-	if !reflect.DeepEqual(pin, want) {
-		t.Fatalf("agent source pin = %+v, want %+v", pin, want)
+	got := Pin{Tag: component.Tag, Commit: component.Commit, TreeHash: component.TreeHash, SourceDateEpoch: component.SourceDate}
+	if !exactPinSetVersion(pin.Tag) || !reflect.DeepEqual(got, pin) {
+		t.Fatalf("agent source pin = %+v, want locked release %+v", got, pin)
 	}
 	if len(cat.Sources) != 6 {
 		t.Fatalf("catalog declares %d sources, want the agent source plus five admitted actions", len(cat.Sources))
@@ -77,12 +76,15 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if source.Repo != "https://github.com/dsx-ai-factory/nvidia-workload-identity" || source.ToolchainBaseImage != "" || source.Kind != "" {
 		t.Fatalf("unexpected source declaration: %+v", source)
 	}
-	wantImages := map[string]string{
-		"amd64": "docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-		"arm64": "docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
+	// The compiler image is authored in the registry, not the source lock.
+	maintained, err := ReadSourcesContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(source.ToolchainImagesByArch, wantImages) {
-		t.Fatalf("toolchain images = %v, want %v", source.ToolchainImagesByArch, wantImages)
+	image := maintained["nvke-profiles"].ToolchainImage
+	wantImages := map[string]string{"amd64": image, "arm64": image}
+	if !strings.HasPrefix(image, "docker.io/library/golang:"+repositoryGoVersion(t)+"@sha256:") || !reflect.DeepEqual(component.ToolchainImages, wantImages) {
+		t.Fatalf("agent toolchain images = %v, want maintained Go images %v", component.ToolchainImages, wantImages)
 	}
 
 	// The generated workflow actions must stay on the maintained shared cohort: the

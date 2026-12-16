@@ -267,6 +267,7 @@ func TestToolchainDockerExportAndLoad(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("toolchain supports amd64 and arm64 hosts")
 	}
+	maintained, nightly := readAcquisitionLocks(t)
 	for _, tc := range []struct {
 		name         string
 		buildExit    string
@@ -394,25 +395,20 @@ esac
 				}
 			}
 			if !tc.wantError {
-				packer, plugin := "1.16.2", "1.1.8"
+				lock := maintained
 				if tc.nightly {
-					packer, plugin = "1.15.4", "1.1.6"
+					lock = nightly
 				}
-				for _, flag := range []string{"--build-arg PACKER_VERSION=" + packer, "--build-arg QEMU_PLUGIN_VERSION=" + plugin,
-					"--env EXPECTED_PACKER_VERSION=" + packer, "--env EXPECTED_QEMU_PLUGIN_VERSION=" + plugin} {
-					if strings.Count(string(calls), flag) != 1 {
-						t.Fatalf("Packer selection lost before build/validation: missing unique %q", flag)
-					}
-				}
-				if tc.nightly {
-					for _, digest := range []string{
-						"PACKER_ARCHIVE_SHA256=15f97a6a99645c7d5308c609973b5280837b38e112beac413ccbce80da927cf1",
-						"PACKER_BINARY_SHA256=6f016067b41152b9f49981727eb9f02c8dddc46cbdf5684d6f35f6c02b4958db",
-						"QEMU_PLUGIN_ARCHIVE_SHA256=3f735539fbdd0368785babda272b85738866f736415dce59d04b4cb550c4db87",
-						"QEMU_PLUGIN_BINARY_SHA256=4b336cdddbbc91e30eb54ad6d5ca62f02edcce70c1cf54667104d33c25c1b9b5",
+				for name, pin := range map[string]toolPin{"PACKER": lock.Packer, "QEMU_PLUGIN": lock.QEMUPlugin} {
+					for _, flag := range []string{
+						"--build-arg " + name + "_VERSION=" + pin.Version,
+						"--env EXPECTED_" + name + "_VERSION=" + pin.Version,
+						"--build-arg " + name + "_ARCHIVE_SHA256=" + strings.TrimPrefix(pin.Archives[arch], "sha256:"),
+						"--build-arg " + name + "_BINARY_SHA256=" + strings.TrimPrefix(pin.Binaries[arch], "sha256:"),
 					} {
-						if !strings.Contains(string(calls), "--build-arg "+digest) {
-							t.Fatalf("nightly version used different archive/executable bytes: %s", digest)
+						key, _, _ := strings.Cut(flag, "=")
+						if strings.HasSuffix(flag, "=") || strings.Count(string(calls), flag+" ") != 1 || strings.Count(string(calls), key+"=") != 1 {
+							t.Fatalf("expected exactly one %q", flag)
 						}
 					}
 				}
