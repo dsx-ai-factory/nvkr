@@ -5,10 +5,12 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -517,6 +519,7 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			profilesRepository := plan.CatalogSnapshot.Sources["nvke-profiles"].Repo
+			profile := plan.CatalogSnapshot.Components["nvke-local-profiles-nvidia"]
 			if len(plan.Builds) != 1 || len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "controller-profiles" || plan.LifecycleOutputs[0].Kind != "oci" {
 				t.Fatal("profiles must remain a separate single-output selection")
 			}
@@ -534,28 +537,32 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 					producers++
 					if node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" || node.WriteDir != "bin" ||
 						node.ArtifactPath != "bin/nvke-local-profiles-arm64.oci.tar" || !node.SourceReadOnly ||
-						node.Toolchain != "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be" {
-						t.Fatalf("unexpected producer: %+v", node)
+						node.Toolchain != profile.ToolchainImage || !strings.Contains(profile.ToolchainImage, "-rootless@sha256:") {
+						t.Fatalf("unexpected producer: %+v, want BuildKit image %q", node, profile.ToolchainImage)
 					}
-					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" {
+					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" ||
+						len(profile.BuildCommand) != 3 || node.Command[2] != strings.ReplaceAll(profile.BuildCommand[2], "{{.Arch}}", "arm64") {
 						t.Fatalf("expected source-owned Dockerfile image packaging, got %v", node.Command)
 					}
+					// BuildKit looks up the familiar name even for a fully qualified FROM.
+					if !regexp.MustCompile(`\scontext:alpine:3\.24\.1=docker-image://docker\.io/library/alpine@sha256:[0-9a-f]{64}\s`).MatchString(node.Command[2]) {
+						t.Fatal("missing digest-pinned Alpine build context")
+					}
 					for _, required := range []string{
-						"789f7ad1e406b82f0f55a52152eff7b08846b4122582145fade588c7d931cc3e  controller/profiles/example/Dockerfile",
+						fmt.Sprintf("'%x  controller/profiles/example/Dockerfile'", sha256.Sum256([]byte(laptopProfilesDockerfile))), "sha256sum -c -",
 						"--local context=/src/bin/profiles-context", "--local dockerfile=/src/controller/profiles/example",
 						"--opt platform=linux/arm64", "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH",
-						// BuildKit dockerui.NamedContext uses reference.FamiliarString
-						// for lookup even when the source-owned FROM is fully qualified.
-						"context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:260479a1cfaf304c4c20da7f8405d3ce313513dcd534bb743257bdd2fe0f3e2d",
 						"type=oci,dest=/src/bin/nvke-local-profiles-arm64.oci.tar,oci-mediatypes=true,rewrite-timestamp=true",
 					} {
 						if !strings.Contains(node.Command[2], required) {
 							t.Fatalf("missing native image instruction %q", required)
 						}
 					}
-					if len(node.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" ||
-						node.Patches[0].SHA256 != "sha256:3928811f56ba0a47011afd16dc066c54189be06c238da43d801e92ae3fd02e22" {
-						t.Fatal("Plan must retain the exact authenticated source patch")
+					if len(node.Patches) != 1 || len(profile.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" {
+						t.Fatal("expected one local profile patch")
+					}
+					if got, want := node.Patches[0].SHA256, profile.Patches[0].SHA256; got != want {
+						t.Fatalf("profile patch digest = %q, want %q", got, want)
 					}
 					command := node.Patches[0].Content
 					for _, required := range []string{

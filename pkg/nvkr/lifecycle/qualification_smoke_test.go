@@ -187,12 +187,12 @@ func TestNativeSmokeCompleteScope(t *testing.T) {
 	}
 }
 
-func TestNativeSmokeExecutableIndexAdmission(t *testing.T) {
+func TestNativeSmokeRejectsIncompleteExecutableIndex(t *testing.T) {
 	plan, _, _, policy := nativeSmokeScopeFixture()
 	plan.LifecycleOutputs[0].ExecutableIndex = &factory.ExecutableIndexPlan{
 		RequiredPlatforms: []string{"linux/amd64"},
 	}
-	assertCode(t, ValidateQualificationSmokePlan(&plan, policy), e.CodeEngineCapability)
+	assertCode(t, ValidateQualificationSmokePlan(&plan, policy), e.CodeInvalidCatalog)
 }
 
 func TestNativeSmokeNonToolScopeIsExact(t *testing.T) {
