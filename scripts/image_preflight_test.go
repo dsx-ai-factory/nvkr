@@ -109,8 +109,8 @@ func TestImageReferencePreflight(t *testing.T) {
 	}
 }
 
-// The helper's Dockerfile joins RUNTIME_REPOSITORY and RUNTIME_SHA256 back into its FROM
-// reference, so check the split for a tagged reference with a registry port on both platforms.
+// Split a tagged reference with a registry port into the helper's build arguments, and
+// require its Dockerfile to join them back into the same FROM reference on both platforms.
 func TestHelperImageBuildArguments(t *testing.T) {
 	// The helper uses associative arrays; stock macOS bash 3.2 lacks them.
 	if exec.CommandContext(t.Context(), "bash", "-c", "declare -A x").Run() != nil {
@@ -118,7 +118,7 @@ func TestHelperImageBuildArguments(t *testing.T) {
 	}
 	root := t.TempDir()
 	const helper = "toolchains/nvkr-exec/build-nvkr-exec.sh"
-	for _, name := range []string{helper, ".go-version"} {
+	for _, name := range []string{helper, "toolchains/nvkr-exec/Dockerfile", ".go-version"} {
 		raw, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)
@@ -151,13 +151,13 @@ func TestHelperImageBuildArguments(t *testing.T) {
 		}
 	}
 	capture := filepath.Join(root, "capture")
-	digest := strings.Repeat("a", 64)
+	ref := "registry.example.com:5000/team/podman:stable@sha256:" + strings.Repeat("a", 64)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", filepath.Join(root, helper), "--image")
 	cmd.Dir = root
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "CAPTURE=" + capture,
-		"RUNTIME_BASE=registry.example.com:5000/team/podman:stable@sha256:" + digest}
+		"RUNTIME_BASE=" + ref}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("helper failed: %v: %s", err, output)
 	}
@@ -165,15 +165,55 @@ func TestHelperImageBuildArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One pair per platform, so no second value can hide elsewhere in the arguments.
-	if strings.Count(string(raw), "RUNTIME_REPOSITORY=") != 2 || strings.Count(string(raw), "RUNTIME_SHA256=") != 2 {
-		t.Fatalf("expected one runtime build-arg pair per platform in %q", raw)
-	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		want := "--platform\x00linux/" + arch + "\x00--build-arg\x00RUNTIME_REPOSITORY=registry.example.com:5000/team/podman:stable\x00" +
-			"--build-arg\x00RUNTIME_SHA256=" + digest + "\x00"
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("missing build arguments for linux/%s in %q", arch, raw)
+	// Each stub call is NUL-terminated arguments followed by a newline; inspect calls are ignored.
+	var platforms []string
+	for _, call := range strings.Split(strings.TrimSuffix(string(raw), "\x00\n"), "\x00\n") {
+		args := strings.Split(call, "\x00")
+		if args[0] != "build" {
+			continue
 		}
+		flags := map[string][]string{}
+		for i := 1; i+1 < len(args) && strings.HasPrefix(args[i], "-"); i += 2 {
+			flags[args[i]] = append(flags[args[i]], args[i+1])
+		}
+		if len(flags["--platform"]) != 1 || len(flags["-f"]) != 1 || len(flags["--build-arg"]) != 2 {
+			t.Fatalf("unexpected build invocation %q", args)
+		}
+		platforms = append(platforms, flags["--platform"][0])
+		values := map[string]string{}
+		for _, arg := range flags["--build-arg"] {
+			name, value, _ := strings.Cut(arg, "=")
+			values[name] = value
+		}
+		dockerfile, err := os.ReadFile(flags["-f"][0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, err := os.ReadFile(filepath.Join(root, "toolchains/nvkr-exec/Dockerfile")); err != nil || string(dockerfile) != string(want) {
+			t.Fatalf("build must use toolchains/nvkr-exec/Dockerfile, got %s: %v", flags["-f"][0], err)
+		}
+		// Resolve the first FROM with the build arguments the Dockerfile declares before it.
+		declared := map[string]bool{}
+		from := ""
+		for line := range strings.Lines(string(dockerfile)) {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == "ARG" {
+				declared[fields[1]] = true
+			} else if len(fields) == 2 && fields[0] == "FROM" {
+				from = os.Expand(fields[1], func(name string) string {
+					if !declared[name] {
+						t.Fatalf("FROM uses undeclared argument %q", name)
+					}
+					return values[name]
+				})
+				break
+			}
+		}
+		if len(values) != 2 || from != ref {
+			t.Fatalf("FROM resolves to %q from %q, want %q", from, flags["--build-arg"], ref)
+		}
+	}
+	if strings.Join(platforms, " ") != "linux/amd64 linux/arm64" {
+		t.Fatalf("expected one build per platform, got %q", platforms)
 	}
 }

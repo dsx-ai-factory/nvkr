@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,18 +84,45 @@ func compilerBuildArg(t *testing.T, command []string, arch string) string {
 		strings.Contains(string(out), "filename=") {
 		t.Fatalf("build must read toolchains/management-runtime/Dockerfile for linux/%s: %q", arch, out)
 	}
-	args := strings.Split(string(out), "\x00")
-	var pins []string
-	for i, arg := range args {
-		if pin, ok := strings.CutPrefix(arg, "build-arg:GOLANG_IMAGE="); ok && i > 0 && args[i-1] == "--opt" {
-			pins = append(pins, pin)
-		}
-	}
-	// Count the joined --opt=build-arg form too, so a second pin cannot hide.
+	pins := compilerPins(strings.Split(string(out), "\x00"))
+	// Any other spelling of the build argument would hide a second pin, so count those too.
 	if len(pins) != 1 || strings.Count(string(out), "build-arg:GOLANG_IMAGE=") != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
 		t.Fatalf("expected one digest-pinned compiler, got %q in %q", pins, out)
 	}
 	return pins[0]
+}
+
+// compilerPins returns GOLANG_IMAGE values from both BuildKit spellings:
+// --opt build-arg:GOLANG_IMAGE=<ref> and --opt=build-arg:GOLANG_IMAGE=<ref>.
+func compilerPins(args []string) []string {
+	var pins []string
+	for i, arg := range args {
+		if pin, ok := strings.CutPrefix(arg, "--opt=build-arg:GOLANG_IMAGE="); ok {
+			pins = append(pins, pin)
+		} else if pin, ok := strings.CutPrefix(arg, "build-arg:GOLANG_IMAGE="); ok && i > 0 && args[i-1] == "--opt" {
+			pins = append(pins, pin)
+		}
+	}
+	return pins
+}
+
+func TestCompilerPins(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"split", []string{"build", "--opt", "build-arg:GOLANG_IMAGE=a"}, []string{"a"}},
+		{"joined", []string{"build", "--opt=build-arg:GOLANG_IMAGE=a"}, []string{"a"}},
+		{"split and joined", []string{"--opt", "build-arg:GOLANG_IMAGE=a", "--opt=build-arg:GOLANG_IMAGE=b"}, []string{"a", "b"}},
+		{"not an option", []string{"build-arg:GOLANG_IMAGE=a"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := compilerPins(tc.args); !slices.Equal(got, tc.want) {
+				t.Fatalf("compilerPins(%q) = %q, want %q", tc.args, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestLauncherExit(t *testing.T) {
