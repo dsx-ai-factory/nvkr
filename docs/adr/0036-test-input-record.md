@@ -35,14 +35,16 @@ ADR-16 and grants no authority.
 ### 2. The record carries only what a test reads
 
 The source names the kind, attempt, Plan digest and content subject. Outputs, sorted by name, carry format,
-platform or a multi-platform marker, Build Digest, observed digest and producers sorted by component. Each
+platform or a multi-platform marker, Build Digest, observed digest, an image index's native children with their
+platforms, Build Digests and observed manifests, and producers sorted by component. Each
 producer identifies its component, whether it supplies one executable member and that member's observed
 subject digest, its source revision when built from source, the pinned container toolchain, whether the Run's
 Environment admits that image locally and, when it does not, the access rule's reason, and rendered version
 stamps by name.
 
 The publisher describes all outputs. It does not require a particular toolchain, source or stamp on behalf
-of a suite. An index reports only facts common to its native builds. It does not select a native executable.
+of a suite. An index's producers report only facts common to its native builds; listing an image index's
+children attributes no producer fact to one. It does not select a native executable.
 Add a field only when a consumer reads it. The [operator reference](../artifact-testing.md#test-input-record)
 defines the fields.
 
@@ -92,6 +94,8 @@ Changes to `v1`:
 - `toolchainRefusal`: the reason the Environment does not admit a producer's toolchain locally. The validator
   catalog names it when it refuses the toolchain of a suite's image role. A local Run recorded without it
   and with a refused toolchain fails replay as `pipeline-drift`, and is rebuilt.
+- `children`: an image index's native builds, so the validator catalog can bind the child for a suite's platform.
+  A local Run recorded without them and with an image index likewise fails replay and is rebuilt.
 
 ## Boundaries
 

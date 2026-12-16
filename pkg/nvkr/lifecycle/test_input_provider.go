@@ -133,11 +133,12 @@ func (in localTestInputs) WriteExecutable(ctx context.Context, output, component
 	return "", e.New(e.CodeEngineCapability, "test input is not a named native executable")
 }
 
-// WriteImageArchive writes one single-platform OCI image output from held local
-// bytes to a new archive at path, named with imageName, and requires the
-// archive to hold the manifest the record names. An image index is refused.
-func (in localTestInputs) WriteImageArchive(ctx context.Context, output, imageName, path string) (string, string, error) {
-	if ctx == nil || output == "" || imageName == "" || path == "" {
+// WriteImageArchive writes the platform's native image of one OCI image output
+// from held local bytes to a new archive at path, named with imageName: the
+// output itself, or an image index's child for platform. The archive must hold
+// the manifest the record names for it.
+func (in localTestInputs) WriteImageArchive(ctx context.Context, output, platform, imageName, path string) (string, string, error) {
+	if ctx == nil || output == "" || platform == "" || imageName == "" || path == "" {
 		return "", "", e.New(e.CodeUsage, "image archive staging requires context, output, image name and destination")
 	}
 	if err := ctx.Err(); err != nil {
@@ -151,19 +152,31 @@ func (in localTestInputs) WriteImageArchive(ctx context.Context, output, imageNa
 		if out.Name != output {
 			continue
 		}
-		if out.Format != OutputOCI || out.MultiPlatform {
+		if out.Format != OutputOCI {
 			break
 		}
-		archive, err := in.owner.WriteImageArchive(ctx, output, out.Platform, imageName, path)
+		manifest := ""
+		if out.Platform == platform && !out.MultiPlatform {
+			manifest = out.Digest
+		}
+		for _, child := range out.Children {
+			if child.Platform == platform {
+				manifest = child.Digest
+			}
+		}
+		if manifest == "" {
+			break
+		}
+		archive, err := in.owner.WriteImageArchive(ctx, output, platform, imageName, path)
 		if err != nil {
 			return "", "", err
 		}
-		if archive.ManifestDigest != out.Digest {
+		if archive.ManifestDigest != manifest {
 			return "", "", e.New(e.CodeVerifyFailed, "image archive differs from its checked test input")
 		}
 		return archive.ManifestDigest, archive.ArchiveDigest, nil
 	}
-	return "", "", e.New(e.CodeEngineCapability, "test input is not a named single-platform OCI image")
+	return "", "", e.New(e.CodeEngineCapability, "test input is not a named OCI image built for %s", platform)
 }
 
 func (in localTestInputs) Close() error { return in.owner.Close() }

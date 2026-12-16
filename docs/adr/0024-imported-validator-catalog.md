@@ -43,7 +43,7 @@ executor, `container-command/v1`, admits each registration's:
 
 | Configuration | Meaning |
 |---|---|
-| Input roles | Exact Run outputs, expected formats (an executable or a single-platform OCI image), the required producer component and, when the role's version is read or the input is an image, the build stamp that gives its version |
+| Input roles | Exact Run outputs, expected formats (an executable or an OCI image), the producer component unless the output is built from exactly one and, when the role's version is read or the input is an image, the build stamp that gives its version |
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
@@ -120,14 +120,18 @@ an existing Run (`--run .nvkr/runs/<attempt>`). Build-first checks that every se
 before building, and a failed build binds nothing. Validation continues only from a successfully completed Run.
 
 Lifecycle opens the Run's test input record ([ADR-36](0036-test-input-record.md)) after checking every output's
-bytes and the record itself. Each input role binds to exactly one named output with the declared format, a declared
-platform and one producer of the declared component: an executable by that producer's checked member, and an image,
-which records no member, by its manifest digest. A multi-platform index has no single platform and is refused, so a
-suite binds a Run that builds the output for one platform. Callers supply no artifact paths or digests. Binding derives
+bytes and the record itself. Each input role binds to exactly one named output with the declared format and one
+producer of the declared component; a role may omit its component when the output is built from exactly one, and
+binds and records that one. An executable binds by that producer's checked member, and an image, which records no
+member, by its manifest digest. A suite runs on one platform: the one its declared platforms and all its inputs
+share. An image index offers one child for each platform the record lists for it and binds the child for that
+platform; inputs that leave more than one platform, such as image indexes alone, are refused, and binding selects no
+child of an executable index. Callers supply no artifact paths or digests. Binding derives
 facts only from the record, never the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
 execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
-Only that role's toolchain is launched, so only it must be admitted; every role's toolchain is still described with
+An image index's producer reports only facts its native builds share. Only that role's toolchain is launched, so
+only it must be admitted; every role's toolchain is still described with
 whether it is admitted, and another role's refusal does not fail binding. The image role's refusal names the image
 and the access rule's reason, such as no declared root, or a private image, which the local route never admits even
 with a declared reader. A role's version is the value

@@ -197,16 +197,16 @@ func TestLocalTestInputsCompletionAndReplay(t *testing.T) {
 			}
 			_, err = in.WriteExecutable(ctx, "sibling", "kubectl", 1024, &buf)
 			assertCode(t, err, e.CodeEngineCapability)
-			_, _, err = in.WriteImageArchive(ctx, "image", "unused", "unused")
+			_, _, err = in.WriteImageArchive(ctx, "image", "linux/amd64", "unused", "unused")
 			assertCode(t, err, e.CodeEngineCapability)
 			// Only a single-platform OCI image output is written as an archive.
 			archive := filepath.Join(t.TempDir(), "image.tar")
-			_, _, err = in.WriteImageArchive(ctx, "cli", "nvkr.invalid/cli:v1", archive)
+			_, _, err = in.WriteImageArchive(ctx, "cli", "linux/amd64", "nvkr.invalid/cli:v1", archive)
 			assertCode(t, err, e.CodeEngineCapability)
 			if _, statErr := os.Lstat(archive); !os.IsNotExist(statErr) {
 				t.Fatal("refused image archive exposed output")
 			}
-			_, _, err = in.WriteImageArchive(ctx, "", "nvkr.invalid/cli:v1", archive)
+			_, _, err = in.WriteImageArchive(ctx, "", "linux/amd64", "nvkr.invalid/cli:v1", archive)
 			assertCode(t, err, e.CodeUsage)
 			if err := in.Close(); err != nil {
 				t.Fatal(err)

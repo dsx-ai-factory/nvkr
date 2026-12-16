@@ -74,6 +74,10 @@ func plannedRecord(run *fakeRun) testinput.Record {
 	record.Outputs = nil
 	for _, out := range run.record.Outputs {
 		out.Digest = ""
+		out.Children = append([]testinput.Child(nil), out.Children...)
+		for i := range out.Children {
+			out.Children[i].Digest = ""
+		}
 		out.Producers = append([]testinput.Producer(nil), out.Producers...)
 		for i := range out.Producers {
 			out.Producers[i].SubjectDigest = ""

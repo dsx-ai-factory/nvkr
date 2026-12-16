@@ -86,11 +86,12 @@ type Parameter struct {
 const maxParameters = 64
 
 // RegistrationInput names the exact Run output, producer component and format
-// of one input role. VersionStamp optionally names the component's build stamp
-// whose value is the role's version; a role whose version is referenced needs it.
+// of one input role. Component may be omitted when the output is built from
+// exactly one. VersionStamp optionally names the component's build stamp whose
+// value is the role's version; a role whose version is referenced needs it.
 type RegistrationInput struct {
 	Output       string `json:"output" yaml:"output"`
-	Component    string `json:"component" yaml:"component"`
+	Component    string `json:"component,omitempty" yaml:"component,omitempty"`
 	Format       string `json:"format" yaml:"format"`
 	VersionStamp string `json:"versionStamp,omitempty" yaml:"versionStamp,omitempty"`
 }
@@ -138,7 +139,7 @@ func (r *Registration) validate(id string) error {
 	// names the same refusal on every load.
 	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
 		input := r.Inputs[role]
-		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || !validText(input.Component) || !validText(input.Format) {
+		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || (input.Component != "" && !validText(input.Component)) || !validText(input.Format) {
 			return usage("invalid registration input role")
 		}
 		if input.VersionStamp != "" && !environmentName.MatchString(input.VersionStamp) {

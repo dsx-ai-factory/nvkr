@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -156,6 +158,47 @@ func TestLocalDiagnosticArtifactsImageArchiveAdmission(t *testing.T) {
 	_, err := owner.WriteImageArchive(t.Context(), "cli", "linux/amd64", name, filepath.Join(t.TempDir(), "image.tar"))
 	if err == nil {
 		t.Fatal("closed owner wrote an archive")
+	}
+}
+
+// An image output's archive holds a single-platform image's own manifest, or
+// an image index's one child for the requested platform.
+func TestHeldImageManifest(t *testing.T) {
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	image := delivery.PublicationOutput{Output: delivery.Output{Name: "controller", Kind: OutputOCI, Digest: digest("a"), OS: "linux", Arch: "arm64"}}
+	index := delivery.PublicationOutput{Output: delivery.Output{Name: "controller", Kind: OutputOCI, Digest: digest("b"),
+		ImageIndex: &delivery.ImageIndexBinding{Children: []delivery.ImageIndexChildBinding{
+			{Platform: "linux/amd64", ManifestDigest: digest("c")}, {Platform: "linux/arm64", ManifestDigest: digest("d")},
+		}}}}
+	twice := index
+	twice.ImageIndex = &delivery.ImageIndexBinding{Children: append(slices.Clone(index.ImageIndex.Children), index.ImageIndex.Children[1])}
+	executable := image
+	executable.Kind = OutputExecutable
+	for _, tc := range []struct {
+		name     string
+		output   delivery.PublicationOutput
+		platform string
+		want     string
+		code     e.Code
+	}{
+		{"image", image, "linux/arm64", digest("a"), ""},
+		{"image-other-platform", image, "linux/amd64", "", e.CodeEngineCapability},
+		{"index-amd64", index, "linux/amd64", digest("c"), ""},
+		{"index-arm64", index, "linux/arm64", digest("d"), ""},
+		{"index-no-child", index, "linux/riscv64", "", e.CodeEngineCapability},
+		{"index-two-children", twice, "linux/arm64", "", e.CodeVerifyFailed},
+		{"not-an-image", executable, "linux/arm64", "", e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := heldImageManifest(tc.output, tc.platform)
+			if tc.code == "" {
+				if err != nil || got != tc.want {
+					t.Fatalf("manifest %q: %v", got, err)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
+		})
 	}
 }
 

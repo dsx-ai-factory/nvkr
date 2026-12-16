@@ -77,26 +77,30 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pr
 // platform, with what each role derives from its producer.
 func (p *PreparedValidation) admitPlanned(planned testinput.Record) error {
 	for _, suite := range p.suites {
-		platform := ""
+		roles := slices.Sorted(maps.Keys(suite.Inputs))
+		producers := map[string]testinput.Producer{}
+		formats := map[string]string{}
+		platforms := map[string][]string{}
+		for _, role := range roles {
+			output, producer, err := plannedProducer(planned, suite.Inputs[role])
+			if err == nil {
+				err = refuseExecutableIndex(output)
+			}
+			if err != nil {
+				return keepCode(err, "suite %q input %q", suite.ID, role)
+			}
+			producers[role], formats[role], platforms[role] = producer, output.Format, outputPlatforms(output)
+		}
+		// Binding chooses the same platform from the completed record.
+		if _, err := suitePlatform(suite.ID, suite.Requires.Platforms, platforms); err != nil {
+			return err
+		}
 		versions := map[string]string{}
-		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input := suite.Inputs[role]
-			output, producer, err := plannedProducer(planned, input)
+		for _, role := range roles {
+			version, err := admitProducer(suite.Registration, role, formats[role], producers[role])
 			if err != nil {
 				return keepCode(err, "suite %q input %q", suite.ID, role)
 			}
-			version, err := admitProducer(suite.Registration, role, output.Format, producer)
-			if err != nil {
-				return keepCode(err, "suite %q input %q", suite.ID, role)
-			}
-			if !slices.Contains(suite.Requires.Platforms, output.Platform) {
-				return e.New(e.CodeEngineCapability, "suite %q input %q: planned platform %q is not a declared platform", suite.ID, role, output.Platform)
-			}
-			// Binding runs a suite in one container, so its inputs share a platform.
-			if platform != "" && output.Platform != platform {
-				return e.New(e.CodeEngineCapability, "suite %q inputs are planned for different platforms %q and %q", suite.ID, platform, output.Platform)
-			}
-			platform = output.Platform
 			versions[role] = version
 		}
 		// The planned versions are the bound ones, so the launch is checked before building.
@@ -112,15 +116,10 @@ func (p *PreparedValidation) admitPlanned(planned testinput.Record) error {
 // the declared component cannot supply the input.
 func plannedProducer(planned testinput.Record, input RegistrationInput) (testinput.Output, testinput.Producer, error) {
 	for _, output := range planned.Outputs {
-		if output.Name != input.Output {
-			continue
+		if output.Name == input.Output {
+			producer, err := inputProducer(output, input)
+			return output, producer, err
 		}
-		for _, producer := range output.Producers {
-			if producer.Component == input.Component {
-				return output, producer, nil
-			}
-		}
-		return testinput.Output{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is not built from %q", input.Output, input.Component)
 	}
 	return testinput.Output{}, testinput.Producer{}, e.New(e.CodeUsage, "Plan has no build of output %q", input.Output)
 }

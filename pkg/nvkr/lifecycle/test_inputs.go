@@ -64,6 +64,27 @@ func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]deli
 			return nil, e.New(e.CodeVerifyFailed, "test input %q differs from its checked output", out.Name)
 		}
 		out.Digest = observed.Digest
+		if len(out.Children) > 0 {
+			if observed.ImageIndex == nil || len(observed.ImageIndex.Children) != len(out.Children) {
+				return nil, e.New(e.CodeVerifyFailed, "test input %q differs from its checked image index", out.Name)
+			}
+			for j := range out.Children {
+				child := &out.Children[j]
+				matches := 0
+				for _, held := range observed.ImageIndex.Children {
+					if held.Platform == child.Platform {
+						matches++
+						if held.BuildDigest != child.BuildDigest || !canonical.IsDigest(held.ManifestDigest) {
+							return nil, e.New(e.CodeVerifyFailed, "test input %q differs from its checked %s child", out.Name, child.Platform)
+						}
+						child.Digest = held.ManifestDigest
+					}
+				}
+				if matches != 1 {
+					return nil, e.New(e.CodeVerifyFailed, "test input %q must have exactly one checked %s child", out.Name, child.Platform)
+				}
+			}
+		}
 		for j := range out.Producers {
 			producer := &out.Producers[j]
 			if producer.Component != observed.Components[j] {

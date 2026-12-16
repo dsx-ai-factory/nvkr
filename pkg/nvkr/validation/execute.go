@@ -479,7 +479,7 @@ func (b *BoundValidation) stageExecutable(ctx context.Context, role string, inpu
 }
 
 func (b *BoundValidation) stageImage(ctx context.Context, role string, input BoundInput, file string) (string, error) {
-	manifest, archive, err := b.run.WriteImageArchive(ctx, input.Output, imageArchiveName(input.Output, input.Version), file)
+	manifest, archive, err := b.run.WriteImageArchive(ctx, input.Output, input.Platform, imageArchiveName(input.Output, input.Version), file)
 	if err != nil {
 		return "", codedAs(err, e.CodeVerifyFailed, "staging input %q", role)
 	}

@@ -113,10 +113,11 @@ func TestImageInputBindingRefusals(t *testing.T) {
 		code   e.Code
 		rule   string
 	}{
+		// An image without a platform, or an index without children, supplies no platform.
 		{"image-index", func(r *fakeRun) {
 			r.output("nvke-controller").Platform, r.output("nvke-controller").MultiPlatform = "", true
-		}, e.CodeEngineCapability, "image index"},
-		{"no-single-platform", func(r *fakeRun) { r.output("nvke-controller").Platform = "" }, e.CodeEngineCapability, "image index"},
+		}, e.CodeEngineCapability, "share no declared platform"},
+		{"no-single-platform", func(r *fakeRun) { r.output("nvke-controller").Platform = "" }, e.CodeEngineCapability, "share no declared platform"},
 		{"other-component", func(r *fakeRun) { r.producer("nvke-controller", "nvke-controller").Component = "capi-provisioned" }, e.CodeVerifyFailed, "not built from"},
 		// The version becomes the image's tag; a tag cannot hold '+'.
 		{"version-not-a-tag", func(r *fakeRun) {
@@ -191,4 +192,182 @@ func TestImageInputRegistrationAndAdmission(t *testing.T) {
 	root = imageRegistration(t, strings.ReplaceAll(controllerInput, "output: nvke-controller", "output: nvke..controller"))
 	_, err = Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	catalogCode(t, err, e.CodeEngineCapability)
+}
+
+const (
+	indexDigest      = "sha256:" + "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+	amd64Manifest    = "sha256:" + "6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b"
+	amd64BuildDigest = "sha256:" + "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c"
+)
+
+// indexRun makes the controller image an image index for linux/amd64 and
+// linux/arm64, listing each native child.
+func indexRun() *fakeRun {
+	run := imageRun()
+	run.producer("nvke-controller", "nvke-controller").VersionStamps = map[string]string{"BUILD_VERSION": "v0.24.1"}
+	output := run.output("nvke-controller")
+	output.Digest, output.Platform, output.MultiPlatform, output.BuildDigest = indexDigest, "", true, fixtureSubject
+	output.Children = []testinput.Child{
+		{Platform: "linux/amd64", BuildDigest: amd64BuildDigest, Digest: amd64Manifest},
+		{Platform: "linux/arm64", BuildDigest: fixtureBuildDigest, Digest: imageManifestDigest},
+	}
+	return run
+}
+
+// An image index binds its child for the platform the suite's other inputs
+// choose, and that child alone is staged.
+func TestImageIndexInputBindsThePlatformChild(t *testing.T) {
+	run, opened := indexRun(), []string{}
+	bound, err := imagePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	suite := bound.Suites()[0]
+	if input := suite.Inputs["controller"]; suite.Platform != "linux/arm64" || input != (BoundInput{Output: "nvke-controller", Component: "nvke-controller", Format: "oci",
+		Platform: "linux/arm64", Digest: imageManifestDigest, OutputDigest: indexDigest, BuildDigest: fixtureBuildDigest, Version: "v0.24.1"}) {
+		t.Fatalf("index binding %+v on %s", input, suite.Platform)
+	}
+	execution, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, (&fakeExecutor{t: t}).executor())
+	if err != nil || execution.Status != StatusPassed {
+		t.Fatalf("execution %+v: %v", execution, err)
+	}
+	if !reflect.DeepEqual(run.archives, []string{"nvke-controller linux/arm64 nvkr.invalid/nvke-controller:v0.24.1"}) {
+		t.Fatalf("archive requests %v", run.archives)
+	}
+}
+
+// An image index binds only a child it lists exactly once for the platform.
+func TestImageIndexInputBindingRefusals(t *testing.T) {
+	child := func(r *fakeRun) *testinput.Child { return &r.output("nvke-controller").Children[1] }
+	for _, tc := range []struct {
+		name   string
+		mutate func(*fakeRun)
+		code   e.Code
+		rule   string
+	}{
+		// The index has no child for the platform the executable chooses.
+		{"no-child", func(r *fakeRun) { child(r).Platform = "linux/riscv64" }, e.CodeEngineCapability, "share no declared platform"},
+		{"two-children", func(r *fakeRun) {
+			output := r.output("nvke-controller")
+			output.Children = append(output.Children, output.Children[1])
+		}, e.CodeVerifyFailed, "exactly one linux/arm64 child"},
+		{"other-component", func(r *fakeRun) { r.producer("nvke-controller", "nvke-controller").Component = "capi-provisioned" }, e.CodeVerifyFailed, "not built from"},
+		// The staged archive must hold the child the record names.
+		{"no-children", func(r *fakeRun) { r.output("nvke-controller").Children = nil }, e.CodeEngineCapability, "share no declared platform"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, opened := indexRun(), []string{}
+			tc.mutate(run)
+			bound, err := imagePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+			catalogMessage(t, err, tc.code, tc.rule)
+			if bound != nil || run.closes != 1 {
+				t.Fatal("refused image index was bound")
+			}
+		})
+	}
+	// Staging refuses an archive that holds another child's manifest.
+	run, opened := indexRun(), []string{}
+	run.archiveManifest = amd64Manifest
+	bound, err := imagePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	execution, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, (&fakeExecutor{t: t}).executor())
+	catalogCode(t, err, e.CodeVerifyFailed)
+	if execution.Status == StatusPassed {
+		t.Fatal("another child was staged")
+	}
+}
+
+// A suite runs on the one platform its declared platforms and every input
+// share; inputs that are all image indexes do not choose one.
+func TestSuitePlatform(t *testing.T) {
+	both := []string{"linux/amd64", "linux/arm64"}
+	for _, tc := range []struct {
+		name       string
+		declared   []string
+		candidates map[string][]string
+		want, rule string
+	}{
+		{"single", both, map[string][]string{"cli": {"linux/arm64"}}, "linux/arm64", ""},
+		{"index-follows-executable", both, map[string][]string{"cli": {"linux/amd64"}, "image": both}, "linux/amd64", ""},
+		{"declared-narrows-indexes", []string{"linux/arm64"}, map[string][]string{"a": both, "b": both}, "linux/arm64", ""},
+		{"undeclared", []string{"linux/amd64"}, map[string][]string{"cli": {"linux/arm64"}}, "", "share no declared platform"},
+		{"different", both, map[string][]string{"a": {"linux/amd64"}, "b": {"linux/arm64"}}, "", "share no declared platform"},
+		{"indexes-only", both, map[string][]string{"a": both, "b": both}, "", "do not choose one platform"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := suitePlatform("suite", tc.declared, tc.candidates)
+			if tc.rule == "" {
+				if err != nil || got != tc.want {
+					t.Fatalf("platform %q: %v", got, err)
+				}
+				return
+			}
+			catalogMessage(t, err, e.CodeEngineCapability, tc.rule)
+		})
+	}
+}
+
+// An input may omit its component when the output is built from one; the
+// bound input names the component the record reports.
+func TestInputWithoutComponentBindsTheProducers(t *testing.T) {
+	root := imageRegistration(t, strings.Replace(controllerInput, "    component: nvke-controller\n", "", 1))
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, opened := imageRun(), []string{}
+	run.producer("nvke-controller", "nvke-controller").VersionStamps = map[string]string{"BUILD_VERSION": "v0.24.1"}
+	bound, err := p.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	if component := bound.Suites()[0].Inputs["controller"].Component; component != "nvke-controller" {
+		t.Fatalf("bound component %q", component)
+	}
+	// An output built from several components does not choose one.
+	run, opened = imageRun(), []string{}
+	output := run.output("nvke-controller")
+	other := output.Producers[0]
+	other.Component = "capi-provisioned"
+	output.Producers = []testinput.Producer{other, output.Producers[0]}
+	_, err = p.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	catalogMessage(t, err, e.CodeVerifyFailed, "must name one")
+	// Before a build the same input is refused, without building.
+	build := &fakeProvider{planned: plannedRecord(run), run: run}
+	_, err = p.build(t.Context(), fixtureBuildRequest(), build)
+	catalogMessage(t, err, e.CodeEngineCapability, "must name one")
+	if build.executed != 0 {
+		t.Fatal("ambiguous input was built")
+	}
+}
+
+// Build-first chooses the same platform from the planned image index, and the
+// completed Run binds that child.
+func TestImageIndexInputBuildFirst(t *testing.T) {
+	run := indexRun()
+	build := &fakeProvider{planned: plannedRecord(run), run: run}
+	bound, err := imagePrepared(t).build(t.Context(), fixtureBuildRequest(), build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	if input := bound.Suites()[0].Inputs["controller"]; input.Platform != "linux/arm64" || input.Digest != imageManifestDigest || build.executed != 1 {
+		t.Fatalf("index built and bound %+v, executed %d", input, build.executed)
+	}
+	// Binding selects no child of an executable index, so a suite whose
+	// executable is one is refused, naming the index, and nothing is built.
+	run = indexRun()
+	cli := run.output("nvkectl")
+	cli.Platform, cli.MultiPlatform = "", true
+	build = &fakeProvider{planned: plannedRecord(run), run: run}
+	_, err = imagePrepared(t).build(t.Context(), fixtureBuildRequest(), build)
+	catalogMessage(t, err, e.CodeEngineCapability, `output "nvkectl" is a multi-platform index`)
+	if build.executed != 0 {
+		t.Fatal("suite without one platform was built")
+	}
 }

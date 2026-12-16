@@ -5,6 +5,8 @@ package factory
 
 import (
 	"maps"
+	"slices"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -48,6 +50,17 @@ func TestInputs(plan *Plan) (testinput.Record, error) {
 			}
 		}
 		selections := nativeOutputSelections(declared)
+		// An image index lists its native builds; no producer fact is taken from one.
+		if slot.ImageIndex != nil {
+			for _, selection := range selections {
+				build := builds[selection.Name]
+				if build == nil {
+					return testinput.Record{}, e.New(e.CodeInvalidCatalog, "image index %q has no %s build", slot.Name, selection.Platform)
+				}
+				out.Children = append(out.Children, testinput.Child{Platform: selection.Platform, BuildDigest: build.BuildDigest})
+			}
+			slices.SortFunc(out.Children, func(a, b testinput.Child) int { return strings.Compare(a.Platform, b.Platform) })
+		}
 		for _, component := range slot.Components {
 			var producer testinput.Producer
 			for j, selection := range selections {

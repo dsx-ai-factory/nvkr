@@ -115,18 +115,36 @@ func bindRun(p *PreparedValidation, run testinput.Inputs) (*BoundValidation, err
 		ContentSubject: record.Source.ContentSubject}}
 	for _, suite := range p.suites {
 		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
-		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(record, suite.Requires.Platforms, suite.Inputs[role])
+		roles := slices.Sorted(maps.Keys(suite.Inputs))
+		outputs := map[string]testinput.Output{}
+		producers := map[string]testinput.Producer{}
+		platforms := map[string][]string{}
+		for _, role := range roles {
+			input := suite.Inputs[role]
+			if outputs[role], err = selectOutput(record, input); err != nil {
+				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
+			}
+			if err := refuseExecutableIndex(outputs[role]); err != nil {
+				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
+			}
+			if producers[role], err = inputProducer(outputs[role], input); err != nil {
+				// The Run has the output, so one without the input's producer is a Run mismatch.
+				return nil, keepCode(e.Wrap(e.CodeVerifyFailed, err, "Run output %q does not supply the input", input.Output), "suite %q input %q", suite.ID, role)
+			}
+			platforms[role] = outputPlatforms(outputs[role])
+		}
+		if result.Platform, err = suitePlatform(suite.ID, suite.Requires.Platforms, platforms); err != nil {
+			return nil, err
+		}
+		for _, role := range roles {
+			producer := producers[role]
+			input, err := bindOutput(outputs[role], producer, suite.Inputs[role], result.Platform)
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
 			if input.Version, err = admitProducer(suite.Registration, role, input.Format, producer); err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
-			if result.Platform != "" && result.Platform != input.Platform {
-				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are built for different platforms %q and %q", suite.ID, result.Platform, input.Platform)
-			}
-			result.Platform = input.Platform
 			result.Inputs[role] = input
 			if role == suite.TestOrigin.FromInput {
 				result.TestOrigin = TestOrigin{Repository: producer.Source.Repository, Commit: producer.Source.Commit, Tree: producer.Source.Tree}
@@ -163,8 +181,15 @@ func selectOutput(record testinput.Record, input RegistrationInput) (testinput.O
 	return selected, nil
 }
 
-// selectProducer returns the record's one producer of the input's component.
-func selectProducer(output testinput.Output, input RegistrationInput) (testinput.Producer, error) {
+// inputProducer returns the output's one producer of the input's component.
+// An input that omits its component takes the output's only producer.
+func inputProducer(output testinput.Output, input RegistrationInput) (testinput.Producer, error) {
+	if input.Component == "" {
+		if len(output.Producers) != 1 {
+			return testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is built from %d components, so its input must name one", input.Output, len(output.Producers))
+		}
+		return output.Producers[0], nil
+	}
 	matches := 0
 	var producer testinput.Producer
 	for _, candidate := range output.Producers {
@@ -174,45 +199,85 @@ func selectProducer(output testinput.Output, input RegistrationInput) (testinput
 		}
 	}
 	if matches == 0 {
-		return testinput.Producer{}, e.New(e.CodeVerifyFailed, "output %q is not built from %q", input.Output, input.Component)
+		return testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is not built from %q", input.Output, input.Component)
 	}
 	if matches != 1 {
-		return testinput.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q producer", input.Output, input.Component)
+		return testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q must have exactly one %q producer", input.Output, input.Component)
 	}
 	return producer, nil
 }
 
-// bindInput binds an input to the one named output of the declared format and
-// platform, and to its declared component's checked subject.
-func bindInput(record testinput.Record, platforms []string, input RegistrationInput) (BoundInput, testinput.Producer, error) {
-	selected, err := selectOutput(record, input)
-	if err != nil {
-		return BoundInput{}, testinput.Producer{}, err
+// refuseExecutableIndex names an index whose native builds binding cannot
+// select: the record lists children only for an image index, so any other
+// multi-platform output has no platform to bind.
+func refuseExecutableIndex(output testinput.Output) error {
+	if output.MultiPlatform && output.Format != lifecycle.OutputOCI {
+		return e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", output.Name)
 	}
-	// An image index has no single platform, and staging writes one image.
-	if selected.Format == lifecycle.OutputOCI && (selected.MultiPlatform || selected.Platform == "") {
-		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is an image index, not a single-platform image", input.Output)
+	return nil
+}
+
+// outputPlatforms returns the platforms an output can supply: an image index
+// one for each child, a native output its own, and an executable index, whose
+// children binding does not select, none.
+func outputPlatforms(output testinput.Output) []string {
+	if !output.MultiPlatform {
+		if output.Platform == "" {
+			return nil
+		}
+		return []string{output.Platform}
 	}
-	// Any other index has no single platform either, and the record does not
-	// select one of its native builds.
-	if selected.MultiPlatform {
-		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", input.Output)
+	platforms := make([]string, 0, len(output.Children))
+	for _, child := range output.Children {
+		platforms = append(platforms, child.Platform)
 	}
-	if !slices.Contains(platforms, selected.Platform) {
-		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, selected.Platform)
+	return platforms
+}
+
+// suitePlatform returns the one platform a suite runs on: the one its declared
+// platforms and every input role's output share. A suite runs in one
+// container, so its inputs share a platform; an image index offers one child
+// for each platform it is built for.
+func suitePlatform(suite string, declared []string, candidates map[string][]string) (string, error) {
+	shared := slices.Clone(declared)
+	for _, role := range slices.Sorted(maps.Keys(candidates)) {
+		built := slices.Sorted(slices.Values(candidates[role]))
+		shared = slices.DeleteFunc(shared, func(platform string) bool { return !slices.Contains(built, platform) })
+		if len(shared) == 0 {
+			return "", e.New(e.CodeEngineCapability, "suite %q input %q is built for %s, so its inputs share no declared platform",
+				suite, role, strings.Join(built, ", "))
+		}
 	}
-	producer, err := selectProducer(selected, input)
-	if err != nil {
-		return BoundInput{}, testinput.Producer{}, err
+	if len(shared) != 1 {
+		return "", e.New(e.CodeEngineCapability, "suite %q inputs are all built for %s, so they do not choose one platform",
+			suite, strings.Join(shared, " and "))
 	}
-	// The bytes under test: an executable's checked member, or an image's
-	// manifest. Images have no member subjects.
-	digest := producer.SubjectDigest
-	if selected.Format == lifecycle.OutputOCI {
-		digest = selected.Digest
+	return shared[0], nil
+}
+
+// bindOutput binds an input to the bytes its output holds for platform: an
+// executable's checked member of the producer's component, an image's
+// manifest, or an image index's child for platform.
+func bindOutput(output testinput.Output, producer testinput.Producer, input RegistrationInput, platform string) (BoundInput, error) {
+	// The bytes under test: images have no member subjects.
+	digest, buildDigest := producer.SubjectDigest, output.BuildDigest
+	if output.Format == lifecycle.OutputOCI {
+		digest = output.Digest
 	}
-	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: selected.Platform,
-		Digest: digest, OutputDigest: selected.Digest, BuildDigest: selected.BuildDigest}, producer, nil
+	if output.MultiPlatform {
+		children := 0
+		for _, child := range output.Children {
+			if child.Platform == platform {
+				children++
+				digest, buildDigest = child.Digest, child.BuildDigest
+			}
+		}
+		if children != 1 {
+			return BoundInput{}, e.New(e.CodeVerifyFailed, "image index %q must have exactly one %s child", input.Output, platform)
+		}
+	}
+	return BoundInput{Output: input.Output, Component: producer.Component, Format: input.Format, Platform: platform,
+		Digest: digest, OutputDigest: output.Digest, BuildDigest: buildDigest}, nil
 }
 
 // imageArchiveName is the tag an image input's archive names it with. The
@@ -231,7 +296,7 @@ const imageArchiveRepository = "nvkr.invalid/"
 // format is the format of the output the producer was found in.
 func admitProducer(r Registration, role, format string, producer testinput.Producer) (string, error) {
 	input := r.Inputs[role]
-	if producer.Component != input.Component {
+	if input.Component != "" && producer.Component != input.Component {
 		return "", e.New(e.CodeVerifyFailed, "producer differs from output %q component %q", input.Output, input.Component)
 	}
 	if format != input.Format {
@@ -239,17 +304,17 @@ func admitProducer(r Registration, role, format string, producer testinput.Produ
 	}
 	// The member is staged as a program; staging still checks the captured bytes.
 	if input.Format == lifecycle.OutputExecutable && !producer.ExecutableMember {
-		return "", e.New(e.CodeEngineCapability, "output %q packages no executable member %q", input.Output, input.Component)
+		return "", e.New(e.CodeEngineCapability, "output %q packages no executable member %q", input.Output, producer.Component)
 	}
 	if role == r.TestOrigin.FromInput && producer.Source == nil {
-		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
+		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", producer.Component)
 	}
 	// Only the image role's toolchain is launched, so only it must be admitted.
 	if role == r.Image.FromInput && producer.ToolchainImage == "" {
-		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
+		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", producer.Component)
 	}
 	if role == r.Image.FromInput && !producer.ToolchainLocal {
-		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", input.Component, producer.ToolchainImage, producer.ToolchainRefusal)
+		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", producer.Component, producer.ToolchainImage, producer.ToolchainRefusal)
 	}
 	if input.VersionStamp == "" {
 		return "", nil
@@ -259,14 +324,14 @@ func admitProducer(r Registration, role, format string, producer testinput.Produ
 	// the launch-size check's, which names the limit a launch imposes.
 	version, ok := producer.VersionStamps[input.VersionStamp]
 	if !ok {
-		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", input.Component, input.VersionStamp)
+		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", producer.Component, input.VersionStamp)
 	}
 	if strings.TrimSpace(version) == "" || !safetext.Valid(version, len(version), false) {
-		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", input.Component, input.VersionStamp)
+		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", producer.Component, input.VersionStamp)
 	}
 	if input.Format == lifecycle.OutputOCI {
 		if _, err := name.NewTag(imageArchiveName(input.Output, version), name.StrictValidation); err != nil {
-			return "", e.New(e.CodeEngineCapability, "component %q %s version stamp is not a valid image tag", input.Component, input.VersionStamp)
+			return "", e.New(e.CodeEngineCapability, "component %q %s version stamp is not a valid image tag", producer.Component, input.VersionStamp)
 		}
 	}
 	return version, nil

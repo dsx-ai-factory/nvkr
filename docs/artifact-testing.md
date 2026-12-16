@@ -36,7 +36,7 @@ description: Run upstream process contracts against a built nvkectl executable
 inputs:
   executable:            # input role
     output: nvkectl      # exact Run output
-    component: nvkectl   # producer component
+    component: nvkectl   # producer component; optional when the output has one
     format: executable
     versionStamp: NVKECTL_VERSION  # build stamp read by ${inputs.executable.version}
 testOrigin:
@@ -208,20 +208,24 @@ It is printed only; no record is retained.
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
-one named output of a completed local Run. Inputs may be executables or single-platform OCI images
-(`format: oci`) of any component. An executable's output bundle must package that component as one
+one named output of a completed local Run. Inputs may be executables or OCI images (`format: oci`)
+of any component. An input may omit `component` when its output is built from exactly one; the
+binding and the result record name that one. An executable's output bundle must package that component as one
 executable member: runtime assets, release companions and other files it packages without an execute
 mode are refused as `engine-capability`. An image input must name its `versionStamp`, because it is
-staged under that version's tag, and its output name must be a valid image repository path component;
-an image index, which has no single platform, is refused. The
-`testOrigin` role's component must be built from source and the `image` role's built in a pinned
+staged under that version's tag, and its output name must be a valid image repository path component.
+The `testOrigin` role's component must be built from source and the `image` role's built in a pinned
 container toolchain that the Run's `toolchainAccess` admits for local use, and a refusal names the
-image and the access rule's reason; other roles' toolchains are never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
-subject; an image, which has no build subject, is bound by its manifest digest. That Run is either an existing local attempt with captured compiler inputs, which
+image and the access rule's reason; other roles' toolchains are never launched and not checked. A suite runs on one platform: the one its
+`requires.platforms` and all its inputs share. An image index is built for several platforms and binds
+its child for that platform, so a suite whose inputs are, say, a `linux/amd64` executable and a
+two-platform image index runs on `linux/amd64`; inputs that leave more than one platform, such as image
+indexes alone, are refused as `engine-capability`. The binding records the Run's content subject and each output's digest and build
+subject; an image, which has no build subject, is bound by its manifest digest, and an image index by its child's. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform (a multi-platform index is refused), with the role requirements and named version
+root. Before building, the planned test input record must contain every selected input's output
+from the declared component, choosing one declared platform as above, with the role requirements and named version
 stamps above, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
@@ -230,7 +234,8 @@ The package then executes one bound suite at a time, holding the Run open for th
 
 1. Stage each input from the held Run into a private workspace as a read-only file. An
    executable is streamed and its bytes must be the bound build subject. An image is written,
-   with its bytes unchanged, as a single-platform OCI archive whose `index.json` names it
+   with its bytes unchanged, as a single-platform OCI archive (an image index's child for the
+   suite's platform) whose `index.json` names it
    `nvkr.invalid/<output>:<version>` in `org.opencontainers.image.ref.name`, and the archive
    must hold the bound manifest digest; `ctr images import` and `docker load` store it under that
    name. The `.invalid` domain never resolves, so a node that imports the archive cannot pull
@@ -402,7 +407,10 @@ The canonical JSON has `schemaVersion: nvkr.dev/test-inputs/v1` and these fields
 
 - `source`: `kind` (`run`), `planDigest`, `attempt` when known and `contentSubject` on completion.
 - `outputs`, sorted by `name`: `format`, `platform` when applicable, `multiPlatform` for an index,
-  `buildDigest`, observed `digest` and `producers`. An index has no single platform.
+  `buildDigest`, observed `digest`, `children` for an image index and `producers`. An index has no
+  single platform.
+- `children`, sorted by `platform`: each native build of an image index, with its `buildDigest` and
+  observed manifest `digest`.
 - `producers`, sorted by `component`: `source` (`repository`, `commit`, `tree`) for source builds,
   `toolchainImage`, `toolchainLocal` for an image admitted locally or else `toolchainRefusal`, the
   access rule's reason, `versionStamps` by name,

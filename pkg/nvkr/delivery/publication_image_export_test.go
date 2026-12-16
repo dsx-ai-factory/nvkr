@@ -313,6 +313,35 @@ func TestPublicationImageExportConcurrentClose(t *testing.T) {
 	}
 }
 
+// A named export of an image index writes the requested child alone, under
+// the name, as a single-platform archive.
+func TestPublicationNamedImageIndexChildExport(t *testing.T) {
+	root, result, index := registryImageIndexFixture(t)
+	publication, err := OpenPublication(t.Context(), root, result.RootDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publication.Close()
+	for _, child := range index.Children {
+		t.Run(child.Platform, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "child.tar")
+			const name = "registry.example.test/nvke-controller:v1.2.3"
+			exported, err := publication.ExportNamedImage(t.Context(), "nvke-controller", "registry.example.test/nvke-controller@"+child.ManifestDigest, name, child.Platform, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if exported.Name != name || exported.ManifestDigest != child.ManifestDigest || exported.Platform != child.Platform {
+				t.Fatalf("child export %+v", exported)
+			}
+			archived := archiveIndex(t, out)
+			if len(archived.Manifests) != 1 || archived.Manifests[0].Digest != child.ManifestDigest ||
+				archived.Manifests[0].Annotations["org.opencontainers.image.ref.name"] != name {
+				t.Fatalf("child archive index %+v", archived)
+			}
+		})
+	}
+}
+
 // A named export stores the image under a tag an importer such as containerd
 // uses, while the archive still holds the exact selected digest.
 func TestPublicationNamedImageExport(t *testing.T) {

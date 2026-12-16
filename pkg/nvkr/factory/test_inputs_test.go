@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
@@ -26,7 +27,16 @@ func testInputPlan(t *testing.T) *Plan {
 	index.Name, index.Platform = "tools", ""
 	index.Platforms = []string{"linux/amd64", "linux/arm64"}
 	def.Outputs = append(def.Outputs, index)
-	stack, err := catalog.ApplyStack(base.Builds[0].CatalogSnapshot)
+	// An image index of the same source lists its native children.
+	snapshot := base.Builds[0].CatalogSnapshot
+	image := snapshot.Components["sample"]
+	image.OutputType = "oci-image"
+	snapshot.Components["sample-image"] = image
+	images := def.Outputs[0]
+	images.Name, images.Platform, images.Format = "images", "", authored.OutputOCI
+	images.Platforms, images.Components = []string{"linux/amd64", "linux/arm64"}, []string{"sample-image"}
+	def.Outputs = append([]authored.DefinitionOutput{images}, def.Outputs...)
+	stack, err := catalog.ApplyStack(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +57,7 @@ func TestTestInputsContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(record.Outputs) != 2 || len(record.Outputs[0].Producers) != 1 {
+	if len(record.Outputs) != 3 || len(record.Outputs[0].Children) != 2 || len(record.Outputs[1].Producers) != 1 {
 		t.Fatalf("unexpected projected outputs: %+v", record.Outputs)
 	}
 	checkGolden := func(name string) {
@@ -77,15 +87,18 @@ func TestTestInputsContract(t *testing.T) {
 	// separately check the join against an actual captured bundle.
 	record.Source.Attempt = "fixture"
 	record.Source.ContentSubject = "sha256:" + strings.Repeat("1", 64)
-	record.Outputs[0].Digest = "sha256:" + strings.Repeat("2", 64)
-	record.Outputs[0].Producers[0].SubjectDigest = "sha256:" + strings.Repeat("3", 64)
-	record.Outputs[1].Digest = "sha256:" + strings.Repeat("4", 64)
+	record.Outputs[0].Digest = "sha256:" + strings.Repeat("5", 64)
+	record.Outputs[0].Children[0].Digest = "sha256:" + strings.Repeat("6", 64)
+	record.Outputs[0].Children[1].Digest = "sha256:" + strings.Repeat("7", 64)
+	record.Outputs[1].Digest = "sha256:" + strings.Repeat("2", 64)
+	record.Outputs[1].Producers[0].SubjectDigest = "sha256:" + strings.Repeat("3", 64)
+	record.Outputs[2].Digest = "sha256:" + strings.Repeat("4", 64)
 	// A toolchain the Environment refuses keeps the access rule's reason;
 	// image_uses_test checks the projection records a real one.
-	record.Outputs[1].Producers[0].ToolchainLocal = false
-	record.Outputs[1].Producers[0].ToolchainRefusal = "execution image has no declared toolchainAccess root"
+	record.Outputs[2].Producers[0].ToolchainLocal = false
+	record.Outputs[2].Producers[0].ToolchainRefusal = "execution image has no declared toolchainAccess root"
 	checkGolden("complete")
-	record.Outputs[0].Producers[0].VersionStamps["NKECTL_VERSION"] = "edited"
+	record.Outputs[1].Producers[0].VersionStamps["NKECTL_VERSION"] = "edited"
 	after, err := canonical.Marshal(plan)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("projection changed Plan bytes: %v", err)

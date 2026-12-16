@@ -33,13 +33,24 @@ type Source struct {
 }
 
 type Output struct {
-	Name          string     `json:"name"`
-	Format        string     `json:"format"`
-	Platform      string     `json:"platform,omitempty"`
-	MultiPlatform bool       `json:"multiPlatform,omitempty"`
-	BuildDigest   string     `json:"buildDigest"`
-	Digest        string     `json:"digest,omitempty"`
-	Producers     []Producer `json:"producers"`
+	Name          string `json:"name"`
+	Format        string `json:"format"`
+	Platform      string `json:"platform,omitempty"`
+	MultiPlatform bool   `json:"multiPlatform,omitempty"`
+	BuildDigest   string `json:"buildDigest"`
+	Digest        string `json:"digest,omitempty"`
+	// Children are an image index's native builds, sorted by platform. Its
+	// producers still report only facts every child shares.
+	Children  []Child    `json:"children,omitempty"`
+	Producers []Producer `json:"producers"`
+}
+
+// Child is one native build of an image index: its platform, Build Digest and
+// observed manifest digest.
+type Child struct {
+	Platform    string `json:"platform"`
+	BuildDigest string `json:"buildDigest"`
+	Digest      string `json:"digest,omitempty"`
 }
 
 type Producer struct {
@@ -94,6 +105,17 @@ func (r Record) Validate() error {
 			return e.New(e.CodeVerifyFailed, "invalid or unordered test input output %q", out.Name)
 		}
 		previous = out.Name
+		if (out.MultiPlatform && out.Format == "oci") != (len(out.Children) > 0) {
+			return e.New(e.CodeVerifyFailed, "test input %q must list children exactly when it is an image index", out.Name)
+		}
+		platform := ""
+		for _, child := range out.Children {
+			if child.Platform <= platform || !canonical.IsDigest(child.BuildDigest) ||
+				(complete && !canonical.IsDigest(child.Digest)) || (!complete && child.Digest != "") {
+				return e.New(e.CodeVerifyFailed, "invalid or unordered child of test input %q", out.Name)
+			}
+			platform = child.Platform
+		}
 		component := ""
 		for _, p := range out.Producers {
 			if src := p.Source; src != nil && (src.Repository == "" || src.Commit == "" || src.Tree == "") {
@@ -118,7 +140,7 @@ type Inputs interface {
 	Record() (Record, error)
 	Hold(ctx context.Context, use func(context.Context) error) error
 	WriteExecutable(ctx context.Context, output, component string, maxBytes int64, w io.Writer) (digest string, err error)
-	WriteImageArchive(ctx context.Context, output, imageName, path string) (manifestDigest, archiveDigest string, err error)
+	WriteImageArchive(ctx context.Context, output, platform, imageName, path string) (manifestDigest, archiveDigest string, err error)
 	Close() error
 }
 

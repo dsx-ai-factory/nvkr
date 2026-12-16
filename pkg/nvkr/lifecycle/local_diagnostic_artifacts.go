@@ -240,12 +240,13 @@ type ImageArchiveDescription struct {
 	Size           int64  `json:"size"`
 }
 
-// WriteImageArchive writes one exact single-platform OCI image output from held
-// local bytes to a new OCI archive at out, naming it with imageName, a canonical
-// tag reference. The archive holds the output's exact manifest digest and
-// unchanged bytes; the name is an import locator only. An image index output,
-// which has no single platform, is refused. It grants payload access only;
-// complete use belongs inside WithDiagnosticOperation.
+// WriteImageArchive writes one exact native image of an OCI output from held
+// local bytes to a new single-platform OCI archive at out, naming it with
+// imageName, a canonical tag reference: a single-platform image built for
+// platform, or an image index's one child for platform. The archive holds that
+// image's exact manifest digest and unchanged bytes; the name is an import
+// locator only. It grants payload access only; complete use belongs inside
+// WithDiagnosticOperation.
 func (owner *LocalDiagnosticArtifacts) WriteImageArchive(ctx context.Context, output, platform, imageName, out string) (ImageArchiveDescription, error) {
 	if !safetext.Valid(output, 4096, false) || strings.TrimSpace(output) != output || out == "" {
 		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires an explicit output and destination")
@@ -275,15 +276,16 @@ func (owner *LocalDiagnosticArtifacts) WriteImageArchive(ctx context.Context, ou
 	if selected == nil {
 		return ImageArchiveDescription{}, e.New(e.CodeVerifyFailed, "local image archive requires one exact named output")
 	}
-	if selected.Kind != OutputOCI || selected.ImageIndex != nil || selected.OS+"/"+selected.Arch != platform {
-		return ImageArchiveDescription{}, e.New(e.CodeEngineCapability, "local image output is not a single-platform OCI image for %s", platform)
+	manifest, err := heldImageManifest(*selected, platform)
+	if err != nil {
+		return ImageArchiveDescription{}, err
 	}
-	reference := tag.Context().Name() + "@" + selected.Digest
+	reference := tag.Context().Name() + "@" + manifest
 	exported, err := owner.state.capture.ordinary.ExportNamedImage(operation, selected.Name, reference, imageName, platform, out)
 	if err != nil {
 		return ImageArchiveDescription{}, err
 	}
-	if exported.ManifestDigest != selected.Digest || exported.Platform != platform {
+	if exported.ManifestDigest != manifest || exported.Platform != platform {
 		return ImageArchiveDescription{}, e.New(e.CodeVerifyFailed, "local image archive differs from its held output")
 	}
 	if _, err := owner.Description(); err != nil {
@@ -291,6 +293,34 @@ func (owner *LocalDiagnosticArtifacts) WriteImageArchive(ctx context.Context, ou
 	}
 	return ImageArchiveDescription{Output: selected.Name, Platform: platform, Name: imageName, ManifestDigest: exported.ManifestDigest,
 		ArchiveDigest: exported.ArchiveDigest, Size: exported.Size}, nil
+}
+
+// heldImageManifest is the manifest digest an OCI output holds for platform:
+// a single-platform image's own, or the one child of an image index built for
+// platform.
+func heldImageManifest(output delivery.PublicationOutput, platform string) (string, error) {
+	if output.Kind != OutputOCI {
+		return "", e.New(e.CodeEngineCapability, "local image output is not an OCI image")
+	}
+	if output.ImageIndex == nil {
+		if output.OS+"/"+output.Arch != platform {
+			return "", e.New(e.CodeEngineCapability, "local image output is not built for %s", platform)
+		}
+		return output.Digest, nil
+	}
+	manifest := ""
+	for _, child := range output.ImageIndex.Children {
+		if child.Platform == platform {
+			if manifest != "" {
+				return "", e.New(e.CodeVerifyFailed, "local image index has more than one %s child", platform)
+			}
+			manifest = child.ManifestDigest
+		}
+	}
+	if manifest == "" {
+		return "", e.New(e.CodeEngineCapability, "local image index has no %s child", platform)
+	}
+	return manifest, nil
 }
 
 // Close revokes all shallow copies, cancels active work and joins its cleanup

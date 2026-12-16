@@ -72,14 +72,19 @@ func (r *fakeRun) WriteExecutable(_ context.Context, output, component string, m
 
 // WriteImageArchive writes the fake image archive bytes to a new file, as the
 // held Run would, naming the image's manifest digest.
-func (r *fakeRun) WriteImageArchive(_ context.Context, output, imageName, out string) (string, string, error) {
-	r.archives = append(r.archives, output+" "+r.output(output).Platform+" "+imageName)
+func (r *fakeRun) WriteImageArchive(_ context.Context, output, platform, imageName, out string) (string, string, error) {
+	r.archives = append(r.archives, output+" "+platform+" "+imageName)
 	if r.archiveErr != nil {
 		return "", "", r.archiveErr
 	}
 	manifest := r.archiveManifest
 	if manifest == "" {
 		manifest = r.output(output).Digest
+		for _, child := range r.output(output).Children {
+			if child.Platform == platform {
+				manifest = child.Digest
+			}
+		}
 	}
 	if err := os.WriteFile(out, r.archive, 0o600); err != nil {
 		return "", "", err

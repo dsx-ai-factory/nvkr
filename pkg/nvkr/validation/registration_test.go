@@ -185,7 +185,6 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"inputs-empty", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n    versionStamp: NVKECTL_VERSION\n", "inputs: {}\n"},
 		{"role-name", "  executable:\n    output", "  Executable:\n    output"},
 		{"output-missing", "    output: nvkectl\n", ""},
-		{"component-missing", "    component: nvkectl\n", ""},
 		{"format-missing", "    format: executable\n", ""},
 		// A referenced version is the value of the stamp the role names.
 		{"version-without-stamp", "    versionStamp: NVKECTL_VERSION\n", ""},
