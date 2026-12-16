@@ -27,25 +27,32 @@ if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} != workflow_dispatch
   fi
 fi
 
-# actionlint validates the workflow. Keep report-only controls in the gate's
-# literal block style so an expression, anchor, alias or inline map cannot
-# silently evade the count. An alias can repeat a step without its key line.
-# Local actions would need their own comparison.
+# actionlint validates the workflow. Count parsed nodes of every map kind,
+# whatever their tag and key case, so anchors are expanded and script text is
+# ignored. Merge keys are rejected because exploding an inline one drops it.
+# Local actions would need their own comparison, and an expression could hide
+# a report-only step.
 count() {
-  jq -Rn '
-    [inputs | if test("\r") then error("use LF line endings in the merge gate") else . end
-      | select(test("^\\s*#") | not)
-      | if test("(^|[\\s{,])\"[^\"\\\\]*\\\\[^\"]*\"\\s*:")
-        then error("use unescaped keys in the merge gate")
-        elif test("(^\\s*(-\\s+)*|\\s-\\s+|[:?]\\s+|[\u0027\"]:\\s*|[,\\[{]\\s*)[&*]\\S") or test("<<\\s*:")
-        then error("use no YAML anchors, aliases or merge keys in the merge gate; quote a value that starts with \u0026 or *")
-        elif test("(^|[\\s{,])[\u0027\"]?uses[\u0027\"]?\\s*:\\s*([>|]|[\u0027\"]?\\./|$)"; "i")
-        then error("use a single-line external action in the merge gate") else . end
-      | select(test("(^|[\\s{,])[\u0027\"]?continue-on-error([\\s:\u0027\"]|$)"; "i"))
-      | if test("^\\s*(-\\s+)?continue-on-error\\s*:\\s*(true|false)\\s*(#.*)?$"; "i")
-        then select(test(":\\s*true"; "i"))
-        else error("use a literal boolean on a separate continue-on-error line") end]
-    | length'
+  local out enabled invalid local_actions
+  command -v yq >/dev/null || { echo "Mike Farah yq v4 is required" >&2; return 1; }
+  out=$(yq '([.. | select(kind == "map") | keys[] | select(. == "<<")] | length) as $merges
+    | explode(.) | [.. | select(kind == "map") | to_entries[] | .key |= downcase] as $entries
+    | [([$entries[] | select(.key == "continue-on-error") | .value
+          | select(tag == "!!bool") | select(to_string | downcase == "true")] | length),
+       $merges + ([$entries[] | select(.key == "continue-on-error") | .value | select(tag != "!!bool")] | length),
+       ([$entries[] | select(.key == "uses") | .value | select(tag != "!!str" or test("^\\s*\\./"))] | length)]
+    | @tsv' -) || return 1
+  # One line per YAML document; GitHub reads a workflow as one document.
+  [[ $out =~ ^[0-9]+$'\t'[0-9]+$'\t'[0-9]+$ ]] || { echo "use a single YAML document" >&2; return 1; }
+  read -r enabled invalid local_actions <<< "$out"
+  if (( local_actions > 0 )); then
+    echo "use an external action in the merge gate" >&2
+    return 1
+  elif (( invalid > 0 )); then
+    echo "use a literal boolean for continue-on-error and no merge keys" >&2
+    return 1
+  fi
+  echo "$enabled"
 }
 
 before=$(git show "$base:$gate" | count) || fail "could not read report-only steps at the base"
