@@ -36,6 +36,27 @@ var nvkeCombinedOnlyOutputs = map[string]string{"nico-reference-profiles-fixture
 
 var nvkeExecutableAggregates = map[string]bool{"nvkectl": true, "operator-tools": true}
 
+// Shared non-disk outputs keep their family independently of the combined
+// Definition, so a coordinated move between core and services fails here.
+var nvkeSharedOutputFamilies = func() map[string]string {
+	families := map[string]string{}
+	for family, names := range map[string][]string{
+		"core": {"capi-controller-image", "capi-controller-image-arm64", "capi-kubeadm-bootstrap-image", "capi-kubeadm-bootstrap-image-arm64",
+			"capi-kubeadm-control-plane-image", "capi-kubeadm-control-plane-image-arm64", "capnico-chart", "capnico-controller", "cert-manager",
+			"cert-manager-acmesolver-image", "cert-manager-cainjector-image", "cert-manager-controller-image", "cert-manager-startupapicheck-image",
+			"cert-manager-webhook-image", "cluster-api-provider-provisioned", "controller-chart", "nvke-controller"},
+		"services": {"csi-node-driver-registrar-image", "postgresql", "postgresql-image", "spiffe-csi-image", "spire", "spire-agent-image",
+			"spire-bash-image", "spire-controller-manager-image", "spire-crds", "spire-oidc-image", "spire-server-image", "spire-test-busybox-image",
+			"spire-test-step-image", "spire-test-toolkit-image", "spire-tpm-server-image", "temporal", "temporal-admin-tools-image",
+			"temporal-server-image", "temporal-ui-image"},
+	} {
+		for _, name := range names {
+			families[name] = family
+		}
+	}
+	return families
+}()
+
 // Family-only outputs are not in the combined Definition. Each declaration is
 // pinned exactly so a valid but unintended selection fails here rather than only
 // after regeneration; the Ubuntu 24.04 disks must keep the Ubuntu 24 overlay.
@@ -215,6 +236,9 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 				if !bytes.Equal(nvkeSplitCanonical(t, output), original[output.Name]) {
 					t.Fatalf("output %q is added or changes the combined selection", output.Name)
 				}
+				if !family.disk && nvkeSharedOutputFamilies[output.Name] != family.name {
+					t.Fatalf("shared output %q belongs to %q, not %s", output.Name, nvkeSharedOutputFamilies[output.Name], family.name)
+				}
 			}
 		})
 	}
@@ -243,6 +267,11 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 	for name, only := range nvkeFamilyOnlyOutputs {
 		if seen[name] == "" {
 			t.Errorf("missing family-only output %q in %s", name, only.family)
+		}
+	}
+	for name, family := range nvkeSharedOutputFamilies {
+		if seen[name] != family {
+			t.Errorf("shared output %q is selected by %q, want %s", name, seen[name], family)
 		}
 	}
 }
