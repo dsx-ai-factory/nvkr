@@ -960,3 +960,14 @@ func TestExecutableIndexRejectsNoncanonicalPAXNumbers(t *testing.T) {
 		})
 	}
 }
+
+// Marking unpinned producers never replaces the pinned source of the selected executable.
+func TestExecutableIndexUnpinnedProducersRequireAPinnedSource(t *testing.T) {
+	request := executableRequest(t)
+	request.Identity.Sources, request.Identity.UnpinnedProducers = nil, true
+	index, err := BuildExecutableIndex(t.Context(), request)
+	if index != nil {
+		_ = index.Close()
+	}
+	requireExecutableCode(t, err, e.CodeInvalidCatalog)
+}

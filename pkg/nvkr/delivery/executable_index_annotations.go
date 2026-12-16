@@ -45,20 +45,18 @@ type ExecutableIndexIdentity struct {
 	Sources      []ExecutableSourceIdentity       `json:"sources"`
 	SourcePolicy ExecutableSourceAnnotationPolicy `json:"sourcePolicy"`
 	// UnpinnedProducers records a selected producer without a pinned source, such
-	// as a pinned-tool file companion. Its sources are then never shared.
+	// as a pinned-tool file companion. Its sources are then never shared, and at
+	// least one selected producer must still have a pinned source.
 	UnpinnedProducers bool `json:"unpinnedProducers,omitempty"`
 }
 
 func (identity ExecutableIndexIdentity) annotations() (map[string]string, error) {
 	if !canonicalToken(identity.Purpose) || !utf8.ValidString(identity.Purpose) || len(identity.Purpose) > 1024 ||
-		(len(identity.Sources) == 0 && !identity.UnpinnedProducers) || len(identity.Sources) > maxDeliveryObjects ||
+		len(identity.Sources) == 0 || len(identity.Sources) > maxDeliveryObjects ||
 		(identity.SourcePolicy != ExecutableSourceIncluded && identity.SourcePolicy != ExecutableSourceOmitted) {
 		return nil, e.New(e.CodeInvalidCatalog, "executable index requires a purpose, pinned sources and explicit source-annotation policy")
 	}
-	var common ExecutableSourceIdentity
-	if len(identity.Sources) > 0 {
-		common = identity.Sources[0]
-	}
+	common := identity.Sources[0]
 	shared := !identity.UnpinnedProducers
 	for _, source := range identity.Sources {
 		u, err := url.Parse(source.Repository)
