@@ -120,7 +120,7 @@ func TestNightlyPreflightInputs(t *testing.T) {
 		"pkg/nvkr/lifecycle/compile.go",
 		"pkg/nvkr/factory/{local,compile}!(*_test).go",
 		"pkg/nvkr/factory/{build_plan,execute}.go",
-		"pkg/nvkr/{canonical,catalog,execution,ir}/!(*_test).go",
+		"pkg/nvkr/{canonical,catalog,execution,ir,errors,internal/heldfile}/!(*_test).go",
 		"go.{mod,sum}", "demos/nvke/go.{mod,sum}", ".go-version", "Makefile",
 		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml",
 	}

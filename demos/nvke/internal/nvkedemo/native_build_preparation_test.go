@@ -248,7 +248,8 @@ esac
 				if mode == "inherited plan deadline" {
 					// A zero plan timeout must end with the caller's deadline, not a default limit.
 					raw, _ := os.ReadFile(calls)
-					if err == nil || ctx.Err() == nil || time.Since(started) >= 4*time.Second || strings.Contains(string(raw), "bootstrap:") {
+					if err == nil || ctx.Err() == nil || time.Since(started) >= 4*time.Second ||
+						!strings.Contains(string(raw), "nvkr:run plan") || strings.Contains(string(raw), "bootstrap:") {
 						t.Fatalf("zero plan timeout did not stop at the caller deadline: %v after %s\n%s", err, time.Since(started), raw)
 					}
 					return
