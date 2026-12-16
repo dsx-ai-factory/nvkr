@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,11 +141,19 @@ func readAcquisitionLocks(t *testing.T) (lock, nightly acquisitionLock) {
 // separately authored runtime catalog against drifting from acquisition locks.
 func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 	lock, nightly := readAcquisitionLocks(t)
+	dockerfile, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	globals, _, _ := strings.Cut(string(dockerfile), "\nFROM ")
 	// Matching the lock isn't enough if both inputs move to a mutable tag.
 	pinned := regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
-	for _, image := range []string{lock.BaseImage, lock.DownloadImage} {
+	for arg, image := range map[string]string{"BASE_IMAGE": lock.BaseImage, "DOWNLOAD_IMAGE": lock.DownloadImage} {
 		if !pinned.MatchString(image) {
 			t.Fatalf("runtime base image %q is not digest-pinned", image)
+		}
+		if !slices.Contains(strings.Split(globals, "\n"), "ARG "+arg+"="+image) {
+			t.Fatalf("Dockerfile default for %s must match %s in toolchain.lock.json", arg, image)
 		}
 	}
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))

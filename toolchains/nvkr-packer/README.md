@@ -32,12 +32,11 @@ namespaced plugin layout and checksum file from the separately verified plugin
 executable. It never executes a target-architecture Go binary while assembling
 an image. No plugin discovery or download is performed by NVKR at runtime.
 
-The Dockerfile has no default for `BASE_IMAGE` or `DOWNLOAD_IMAGE`. [Local builds](build.sh)
-read `ubuntu@sha256:…` and `curlimages/curl@sha256:…` from the lock. The
+The Dockerfile defaults `BASE_IMAGE` and `DOWNLOAD_IMAGE` to the same multi-platform
+index digests that [local builds](build.sh) read from `toolchain.lock.json`. The
 [runtime producer](../../inputs/catalogs/tools/packer-runtime/scripts/build-runtime.sh)
-passes those same index digests to BuildKit. Adding defaults to the Dockerfile would change the
-pinned runtime source, as checked by [`runtime_source_test.go`](runtime_source_test.go), and
-require a new source pin and regenerated Plans.
+passes both digests explicitly to BuildKit. When updating either index, change the
+lock, Dockerfile default and source tag comment, and runtime producer together.
 
 The November 9 source refresh selects snapshot `20261109T000000Z` and current
 Ubuntu 26.04 and download-helper indexes. Both architectures' release archives
