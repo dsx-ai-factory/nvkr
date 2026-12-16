@@ -80,7 +80,9 @@ jobs:
 
   check-paths:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The original five minutes plus the three one-minute module cache steps,
+    # so slow cache work cannot time out the classifier before jobs fall back.
+    timeout-minutes: 9
     # `pull-requests: read` is required by dorny/paths-filter: on a
     # pull_request event it lists changed files via
     # GET /repos/{owner}/{repo}/pulls/{n}/files. On a public repository that
@@ -248,6 +250,8 @@ jobs:
               - 'Makefile'
               - 'scripts/gate-plan-identities.sh'
               - 'scripts/check-plan-index.sh'
+              # workflows-regen and notices-regen run this download prerequisite.
+              - 'scripts/ci-download-modules.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -257,6 +261,7 @@ jobs:
               - 'demos/nvke/**'
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
+              - 'scripts/ci-download-modules.sh'
               - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'

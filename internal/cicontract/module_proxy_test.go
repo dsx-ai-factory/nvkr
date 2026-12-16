@@ -66,12 +66,21 @@ func TestMergeGateModuleProxyEnvironment(t *testing.T) {
 }
 
 func TestMergeGateModuleProxy(t *testing.T) {
-	all := readMergeGateJobs(t)["check-paths"].Steps
+	job := readMergeGateJobs(t)["check-paths"]
+	all := job.Steps
 	start := slices.IndexFunc(all, func(step mergeGateStep) bool { return step.ID == "modules" })
 	if start < 0 || start+2 >= len(all) {
 		t.Fatal("missing module proxy lookup, fetch or save")
 	}
 	lookup, fetch, save := all[start], all[start+1], all[start+2]
+	// Non-PR events always fill; a PR fills only when it changes code.
+	if lookup.If != "github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'" {
+		t.Fatalf("module proxy lookup condition = %q", lookup.If)
+	}
+	// The optional cache steps must not consume the original five-minute budget.
+	if budget := 5 + lookup.TimeoutMinutes + fetch.TimeoutMinutes + save.TimeoutMinutes; job.TimeoutMinutes <= budget {
+		t.Fatalf("check-paths timeout %d must exceed its original and module cache budgets %d", job.TimeoutMinutes, budget)
+	}
 	if lookup.With["lookup-only"] != true || !strings.HasPrefix(lookup.Uses, "actions/cache/restore@") ||
 		fetch.ID != "fetch-modules" || save.ID != "save-modules" ||
 		fetch.If != "steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true'" ||
