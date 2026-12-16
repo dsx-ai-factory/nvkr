@@ -4,9 +4,13 @@
 package factory
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -141,6 +145,8 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			forge    func(*delivery.BinaryBundle)       // rewrite the packaged bundle's config
 			declare  func(*definition.DefinitionOutput) // change the Plan's declaration after packaging
 			producer bool                               // change the producer's bytes after packaging
+			inspect  bool                               // bundle inspection itself refuses the forged bundle
+			packaged bool                               // the one-packaged-member guard refuses the inspected bundle
 			want     e.Code
 		}{
 			{name: "valid"},
@@ -157,17 +163,19 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 				b.Boot = &delivery.BinaryBootBinding{Member: "producer", Profile: "original-v1", Inspection: delivery.ImagerInspectionVersion}
 			}, declare: func(o *definition.DefinitionOutput) { o.Imager = nil }, want: e.CodeVerifyFailed},
 			{name: "other producer bytes", producer: true, want: e.CodeVerifyFailed},
-			{name: "other member size", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, want: e.CodeVerifyFailed},
+			// The forged layer keeps the real bytes, so bundle inspection refuses this before
+			// the observer. A consistent size change needs other bytes, which the digest comparison refuses first.
+			{name: "config size differs from its layer", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, inspect: true, want: e.CodeVerifyFailed},
 			{name: "extra entry", forge: func(b *delivery.BinaryBundle) {
 				extra := b.Entries[0]
 				extra.Name, extra.InstallPath = "zz-extra", "/efi/zz-extra"
 				b.Entries = append(b.Entries, extra)
-			}, want: e.CodeVerifyFailed},
-			{name: "executable member", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Mode = 0o755 }, want: e.CodeVerifyFailed},
-			{name: "other install path", forge: func(b *delivery.BinaryBundle) { b.Entries[0].InstallPath = "/usr/local/bin/" + member }, want: e.CodeVerifyFailed},
+			}, packaged: true, want: e.CodeVerifyFailed},
+			{name: "executable member", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Mode = 0o755 }, packaged: true, want: e.CodeVerifyFailed},
+			{name: "other install path", forge: func(b *delivery.BinaryBundle) { b.Entries[0].InstallPath = "/usr/local/bin/" + member }, packaged: true, want: e.CodeVerifyFailed},
 			{name: "release metadata", forge: func(b *delivery.BinaryBundle) {
 				b.ReleaseSetDigest, b.InventoryDigest = "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-			}, want: e.CodeVerifyFailed},
+			}, packaged: true, want: e.CodeVerifyFailed},
 		} {
 			t.Run(arch+"/"+tc.name, func(t *testing.T) {
 				if localBootMockBuild && tc.name == "uninspected binding" {
@@ -230,6 +238,11 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 					forged := artifacts["package"]
 					forged.Path = forgeBinaryBundle(t, forged.Path, tc.forge)
 					artifacts["package"] = forged
+					// Pin the stage that refuses: inspection here, otherwise the observer.
+					_, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
+					if tc.inspect && factoryErrorCode(err) != e.CodeVerifyFailed || !tc.inspect && err != nil {
+						t.Fatalf("inspection of the forged bundle: %v", err)
+					}
 				}
 				if tc.declare != nil {
 					tc.declare(&plan.Definition.Outputs[0])
@@ -241,6 +254,10 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 				if tc.want != "" {
 					if factoryErrorCode(err) != tc.want {
 						t.Fatalf("code = %q, want %q: %v", factoryErrorCode(err), tc.want, err)
+					}
+					// A producer lookup refuses with the same code, so pin the observer's reason too.
+					if tc.packaged && !strings.Contains(err.Error(), "differs from its one packaged member") {
+						t.Fatalf("observer did not refuse through the one-member guard: %v", err)
 					}
 					return
 				}
@@ -321,6 +338,10 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 	configDescriptor := manifest["config"].(map[string]any)
 	oldConfig := configDescriptor["digest"].(string)
 	configDescriptor["digest"], configDescriptor["size"] = write(config)
+	// Inspection streams the layer, so it must carry the forged members as well.
+	layerDescriptor := manifest["layers"].([]any)[0].(map[string]any)
+	oldLayer := layerDescriptor["digest"].(string)
+	layerDescriptor["digest"], layerDescriptor["size"] = write(forgeBinaryLayer(t, filepath.Join(src, blob(oldLayer)), bundle.Entries))
 	manifestRaw, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -335,14 +356,14 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 	if err := os.WriteFile(filepath.Join(dst, "index.json"), indexRaw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Carry every other file over unchanged: the layout marker and the layer.
+	// Carry every other file over unchanged: the layout marker.
 	keep := []string{"oci-layout"}
 	entries, err := os.ReadDir(filepath.Join(src, "blobs", "sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if digest := "sha256:" + entry.Name(); digest != oldManifest && digest != oldConfig {
+		if digest := "sha256:" + entry.Name(); digest != oldManifest && digest != oldConfig && digest != oldLayer {
 			keep = append(keep, blob(digest))
 		}
 	}
@@ -356,4 +377,57 @@ func forgeBinaryBundle(t *testing.T, src string, change func(*delivery.BinaryBun
 		}
 	}
 	return dst
+}
+
+// forgeBinaryLayer rewrites a bundle layer to hold exactly the given entries.
+// A member keeps its original bytes; a new member copies the first original one.
+func forgeBinaryLayer(t *testing.T, src string, entries []delivery.BinaryEntry) []byte {
+	t.Helper()
+	file, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := map[string][]byte{}
+	var first []byte
+	for reader := tar.NewReader(gz); ; {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = raw
+		}
+		original[header.Name] = raw
+	}
+	var layer bytes.Buffer
+	out := gzip.NewWriter(&layer)
+	writer := tar.NewWriter(out)
+	for _, entry := range entries {
+		raw, ok := original["files/"+entry.Name]
+		if !ok {
+			raw = first
+		}
+		if err := writer.WriteHeader(&tar.Header{Name: "files/" + entry.Name, Mode: int64(entry.Mode), Typeflag: tar.TypeReg, Size: int64(len(raw))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return layer.Bytes()
 }

@@ -4,10 +4,15 @@
 package catalog
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
 
 func TestQCOWImagerCandidatePreparation(t *testing.T) {
@@ -27,7 +32,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "missing doca-platform pin", "missing nv-rms pin", "changed parent patch", "changed child patch"} {
+	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "missing doca-platform pin", "missing nv-rms pin", "missing external-attacher pin", "changed parent patch", "changed child patch"} {
 		t.Run(scenario, func(t *testing.T) {
 			candidate := clonePinLock(lock)
 			files := bytesProvider{}
@@ -49,6 +54,8 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 				delete(candidate.Pins, "qcow-imager-doca-platform")
 			case "missing nv-rms pin":
 				delete(candidate.Pins, "qcow-imager-nv-rms")
+			case "missing external-attacher pin":
+				delete(candidate.Pins, "qcow-imager-external-attacher")
 			case "changed parent patch":
 				name := sources["qcow-imager"].Patches[0].Name
 				files[name] = append(files[name], '\n')
@@ -78,6 +85,10 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 				if child.Path == "pxe/mkosi" && (child.Preparation == nil || len(child.Preparation.Patches) != 1) {
 					t.Fatal("mkosi patch was not bound to the child preparation")
 				}
+				if child.Path == "helm-prereqs/doca-platform" && (child.Preparation == nil || len(child.Preparation.Submodules) != 1 ||
+					child.Preparation.Submodules[0].Commit != candidate.Pins["qcow-imager-external-attacher"].Commit) {
+					t.Fatal("external-attacher pin was not bound to the doca-platform preparation")
+				}
 			}
 		})
 	}
@@ -85,12 +96,118 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat.Components) != 2 || cat.Components["qcow-imager-amd64"].ExclusionReason == "" || cat.Components["qcow-imager-arm64"].ExclusionReason == "" {
-		t.Fatalf("candidate must declare exactly the two excluded architecture components: %v", cat.Components)
+	amd64, arm64 := cat.Components["qcow-imager-amd64"], cat.Components["qcow-imager-arm64"]
+	if len(cat.Components) != 2 || !amd64.FromSource || amd64.BuildKitProfile != execution.RootlessNestedBuildProfile ||
+		amd64.Commit != lock.Pins["qcow-imager"].Commit || amd64.Prebuilt != nil || len(amd64.Materials) != 0 || amd64.ToolchainFromRun {
+		t.Fatalf("amd64 producer must build the pinned source under the nested profile: %+v", amd64)
 	}
-	for name, component := range cat.Components {
-		if component.ExclusionReason == "" || component.FromSource || component.Prebuilt != nil || component.ToolchainImage != "" {
-			t.Fatalf("candidate %s enabled execution before runtime/package closure admission", name)
+	if arm64.ExclusionReason == "" || arm64.FromSource || arm64.Prebuilt != nil || arm64.ToolchainImage != "" {
+		t.Fatal("arm64 producer enabled execution before its package inventory was admitted")
+	}
+	read := func(name string) string {
+		t.Helper()
+		raw, err := provider.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return string(raw)
+	}
+	// Hosted CI does not build this recipe, so these text checks stand in for its own.
+	inventory, entry, previous := read("imager/amd64.lock"), regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]+) [A-Za-z0-9.+~:-]+ (amd64|all) [0-9a-f]{64}$`), ""
+	for line := range strings.SplitSeq(strings.TrimSuffix(inventory, "\n"), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		match := entry.FindStringSubmatch(line)
+		if match == nil || match[1] <= previous {
+			t.Fatalf("amd64 inventory line %q is malformed, unsorted or repeats a package", line)
+		}
+		previous = match[1]
+		for _, server := range []string{"openssh-server", "openssh-sftp-server", "dropbear", "tinysshd", "telnetd"} {
+			if strings.HasPrefix(match[1], server) {
+				t.Fatalf("amd64 inventory lists %s, a login server the image must not carry", match[1])
+			}
+		}
+	}
+	snapshot := regexp.MustCompile(`UBUNTU_SNAPSHOT=(\S+)`).FindStringSubmatch(read("scripts/build-imager.sh"))
+	if previous == "" || snapshot == nil || !strings.Contains(inventory, "# "+snapshot[1]+":") {
+		t.Fatal("amd64 inventory is empty or its header names another snapshot than the build uses")
+	}
+	script := read("imager/imager.sh")
+	for _, want := range []string{"sha256sum -c --strict ", " --with-network=no --cache-only=always ", " --root-password= ", `"--remove-files=/etc/ssh/ssh_host_*"`, `sed -i '/^ *openssh-server$/d'`,
+		// Fail when upstream no longer lists the SSH server the recipe removes.
+		"grep -q '^ *openssh-server$' \"$conf\" || {\n        echo 'upstream profile no longer lists openssh-server' >&2\n        exit 1\n    }"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("imager script lost %q", want)
+		}
+	}
+	testImagerProfileEdit(t, script)
+	dockerfile := read("imager/Dockerfile")
+	// Each RUN instruction, with its continuation lines, ends in the step it runs.
+	step := func(command string) string {
+		match := regexp.MustCompile(`(?m)^RUN ((?:.*\\\n)*.*` + regexp.QuoteMeta(command) + `)`).FindStringSubmatch(dockerfile)
+		if match == nil {
+			t.Fatalf("Dockerfile has no RUN instruction for %q", command)
+		}
+		return match[1]
+	}
+	for command, want := range map[string]struct{ online, insecure bool }{
+		"imager.sh acquire": {online: true}, "imager.sh runtime": {}, "disk_imaging_test.sh": {}, "imager.sh build": {insecure: true},
+	} {
+		run := step(command)
+		if strings.Contains(run, "--network=none") == want.online || strings.Contains(run, "--security=insecure") != want.insecure {
+			t.Fatalf("the %q step has the wrong network or insecure entitlement: %s", command, run)
+		}
+	}
+	if strings.Count(dockerfile, "\nRUN ") != 4 || strings.Count(dockerfile, "--security=insecure") != 1 {
+		t.Fatal("the Dockerfile has an unexpected RUN instruction or insecure entitlement")
+	}
+}
+
+// testImagerProfileEdit runs the script's profile edit, from the conf assignment
+// through the SSH server removal, under the recipe's sh -eu on profiles with and
+// without that server.
+func testImagerProfileEdit(t *testing.T, script string) {
+	t.Helper()
+	edit := regexp.MustCompile(`(?s)\n\s*(conf=mkosi\.profiles/.*?sed -i '/\^ \*openssh-server\$/d' "\$conf")\n`).FindStringSubmatch(script)
+	if edit == nil {
+		t.Fatal("imager script lost its profile edit")
+	}
+	for _, tc := range []struct {
+		name, profile, want string
+	}{
+		{"lists openssh-server", "[Content]\nPackages=\n        openssh-server\n        systemd\n", "[Content]\nPackages=\n        systemd\n"},
+		{"no openssh-server", "[Content]\nPackages=\n        systemd\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The recipe runs GNU sed in its Ubuntu image; BSD sed parses -i differently.
+			if exec.Command("sed", "--version").Run() != nil {
+				t.Skip("GNU sed is required to run the imager profile edit")
+			}
+			dir := t.TempDir()
+			conf := filepath.Join(dir, "mkosi.profiles", "test", "mkosi.conf")
+			if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(conf, []byte(tc.profile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "sh", "-euc", "profile=test\n"+edit[1])
+			cmd.Dir = dir
+			output, err := cmd.CombinedOutput()
+			got, readErr := os.ReadFile(conf)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if tc.want == "" {
+				if err == nil || !strings.Contains(string(output), "no longer lists openssh-server") || string(got) != tc.profile {
+					t.Fatalf("edit of a profile without openssh-server: err=%v output=%s profile=%q", err, output, got)
+				}
+				return
+			}
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("edit of a profile with openssh-server: err=%v output=%s profile=%q", err, output, got)
+			}
+		})
 	}
 }
