@@ -4,6 +4,8 @@
 package catalog
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -139,6 +141,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 			t.Fatalf("imager script lost %q", want)
 		}
 	}
+	testImagerProfileEdit(t, script)
 	dockerfile := read("imager/Dockerfile")
 	// Each RUN instruction, with its continuation lines, ends in the step it runs.
 	step := func(command string) string {
@@ -158,5 +161,52 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	}
 	if strings.Count(dockerfile, "\nRUN ") != 4 || strings.Count(dockerfile, "--security=insecure") != 1 {
 		t.Fatal("the Dockerfile has an unexpected RUN instruction or insecure entitlement")
+	}
+}
+
+// testImagerProfileEdit runs the script's profile edit, from the conf assignment
+// through the SSH server removal, on profiles with and without that server.
+func testImagerProfileEdit(t *testing.T, script string) {
+	t.Helper()
+	edit := regexp.MustCompile(`(?s)\n\s*(conf=mkosi\.profiles/.*?sed -i '/\^ \*openssh-server\$/d' "\$conf")\n`).FindStringSubmatch(script)
+	if edit == nil {
+		t.Fatal("imager script lost its profile edit")
+	}
+	for _, tc := range []struct {
+		name, profile, want string
+	}{
+		{"lists openssh-server", "[Content]\nPackages=\n        openssh-server\n        systemd\n", "[Content]\nPackages=\n        systemd\n"},
+		{"no openssh-server", "[Content]\nPackages=\n        systemd\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The recipe runs GNU sed in its Ubuntu image; BSD sed parses -i differently.
+			if exec.Command("sed", "--version").Run() != nil {
+				t.Skip("GNU sed is required to run the imager profile edit")
+			}
+			dir := t.TempDir()
+			conf := filepath.Join(dir, "mkosi.profiles", "test", "mkosi.conf")
+			if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(conf, []byte(tc.profile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "-ec", "profile=test\n"+edit[1])
+			cmd.Dir = dir
+			output, err := cmd.CombinedOutput()
+			got, readErr := os.ReadFile(conf)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if tc.want == "" {
+				if err == nil || !strings.Contains(string(output), "no longer lists openssh-server") || string(got) != tc.profile {
+					t.Fatalf("edit of a profile without openssh-server: err=%v output=%s profile=%q", err, output, got)
+				}
+				return
+			}
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("edit of a profile with openssh-server: err=%v output=%s profile=%q", err, output, got)
+			}
+		})
 	}
 }
