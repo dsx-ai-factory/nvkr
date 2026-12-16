@@ -148,6 +148,20 @@ actionlint: go-version-check ## Lint GitHub workflows with the actionlint pinned
 	GOBIN="$(CURDIR)/bin" go -C toolchains/actionlint install tool
 	"$(CURDIR)/bin/actionlint"
 
+.PHONY: continue-on-error-check
+continue-on-error-check: ## Reject additional report-only Merge Gate steps (GATE_BASE_SHA defaults to HEAD).
+	bash scripts/continue-on-error-check.sh "$${GATE_BASE_SHA:-HEAD}"
+
+METRICS_OUT ?= $(CURDIR)/.nvkr/metrics
+export METRICS_OUT
+
+.PHONY: metrics-harvest metrics
+metrics-harvest: ## Summarize yesterday's last green push test streams.
+	bash scripts/project-metrics.sh harvest "$$METRICS_OUT"
+
+metrics: ## Collect weekly Merge Gate metrics into a fresh METRICS_OUT directory.
+	bash scripts/project-metrics.sh collect "$$METRICS_OUT"
+
 # Optional diagnostic, not an admission gate. A failed collection returns nonzero.
 ZIZMOR_REPORT_DIR ?= $(CURDIR)/.nvkr/zizmor-report
 export ZIZMOR_REPORT_DIR
@@ -187,7 +201,7 @@ test-full: ## Include extended capacity/integration fixtures with race + coverag
 test-ci-tools: ## Check CI tooling, local adapters and the catalog renderer with Go and shell tools.
 	go test ./internal/citestshard ./internal/gennotices -count=1
 	go test ./internal/checkdocs -count=1
-	go test ./scripts -run 'TestMaintainedGeneration|TestCITestSummary|TestDemoShellTools' -count=1
+	go test ./scripts -run 'TestMaintainedGeneration|TestCITestSummary|TestDemoShellTools|TestProjectMetrics' -count=1
 	go test ./internal/cicontract -run 'TestDemoHTML|TestHeartbeat|TestVulncheckTools|TestPipelineDev|TestZizmor' -count=1
 	go -C inputs/catalogs/nvke/machineimage vet ./...
 	go -C inputs/catalogs/nvke/machineimage test ./... -count=1
@@ -416,7 +430,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # slices. internal/cicontract requires this list to equal the make targets the
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
-CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
+CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint continue-on-error-check test-workflow-scripts \
 	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
