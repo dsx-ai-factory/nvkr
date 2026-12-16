@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -27,6 +28,11 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 	if !enabled {
 		t.Skip("run make nightly-preflight on native Linux with Docker")
+	}
+	// Reject a bad keep value before the slower preparation steps.
+	keep, err := nativeE2EOptIn("NVKR_NIGHTLY_PREFLIGHT_KEEP", os.Getenv("NVKR_NIGHTLY_PREFLIGHT_KEEP"))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if runtime.GOOS != "linux" {
 		t.Fatal("nightly preflight requires native Linux")
@@ -73,10 +79,6 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 	// Keep repeated checks separate from each other and the nightly attempt.
 	build.AttemptPrefix = fmt.Sprintf("preflight-%d", time.Now().UnixNano())
-	keep, err := nativeE2EOptIn("NVKR_NIGHTLY_PREFLIGHT_KEEP", os.Getenv("NVKR_NIGHTLY_PREFLIGHT_KEEP"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if !keep {
 		// Keep a failed attempt for inspection.
 		t.Cleanup(func() {
@@ -95,7 +97,7 @@ func TestNightlyPreflight(t *testing.T) {
 // removePreflightAttempt removes the attempt directory and toolchain image one run
 // creates, so repeated make ci-check runs do not accumulate several GiB each.
 // Removal is best effort: a leftover is logged with its path, not a failure.
-func removePreflightAttempt(t *testing.T, env []string, repository, attempt string) {
+func removePreflightAttempt(t testing.TB, env []string, repository, attempt string) {
 	t.Helper()
 	if err := os.RemoveAll(filepath.Join(repository, ".nvkr", "native-build", attempt)); err != nil {
 		t.Logf("remove preflight attempt: %v", err)
@@ -126,7 +128,12 @@ func TestRemovePreflightAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	removePreflightAttempt(t, []string{"BUILD_ENV=build-daemon", "RECORD=" + record}, repo, "preflight-1")
+	logs := &logRecorder{TB: t}
+	removePreflightAttempt(logs, []string{"BUILD_ENV=build-daemon", "RECORD=" + record}, repo, "preflight-1")
+	// The documented way to find a leftover is this log line and its tag.
+	if want := "remove preflight toolchain image localhost/nvkr-packer-toolchain:laptop-preflight-1: exit status 1"; len(logs.lines) != 1 || !strings.HasPrefix(logs.lines[0], want) {
+		t.Fatalf("cleanup logs = %q, want one line starting %q", logs.lines, want)
+	}
 	got, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatal(err)
@@ -140,4 +147,15 @@ func TestRemovePreflightAttempt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, ".nvkr", "native-build", "preflight-2")); err != nil {
 		t.Fatalf("sibling attempt removed: %v", err)
 	}
+}
+
+// logRecorder keeps the lines a helper logs, so a test can assert its diagnostics.
+type logRecorder struct {
+	testing.TB
+	lines []string
+}
+
+func (r *logRecorder) Logf(format string, args ...any) {
+	r.TB.Helper()
+	r.lines = append(r.lines, fmt.Sprintf(format, args...))
 }
