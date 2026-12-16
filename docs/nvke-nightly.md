@@ -58,9 +58,17 @@ builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
 and the host architecture's catalog pins. It does not follow NVKE `main`, build
 NVKE artifacts, start VMs or publish anything. Each run writes diagnostics to
 `.nvkr/native-build/preflight-<id>` and tags a toolchain image of several GiB as
-`localhost/nvkr-packer-toolchain:laptop-preflight-<id>`. A passing run removes
-both. A failed run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps them for
-inspection: afterwards remove the directory and use `docker image rm` on the tag.
+`localhost/nvkr-packer-toolchain:laptop-preflight-<id>`. A passing run tries to
+remove both. Removal is best effort: a failure is logged in the test output and
+the run still passes, so check that output for `remove preflight` lines. A failed
+run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps both for inspection.
+To remove them by hand, delete the directory and remove the image from the daemon
+the build used, which is always the default socket:
+
+```sh
+DOCKER_HOST=unix:///var/run/docker.sock docker image rm localhost/nvkr-packer-toolchain:laptop-preflight-<id>
+```
+
 `make clean` does not remove either.
 
 The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
