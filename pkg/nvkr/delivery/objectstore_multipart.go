@@ -32,6 +32,7 @@ func (store *s3ObjectStore) putMultipart(ctx context.Context, object Object, bod
 	}()
 	reader := &objectReaderAt{body: body}
 	partSize := store.partSize(object.Size)
+	attempts := &objectAttempts{}
 	for attempt := 0; attempt < store.options.MaxUploadAttempts; attempt++ {
 		started, err := store.api.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String(store.options.Bucket), ExpectedBucketOwner: aws.String(store.options.ExpectedBucketOwner),
 			Key: aws.String(store.physicalKey(object.Key)), ContentType: aws.String(object.MediaType), ChecksumAlgorithm: types.ChecksumAlgorithmCrc32, ChecksumType: types.ChecksumTypeComposite},
@@ -59,7 +60,7 @@ func (store *s3ObjectStore) putMultipart(ctx context.Context, object Object, bod
 			parts = append(parts, types.CompletedPart{PartNumber: aws.Int32(number), ETag: part.ETag, ChecksumCRC32: part.ChecksumCRC32})
 		}
 		completed, err := store.api.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: aws.String(store.options.Bucket), ExpectedBucketOwner: aws.String(store.options.ExpectedBucketOwner), Key: aws.String(store.physicalKey(object.Key)), UploadId: aws.String(uploadID),
-			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}, IfNoneMatch: aws.String("*"), ChecksumType: types.ChecksumTypeComposite})
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}, IfNoneMatch: aws.String("*"), ChecksumType: types.ChecksumTypeComposite}, attempts.observe)
 		if err == nil {
 			if completed == nil {
 				return stored, nil, objectFailure(ctx, nil, "empty multipart completion response")
@@ -70,7 +71,7 @@ func (store *s3ObjectStore) putMultipart(ctx context.Context, object Object, bod
 		if objectCode(err) == "NoSuchUpload" {
 			uploadID = ""
 		}
-		if !objectMayHaveCommitted(err) {
+		if !attempts.mayHaveCommitted(err) {
 			return stored, nil, objectFailure(ctx, err, "multipart completion failed")
 		}
 		observed, proof, reconcileErr := store.reconcile(ctx, object)
