@@ -90,7 +90,8 @@ func compilerBuildArg(t *testing.T, command []string, arch string) string {
 			pins = append(pins, pin)
 		}
 	}
-	if len(pins) != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
+	// Count the joined --opt=build-arg form too, so a second pin cannot hide.
+	if len(pins) != 1 || strings.Count(string(out), "build-arg:GOLANG_IMAGE=") != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
 		t.Fatalf("expected one digest-pinned compiler, got %q", pins)
 	}
 	return pins[0]

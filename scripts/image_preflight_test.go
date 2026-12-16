@@ -108,3 +108,64 @@ func TestImageReferencePreflight(t *testing.T) {
 		}
 	}
 }
+
+// The helper's Dockerfile joins RUNTIME_REPOSITORY and RUNTIME_SHA256 back into its FROM
+// reference, so check the split for a tagged reference with a registry port on both platforms.
+func TestHelperImageBuildArguments(t *testing.T) {
+	root := t.TempDir()
+	const helper = "toolchains/nvkr-exec/build-nvkr-exec.sh"
+	for _, name := range []string{helper, ".go-version"} {
+		raw, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, raw, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	version, err := os.ReadFile(filepath.Join(root, ".go-version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubs := map[string]string{
+		// The fake compiler writes the same bytes for every build, so the determinism gate passes.
+		"go": "#!/bin/sh\n[ \"$1\" = version ] && { echo 'go version go" + strings.TrimSpace(string(version)) + " linux/amd64'; exit 0; }\n" +
+			"while [ $# -gt 0 ]; do [ \"$1\" = -o ] && { printf x > \"$2\"; exit 0; }; shift; done\nexit 1\n",
+		"podman": "#!/bin/sh\nprintf '%s\\0' \"$@\" >> \"$CAPTURE\"\nprintf '\\n' >> \"$CAPTURE\"\n",
+	}
+	for name, body := range stubs {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	capture := filepath.Join(root, "capture")
+	digest := strings.Repeat("a", 64)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", filepath.Join(root, helper), "--image")
+	cmd.Dir = root
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "CAPTURE=" + capture,
+		"RUNTIME_BASE=registry.example.com:5000/team/podman:stable@sha256:" + digest}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("helper failed: %v: %s", err, output)
+	}
+	raw, err := os.ReadFile(capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		want := "--platform\x00linux/" + arch + "\x00--build-arg\x00RUNTIME_REPOSITORY=registry.example.com:5000/team/podman:stable\x00" +
+			"--build-arg\x00RUNTIME_SHA256=" + digest + "\x00"
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("missing build arguments for linux/%s in %q", arch, raw)
+		}
+	}
+}
