@@ -26,7 +26,8 @@ IMAGE_REPO="${IMAGE_REPO:-ghcr.io/dsx-ai-factory/nvkr-exec}"
 runtime=""
 if [[ "${1:-}" == --image ]]; then
   # Docker reference grammar: any-case host or bracketed IPv6, lowercase non-empty
-  # path components, optional tag, lowercase digest.
+  # path components, optional tag, lowercase digest. Narrower than the grammar for
+  # bracketed hosts (a colon is required); the 255-character name limit is not checked.
   host='[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?'
   path='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
   image_ref="^((\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\]|$host(\.$host)*)(:[0-9]+)?/)?$path(/$path)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}\$"

@@ -80,7 +80,7 @@ func compilerBuildArg(t *testing.T, command []string, arch string) string {
 	// reads exactly that file for the requested platform.
 	if !strings.Contains(string(out), "\x00--local\x00dockerfile=/src/toolchains/management-runtime\x00") ||
 		!strings.Contains(string(out), "\x00--opt\x00platform=linux/"+arch+"\x00") ||
-		strings.Contains(string(out), "\x00filename=") {
+		strings.Contains(string(out), "filename=") {
 		t.Fatalf("build must read toolchains/management-runtime/Dockerfile for linux/%s: %q", arch, out)
 	}
 	args := strings.Split(string(out), "\x00")
