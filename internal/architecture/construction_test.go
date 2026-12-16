@@ -58,7 +58,7 @@ func constructionViolations(fset *token.FileSet, files []*ast.File, rule constru
 		for _, file := range packages[key] {
 			for _, decl := range file.Decls {
 				b.function = ""
-				if fn, ok := decl.(*ast.FuncDecl); ok {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
 					b.function = fset.PositionFor(fn.Pos(), false).Filename + ":" + fn.Name.Name
 				}
 				ast.Inspect(decl, func(node ast.Node) bool {
@@ -217,7 +217,7 @@ func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
 // Doubled apostrophes are part of the operand. Numeric verbs are safe.
 var (
 	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|\bif:|==|!=|[<>]=?|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
-	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[sqv]`)
+	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[cqsv]`)
 )
 
 func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
@@ -230,6 +230,13 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		}
 		expr = x
 	case *ast.AssignStmt:
+		if x.Tok == token.ASSIGN || x.Tok == token.DEFINE {
+			for _, lhs := range x.Lhs {
+				if id, ok := ast.Unparen(lhs).(*ast.Ident); ok {
+					delete(b.prefixes, b.ObjectOf(id)) // A replaced string no longer ends with the appended prefix.
+				}
+			}
+		}
 		if x.Tok != token.ADD_ASSIGN {
 			return nil
 		}
@@ -291,8 +298,10 @@ func (b *bindings) template(expr ast.Expr, seen map[types.Object]bool) string {
 			return prefix
 		}
 		if values := b.values[obj]; len(values) == 1 && !seen[obj] {
-			seen[obj] = true
-			return b.template(values[0], seen)
+			seen[obj] = true // Only on the active path: repeated uses expand, cycles stop.
+			text := b.template(values[0], seen)
+			delete(seen, obj)
+			return text
 		}
 	case *ast.CallExpr:
 		if format := formatArgument(x); format != nil {
@@ -325,12 +334,15 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"local", `s := " == 'refs/heads/"; return s + id + "'"`, (*bindings).quotedOperand, 1},
 		{"append", `s := "needs['"; s += id; s += "']"; return s`, (*bindings).quotedOperand, 1},
 		{"split append", `s := "needs"; s += "['"; s += id; return s`, (*bindings).quotedOperand, 1},
+		{"replaced append", `s := "needs"; s += "['"; s = "label: "; return s + id`, (*bindings).quotedOperand, 0},
+		{"repeated local", `part := "release"; return "${{ x == '" + part + part + "' }}"`, (*bindings).quotedOperand, 0},
 		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
 		{"named format", `const f = "${{ vars['%[1]v'] }}"; return fmt.Sprintf(f, id)`, (*bindings).quotedOperand, 1},
 		{"writer", `fmt.Fprintf(w, "if: ${{ github.ref == 'refs/heads/%q' }}\n", id)`, (*bindings).quotedOperand, 1},
 		{"append format", `_ = fmt.Appendf(nil, "needs['%s']", id)`, (*bindings).quotedOperand, 1},
 		{"literal percent", `return fmt.Sprintf("x == '%%s' && %s", id)`, (*bindings).quotedOperand, 0},
 		{"integer", `return fmt.Sprintf("${{ inputs.days || '%d' }}", n)`, (*bindings).quotedOperand, 0},
+		{"character", `return fmt.Sprintf("${{ x == '%c' }}", n)`, (*bindings).quotedOperand, 1},
 		{"quoted helper", `return "needs" + githubIndex(id) + ".result == 'success'"`, (*bindings).quotedOperand, 0},
 		{"raw format", "return `format('{{` + strings.Join(fields, \",\") + `}}')`", (*bindings).quotedOperand, 1},
 		{"escaped", `return "x == 'it''s' && " + id`, (*bindings).quotedOperand, 0},
@@ -389,17 +401,19 @@ func probe(id string, n int, a,b []int) string { `
 
 func TestConstructionEncoderScope(t *testing.T) {
 	// The exemptions apply only to the existing encoders, not namesakes
-	// in new emitters or other functions in the same file.
+	// in new emitters, other functions in the same file, or same-named methods.
 	const src = `package factory
+type encoder struct{}
+func (encoder) yamlSingle(v string) string { return "'" + v + "'" }
 func yamlSingle(v string) string { return "'" + v + "'" }
 func operand(v string) string { return "'" + v + "'" }`
 	for _, tc := range []struct {
 		name string
 		want int
 	}{
-		{factoryDir + "/github.go", 1},
-		{factoryDir + "/nested/github.go", 2},
-		{"pkg/nvkr/catalogmaintenance/workflow.go", 2},
+		{factoryDir + "/github.go", 2},
+		{factoryDir + "/nested/github.go", 3},
+		{"pkg/nvkr/catalogmaintenance/workflow.go", 3},
 		{factoryDir + "/testdata/github.go", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
