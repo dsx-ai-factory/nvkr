@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -81,7 +83,7 @@ func TestMaintainedAICRBundleInputs(t *testing.T) {
 						t.Fatal("maintained AICR producer became an acquired artifact")
 					}
 				}
-				assertAICRSourceProducer(t, producer, fetch, test.contract)
+				assertAICRSourceProducer(t, build.CatalogSnapshot, producer, fetch, test.contract)
 				command := producer.Command
 				coordinate := len(command) - 1 - len(test.recipe)
 				if coordinate < 0 || !slices.Equal(command[coordinate:len(command)-1], test.recipe) {
@@ -270,10 +272,15 @@ func TestLeafAdmissionLines(t *testing.T) {
 
 func TestAICRBuildIdentityAdmission(t *testing.T) {
 	aicrInputTestRoot(t)
-	const expected = "aicr version 1.3.0 (commit: d3493485869ca0a3f49f1058b3985d6ed536b6b2, date: 2026-11-16T22:54:16Z)"
 	for _, file := range []string{"definition.yaml", "nvke-gb200.yaml"} {
 		plan := compileAICRInput(t, file, "aicr-local-arm64.yaml")
 		for _, build := range plan.Builds {
+			pin, err := build.CatalogSnapshot.SourcePin("aicr")
+			if err != nil {
+				t.Fatal(err)
+			}
+			version, date := catalog.NormalizeVersion(pin.Tag), catalog.EpochDate(pin.SourceDateEpoch)
+			expected := "aicr version " + version + " (commit: " + pin.Commit + ", date: " + date + ")"
 			for _, node := range build.Graph.Nodes {
 				if node.Kind != ir.KindBuild || node.BuilderType == ir.BuilderPinnedTool {
 					continue
@@ -289,9 +296,9 @@ func TestAICRBuildIdentityAdmission(t *testing.T) {
 					failed, admit bool
 				}{
 					{"matching", expected, false, true},
-					{"version", strings.Replace(expected, "1.3.0", "dev", 1), false, false},
-					{"commit", strings.Replace(expected, "d3493485869ca0a3f49f1058b3985d6ed536b6b2", "unknown", 1), false, false},
-					{"date", strings.Replace(expected, "2026-11-16T22:54:16Z", "unknown", 1), false, false},
+					{"version", strings.Replace(expected, version, "dev", 1), false, false},
+					{"commit", strings.Replace(expected, pin.Commit, "unknown", 1), false, false},
+					{"date", strings.Replace(expected, date, "unknown", 1), false, false},
 					{"empty", "", false, false},
 					{"failed command", expected, true, false},
 				} {
@@ -309,7 +316,7 @@ func TestAICRBuildIdentityAdmission(t *testing.T) {
 							failed = "true"
 						}
 						run.Env = append(os.Environ(), "NVKR_TEST_OUT="+out, "NVKR_TEST_REPORT="+tc.report, "NVKR_TEST_FAIL="+failed,
-							"BUILD_VERSION=1.3.0", "GIT_VERSION=d3493485869ca0a3f49f1058b3985d6ed536b6b2", "build_date=2026-11-16T22:54:16Z")
+							"BUILD_VERSION="+version, "GIT_VERSION="+pin.Commit, "build_date="+date)
 						output, err := run.CombinedOutput()
 						if (err == nil) != tc.admit {
 							t.Fatalf("admission = %v, want %v: %v\n%s", err == nil, tc.admit, err, output)
@@ -321,11 +328,13 @@ func TestAICRBuildIdentityAdmission(t *testing.T) {
 	}
 }
 
-func assertAICRSourceProducer(t *testing.T, producer, fetch ir.Node, contract []string) {
+func assertAICRSourceProducer(t *testing.T, cat *catalog.Catalog, producer, fetch ir.Node, contract []string) {
 	t.Helper()
-	const commit = "d3493485869ca0a3f49f1058b3985d6ed536b6b2"
-	const tree = "a593245facd939ea9f569e1aa9fdf7497d378e43"
-	const image = "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4"
+	pin, err := cat.SourcePin("aicr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, tree, image := pin.Commit, pin.TreeHash, cat.Sources["aicr"].ToolchainImage
 	if fetch.Repo != "https://github.com/NVIDIA/aicr" || fetch.Commit != commit || fetch.TreeHash != tree ||
 		fetch.VendorImage != image || fetch.VendorSpecDigest == "" || fetch.Network != ir.NetworkDefault {
 		t.Fatalf("AICR fetch lost its pinned source/vendor identity: %+v", fetch)
@@ -339,7 +348,7 @@ func assertAICRSourceProducer(t *testing.T, producer, fetch ir.Node, contract []
 	for _, value := range producer.Env {
 		environment[value.Name] = value.Value
 	}
-	if environment["GIT_VERSION"] != commit || environment["BUILD_VERSION"] != "1.3.0" || environment["SOURCE_DATE_EPOCH"] != "1794869656" {
+	if environment["GIT_VERSION"] != commit || environment["BUILD_VERSION"] != catalog.NormalizeVersion(pin.Tag) || environment["SOURCE_DATE_EPOCH"] != strconv.FormatInt(pin.SourceDateEpoch, 10) {
 		t.Fatalf("AICR build stamps do not bind the frozen source: %+v", environment)
 	}
 	for _, required := range []string{"go mod download", "go mod verify", "go mod vendor", "sha256sum -c -"} {
@@ -384,6 +393,10 @@ func compileAICRInput(t *testing.T, file, environment string) *Plan {
 
 func assertAICRPinnedFlux(t *testing.T, build BuildPlan) {
 	t.Helper()
+	tool, err := build.CatalogSnapshot.SelectTool("aicr-tool-arm64", "linux/arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	producers := map[string]ir.Node{}
 	for _, n := range build.Graph.Nodes {
 		if n.Kind == ir.KindVerify {
@@ -393,7 +406,7 @@ func assertAICRPinnedFlux(t *testing.T, build BuildPlan) {
 			t.Fatalf("pinned Flux gained source or acquired artifact node: %+v", n)
 		}
 		producers[n.Component] = n
-		if n.BuilderType != ir.BuilderPinnedTool || n.Platform != "linux/arm64" || n.Digest != "sha256:76d92901efa44bfa5a424c91c26c76ef83446e46350f6ed6a8f44d3ec556657d" || n.ExecutableArchive == nil || n.ExecutableArchive.Digest != "sha256:15c50d4c356a33bfcbf86ec45f391c4e8e098dc88aaea4fd9d6176cd543e5c35" || n.Network != ir.NetworkNone {
+		if n.BuilderType != ir.BuilderPinnedTool || n.Platform != "linux/arm64" || n.Digest != tool.ExecutableDigest || n.ExecutableArchive == nil || n.ExecutableArchive.Digest != tool.ArchiveDigest || n.Network != ir.NetworkNone {
 			t.Fatalf("Flux lost released ARM64 tool identity: %+v", n)
 		}
 	}
