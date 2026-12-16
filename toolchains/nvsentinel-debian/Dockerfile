@@ -1,13 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Both inputs are native manifest digests from toolchain.lock.json. The Go SDK
-# is the only compiler copied from the donor; dpkg and the runtime come from
-# the selected Ubuntu image. This component uses CGO_ENABLED=0.
+# Both inputs are locked references from toolchain.lock.json, passed as a
+# repository and the 64 hex digits of its digest, so each stage can only start
+# from a digest. The Go SDK is the only compiler copied from the donor; dpkg
+# and the runtime come from the selected Ubuntu image. This component uses
+# CGO_ENABLED=0.
+ARG GO_REPOSITORY
 ARG GO_IMAGE_SHA256
+ARG UBUNTU_REPOSITORY
 ARG UBUNTU_IMAGE_SHA256
-FROM docker.io/library/golang@sha256:${GO_IMAGE_SHA256} AS go_sdk
-FROM docker.io/library/ubuntu@sha256:${UBUNTU_IMAGE_SHA256}
+FROM ${GO_REPOSITORY}@sha256:${GO_IMAGE_SHA256} AS go_sdk
+FROM ${UBUNTU_REPOSITORY}@sha256:${UBUNTU_IMAGE_SHA256}
 ARG UBUNTU_VERSION
 ARG TARGETARCH
 COPY --from=go_sdk /usr/local/go /usr/local/go
