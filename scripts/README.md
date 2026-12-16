@@ -102,7 +102,7 @@ read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, co
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
 
-### Merge Gate reliability
+### Project metrics
 
 With `gh` authenticated for read access to the upstream repository, run
 `make metrics-harvest METRICS_OUT="$(mktemp -d)"` to summarize yesterday's last
@@ -122,13 +122,17 @@ Percentiles use the sorted observation at zero-based index
 
 - Cycle time counts business hours from the first ready-for-review event
   (or creation if there was none) to merge for pull requests from user
-  accounts. The business window starts on the configured UTC weekdays and
-  can extend past midnight. The summary also shows calendar time from creation.
+  accounts. Deleted accounts and bots are excluded. The `days` setting counts
+  from Sunday (0). Windows can extend past midnight and stay fixed in UTC
+  through daylight saving changes. Calendar time starts at creation, including
+  time in draft.
 - The repair rate counts `feat`, `fix`, `refactor`, `perf` and `revert`
   commits on main that touch authored code. It excludes Go tests, fixtures,
   documents and generated files. A later `fix` or `revert` must replace or
   delete lines from the original commit within the repair window. Git blame
-  identifies the last writer of those lines. An insertion alone does not count.
+  identifies the last writer of those lines. An insertion alone does not count
+  as a repair. The separate share of fixes and reverts includes insertion-only
+  changes and needs no waiting period.
   Until the window closes for the whole week, the rate is provisional. A high
   rate can count toward a warning, but a low one cannot clear it.
 - Gate time runs from creation to the end of the required `gate` job for
@@ -147,7 +151,9 @@ Percentiles use the sorted observation at zero-based index
 
 The summary reads its thresholds from
 [thresholds.json](../.github/project-metrics/thresholds.json). The current week
-and small samples keep the last state. A week with no red episode is healthy
+and small samples keep the last state. The `(changed)` marker reflects the
+latest non-provisional week for each measure or a later provisional transition.
+A week with no red episode is healthy
 for restoration time. During burn-in, review state changes in the summary or
 artifact. The workflow sends no notifications and never fails on a metric
 value. Failed requests, malformed data and a whole expected series without

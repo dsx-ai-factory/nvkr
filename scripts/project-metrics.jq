@@ -151,6 +151,14 @@ def reading:
   (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)"
                       elif .provisional then " (provisional)" else "" end);
 
+# The latest non-provisional week starts a new reporting period for this
+# measure. A later provisional breach can supersede its transition.
+def summary_transition($key):
+  reduce (.[:-1][][$key]) as $point (null;
+    if $point.changed then $point
+    elif $point.provisional then .
+    else null end);
+
 def overview:
   sort_by(.week_start) as $weeks
   | "## Project metrics", "",
@@ -158,10 +166,13 @@ def overview:
   "| Measure | Week of \($weeks[-2].week_start) | n | State | Previous | Judged week | Four full weeks, oldest first | In progress |",
   "| --- | ---: | ---: | --- | --- | --- | --- | ---: |",
   (names | to_entries[] | .key as $key | $weeks[-2][$key] as $p
-   | "| \(.value) | \($p|reading) | \($p.n) | \($p.state|display)\(if $p.changed then " (changed)" else "" end) | " +
-     "\($p.previous_state|display) | \($p.judged_week|display) | \([$weeks[-5:-1][][$key]|reading]|join(" / ")) | \($weeks[-1][$key]|reading) |"),
+   | ($weeks | summary_transition($key)) as $transition
+   | "| \(.value) | \($p|reading) | \($p.n) | \($p.state|display)\(if $transition then " (changed)" else "" end) | " +
+     "\($transition.previous_state // $p.previous_state | display) | \($p.judged_week|display) | " +
+     "\([$weeks[-5:-1][][$key]|reading]|join(" / ")) | \($weeks[-1][$key]|reading) |"),
   "", ($weeks[-2] | "Creation to merge p75: \(.pr_cycle_hours_p75.calendar_from_creation_p75|display) calendar hours. " +
     "Repaired within \(.repair_rate_14d.window_days) days: \(.repair_rate_14d.repaired) of \(.repair_rate_14d.n). " +
+    "Fix and revert share: \(.repair_rate_14d.fix_revert_share|display). " +
     "Provisional weeks can raise a warning but cannot clear one."),
   "", ($weeks[-2].pr_code_gate_minutes_p90 |
     "Last full week: code gate p50 \(.p50|display) min; all paths p90 \(.all_paths_p90|display) min; " +

@@ -23,7 +23,7 @@ committer Fixture <fixture@example.invalid> 1798837200 +0000
 data <<END
 feat(core)!: initial version
 END
-M 100644 inline pkg/a [1].go
+M 100644 inline "pkg/a [1]\tb\nc.go"
 data <<END
 first
 unchanged
@@ -35,7 +35,7 @@ committer Fixture <fixture@example.invalid> 1798923600 +0000
 data <<END
 fix: rewrite two lines
 END
-M 100644 inline pkg/a [1].go
+M 100644 inline "pkg/a [1]\tb\nc.go"
 data <<END
 new first
 unchanged
@@ -59,6 +59,29 @@ done
 	}
 }
 
+func TestProjectMetricsLaggedTransitions(t *testing.T) {
+	const render = `include "project-metrics"; include "project-metrics-rules";
+		("2027-01-25" | midnight | weeks) as $weeks
+		| {healthy:{op:"<=",value:0.35},warning:{op:">",value:0.5,consecutive_weeks:2},min_n:10} as $rule
+		| to_entries | map({week_start:$weeks[.key], n:20, value:.value, provisional:(.key >= 3)})
+		| states($rule; $weeks[-1])
+		| map({week_start,repair_rate_14d:.})
+		| overview | select(startswith("| Share of changes repaired |"))`
+	for _, tc := range []struct{ name, values, want string }{
+		{"clear at close", `[0.6,0.7,0.2,0.4,0.3,0.9]`, `0.3 (provisional) | 20 | healthy (changed) | warning | 2027-01-04 |`},
+		{"warn at close", `[0.2,0.7,0.6,0.4,0.3,0.1]`, `0.3 (provisional) | 20 | warning (changed) | between | 2027-01-04 |`},
+		{"early warning", `[0.2,0.2,0.7,0.6,0.3,0.1]`, `0.3 (provisional) | 20 | warning (changed) | between | 2027-01-11 |`},
+		{"old change expires", `[0.4,0.2,0.2,0.4,0.3,0.9]`, `0.3 (provisional) | 20 | healthy | healthy | 2027-01-04 |`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, status := swapRun(t, tc.values, "jq", "-L", ".", "-er", render)
+			if status != 0 || !strings.Contains(out, tc.want) {
+				t.Fatalf("want %s, exit %d: %s", tc.want, status, out)
+			}
+		})
+	}
+}
+
 func TestProjectMetricsFlow(t *testing.T) {
 	const setup = `include "project-metrics-flow";
 		def elapsed($a;$b): business_seconds($a|fromdateiso8601;$b|fromdateiso8601;.business_hours) / 3600;
@@ -78,8 +101,12 @@ func TestProjectMetricsFlow(t *testing.T) {
 		{"Friday crosses midnight", `elapsed("2026-12-12T01:00:00Z";"2026-12-12T04:00:00Z")`, "2", false},
 		{"year boundary", `elapsed("2026-12-28T10:00:00Z";"2027-01-04T10:00:00Z")`, "60", false},
 		{"empty interval", `business_seconds(100;100;.business_hours)`, "0", false},
-		{"creation fallback and exclusions", `[{nodes:[$pr,$pr+{author:{__typename:"Bot"}},$pr+{mergedAt:null}]}
+		{"creation fallback and exclusions", `[{nodes:[$pr,$pr+{author:{__typename:"Bot"}},$pr+{author:null},$pr+{mergedAt:null}]}
 			| merged_prs(0;$t) | .merged - .ready]`, "[14400]", false},
+		{"unknown actor", `{nodes:[$pr+{author:{__typename:"Unknown"}}]} | merged_prs(0;$t)`, "unknown PR author", true},
+		{"missing author field", `{nodes:[$pr|del(.author)]} | merged_prs(0;$t)`, "unknown PR author", true},
+		{"invalid numstat", `("a"*40+" 1 fix: example\u0000bogus") | changes(0;$t)`, "invalid numstat", true},
+		{"literal lockfile dot", `"package-lockXjson" | authored_code`, "true", false},
 		{"missing ready field", `$pr|del(.ready)|{nodes:[.]}|merged_prs(0;$t)`, "invalid ready", true},
 		{"ready after merge", `$pr|.ready.nodes=[{createdAt:"2027-01-02T00:00:00Z"}]|{nodes:[.]}|merged_prs(0;$t)`, "chronology", true},
 		{"calendar validation", `.business_hours.days=[5,5]|flow_parameters`, "invalid business", true},
@@ -94,6 +121,8 @@ func TestProjectMetricsFlow(t *testing.T) {
 		{"wrong repair type", `repaired([$feature,$fix+{kind:"feat"}];[$hit];$p)`, "invalid repair", true},
 		{"malformed line count", `repaired([$feature,$fix];[$hit+{lines:null}];$p)`, "invalid repair", true},
 		{"outside history", `repaired([$fix];[$hit];$p)`, "[]", false},
+		{"fix share includes insertions", `[{week_start:"2027-01-04"}] | flow_series($t;$p;[];
+			[$feature,$feature+{kind:"fix",sha:"c"}];[]) | .[0].repair_rate_14d | [.value,.fix_revert_share]`, "[0,0.5]", false},
 		{"earlier date", `repaired([$feature,$fix+{t:($t-1)}];[$hit];$p)`, "[]", false},
 		{"lag closes exactly", `[$t+21*86400-1,$t+21*86400] | map(. as $now | [{week_start:"2027-01-04"}] |
 			flow_series($now;$p;[];[$feature,$fix];[$hit]) | .[0].repair_rate_14d | [.value,.n,.provisional])`,

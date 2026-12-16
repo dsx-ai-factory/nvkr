@@ -27,6 +27,8 @@ def merged_prs($start; $now):
   | select(.mergedAt != null)
   | (.mergedAt | timestamp) as $merged
   | select($start <= $merged and $merged <= $now)
+  # GitHub returns an explicit null for a deleted account.
+  | select((has("author") and .author == null) | not)
   | if (.author.__typename | IN("User","Bot") | not) then error("unknown PR author") else . end
   | select(.author.__typename == "User")
   | (.createdAt | timestamp) as $created
@@ -76,9 +78,10 @@ def flow_series($now; $params; $prs; $changes; $blame):
       | ($prs | map(select(.week == $w))) as $merged
       | ($changes | map(select(.week == $w))) as $commits
       | ([$commits[].sha | . as $sha | select($hits | index($sha))] | length) as $fixed
+      | ([$commits[] | select(.kind | IN("fix","revert"))] | length) as $fixes
       | .pr_cycle_hours_p75 = {week_start:$w, n:($merged|length),
           value:($merged | map(business_seconds(.ready; .merged; $p.business_hours)) | hours(75)),
           calendar_from_creation_p75:($merged | map(.merged - .created) | hours(75))}
       | .repair_rate_14d = {week_start:$w, n:($commits|length), repaired:$fixed, window_days:$p.repair_window_days,
-          value:ratio($fixed; $commits|length),
+          value:ratio($fixed; $commits|length), fix_revert_share:ratio($fixes; $commits|length),
           provisional:((($w + "T00:00:00Z"|fromdateiso8601) + (7 + $p.repair_window_days)*86400) > $now)});

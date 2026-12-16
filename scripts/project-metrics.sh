@@ -193,9 +193,10 @@ repair_lines() {
 history() {
   local start main
   [[ $(git -C "$scripts/.." rev-parse --is-shallow-repository) == false ]] || { echo 'full history required' >&2; return 1; }
-  main=$(git -C "$scripts/.." rev-parse --verify --end-of-options "${METRICS_MAIN_REF:-refs/remotes/origin/main}^{commit}")
+  main=$(git -C "$scripts/.." rev-parse --verify --end-of-options "${METRICS_MAIN_REF:-refs/remotes/origin/main}^{commit}") ||
+    { echo 'cannot resolve main history' >&2; return 1; }
   start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
-  git -C "$scripts/.." log --first-parent --numstat --no-renames -z --format='%x00%H %ct %s' \
+  git -C "$scripts/.." log --no-show-signature --first-parent --numstat --no-renames -z --format='%x00%H %ct %s' \
     --since-as-filter="@$start" "$main" |
     metrics 'changes($start;$now)' -Rsec --argjson start "$start" --argjson now "$now" > "$tmp/changes"
   jq -j 'select(.kind == "fix" or .kind == "revert") | .sha as $sha | .paths[] | $sha,"\u0000",.,"\u0000"' \

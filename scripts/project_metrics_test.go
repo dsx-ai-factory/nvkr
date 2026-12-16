@@ -253,16 +253,36 @@ esac
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})
-	t.Run("unknown main ref fails before API calls", func(t *testing.T) {
-		dir := t.TempDir()
-		marker := filepath.Join(dir, "called")
-		t.Setenv("UNEXPECTED_CALL", marker)
-		t.Setenv("METRICS_MAIN_REF", "refs/heads/absent")
-		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "NVKR-E-VERIFY-FAILED") {
-			t.Fatalf("expected history error before API calls: exit %d: %s", status, out)
-		}
-	})
+	for _, tc := range []struct{ fault, want string }{
+		{"missing ref", "cannot resolve main history"},
+		{"shallow", "full history required"},
+		{"empty diff", "expected deleted lines in repair diff"},
+		{"empty blame", "incomplete repair attribution"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			dir := t.TempDir()
+			marker := filepath.Join(dir, "called")
+			t.Setenv("UNEXPECTED_CALL", marker)
+			t.Setenv("HISTORY_FAULT", tc.fault)
+			t.Setenv("ORIGINAL_PATH", os.Getenv("PATH"))
+			swapWrite(t, filepath.Join(dir, "git"), `#!/bin/sh
+case "$HISTORY_FAULT:$*" in
+  shallow:*--is-shallow-repository) echo true; exit 0 ;;
+  "empty diff:"*" diff "*|"empty blame:"*" blame "*) exit 0 ;;
+esac
+PATH=$ORIGINAL_PATH exec git "$@"
+`)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if tc.fault == "missing ref" {
+				t.Setenv("METRICS_MAIN_REF", "refs/heads/absent")
+			}
+			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+			if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) ||
+				!strings.Contains(out, "NVKR-E-VERIFY-FAILED") || !strings.Contains(out, tc.want) {
+				t.Fatalf("expected %q before API calls: exit %d: %s", tc.want, status, out)
+			}
+		})
+	}
 	for _, tc := range []struct {
 		name, fail string
 	}{
