@@ -42,7 +42,9 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 		"nvke-node-image-amd64": "linux/amd64", "nvke-node-image-arm64": "linux/arm64",
 	}
 	declaredDisks := 0
+	outputBuilds := 0
 	for _, output := range authored.Outputs {
+		outputBuilds += max(1, len(output.Platforms))
 		if isRuntime(output) {
 			declaredImages++
 		}
@@ -77,7 +79,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err := plan.Graph.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != 85+len(plan.InternalTools) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
+	if len(plan.Builds) != outputBuilds+len(authored.InternalTools) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
 		t.Fatal("compiled Plan does not preserve every required output")
 	}
 	builds := make(map[string]factory.BuildPlan, len(plan.Builds))
@@ -87,8 +89,8 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 		}
 		builds[build.Name] = build
 	}
-	if len(plan.InternalTools) != 1 {
-		t.Fatal("missing internal chart runtime")
+	if len(plan.InternalTools) != len(authored.InternalTools) {
+		t.Fatalf("compiled %d internal tools, want %d", len(plan.InternalTools), len(authored.InternalTools))
 	}
 	runtime, ok := builds["internal/capnico-chart-runtime"]
 	if !ok {
@@ -151,7 +153,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if images != 30 {
 		t.Fatalf("compiled %d required image subjects, want 30", images)
 	}
-	if graphs != 85 {
-		t.Fatalf("validated %d required build graphs, want 85", graphs)
+	if graphs != outputBuilds {
+		t.Fatalf("validated %d required build graphs, want %d", graphs, outputBuilds)
 	}
 }
