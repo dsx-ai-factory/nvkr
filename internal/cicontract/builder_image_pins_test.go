@@ -333,7 +333,22 @@ func TestStructuredBuilderPins(t *testing.T) {
 		// An alias reuses the anchored pin, so it is a use of its own.
 		{"alias", "r.yaml", "a: &img golang@sha256:1\nb: *img\n", []string{"r.yaml#a@1:1", "r.yaml#b@1:2"}},
 		{"merge key", "r.yaml", "base: &base {toolchainImage: golang@sha256:1}\nc:\n  <<: *base\n", []string{"r.yaml#base.toolchainImage@1:1", "r.yaml#c.<<.toolchainImage@1:3"}},
+		// The alias guard stops a recursive anchor, and a pin reached through nested aliases reports the outermost alias line.
+		{"recursive alias", "r.yaml", "a: &a [*a, golang@sha256:1]\n", []string{"r.yaml#a[0][1]@1:1", "r.yaml#a[1]@1:1"}},
+		{"nested alias", "r.yaml", "a: &x golang@sha256:1\nb: &y [*x]\nc: *y\n", []string{"r.yaml#a@1:1", "r.yaml#b[0]@1:2", "r.yaml#c[0]@1:3"}},
 		{"second document", "r.yaml", "a: x\n---\nb: golang@sha256:1\n", []string{"r.yaml#document1.b@1:3"}},
+		// A pin in a key belongs to the mapping that has the key.
+		{"mapping key", "r.yaml", "builders:\n  golang@sha256:1: go\n", []string{"r.yaml#builders@1:2"}},
+		{"explicit mapping key", "r.yaml", "? golang@sha256:1\n: go\n", []string{"r.yaml#@1:1"}},
+		// A value that is one word is one image, so nothing can follow its digest. In a command, an operator ends it.
+		{"suffix after one image", "e.yaml", "a: golang@sha256:1|oops\nb: golang@sha256:2&oops\nc: golang@sha256:3,oops\n", []string{
+			"e.yaml#a@1|oops:1", "e.yaml#b@2&oops:2", "e.yaml#c@3,oops:3",
+		}},
+		{"suffix after one image in a block scalar", "e.yaml", "a: |\n  golang@sha256:1|oops\n", []string{"e.yaml#a@1|oops:2"}},
+		{"operator in a command", "r.yaml", "a: docker pull golang@sha256:1&& echo ok\n", []string{"r.yaml#a@1:1"}},
+		// The line is the pin's own, not that of the text before it.
+		{"block scalar after its first line", "r.yaml", "k: |\n  first\n  golang@sha256:1\n\n  golang@sha256:2\n", []string{"r.yaml#k@1:3", "r.yaml#k@2:5"}},
+		{"escaped newline", "l.json", "{\n  \"run\": \"first\\ngolang@sha256:1\"\n}\n", []string{"l.json#run@1:2"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pins, ok := structuredBuilderPins(tc.file, []byte(tc.content))
@@ -356,6 +371,22 @@ func TestStructuredBuilderPins(t *testing.T) {
 		if pins, ok := structuredBuilderPins(tc.file, []byte(tc.content)); ok {
 			t.Errorf("%s parsed with pins %v, want it scanned as text", tc.file, pins)
 		}
+	}
+}
+
+func TestFileBuilderPins(t *testing.T) {
+	for _, tc := range []struct{ name, file, content, use string }{
+		{"json escape", "inputs/x.json", `{"image": "golang\u0040sha256:1"}`, "inputs/x.json#image"},
+		{"yaml escape", "inputs/x.yaml", `image: "golang\x40sha256:1"`, "inputs/x.yaml#image"},
+		{"other file", "scripts/x.sh", "docker pull golang@sha256:1", "scripts/x.sh"},
+		{"file that does not parse", "inputs/x.yaml", "image: [golang@sha256:1", "inputs/x.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pins := fileBuilderPins(tc.file, []byte(tc.content))
+			if len(pins) != 1 || pins[0].reference != "golang@sha256:1" || pins[0].use != tc.use {
+				t.Errorf("pins %+v, want golang@sha256:1 at %s", pins, tc.use)
+			}
+		})
 	}
 }
 
@@ -489,19 +520,7 @@ func builderImagePins(t *testing.T) []builderImagePin {
 			if err != nil {
 				return err
 			}
-			rel = filepath.ToSlash(rel)
-			if !builderPinPattern.Match(content) {
-				return nil
-			}
-			if structured, ok := structuredBuilderPins(rel, content); ok {
-				pins = append(pins, structured...)
-				return nil
-			}
-			for i, text := range strings.Split(string(content), "\n") {
-				for _, match := range builderPinPattern.FindAllStringSubmatch(text, -1) {
-					pins = append(pins, newBuilderImagePin(rel, rel, i+1, match))
-				}
-			}
+			pins = append(pins, fileBuilderPins(filepath.ToSlash(rel), content)...)
 			return nil
 		})
 		if err != nil {
@@ -514,13 +533,30 @@ func builderImagePins(t *testing.T) []builderImagePin {
 	return pins
 }
 
-// structuredBuilderPins finds the pins in the values of a YAML or JSON file and
-// identifies each by the field path that holds it, such as
-// sources.nvsentinel.toolchainImagesByArch.amd64 or routes[0].goImage. Only
-// decoded scalar values are scanned, so a comment never counts as a field's
-// pin and two fields on one line keep their own paths. An alias is a use of
-// the anchored value at the alias's own path. It reports false for other files
-// and for files that do not parse, whose pins are identified by file alone.
+// fileBuilderPins finds the pins in one file. A structured file is decoded
+// before anything is matched, because an escape such as \u0040 can hide a
+// reference from a search of the raw text.
+func fileBuilderPins(file string, content []byte) []builderImagePin {
+	if pins, ok := structuredBuilderPins(file, content); ok {
+		return pins
+	}
+	var pins []builderImagePin
+	for i, text := range strings.Split(string(content), "\n") {
+		for _, match := range builderPinPattern.FindAllStringSubmatch(text, -1) {
+			pins = append(pins, newBuilderImagePin(file, file, i+1, match))
+		}
+	}
+	return pins
+}
+
+// structuredBuilderPins finds the pins in the keys and values of a YAML or JSON
+// file and identifies each by the field path that holds it, such as
+// sources.nvsentinel.toolchainImagesByArch.amd64 or routes[0].goImage. A pin in
+// a key is held by the mapping that has the key. Only decoded scalars are
+// scanned, so a comment never counts as a field's pin and two fields on one
+// line keep their own paths. An alias is a use of the anchored value at the
+// alias's own path. It reports false for other files and for files that do not
+// parse, whose pins are identified by file alone.
 func structuredBuilderPins(file string, content []byte) ([]builderImagePin, bool) {
 	switch filepath.Ext(file) {
 	case ".yaml", ".yml", ".json":
@@ -558,6 +594,7 @@ func collectBuilderPins(file string, node *yaml.Node, path string, at int, alias
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
+			collectBuilderPins(file, node.Content[i], path, at, aliases, pins)
 			field := node.Content[i].Value
 			if path != "" {
 				field = path + "." + field
@@ -577,6 +614,7 @@ func collectBuilderPins(file string, node *yaml.Node, path string, at int, alias
 		}
 		collectBuilderPins(file, node.Alias, path, at, append(aliases, node.Alias), pins)
 	case yaml.ScalarNode:
+		oneWord := len(strings.Fields(node.Value)) == 1
 		for _, index := range builderPinPattern.FindAllStringSubmatchIndex(node.Value, -1) {
 			match := make([]string, len(index)/2)
 			for group := range match {
@@ -584,12 +622,16 @@ func collectBuilderPins(file string, node *yaml.Node, path string, at int, alias
 					match[group] = node.Value[index[2*group]:index[2*group+1]]
 				}
 			}
+			if oneWord {
+				// A single word is one image, so its digest runs to the end.
+				match[3] = strings.TrimSpace(node.Value[index[6]:])
+			}
 			line := at
 			if line == 0 {
-				// A block scalar's text starts on the line after its indicator.
-				line = node.Line + strings.Count(node.Value[:index[0]], "\n")
+				line = node.Line
 				if node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-					line++
+					// A block scalar's text starts on the line after its indicator.
+					line += 1 + strings.Count(node.Value[:index[2]], "\n")
 				}
 			}
 			*pins = append(*pins, newBuilderImagePin(file, file+"#"+path, line, match))
