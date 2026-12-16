@@ -29,7 +29,9 @@ const (
 )
 
 // ExecutableSourceIdentity contains pinned source descriptions. It is not proof
-// of acquisition or provenance. A caller must supply every selected producer.
+// of acquisition or provenance. A caller must supply the pinned source of every
+// selected producer that has one, and set ExecutableIndexIdentity.UnpinnedProducers
+// for any that does not.
 type ExecutableSourceIdentity struct {
 	Repository      string `json:"repository"`
 	Tag             string `json:"tag,omitempty"`
