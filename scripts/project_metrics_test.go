@@ -146,6 +146,9 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"unchanged", step, one, ""},
 		{"removed and ceiling lowered", "", zero, ""},
 		{"stale ceiling", "", one, "Set merge_gate_continue_on_error_max"},
+		{"decimal ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":1.0}}}`, "plain decimal integer"},
+		{"exponent ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":1e20}}}`, "plain decimal integer"},
+		{"overflowing ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":10000000000000000000001}}}`, "plain decimal integer"},
 		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", one, ""},
 		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, added},
 		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, literal},
@@ -257,11 +260,25 @@ case "$*" in
       "createdAt":"2026-12-28T17:00:00Z","mergedAt":"2027-01-03T04:00:00Z","author":{"__typename":"User"},"ready":{"nodes":[{"createdAt":"2027-01-01T21:00:00Z"}]},
       "timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
   *pullRequests*cursor=next)
+    if [[ ${CURSOR_LOOP:-} == yes ]]; then
+      echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"loop"},"nodes":[
+        {"number":8,"updatedAt":"2027-01-03T04:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}'
+      exit
+    fi
     echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"stop"},"nodes":[
       {"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}},
       {"number":6,"updatedAt":"2026-01-01T00:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
+  *pullRequests*cursor=loop)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[
+      {"number":9,"updatedAt":"2027-01-03T04:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
   *timelineCursor=older)
+    if [[ ${TIMELINE_LOOP:-} == yes ]]; then
+      echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"newer"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:30:00Z"}]}}}}}'
+      exit
+    fi
     echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}}}}}' ;;
+  *timelineCursor=newer)
+    echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:40:00Z"}]}}}}}' ;;
   'api graphql '*checkSuite*)
     if [[ ! -e $RETRY_MARKER ]]; then
       touch "$RETRY_MARKER"
@@ -328,6 +345,36 @@ esac
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})
+	t.Run("usage errors are coded", func(t *testing.T) {
+		for _, args := range [][]string{{}, {"harvest"}, {"other", t.TempDir()}} {
+			out, status := swapRun(t, "", "bash", append([]string{"project-metrics.sh"}, args...)...)
+			if status != 2 || !strings.Contains(out, "[NVKR-E-USAGE]") {
+				t.Fatalf("%q: exit %d: %s", args, status, out)
+			}
+		}
+	})
+	t.Run("harvest never replaces a summary", func(t *testing.T) {
+		before := swapRead(t, filepath.Join(root, "ci-test-daily.json"))
+		out, status := swapRun(t, "", "bash", "project-metrics.sh", "harvest", root)
+		if status != 2 || !strings.Contains(out, "already exists") || swapRead(t, filepath.Join(root, "ci-test-daily.json")) != before {
+			t.Fatalf("second harvest: exit %d: %s", status, out)
+		}
+	})
+	for _, tc := range []struct{ name, env, want string }{
+		{"repeated pull request cursor", "CURSOR_LOOP", "repeated pull request cursor"},
+		{"repeated timeline cursor", "TIMELINE_LOOP", "repeated timeline cursor for pull request #7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FAIL", "no")
+			t.Setenv(tc.env, "yes")
+			dir := t.TempDir()
+			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
+			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+			if status == 0 || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d: %s", status, out)
+			}
+		})
+	}
 	for _, tc := range []struct{ fault, want string }{
 		{"missing ref", "cannot resolve main history"},
 		{"shallow", "full history required"},

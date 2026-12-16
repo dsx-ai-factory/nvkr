@@ -37,9 +37,9 @@ def timing($suite; $earlier):
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
       | .done = (if .run_attempt == 1 then ($suite.gate[0].completedAt // .updated_at)
                  else .updated_at end | timestamp)
-      # The earliest failed attempt starts an outage, even after a canceled first attempt.
-      | .failed_done = ([($earlier[] | select(.conclusion | IN("failure","timed_out")) | .updated_at | timestamp),
-                         (select(.conclusion | IN("failure","timed_out")) | .done)] | first)
+      # Completed attempts in order. A canceled attempt neither starts nor ends an outage.
+      | .attempts = ([($earlier[] | {conclusion, t:(.updated_at | timestamp)}), {conclusion, t:.done}]
+                     | map(select(.conclusion | IN("success","failure","timed_out"))))
     else . end;
 
 def connection:
@@ -59,32 +59,41 @@ def queue_events($number; $start; $now):
 
 # A failure behind a bad entry can fail every run in a merge group. Only
 # timeline removals for failed checks count as ejections, once per PR.
-def queue_point($w):
-  ([.[] | select(.kind == "added") | .pr] | unique | length) as $n
+# The rate counts this week's entrants removed after that entry ($all carries
+# entry_week); ejections and removed_prs count this week's removals.
+def queue_point($w; $all):
+  ([.[] | select(.kind == "added") | .pr] | unique) as $entered
+  | ($entered | length) as $n
   | [.[] | select(.reason == "failed_checks")] as $failed
-  | ($failed | unique_by(.pr) | length) as $out
+  | ([$all[] | select(.reason == "failed_checks" and .entry_week == $w) | .pr] | unique
+     | map(select(IN($entered[]))) | length) as $out
   | {week_start:$w, value:ratio($out; $n), n:$n, ejected_prs:$out, ejections:($failed|length),
+     removed_prs:($failed | unique_by(.pr) | length),
      manual_removals:([.[]|select(.reason == "manual")]|length),
      conflict_prs:([.[]|select(.reason == "merge_conflict")|.pr]|unique|length)};
 
-# Walk runs in creation order across week boundaries. A rerun can both
-# open and close an episode. Cancellation neither restores nor starts one.
+# Walk attempts in run creation order across week boundaries. The first
+# failure opens an episode and the next green attempt, even a rerun, closes it.
 # Main may already be red when the window opens: an outage with no earlier
 # green run in the window has an unknown start and no exact duration.
 def episodes:
-  reduce (sort_by(.created_at, .id)[]) as $r ({closed:[], green:false};
-    if .open == null and $r.failed_done != null
-    then .open = $r.failed_done | .known = .green else . end
-    | if $r.conclusion == "success" then
-        (if .open != null then
-           .closed += [{start:.open, known, minutes:([0, $r.done - .open] | max | minutes)}]
-         else . end)
-        | .open = null | .green = true
-      else . end);
+  reduce (sort_by(.created_at, .id)[] | .attempts[]) as $a ({closed:[], green:false};
+    if $a.conclusion == "success" then
+      (if .open != null then
+         .closed += [{start:.open, known, minutes:([0, $a.t - .open] | max | minutes)}]
+       else . end)
+      | .open = null | .green = true
+    elif .open == null then .open = $a.t | .known = .green
+    else . end);
 
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes) as $eps
+  # Attribute each failed-check removal to its PR's latest earlier entry.
+  | ($queue | map(. as $e | if .reason == "failed_checks" then
+      .entry_week = ([$queue[] | select(.pr == $e.pr and .kind == "added" and .t <= $e.t) | .t] | max
+                     | if . == null then null else week_start end)
+    else . end)) as $queue
   | ($gate | map(select(.gate_seconds != null or .untimed))) as $verdicts
   | map(.week_start as $w
       | ($verdicts | map(select((.created_at | timestamp | week_start) == $w))) as $prs
@@ -99,7 +108,7 @@ def gate_series($now; $gate; $queue; $open_limit):
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
-      | .merge_queue_pr_ejection_rate = ($events | queue_point($w))
+      | .merge_queue_pr_ejection_rate = ($events | queue_point($w; $queue))
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
           canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
       | ($restored | map(select(.known))) as $timed_restores

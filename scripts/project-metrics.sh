@@ -8,7 +8,10 @@ set -Eeuo pipefail
 repo=dsx-ai-factory/nvkr
 api=repos/$repo/actions
 scripts=$(dirname "$0")
-out=${2:?usage: project-metrics.sh harvest|collect|scorecard OUTPUT_DIRECTORY}
+usage="[NVKR-E-USAGE] usage: project-metrics.sh harvest|collect|scorecard OUTPUT_DIRECTORY"
+case ${1:-} in harvest|collect|scorecard) ;; *) echo "$usage" >&2; exit 2 ;; esac
+[[ -n ${2:-} ]] || { echo "$usage" >&2; exit 2; }
+out=$2
 trap 'echo "[NVKR-E-VERIFY-FAILED] project metrics failed at line $LINENO" >&2' ERR
 
 metrics() {
@@ -101,7 +104,7 @@ gate_runs() {
 # Updates can move a PR across a cursor. Read each number once; a PR that
 # moved ahead of the cursor is picked up by the next weekly recomputation.
 pull_requests() {
-  local start cursor next number timeline query previous
+  local start cursor next number timeline query visited timeline_visited
   start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
   timeline='timelineItems(first:100,after:$timelineCursor,
     itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
@@ -115,6 +118,7 @@ pull_requests() {
           ready:timelineItems(first:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
           '"$timeline"'}}}}'
   cursor=null
+  visited=$'\n'
   : > "$tmp/seen"
   : > "$tmp/merged"
   while :; do
@@ -132,23 +136,27 @@ pull_requests() {
     jq -r '.nodes[] | select(.timelineItems.pageInfo.hasNextPage)
       | [.number,.timelineItems.pageInfo.endCursor] | @tsv' "$tmp/prs" > "$tmp/overflow"
     while read -r number next; do
+      timeline_visited=$'\n'
       while [[ -n $next ]]; do
+        # A cursor seen earlier in this traversal would page forever.
+        [[ $timeline_visited != *$'\n'"$next"$'\n'* ]] ||
+          { echo "repeated timeline cursor for pull request #$number" >&2; false; }
+        timeline_visited+=$next$'\n'
         read_api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
           repository(owner:"dsx-ai-factory",name:"nvkr"){pullRequest(number:$number){'"$timeline"'}}}' \
           --field "number=$number" --raw-field "timelineCursor=$next" |
           metrics '.data.repository.pullRequest.timelineItems | connection' -ec > "$tmp/more"
         metrics 'queue_events($pr;$start;$now)' -c --argjson pr "$number" \
           --argjson start "$start" --argjson now "$now" < "$tmp/more"
-        previous=$next
         next=$(jq -r 'select(.pageInfo.hasNextPage) | .pageInfo.endCursor' "$tmp/more")
-        [[ $next != "$previous" ]]
       done
     done < "$tmp/overflow"
-    previous=$cursor
     cursor=$(metrics 'select(.pageInfo.hasNextPage and all(.nodes[]; (.updatedAt|timestamp) >= $start))
       | .pageInfo.endCursor' -r --argjson start "$start" < "$tmp/prs")
-    [[ $cursor != "$previous" ]]
     if [[ -z $cursor ]]; then break; fi
+    [[ $visited != *$'\n'"$cursor"$'\n'* ]] ||
+      { echo "repeated pull request cursor" >&2; false; }
+    visited+=$cursor$'\n'
   done
 }
 
@@ -263,8 +271,13 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
 case $1 in
   harvest)
+    if [[ -e $out/ci-test-daily.json ]]; then
+      echo "[NVKR-E-USAGE] $out/ci-test-daily.json already exists; set METRICS_OUT to a new directory" >&2
+      exit 2
+    fi
     harvest > "$tmp/daily"
-    mv "$tmp/daily" "$out/ci-test-daily.json"
+    mv -n "$tmp/daily" "$out/ci-test-daily.json"
+    [[ ! -e $tmp/daily ]] || { echo "[NVKR-E-USAGE] $out/ci-test-daily.json already exists" >&2; exit 2; }
     ;;
   collect) collect ;;
   *) echo '[NVKR-E-USAGE] expected harvest, collect or scorecard' >&2; exit 2 ;;

@@ -60,6 +60,7 @@ after=$(count < "$gate") || fail "unsupported Merge Gate syntax; see the diagnos
 limit=$(jq -er '.rules.merge_gate_continue_on_error_max.value |
   select(type == "number" and . >= 0 and floor == .)' .github/project-metrics/thresholds.json) ||
   fail "invalid report-only step ceiling"
+[[ $limit =~ ^(0|[1-9][0-9]{0,8})$ ]] || fail "report-only step ceiling must be a plain decimal integer below 10^9"
 echo "$gate: report-only steps $before -> $after"
 if (( after > before )); then
   fail "Make the new check blocking or move it outside Merge Gate."

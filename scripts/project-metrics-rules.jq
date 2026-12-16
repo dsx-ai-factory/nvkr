@@ -32,7 +32,10 @@ def states($m; $in_progress):
     then error("invalid minimum sample or streak rule") else . end
   | reduce .[] as $p ({run:0, out:[]};
       if ($p.n | type != "number" or . < 0 or floor != .)
+         or ($p | has("value") | not)
          or (if $p.n == 0 then $p.value != null else ($p.value|type) != "number" end)
+         or any("open", "provisional"; . as $k | $p | has($k) and (.[$k] | type != "boolean"))
+         or ($p | has("unknown_start") and (.unknown_start | type != "number" or . < 0 or floor != .))
       then error("invalid weekly point") else . end
       | compare($m.healthy; $p.value) as $healthy
       | compare($m.warning; $p.value) as $breach

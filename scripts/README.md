@@ -144,15 +144,17 @@ Percentiles use the sorted observation at zero-based index
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs.
   Queue ejections count distinct pull requests removed for failed checks,
-  divided by distinct entrants. Conflicts and manual removals appear separately.
+  divided by distinct entrants. A removal counts in the week its pull request
+  entered the queue. Conflicts and manual removals appear separately.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
   Time to restore starts at the earliest failed attempt, even after a
-  canceled first attempt, and ends when the same run or a later push finishes
-  green. A failure spanning two weeks belongs to the week it started. Without
-  an earlier green run in the collection window the start is unknown: the week
-  counts it as an unknown start, marks the value incomplete and leaves it out
-  of the percentile. That week is left unjudged and keeps the last state. The
-  summary lists an open incident separately from completed ones.
+  canceled first attempt, and ends at the next green attempt of the same run or
+  a later push, even if a later rerun is canceled. A failure spanning two weeks
+  belongs to the week it started. Without an earlier green run in the
+  collection window the start is unknown: the week counts it as an unknown
+  start, marks the value incomplete and leaves it out of the percentile. That
+  week is left unjudged and keeps the last state. The summary lists an open
+  incident separately from completed ones.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a green push but no sample, the summary marks the week incomplete and
