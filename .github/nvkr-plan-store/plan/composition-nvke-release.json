@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:b1f2e1bcb08ab34d8956369f9fe44262b0fee39dd871d551b222a254a4378721",
+  "effectiveDefinitionDigest": "sha256:58e663c4f4858ff966b0bc1ef757ba538545cbde545c298c1f1fbdafca64e924",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -837,12 +837,141 @@
         }
       ],
       "sbomTool": "syft-module-tags"
+    },
+    {
+      "apiVersion": "nvkr.dev/definition/v5",
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "cosignTool": "cosign-module-tags",
+      "internalTools": [
+        {
+          "catalog": {
+            "base": "../../catalogs/management-clusters"
+          },
+          "components": [
+            "management-aicr-runtime"
+          ],
+          "format": "oci",
+          "name": "management-runtime",
+          "platform": "linux/amd64",
+          "result": "management-aicr-runtime"
+        }
+      ],
+      "kind": "Definition",
+      "metadata": {
+        "description": "Management NKTP payloads and the native in-Run AICR toolchain.",
+        "name": "nvke-management"
+      },
+      "outputs": [
+        {
+          "components": [
+            "management-nktp-chart"
+          ],
+          "format": "helm-oci",
+          "name": "management-nktp",
+          "platform": "linux/amd64"
+        },
+        {
+          "components": [
+            "management-nktp-collector-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-collector-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-kube-state-metrics-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-kube-state-metrics-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-kubectl-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-kubectl-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-lgtm-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-lgtm-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-metrics-server-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-metrics-server-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-node-exporter-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-node-exporter-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-operator-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-operator-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "management-nktp-target-allocator-image"
+          ],
+          "format": "oci",
+          "name": "management-nktp-target-allocator-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        }
+      ],
+      "sbomTool": "syft-module-tags"
     }
   ],
   "internalTools": [
     {
       "member": "nvke-core",
       "tool": "capnico-chart-runtime"
+    },
+    {
+      "member": "nvke-management",
+      "tool": "management-runtime"
     },
     {
       "member": "nvke-disks",
@@ -900,12 +1029,16 @@
       "name": "nvke-disks-ubuntu24"
     },
     {
+      "digest": "sha256:17c3edf460956a8b7459c67a73c9c46344527baa45bbdccc0921ae1481ca494b",
+      "name": "nvke-management"
+    },
+    {
       "digest": "sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4",
       "name": "nvke-services"
     }
   ],
   "metadata": {
-    "description": "Publish NVKE and its package-derived inventory as one Release.",
+    "description": "Publish NVKE, its inventories and the site-capnico bundle as one Release.",
     "name": "nvke-release"
   },
   "outputs": [
@@ -1019,6 +1152,45 @@
     {
       "member": "nvke-services",
       "output": "local-path-provisioner-image-arm64"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-collector-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-kube-state-metrics-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-kubectl-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-lgtm-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-metrics-server-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-node-exporter-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-operator-image"
+    },
+    {
+      "member": "nvke-management",
+      "output": "management-nktp-target-allocator-image"
+    },
+    {
+      "output": "management-site-capnico"
     },
     {
       "member": "nvke-core",
@@ -1171,6 +1343,19 @@
       ],
       "format": "bundle-oci",
       "name": "aicr-inventory",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/management-clusters"
+      },
+      "components": [
+        "management-inventory",
+        "site-capnico",
+        "site-capnico-recipe"
+      ],
+      "format": "bundle-oci",
+      "name": "management-site-capnico",
       "platform": "linux/amd64"
     }
   ],

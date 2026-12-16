@@ -19,6 +19,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/catalog-management-clusters@bdb90cfb2a95.json"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
     },
     {
@@ -160,6 +164,14 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/kubectl-installer-local/build@24a1679da4f7.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/management-aicr-runtime/build@52f70dc58d48.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/management-aicr-runtime/build@589419581e6d.sh"
     },
     {
       "mode": 420,
@@ -360,6 +372,10 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@11b0d9c712f5.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@71e480a5cd06.sh"
     },
     {
       "mode": 420,
@@ -663,6 +679,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/internal/management-runtime/linux-amd64.json"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/internal/nvke-node-fde-amd64-runtime/linux-amd64.json"
     },
     {
@@ -720,6 +740,78 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/local-path-provisioner/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-collector-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-collector-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-kube-state-metrics-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-kube-state-metrics-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-kubectl-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-kubectl-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-lgtm-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-lgtm-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-metrics-server-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-metrics-server-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-node-exporter-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-node-exporter-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-operator-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-operator-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-target-allocator-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp-target-allocator-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-nktp/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-site-capnico/linux-amd64.json"
     },
     {
       "mode": 420,

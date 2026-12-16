@@ -486,6 +486,306 @@
     "name": "local-path-provisioner-image-arm64"
   },
   {
+    "artifactId": "package/management-nktp",
+    "buildDigest": "sha256:133eb33d2020616a11d4d7c8b85ae41bd0b697461ca98e551abee40835e419e8",
+    "components": [
+      "management-nktp-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "management-nktp"
+  },
+  {
+    "artifactId": "package/management-nktp-collector-image",
+    "buildDigest": "sha256:99fdf17a6435036d87dd15cf914c42cba76727b375d37a5fd7fbd4e05d558ebb",
+    "components": [
+      "management-nktp-collector-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-collector-image/linux/amd64/management-nktp-collector-image",
+          "buildDigest": "sha256:c8c2d5040026bab6ccbc0bfbe482ac63f25eb1c04fd403e8f2470c9e18eaddae",
+          "buildTarget": "management-nktp-collector-image/linux/amd64",
+          "component": "management-nktp-collector-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-collector-image/linux/amd64/management-nktp-collector-image",
+          "sbomArtifactId": "sbom/management-nktp-collector-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-collector-image/linux/arm64/management-nktp-collector-image",
+          "buildDigest": "sha256:13ffb3e8f9a177bf3b124fb82a6e0b6a5ff91fd5c4a879b25f44c7b20deea443",
+          "buildTarget": "management-nktp-collector-image/linux/arm64",
+          "component": "management-nktp-collector-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-collector-image/linux/arm64/management-nktp-collector-image",
+          "sbomArtifactId": "sbom/management-nktp-collector-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-collector-image"
+  },
+  {
+    "artifactId": "package/management-nktp-kube-state-metrics-image",
+    "buildDigest": "sha256:911c9610dbe5ee281fa8052c1450ced439b5c3184c201c92c2daac43972c0d2f",
+    "components": [
+      "management-nktp-kube-state-metrics-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-kube-state-metrics-image/linux/amd64/management-nktp-kube-state-metrics-image",
+          "buildDigest": "sha256:f8d5fd42dc6b8406be25a451f694ffff63715e974276685108918a1a78c3b87b",
+          "buildTarget": "management-nktp-kube-state-metrics-image/linux/amd64",
+          "component": "management-nktp-kube-state-metrics-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-kube-state-metrics-image/linux/amd64/management-nktp-kube-state-metrics-image",
+          "sbomArtifactId": "sbom/management-nktp-kube-state-metrics-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-kube-state-metrics-image/linux/arm64/management-nktp-kube-state-metrics-image",
+          "buildDigest": "sha256:245bb0091d0b8afd63b425eff2ec0c1c24d9162a76b0855d40bc6fbf690ca13b",
+          "buildTarget": "management-nktp-kube-state-metrics-image/linux/arm64",
+          "component": "management-nktp-kube-state-metrics-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-kube-state-metrics-image/linux/arm64/management-nktp-kube-state-metrics-image",
+          "sbomArtifactId": "sbom/management-nktp-kube-state-metrics-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-kube-state-metrics-image"
+  },
+  {
+    "artifactId": "package/management-nktp-kubectl-image",
+    "buildDigest": "sha256:c2cae6bfc6c246c65a4150112c9fcd560f20142320de0f4598ebaa929aaab292",
+    "components": [
+      "management-nktp-kubectl-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-kubectl-image/linux/amd64/management-nktp-kubectl-image",
+          "buildDigest": "sha256:b10acc45007d00bb1ec500f6023bc8901c3ac6cc99ff0b8094eaa57a548a3b6b",
+          "buildTarget": "management-nktp-kubectl-image/linux/amd64",
+          "component": "management-nktp-kubectl-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-kubectl-image/linux/amd64/management-nktp-kubectl-image",
+          "sbomArtifactId": "sbom/management-nktp-kubectl-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-kubectl-image/linux/arm64/management-nktp-kubectl-image",
+          "buildDigest": "sha256:ddf37e4bd80e01267da4233b0bb3b62a7dfb94f8d3e62d2b54dcb25695e00a8e",
+          "buildTarget": "management-nktp-kubectl-image/linux/arm64",
+          "component": "management-nktp-kubectl-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-kubectl-image/linux/arm64/management-nktp-kubectl-image",
+          "sbomArtifactId": "sbom/management-nktp-kubectl-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-kubectl-image"
+  },
+  {
+    "artifactId": "package/management-nktp-lgtm-image",
+    "buildDigest": "sha256:05e6fe6ba8671266545fcab0d9802992b4977de054a183d1c59649a90238ff12",
+    "components": [
+      "management-nktp-lgtm-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-lgtm-image/linux/amd64/management-nktp-lgtm-image",
+          "buildDigest": "sha256:e9727e2b1bc75cc67d7513cccd7df05f66effa2304f19d72f3390d9e298555fe",
+          "buildTarget": "management-nktp-lgtm-image/linux/amd64",
+          "component": "management-nktp-lgtm-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-lgtm-image/linux/amd64/management-nktp-lgtm-image",
+          "sbomArtifactId": "sbom/management-nktp-lgtm-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-lgtm-image/linux/arm64/management-nktp-lgtm-image",
+          "buildDigest": "sha256:3b92fbe1576461805dceffda25c89e7d97f9fd829b66776e7ef776f37e42fc72",
+          "buildTarget": "management-nktp-lgtm-image/linux/arm64",
+          "component": "management-nktp-lgtm-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-lgtm-image/linux/arm64/management-nktp-lgtm-image",
+          "sbomArtifactId": "sbom/management-nktp-lgtm-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-lgtm-image"
+  },
+  {
+    "artifactId": "package/management-nktp-metrics-server-image",
+    "buildDigest": "sha256:2fe75008f4713b8a95fb6833ef6445bb797d66495fd5a04836837afae344ad02",
+    "components": [
+      "management-nktp-metrics-server-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-metrics-server-image/linux/amd64/management-nktp-metrics-server-image",
+          "buildDigest": "sha256:3d6ebf1802dcefa40eef587af98e37f04c9bd67c29087055624894a2a68263fa",
+          "buildTarget": "management-nktp-metrics-server-image/linux/amd64",
+          "component": "management-nktp-metrics-server-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-metrics-server-image/linux/amd64/management-nktp-metrics-server-image",
+          "sbomArtifactId": "sbom/management-nktp-metrics-server-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-metrics-server-image/linux/arm64/management-nktp-metrics-server-image",
+          "buildDigest": "sha256:28a5f0283a1454fba8ba56bac034747d9ee6e7048108cee16d6aa1d50a34eb33",
+          "buildTarget": "management-nktp-metrics-server-image/linux/arm64",
+          "component": "management-nktp-metrics-server-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-metrics-server-image/linux/arm64/management-nktp-metrics-server-image",
+          "sbomArtifactId": "sbom/management-nktp-metrics-server-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-metrics-server-image"
+  },
+  {
+    "artifactId": "package/management-nktp-node-exporter-image",
+    "buildDigest": "sha256:30882f19d8647d889ad22218482d5df03c794bf45fed48e05a8dcfdcc72668ef",
+    "components": [
+      "management-nktp-node-exporter-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-node-exporter-image/linux/amd64/management-nktp-node-exporter-image",
+          "buildDigest": "sha256:486b14756d84eb3dc9cbb4941628684de6528a4c0f2ee148b773326bfcbfab1a",
+          "buildTarget": "management-nktp-node-exporter-image/linux/amd64",
+          "component": "management-nktp-node-exporter-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-node-exporter-image/linux/amd64/management-nktp-node-exporter-image",
+          "sbomArtifactId": "sbom/management-nktp-node-exporter-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-node-exporter-image/linux/arm64/management-nktp-node-exporter-image",
+          "buildDigest": "sha256:eb0976533b8aec4a793a4af434381bf32e5070a60449ed01602d763a95f4cd24",
+          "buildTarget": "management-nktp-node-exporter-image/linux/arm64",
+          "component": "management-nktp-node-exporter-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-node-exporter-image/linux/arm64/management-nktp-node-exporter-image",
+          "sbomArtifactId": "sbom/management-nktp-node-exporter-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-node-exporter-image"
+  },
+  {
+    "artifactId": "package/management-nktp-operator-image",
+    "buildDigest": "sha256:306ed346e58a4638d9389f09ab877f7d7af3b9bc7f6bd6fdcf571ae58af33f05",
+    "components": [
+      "management-nktp-operator-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-operator-image/linux/amd64/management-nktp-operator-image",
+          "buildDigest": "sha256:d4ff7fb3a92fda164daa2bd9d29ba293984e7ad24b256571312c6aaf2735032e",
+          "buildTarget": "management-nktp-operator-image/linux/amd64",
+          "component": "management-nktp-operator-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-operator-image/linux/amd64/management-nktp-operator-image",
+          "sbomArtifactId": "sbom/management-nktp-operator-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-operator-image/linux/arm64/management-nktp-operator-image",
+          "buildDigest": "sha256:d878f52e3d489ba6214ebabc6dd813cb3e509dd32814dfc5a4504115a5a25377",
+          "buildTarget": "management-nktp-operator-image/linux/arm64",
+          "component": "management-nktp-operator-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-operator-image/linux/arm64/management-nktp-operator-image",
+          "sbomArtifactId": "sbom/management-nktp-operator-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-operator-image"
+  },
+  {
+    "artifactId": "package/management-nktp-target-allocator-image",
+    "buildDigest": "sha256:59c1d1ee6ab95087ef4892522d99bb23c815ab3e4377a889dd6bb08bac6ca35d",
+    "components": [
+      "management-nktp-target-allocator-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/management-nktp-target-allocator-image/linux/amd64/management-nktp-target-allocator-image",
+          "buildDigest": "sha256:e6251cd306792bdeae42aa388a76da7cbe8387a69049f0c7ae482fda92322069",
+          "buildTarget": "management-nktp-target-allocator-image/linux/amd64",
+          "component": "management-nktp-target-allocator-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/management-nktp-target-allocator-image/linux/amd64/management-nktp-target-allocator-image",
+          "sbomArtifactId": "sbom/management-nktp-target-allocator-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/management-nktp-target-allocator-image/linux/arm64/management-nktp-target-allocator-image",
+          "buildDigest": "sha256:588664381dbf621530badc7031d4f6cb0919d82a15a7304b1928ce3ed5fefddc",
+          "buildTarget": "management-nktp-target-allocator-image/linux/arm64",
+          "component": "management-nktp-target-allocator-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/management-nktp-target-allocator-image/linux/arm64/management-nktp-target-allocator-image",
+          "sbomArtifactId": "sbom/management-nktp-target-allocator-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "management-nktp-target-allocator-image"
+  },
+  {
+    "artifactId": "package/management-site-capnico",
+    "buildDigest": "sha256:cbe147be43d5e00158017b31b816e37c788dd3beb0d2555b37b263f956d04f88",
+    "components": [
+      "management-inventory",
+      "site-capnico",
+      "site-capnico-recipe"
+    ],
+    "kind": "bundle-oci",
+    "name": "management-site-capnico"
+  },
+  {
     "artifactId": "package/nico",
     "buildDigest": "sha256:75d1bcf0ebf5ba8fd6990ad3a006c11428a987257ff8a085c5a3d9a03cfd54e0",
     "components": [
