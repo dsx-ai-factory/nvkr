@@ -36,6 +36,30 @@ func TestProjectMetricsHarvest(t *testing.T) {
 			}
 		})
 	}
+	// The collector passes one stream file per shard; the guard counts files.
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.jsonl"), filepath.Join(dir, "second.jsonl")
+	const pkg = `{"Action":"pass","Package":"q","Elapsed":1}` + "\n"
+	swapWrite(t, first, events)
+	swapWrite(t, second, `{"Action":"pass","Package":"q","Test":"TestQ"}`+"\n"+pkg)
+	for _, tc := range []struct {
+		name, second, want string
+		ok                 bool
+	}{
+		{"two shard files", second, `"tests_top":4`, true},
+		{"file without a package result", filepath.Join(dir, "third.jsonl"), "shard without", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.ok {
+				swapWrite(t, tc.second, `{"Action":"pass","Package":"q","Test":"TestQ"}`+"\n")
+			}
+			out, status := swapRun(t, "", "jq", "-nRce", "--arg", "day", "2027-01-03", "--argjson", "run", "42",
+				"--argjson", "shards", "2", "-f", "project-metrics-harvest.jq", first, tc.second)
+			if (status == 0) != tc.ok || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d: %s", status, out)
+			}
+		})
+	}
 }
 
 func TestProjectMetricsSeries(t *testing.T) {
@@ -65,8 +89,8 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"unknown status", `[{total_count:1,workflow_runs:[$run+{status:"unknown",conclusion:null}]}]|runs`, "invalid workflow", true},
 		{"bad branch type", `[{total_count:1,workflow_runs:[$run+{head_branch:4}]}]|runs`, "invalid workflow", true},
 		{"disjoint days", `[$now|run_windows] | [length, .[-2][1], .[-1][]]`, `[36,"2027-01-03T23:59:59Z","2027-01-04T00:00:00Z","2027-01-04T10:23:00Z"]`, false},
-		{"latest unexpired", `[{total_count:3,artifacts:[$artifact,$artifact+{id:10,expired:true},$artifact+{id:8,name:"project-metrics-ci-tests-1"}]}]|harvest_artifact.name`, `"project-metrics-ci-tests-2"`, false},
-		{"weekly producer", `[{total_count:1,artifacts:[$artifact+{name:"project-metrics"}]}]|harvest_artifact`, "null", false},
+		{"every unexpired attempt", `[{total_count:3,artifacts:[$artifact,$artifact+{id:10,expired:true},$artifact+{id:8,name:"project-metrics-ci-tests-1"}]}]|harvest_artifacts|map(.name)`, `["project-metrics-ci-tests-2","project-metrics-ci-tests-1"]`, false},
+		{"weekly producer", `[{total_count:1,artifacts:[$artifact+{name:"project-metrics"}]}]|harvest_artifacts`, "[]", false},
 		{"duplicate day", `[{sample:$d,artifact_id:3},{sample:($d+{run_id:1}),artifact_id:2}]|latest_samples|map(.run_id)`, "[2]", false},
 		{"missing page", `[{total_count:2,workflow_runs:[$r]}]|runs`, "incomplete", true},
 		{"missing suite", `[$r]|gate_facts([];$a)`, "missing check suite", true},
@@ -83,6 +107,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"empty week", `weekly($now;[$g];[$d];5)[-3].ci_skipped_test_share.value`, "null", false},
 		{"current week", `weekly($now;[$g];[$d];5)[-1].in_progress`, "true", false},
 		{"count drop", `weekly($now;[$g];[$d,$d+{day:"2026-12-27",run_id:3,tests_top:110}];5)[-2].test_count_drop`, "true", false},
+		{"even median", `[[40,10,30,20],[100,100,100,200,200,200],[1,2,3],[]] | map(median)`, "[25,150,2,null]", false},
 		{"no runs", `weekly($now;[];[$d];5)`, "empty gate", true},
 		{"no tests", `weekly($now;[$g];[{day:$d.day,run_id:null}];5)`, "empty gate", true},
 		{"invalid skips", `weekly($now;[$g];[$d+{tests_top_skip:101}];5)`, "invalid daily", true},
@@ -179,6 +204,9 @@ func TestProjectMetricsEventBase(t *testing.T) {
 		{"push", base, "could not fetch", true},
 	} {
 		t.Run(tc.event, func(t *testing.T) {
+			if !tc.fail {
+				requireManagementShellTools(t)
+			}
 			root := t.TempDir()
 			swapWrite(t, filepath.Join(root, ".github/workflows/merge-gate.yaml"), "name: Merge Gate\n")
 			swapWrite(t, filepath.Join(root, ".github/project-metrics/thresholds.json"), `{"rules":{"merge_gate_continue_on_error_max":{"value":0}}}`)
@@ -251,10 +279,31 @@ case "$*" in
     if [[ $FAIL == yes ]]; then exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
-    echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
+    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
+    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's attempt 3.
+    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"success","run_attempt":1}'
+    if [[ ${SECOND_RUN:-} == yes ]]; then
+      echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
+    else
+      echo '{"total_count":1,"workflow_runs":['"$run55"']}'
+    fi ;;
+  *runs/56/artifacts?per_page=100)
+    echo '{"total_count":1,"artifacts":[{"id":80,"name":"project-metrics-ci-tests-1","expired":false}]}' ;;
+  'run download 56 '*'-n project-metrics-ci-tests-1 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 7' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
   *runs/55/artifacts?per_page=100)
-    echo '{"total_count":1,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false}]}' ;;
+    older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
+    newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
+    if [[ ${NEWER_FIRST:-} == yes ]]; then pair="$newer,$older"; else pair="$older,$newer"; fi
+    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}' ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
+    mkdir -p "$9"
+    sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
+  'run download 55 '*'-n project-metrics-ci-tests-3 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 3' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
+  'run download 55 '*'-n project-metrics-ci-tests-2 '*)
     mkdir -p "$9"
     cp "$HARVEST/ci-test-daily.json" "$9/" ;;
   *) exit 99 ;;
@@ -310,13 +359,19 @@ PATH=$ORIGINAL_PATH exec git "$@"
 		})
 	}
 	for _, tc := range []struct {
-		name, fail string
+		name, fail, newerFirst, secondRun, row string
 	}{
-		{"failed request stops collection", "yes"},
-		{"high rates are report only", "no"},
+		{"failed request stops collection", "yes", "no", "no", ""},
+		// Same-day artifacts in both API orders: the highest ID wins either way.
+		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
+		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
+			t.Setenv("NEWER_FIRST", tc.newerFirst)
+			t.Setenv("SECOND_RUN", tc.secondRun)
 			dir := t.TempDir()
 			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
 			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
@@ -330,7 +385,7 @@ PATH=$ORIGINAL_PATH exec git "$@"
 				t.Fatalf("collect: %s", out)
 			}
 			out, status = swapRun(t, "", "bash", "project-metrics.sh", "scorecard", dir)
-			if status != 0 || !strings.Contains(out, "| 2026-12-28 | 1 / 2 | 0.5 | 1 / 1 | 1 |") ||
+			if status != 0 || !strings.Contains(out, tc.row) ||
 				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||

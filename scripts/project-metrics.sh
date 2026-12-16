@@ -216,12 +216,12 @@ daily_samples() {
       and (.event == "schedule" or .event == "workflow_dispatch")) | .id' > "$tmp/producers"
   while read -r id; do
     read_api --paginate "$api/runs/$id/artifacts?per_page=100" |
-      metrics 'harvest_artifact | if . then [.id,.name] | @tsv else "none" end' -ser > "$tmp/artifact"
-    read -r artifact name < "$tmp/artifact"
-    if [[ $artifact == none ]]; then continue; fi
-    gh run download "$id" -R "$repo" -n "$name" -D "$tmp/$id" < /dev/null
-    metrics 'if length == 1 then {artifact_id:$id, sample:(.[0] | daily)} else error("expected one harvest") end' \
-      -sec --argjson id "$artifact" < "$tmp/$id/ci-test-daily.json"
+      metrics 'harvest_artifacts | .[] | [.id,.name] | @tsv' -sr > "$tmp/artifacts"
+    while read -r artifact name; do
+      gh run download "$id" -R "$repo" -n "$name" -D "$tmp/$id/$artifact" < /dev/null
+      metrics 'if length == 1 then {artifact_id:$id, sample:(.[0] | daily)} else error("expected one harvest") end' \
+        -sec --argjson id "$artifact" < "$tmp/$id/$artifact/ci-test-daily.json"
+    done < "$tmp/artifacts"
   done < "$tmp/producers" |
     metrics 'latest_samples | map(select(.day >= $start and .day < ($now|day)))' \
       -sec --arg start "$start" --argjson now "$now"
