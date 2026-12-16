@@ -243,9 +243,12 @@ case "$*" in
     if [[ $FAIL == yes ]]; then exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure"}' ;;
   *workflows/project-metrics.yml*)
-    echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
+    echo '{"total_count":1,"workflow_runs":[{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}]}' ;;
   *runs/55/artifacts?per_page=100)
-    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},{"id":79,"name":"project-metrics-ci-tests-3","expired":false},{"id":78,"name":"project-metrics-ci-tests-2","expired":false}]}' ;;
+    older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
+    newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
+    if [[ ${NEWER_FIRST:-} == yes ]]; then pair="$newer,$older"; else pair="$older,$newer"; fi
+    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}' ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
@@ -277,13 +280,16 @@ esac
 		}
 	})
 	for _, tc := range []struct {
-		name, fail string
+		name, fail, newerFirst string
 	}{
-		{"failed request stops collection", "yes"},
-		{"high rates are report only", "no"},
+		{"failed request stops collection", "yes", "no"},
+		// Same-day artifacts in both API orders: the highest ID wins either way.
+		{"high rates are report only, newer artifact last", "no", "no"},
+		{"high rates are report only, newer artifact first", "no", "yes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
+			t.Setenv("NEWER_FIRST", tc.newerFirst)
 			dir := t.TempDir()
 			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
 			if tc.fail == "yes" {
