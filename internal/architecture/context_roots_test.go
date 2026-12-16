@@ -44,15 +44,8 @@ const (
 	boundedRecovery = "bounded recovery and cleanup: runs after the canceled suite is joined, each step with its own deadline"
 )
 
-// contextRootExceptions is the exact inventory of allowed root contexts. Entries
-// must match the tree exactly: a new site, a changed count, or a stale entry fails.
+// Outside process entry points, each root needs an exact count and reason.
 var contextRootExceptions = map[contextRoot]contextRootException{
-	{"cmd/nvkr-results-publish/main.go", "main", "Background"}:                                                        {1, processRoot},
-	{"cmd/nvkr/main.go", "main", "Background"}:                                                                        {1, processRoot},
-	{"internal/checkdocs/main.go", "main", "Background"}:                                                              {1, processRoot},
-	{"internal/citestshard/main.go", "main", "Background"}:                                                            {1, processRoot},
-	{"internal/gennotices/main.go", "main", "Background"}:                                                             {1, processRoot},
-	{"internal/quicke2e/main.go", "main", "Background"}:                                                               {1, processRoot},
 	{"internal/quicke2e/runner.go", "(*runner).cleanupContainer", "Background"}:                                       {1, boundedCleanup},
 	{"pkg/nvkr/conformance/run.go", "(*Producer).produce", "Background"}:                                              {3, boundedRecovery},
 	{"pkg/nvkr/factory/utility_runner.go", "executeUtilityNode", "Background"}:                                        {1, boundedCleanup},
@@ -135,7 +128,7 @@ func TestContextRootViolations(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := contextRootViolations(test.found, test.exceptions)
+			got := contextRootViolations(&contextRootFindings{sites: test.found}, test.exceptions)
 			if len(got) != len(test.want) {
 				t.Fatalf("violations = %q; want prefixes %q", got, test.want)
 			}
@@ -148,9 +141,14 @@ func TestContextRootViolations(t *testing.T) {
 	}
 }
 
-// contextRootViolations compares found root contexts with the exception inventory
-// and returns one sorted message per difference.
-func contextRootViolations(found map[contextRoot][]string, exceptions map[contextRoot]contextRootException) []string {
+type contextRootFindings struct {
+	sites        map[contextRoot][]string
+	processRoots map[contextRoot]bool
+}
+
+// Explicit inventories take precedence, including the nested demo's process roots.
+func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot]contextRootException) []string {
+	found := scan.sites
 	sites := make([]contextRoot, 0, len(found)+len(exceptions))
 	for site := range found {
 		sites = append(sites, site)
@@ -174,6 +172,9 @@ func contextRootViolations(found map[contextRoot][]string, exceptions map[contex
 	for _, site := range sites {
 		positions, present := found[site]
 		allowed, listed := exceptions[site]
+		if !listed && scan.processRoots[site] {
+			allowed, listed = contextRootException{1, processRoot}, true
+		}
 		where := strings.Join(positions, ", ")
 		switch {
 		case listed && allowed.Reason == "":
@@ -183,7 +184,7 @@ func contextRootViolations(found map[contextRoot][]string, exceptions map[contex
 				contextRootRule, site.File, site.Function, site.Symbol))
 		case !listed:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s calls context.%s %d time(s); pass the caller's context instead, "+
-				"or add an exact process-root or bounded-cleanup entry with its reason to contextRootExceptions",
+				"or add an exact cleanup or recovery entry with its reason to contextRootExceptions",
 				contextRootRule, where, site.Function, site.Symbol, len(positions)))
 		case allowed.Count != len(positions):
 			violations = append(violations, fmt.Sprintf("%s: %s: %s calls context.%s %d time(s); inventory allows exactly %d (%s)",
@@ -228,13 +229,44 @@ func TestFindModuleContextRootsScansWhatGoBuilds(t *testing.T) {
 		{"p/linux.go", "Linux", "TODO"}:         {"p/linux.go:5:28"},
 		{"p/p.go", "Leak", "Background"}:        {"p/p.go:3:27"},
 	}
-	if fmt.Sprint(found) != fmt.Sprint(want) {
-		t.Fatalf("found = %v; want %v", found, want)
+	if fmt.Sprint(found.sites) != fmt.Sprint(want) {
+		t.Fatalf("found = %v; want %v", found.sites, want)
 	}
 
 	write("p/never.go", "//go:build nvkr_never\n\npackage p\n")
 	if _, err := findModuleContextRoots(root); err == nil || !strings.Contains(err.Error(), "context-root: p/never.go matches no build configuration") {
 		t.Fatalf("unselected file error = %v", err)
+	}
+}
+
+func TestProcessContextRoots(t *testing.T) {
+	for _, test := range []struct {
+		name, pkg, body, want string
+	}{
+		{"entry point", "main", "func main() { _ = context.Background() }", ""},
+		{"library", "p", "func main() { _ = context.Background() }", "main calls context.Background"},
+		{"method", "main", "type T struct{}; func (T) main() { _ = context.Background() }", "T.main calls context.Background"},
+		{"placeholder", "main", "func main() { _ = context.TODO() }", "main calls context.TODO"},
+		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "inventory allows exactly 1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := "package " + test.pkg + "\nimport \"context\"\n" + test.body
+			if err := os.WriteFile(filepath.Join(root, "entry.go"), []byte(source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			found, err := findModuleContextRoots(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := contextRootViolations(found, nil)
+			if test.want == "" && len(got) == 0 {
+				return
+			}
+			if test.want == "" || len(got) != 1 || !strings.Contains(got[0], test.want) {
+				t.Fatalf("violations = %q; want %q", got, test.want)
+			}
+		})
 	}
 }
 
@@ -366,12 +398,13 @@ func Use() { _ = context.Background() }`,
 type contextRootSite struct {
 	pos              token.Position
 	function, symbol string
+	pkg              string
 }
 
 // findModuleContextRoots scans every non-test Go file that the go command would
 // build in the module at root, under each build configuration, and returns the
 // distinct root-context positions per function.
-func findModuleContextRoots(root string) (map[contextRoot][]string, error) {
+func findModuleContextRoots(root string) (*contextRootFindings, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -468,15 +501,19 @@ func findModuleContextRoots(root string) (map[contextRoot][]string, error) {
 		}
 	}
 	found := map[contextRoot][]string{}
+	processRoots := map[contextRoot]bool{}
 	for _, site := range seen {
 		file := relative(site.pos.Filename)
 		key := contextRoot{file, site.function, site.symbol}
+		if site.pkg == "main" && site.function == "main" && site.symbol == "Background" {
+			processRoots[key] = true
+		}
 		found[key] = append(found[key], fmt.Sprintf("%s:%d:%d", file, site.pos.Line, site.pos.Column))
 	}
 	for key := range found {
 		sort.Strings(found[key])
 	}
-	return found, nil
+	return &contextRootFindings{sites: found, processRoots: processRoots}, nil
 }
 
 // packageContextRoots type-checks one package's files so that scoping, aliases and
@@ -521,7 +558,7 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 					object = info.Defs[identifier]
 				}
 				if symbol, ok := roots[object]; ok {
-					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol})
+					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol, file.Name.Name})
 					return true
 				}
 				if object != nil || !mayNameContextRoot(info, contextPackage, selectorBase[identifier], qualifiers, dotImported) {

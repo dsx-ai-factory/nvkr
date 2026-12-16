@@ -6,6 +6,7 @@
 package inputcontract_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -31,80 +33,37 @@ import (
 
 func TestCompileAuthoredDefinitions(t *testing.T) {
 	t.Chdir("../../../..")
-	type pair struct{ definition, environment string }
-	nvke := []pair{
-		{"accelerated-clusters/definition.yaml", "aicr-local-arm64.yaml"},
-		{"accelerated-clusters/nvke-gb200.yaml", "aicr-local-arm64.yaml"},
-		{"demo/amd64-nvidia-local-kvm.json", "local-amd64-kvm.json"},
-		{"demo/arm64-nvidia-local-kvm-conformance.json", "local-arm64-kvm.json"},
-		{"demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json"},
-		{"demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json"},
-		{"demo/arm64-upstream-local-kvm-conformance.json", "local-arm64-kvm.json"},
-		{"demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json"},
-		{"demo/arm64-upstream-tcg.json", "local-arm64-tcg.json"},
-		{"demo/native-linux/definition-components-upstream-ovn.json", "local-arm64-kvm.json"},
-		{"demo/native-linux/definition-components.json", "local-arm64-kvm.json"},
-		{"diagnostics/capnico-controller-amd64.yaml", "capnico-build-amd64.yaml"},
-		{"diagnostics/controller-amd64.yaml", "local-linux-amd64-kvm.yaml"},
-		{"diagnostics/controller-arm64.yaml", "local-linux-arm64-kvm.yaml"},
-		{"diagnostics/controller-profiles.yaml", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/components.json", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/os-kvm.json", "local-arm64-kvm.json"},
-		{"diagnostics/demo-arm64/os.json", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/profiles.json", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/providers.json", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/site.json", "local-arm64-tcg.json"},
-		{"diagnostics/fde-amd64.yaml", "github-diagnostics.yaml"},
-		{"diagnostics/ovn.yaml", "github-ovn-diagnostics.yaml"},
-		{"diagnostics/ubuntu24/definition-github-fde-amd64.yaml", "github-ubuntu24-amd64.yaml"},
-		{"diagnostics/ubuntu24/definition-github-fde-arm64.yaml", "github-ubuntu24-arm64.yaml"},
-		{"diagnostics/ubuntu24/definition-github-image-amd64.yaml", "github-ubuntu24-amd64.yaml"},
-		{"diagnostics/ubuntu24/definition-github-image-arm64.yaml", "github-ubuntu24-arm64.yaml"},
-		{"management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json"},
-		{"nvke/core.yaml", "github-nvke-core.yaml"},
-		{"nvke/definition.yaml", "github-release.yaml"},
-		{"nvke/disks-ubuntu24.yaml", "github-nvke-disks-ubuntu24.yaml"},
-		{"nvke/disks.yaml", "github-nvke-disks.yaml"},
-		{"nvke/services.yaml", "github-nvke-services.yaml"},
+	type pair struct {
+		Definition  string `json:"definition"`
+		Environment string `json:"environment"`
 	}
-	offline := []pair{
-		{"demo/native-mac-tools/definition.json", "local-native-mac.json"},
-		{"demo/native-mac/definition-runtime-images.json", "local-native-mac.json"},
-		{"demo/tools/darwin-arm64.json", "local-native-mac.json"},
-		{"demo/tools/linux-amd64.json", "local-amd64-kvm.json"},
-		{"demo/tools/linux-arm64.json", "local-arm64-kvm.json"},
-		{"diagnostics/demo-arm64/simulator.json", "local-arm64-tcg.json"},
-		{"diagnostics/demo-arm64/tools.json", "local-arm64-tcg.json"},
-		{"diagnostics/os-amd64.yaml", "local-linux-amd64-kvm.yaml"},
-		{"diagnostics/os-arm64.yaml", "local-linux-arm64-kvm.yaml"},
-		{"diagnostics/ubuntu24/definition-amd64.yaml", "local-linux-amd64-kvm.yaml"},
-		{"diagnostics/ubuntu24/definition-arm64.yaml", "local-linux-arm64-kvm.yaml"},
-		{"kubernetes-conformance-arm64/definition.yaml", "local-conformance-tools-arm64.yaml"},
-		{"kubernetes-conformance-arm64/demo-1.34/definition.yaml", "local-conformance-tools-arm64.yaml"},
-		{"kubernetes-conformance-arm64/demo-1.37/definition.yaml", "local-conformance-tools-arm64.yaml"},
-		{"nvsentinel/binaries-amd64.yaml", "nvsentinel/image-amd64.yaml"},
-		{"nvsentinel/binaries-arm64.yaml", "nvsentinel/image-arm64.yaml"},
-		{"nvsentinel/debian-ubuntu-24.04-amd64.yaml", "nvsentinel/ubuntu-24.04-amd64.yaml"},
-		{"nvsentinel/debian-ubuntu-24.04-arm64.yaml", "nvsentinel/ubuntu-24.04-arm64.yaml"},
-		{"nvsentinel/debian-ubuntu-26.04-amd64.yaml", "nvsentinel/ubuntu-26.04-amd64.yaml"},
-		{"nvsentinel/debian-ubuntu-26.04-arm64.yaml", "nvsentinel/ubuntu-26.04-arm64.yaml"},
-		{"nvsentinel/helm-amd64.yaml", "nvsentinel/image-amd64.yaml"},
-		{"nvsentinel/helm-arm64.yaml", "nvsentinel/image-arm64.yaml"},
-		{"nvsentinel/image-amd64.yaml", "nvsentinel/image-amd64.yaml"},
-		{"nvsentinel/image-arm64.yaml", "nvsentinel/image-arm64.yaml"},
-		{"nvsentinel/images-amd64.yaml", "nvsentinel/image-amd64.yaml"},
-		{"nvsentinel/images-arm64.yaml", "nvsentinel/image-arm64.yaml"},
+	var matrix struct {
+		Offline []pair `json:"offline"`
+		NVKE    []pair `json:"nvke"`
 	}
-
-	raw, err := os.ReadFile("inputs/policies/maintained-generation.json")
+	const matrixPath = "inputs/policies/compile-pairs.json"
+	raw, err := os.ReadFile(matrixPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var maintained []struct{ Definition, Environment string }
+	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+		t.Fatalf("%s: %v", matrixPath, err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&matrix); err != nil {
+		t.Fatalf("%s: %v", matrixPath, err)
+	}
+	pairs := slices.Concat(matrix.Offline, matrix.NVKE)
+
+	raw, err = os.ReadFile("inputs/policies/maintained-generation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var maintained []pair
 	if err := json.Unmarshal(raw, &maintained); err != nil {
 		t.Fatal(err)
 	}
-	pairs := slices.Concat(offline, nvke)
 	for _, selection := range maintained {
 		def, okDef := strings.CutPrefix(selection.Definition, "inputs/definitions/")
 		env, okEnv := strings.CutPrefix(selection.Environment, "inputs/environments/")
@@ -116,10 +75,10 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 	seen := make(map[pair]bool)
 	for _, p := range pairs {
 		if seen[p] {
-			t.Fatalf("duplicate compile pair: %s with %s", p.definition, p.environment)
+			t.Fatalf("duplicate compile pair: %s with %s", p.Definition, p.Environment)
 		}
 		seen[p] = true
-		for _, name := range []string{"inputs/definitions/" + p.definition, "inputs/environments/" + p.environment} {
+		for _, name := range []string{"inputs/definitions/" + p.Definition, "inputs/environments/" + p.Environment} {
 			if !fs.ValidPath(name) {
 				t.Fatalf("invalid input path %q", name)
 			}
@@ -135,8 +94,8 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		}
 		switch strings.ToLower(path.Ext(name)) {
 		case ".json", ".yaml", ".yml":
-			if !slices.ContainsFunc(pairs, func(p pair) bool { return p.definition == name }) {
-				t.Errorf("inputs/definitions/%s has no Environment in the compile table", name)
+			if !slices.ContainsFunc(pairs, func(p pair) bool { return p.Definition == name }) {
+				t.Errorf("inputs/definitions/%s has no Environment; add a pair to %s", name, matrixPath)
 			}
 		}
 		return nil
@@ -175,8 +134,8 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		return nil
 	})
 	for _, tc := range pairs {
-		t.Run(tc.definition+"/"+tc.environment, func(t *testing.T) {
-			if slices.Contains(offline, tc) || tc.definition == "nvidia-workload-identity/imds-agent.yaml" {
+		t.Run(tc.Definition+"/"+tc.Environment, func(t *testing.T) {
+			if slices.Contains(matrix.Offline, tc) || tc.Definition == "nvidia-workload-identity/imds-agent.yaml" {
 				t.Setenv("PATH", t.TempDir()) // Offline rows must not need Git.
 			} else {
 				if err := fetch(); err != nil {
@@ -191,8 +150,8 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 			}
 			// CompileFiles uses both lifecycle loaders for plain inputs and captures
 			// pinned members for composites, which LoadDefinition alone refuses.
-			plan, err := lifecycle.CompileFiles(t.Context(), "inputs/definitions/"+tc.definition, "inputs/environments/"+tc.environment, "test")
-			if tc.definition == "demo/tools/darwin-arm64.json" {
+			plan, err := lifecycle.CompileFiles(t.Context(), "inputs/definitions/"+tc.Definition, "inputs/environments/"+tc.Environment, "test")
+			if tc.Definition == "demo/tools/darwin-arm64.json" {
 				// The simulator needs CGO, which the unprepared Darwin OCI route refuses.
 				coded, ok := errors.AsType[*e.Error](err)
 				if plan != nil || !ok || coded.Code != e.CodeNoMatch ||
