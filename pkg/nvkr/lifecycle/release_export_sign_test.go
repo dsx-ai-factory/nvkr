@@ -103,6 +103,7 @@ func TestSignReleaseExport(t *testing.T) {
 		attempts, verifies int
 	}{
 		{"good", 0, "", 1, 1},
+		{"JSON", 0, "", 1, 1},
 		{"one conflict", 1, "", 2, 1},
 		{"three conflicts", 3, e.CodeSignatureInvalid, 3, 0},
 		{"substituted payload", 0, e.CodeVerifyFailed, 1, 0},
@@ -121,7 +122,13 @@ func TestSignReleaseExport(t *testing.T) {
 			t.Setenv("COSIGN_PASSWORD", "synthetic-test-password")
 			t.Setenv("DOCKER_CONFIG", "/synthetic/registry/config")
 			file := []byte("release: example\n")
+			if tc.name == "JSON" {
+				file = []byte("{\n  \"release\": \"example\"\n}\n")
+			}
 			statement := exportTestStatement(file)
+			if tc.name == "JSON" {
+				statement.Subject[0].Name = "install.json"
+			}
 			exact := exportTestCanonical(t, statement)
 			payload := exact
 			if tc.name == "substituted payload" {
