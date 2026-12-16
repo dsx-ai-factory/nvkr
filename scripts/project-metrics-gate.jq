@@ -33,7 +33,9 @@ def timing:
       if $suite.check != [] and ($suite.check[0].conclusion | IN("SUCCESS","FAILURE","CANCELLED","TIMED_OUT",
              "SKIPPED","ACTION_REQUIRED","NEUTRAL","STALE","STARTUP_FAILURE") | not)
       then error("invalid check conclusion")
-      elif $suite.gate == [] or $suite.check == [] then .untimed = true
+      # A present gate job must still carry a valid completion time.
+      elif $suite.gate == [] or $suite.check == [] then
+        ($suite.gate | map(.completedAt | timestamp)) as $_ | .untimed = true
       else .code = ($suite.check[0].conclusion != "SKIPPED")
         | .gate_done = ($suite.gate[0].completedAt | timestamp)
         | .gate_seconds = (.gate_done - (.created_at | timestamp))

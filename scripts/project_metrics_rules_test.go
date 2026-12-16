@@ -100,6 +100,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| .[0].pr_code_gate_minutes_p90 | [.n,.value,.p50,.all_paths_p90,.untimed]`, "[1,1,1,2,1]", false},
 		{"malformed conclusion", `$pr | time($suite|.check=[{}];[])`, "invalid check", true},
 		{"malformed check beside a missing gate", `$pr | time($suite|.gate=[]|.check=[{conclusion:null}];[])`, "invalid check", true},
+		{"gate beside a missing check", `$pr | time($suite|.check=[];[]) | [.untimed,.gate_seconds]`, "[true,null]", false},
+		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
 		{"null removal reason", `[{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:null}],

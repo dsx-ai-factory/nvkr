@@ -116,7 +116,7 @@ def weekly($now; $gate; $harvests; $drop):
       # A day expects a sample if any attempt of a main push went green by
       # the report time, even if a later rerun of it failed.
       | ([$gate[] | select(.event == "push" and .head_branch == "main"
-            and (.conclusion == "success" or (.restored != null and .restored <= $now))
+            and .restored != null and .restored <= $now
             and (.created_at | fromdateiso8601 | week_start) == $w)
           | .created_at[:10] | select(. < ($now | day))] | unique - [$days[].day] | length) as $missing
       | ($days | map(.tests_top) | add // 0) as $n

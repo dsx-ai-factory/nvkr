@@ -76,7 +76,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 		| {day:"2027-01-03",run_id:2,tests_top:100,tests_top_skip:5,tests_top_fail:0,
 		   failures:[],package_seconds_sum:3} as $d
 		| ($r + {jobs:1,earlier_failed:true}) as $g
-		| ($g + {event:"push",head_branch:"main"}) as $push
+		| ($g + {event:"push",head_branch:"main",restored:("2027-01-01T00:20:00Z" | fromdateiso8601)}) as $push
 		| `
 	for _, tc := range []struct {
 		name, expr, want string
@@ -122,6 +122,8 @@ func TestProjectMetricsSeries(t *testing.T) {
 			| [.value,.missing_days,.incomplete]`, `[null,1,true]`, false},
 		{"earlier green attempt expects a sample", `weekly($now;[$push+{conclusion:"failure",restored:($now-259200)}];[$d];5)[-2]
 			.ci_skipped_test_share.missing_days`, "1", false},
+		{"green after the report expects no sample", `weekly($now;[$push+{restored:($now+60)}];[$d];5)[-2]
+			.ci_skipped_test_share.missing_days`, "0", false},
 		{"lookback week", `$now | [lookback_windows] | [length,.[0][0],.[-1][1]]`, `[7,"2026-11-23T00:00:00Z","2026-11-29T23:59:59Z"]`, false},
 		{"today not missing", `weekly($now;[$push+{created_at:($now|todateiso8601)}];[$d];5)[-1].ci_skipped_test_share.missing_days`, `0`, false},
 		{"quiet days not missing", `weekly($now;[$g];[$d];5)[-2].ci_skipped_test_share.incomplete`, `false`, false},
@@ -329,6 +331,9 @@ esac
 			if tc.fail == "yes" {
 				if status == 0 || !strings.Contains(out, "NVKR-E-VERIFY-FAILED") {
 					t.Fatalf("missing collection error: exit %d: %s", status, out)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "failed")); err != nil {
+					t.Fatalf("collector stopped before the injected failure: %s", out)
 				}
 				if _, err := os.Stat(filepath.Join(dir, "failed.after")); !os.IsNotExist(err) {
 					t.Fatalf("collector made a request after the failed one: %s", out)
