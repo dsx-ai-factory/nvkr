@@ -84,6 +84,10 @@ exportFiles:
 ```
 
 The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
+The spec and template are written in YAML. Set `output: {format: yaml}` or `output: {format: json}`
+in the spec to select the rendered file format. JSON preserves template key order and typed scalar values,
+uses two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+Signed files use `<name>.yaml` or `<name>.json` with a matching `.sigstore.json` bundle suffix.
 
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
 The spec names the schema pin; the root Definition selects the spec:

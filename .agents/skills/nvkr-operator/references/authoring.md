@@ -93,6 +93,11 @@ guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and ma
 and consumer closure; `--all --catalog PATH` retains single-catalog behavior. Preview the declared scope before
 applying. Keep independent cohorts and the separately authored commit-only packaging stream explicit.
 
+Export specs and templates are written in YAML. The spec selects `output: {format: yaml}` or
+`output: {format: json}`. JSON preserves template key order and schema-validated scalar types, uses
+two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+Signed files use `<name>.yaml` or `<name>.json`; the bundle appends `.sigstore.json`.
+
 Export `push` defaults on only for GitHub production publication with cosign keyless signing to
 `ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
 Other execution or registry routes default off and refuse an explicit `push: true` with
