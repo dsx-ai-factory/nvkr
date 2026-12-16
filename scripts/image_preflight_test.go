@@ -192,21 +192,24 @@ func TestHelperImageBuildArguments(t *testing.T) {
 		if want, err := os.ReadFile(filepath.Join(root, "toolchains/nvkr-exec/Dockerfile")); err != nil || string(dockerfile) != string(want) {
 			t.Fatalf("build must use toolchains/nvkr-exec/Dockerfile, got %s: %v", flags["-f"][0], err)
 		}
-		// Resolve the first FROM with the build arguments the Dockerfile declares before it.
+		// The image is built from the last stage, so require exactly one FROM and resolve it
+		// with the build arguments the Dockerfile declares before it.
 		declared := map[string]bool{}
 		from := ""
 		for line := range strings.Lines(string(dockerfile)) {
 			fields := strings.Fields(line)
 			if len(fields) == 2 && fields[0] == "ARG" {
 				declared[fields[1]] = true
-			} else if len(fields) == 2 && fields[0] == "FROM" {
+			} else if len(fields) > 0 && strings.EqualFold(fields[0], "FROM") {
+				if from != "" || len(fields) != 2 {
+					t.Fatalf("expected a single-stage Dockerfile, got %q", line)
+				}
 				from = os.Expand(fields[1], func(name string) string {
 					if !declared[name] {
 						t.Fatalf("FROM uses undeclared argument %q", name)
 					}
 					return values[name]
 				})
-				break
 			}
 		}
 		if len(values) != 2 || from != ref {

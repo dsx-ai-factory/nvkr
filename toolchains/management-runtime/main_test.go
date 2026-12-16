@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,38 +59,98 @@ func TestCompilerImageMatchesCatalog(t *testing.T) {
 	}
 }
 
-// Capture the arguments passed to BuildKit, not text in comments or unexecuted shell branches.
 func compilerBuildArg(t *testing.T, command []string, arch string) string {
 	t.Helper()
-	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
-		t.Fatal("expected a management runtime shell recipe")
-	}
-	dir := t.TempDir()
-	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$@\"\n")
-	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
+	pin, err := compilerBuild(t.Context(), t.TempDir(), command, arch)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	return pin
+}
+
+// compilerBuild runs the recipe with a stub BuildKit and returns the compiler pin of its
+// single build call. It captures the arguments passed to BuildKit, not text in comments or
+// unexecuted shell branches.
+func compilerBuild(ctx context.Context, dir string, command []string, arch string) (string, error) {
+	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
+		return "", errors.New("expected a management runtime shell recipe")
+	}
+	// One line of NUL-terminated arguments per invocation.
+	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$@\"\nprintf '\\n'\n")
+	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-euc", strings.ReplaceAll(command[2], "{{.Arch}}", arch))
 	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir}
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatal(err)
+		return "", err
+	}
+	calls := strings.Split(strings.TrimSuffix(string(out), "\x00\n"), "\x00\n")
+	if len(calls) != 1 {
+		return "", fmt.Errorf("expected one BuildKit invocation, got %d: %q", len(calls), out)
+	}
+	args := strings.Split(calls[0], "\x00")
+	count := func(substr string) int {
+		n := 0
+		for _, arg := range args {
+			n += strings.Count(arg, substr)
+		}
+		return n
 	}
 	// The pin is checked against this directory's Dockerfile, so require that BuildKit
-	// reads exactly that file for the requested platform.
-	if !strings.Contains(string(out), "\x00--local\x00dockerfile=/src/toolchains/management-runtime\x00") ||
-		!strings.Contains(string(out), "\x00--opt\x00platform=linux/"+arch+"\x00") ||
-		strings.Contains(string(out), "filename=") {
-		t.Fatalf("build must read toolchains/management-runtime/Dockerfile for linux/%s: %q", arch, out)
+	// reads exactly that file for exactly the requested platform.
+	if args[0] != "build" || count("dockerfile=") != 1 || count("platform=") != 1 || count("filename=") != 0 ||
+		!slices.Contains(pairs(args), "--local dockerfile=/src/toolchains/management-runtime") ||
+		!slices.Contains(pairs(args), "--opt platform=linux/"+arch) {
+		return "", fmt.Errorf("build must read toolchains/management-runtime/Dockerfile for linux/%s only: %q", arch, args)
 	}
-	pins := compilerPins(strings.Split(string(out), "\x00"))
+	pins := compilerPins(args)
 	// Any other spelling of the build argument would hide a second pin, so count those too.
-	if len(pins) != 1 || strings.Count(string(out), "build-arg:GOLANG_IMAGE=") != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
-		t.Fatalf("expected one digest-pinned compiler, got %q in %q", pins, out)
+	if len(pins) != 1 || count("build-arg:GOLANG_IMAGE=") != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
+		return "", fmt.Errorf("expected one digest-pinned compiler, got %q in %q", pins, args)
 	}
-	return pins[0]
+	return pins[0], nil
+}
+
+// pairs joins each argument with the one after it, so a flag and its value compare as one string.
+func pairs(args []string) []string {
+	var joined []string
+	for i := 1; i < len(args); i++ {
+		joined = append(joined, args[i-1]+" "+args[i])
+	}
+	return joined
+}
+
+func TestCompilerBuildRejects(t *testing.T) {
+	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/management-clusters"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := resolved.Components["management-aicr-runtime"].BuildCommand
+	if _, err := compilerBuild(t.Context(), t.TempDir(), command, "amd64"); err != nil {
+		t.Fatalf("catalog recipe: %v", err)
+	}
+	const pin = "--opt 'build-arg:GOLANG_IMAGE="
+	if len(command) != 3 || strings.Count(command[2], pin) != 1 || !strings.Contains(command[2], "--output") {
+		t.Fatal("unexpected management runtime recipe shape")
+	}
+	for _, tc := range []struct{ name, old, new string }{
+		{"conflicting platform", "--output", "--opt 'platform=linux/ppc64le' --output"},
+		{"second dockerfile", "--output", "--local dockerfile=/src --output"},
+		{"filename selector", "--output", "--opt filename=Other.Dockerfile --output"},
+		{"joined second pin", "--output", "--opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --output"},
+		{"pin in a second call", pin, "\nbuildctl-daemonless.sh build " + pin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := []string{command[0], command[1], strings.Replace(command[2], tc.old, tc.new, 1)}
+			if _, err := compilerBuild(t.Context(), t.TempDir(), changed, "amd64"); err == nil {
+				t.Fatalf("accepted %q", changed[2])
+			}
+		})
+	}
 }
 
 // compilerPins returns GOLANG_IMAGE values from both BuildKit spellings:
