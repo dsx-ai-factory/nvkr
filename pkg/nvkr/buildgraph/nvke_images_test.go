@@ -19,6 +19,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+const runtimeDependenciesDir = "../../../inputs/catalogs/runtime-dependencies"
+
 func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 	environment, err := definition.LoadEnvironment(t.Context(), "../../../inputs/environments/github-release.yaml")
 	if err != nil {
@@ -43,7 +45,7 @@ func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 // inputs: TestMaintainedNVKEDeploymentImageMembership still requires the entire
 // actual catalog to retain all 53 outputs and compile all 30 runtime image subjects.
 func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
-	provider := catalog.Dir("../../../inputs/catalogs/runtime-dependencies").(catalog.ContextDataProvider)
+	provider := catalog.Dir(runtimeDependenciesDir).(catalog.ContextDataProvider)
 	registryBytes, err := provider.ReadFileContext(t.Context(), catalog.RegistryFile)
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +60,8 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	if err := yaml.UnmarshalStrict(registryBytes, &declarations); err != nil {
 		t.Fatal(err)
 	}
-	lockBytes, err := provider.ReadFileContext(t.Context(), catalog.LockFile)
+	lock, err := catalog.LoadLockContext(t.Context(), runtimeDependenciesDir)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var lock catalog.PinLock
-	if err := yaml.UnmarshalStrict(lockBytes, &lock); err != nil {
 		t.Fatal(err)
 	}
 	writeFixture := func(directory, name string, value any) {
@@ -102,7 +100,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 			}
 			fixtureRegistry := declarations
 			fixtureRegistry.Components = map[string]json.RawMessage{component: raw}
-			fixtureLock := lock
+			fixtureLock := *lock
 			fixtureLock.Artifacts = map[string]catalog.ArtifactPin{component: pin}
 			directory := t.TempDir()
 			writeFixture(directory, catalog.RegistryFile, fixtureRegistry)
@@ -188,31 +186,16 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if len(authored.Outputs) != 44 {
 		t.Fatalf("got %d outputs, want 44 selected outputs", len(authored.Outputs))
 	}
-	provider := catalog.Dir(filepath.Join(root, "../../catalogs/runtime-dependencies")).(catalog.ContextDataProvider)
-	cat, err := catalog.LoadContext(t.Context(), provider)
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(runtimeDependenciesDir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	expected := cat.Components
-	// Public catalog admission preserves the exact authored parent. Runtime
-	// acquisition still authenticates its relationship before output work.
-	raw, err := provider.ReadFileContext(t.Context(), catalog.RegistryFile)
-	if err != nil {
-		t.Fatal(err)
+	// Catalog admission checks every image source against this single declaration.
+	if _, ok := cat.Sources["nvke-deployment-selection"]; !ok || len(cat.Sources) != 1 || len(expected) == 0 {
+		t.Fatalf("runtime images must all use nvke-deployment-selection%s", coordinateImages)
 	}
-	var declarations struct {
-		Components map[string]struct {
-			Source   string
-			Prebuilt struct{ Image string }
-		}
-	}
-	if err := yaml.Unmarshal(raw, &declarations); err != nil {
-		t.Fatal(err)
-	}
-	if len(declarations.Components) != len(expected) {
-		t.Fatalf("got %d image declarations, want %d%s", len(declarations.Components), len(expected), coordinateImages)
-	}
-	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/runtime-dependencies")
+	lock, err := catalog.LoadLockContext(t.Context(), runtimeDependenciesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,14 +208,11 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		if len(output.Components) != 1 || expected[output.Components[0]].Prebuilt == nil {
 			continue
 		}
-		if output.Format != definition.OutputOCI {
-			t.Fatalf("bad image output %+v", output)
-		}
 		component := output.Components[0]
 		want := expected[component].Prebuilt.Image
-		selected := declarations.Components[component]
-		if selected.Source != "nvke-deployment-selection" || want == "" || selected.Prebuilt.Image != want {
-			t.Fatalf("wrong source/selection for %s%s", component, coordinateImages)
+		pin := lock.Artifacts[component]
+		if output.Format != definition.OutputOCI || want == "" {
+			t.Fatalf("bad image output %+v: image %q%s", output, want, coordinateImages)
 		}
 		if seen[component] == nil {
 			seen[component] = map[string]bool{}
@@ -245,10 +225,6 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 				t.Fatalf("duplicate native image member %s/%s", component, platform)
 			}
 			seen[component][platform] = true
-			arch := target.Arch(platform)
-			if got := lock.Artifacts[component].Digests[arch]; got == "" || got != expected[component].Prebuilt.Digests[arch] {
-				t.Fatalf("native lock binding for %s/%s=%s, want %s%s", component, arch, got, expected[component].Prebuilt.Digests[arch], coordinateImages)
-			}
 			resolved, err := Resolve(cat, Selection{Components: output.Components, Platform: platform, OutputFormat: output.Format})
 			if err != nil {
 				t.Fatal(err)
@@ -258,9 +234,9 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 				t.Fatal(err)
 			}
 			pull := graph.Nodes[0]
-			if pull.Digest != lock.Artifacts[component].Digests[arch] || pull.Platform != platform || pull.Artifact != want ||
-				pull.ImageParentDigest == "" || pull.ImageParentDigest != lock.Artifacts[component].ImageParentDigest {
-				t.Fatalf("changed maintained image binding: %+v", pull)
+			if pull.Kind != ir.KindPull || pull.Component != component || pull.Platform != platform || pull.Artifact != want ||
+				pull.Digest == "" || pull.Digest != pin.Digests[target.Arch(platform)] || pull.ImageParentDigest == "" || pull.ImageParentDigest != pin.ImageParentDigest {
+				t.Fatalf("got %+v, want %s on %s at %+v", pull, want, platform, pin)
 			}
 			if at := strings.LastIndex(want, "@"); at >= 0 && pull.ImageParentDigest != want[at+1:] {
 				t.Fatal("authored parent did not enter frozen IR")

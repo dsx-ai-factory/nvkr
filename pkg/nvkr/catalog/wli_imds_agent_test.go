@@ -65,9 +65,9 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if !ok {
 		t.Fatal("lock does not pin the workload-identity source")
 	}
-	if !exactPinSetVersion(pin.Tag) || component.Tag != pin.Tag || component.Commit != pin.Commit ||
-		component.TreeHash != pin.TreeHash || component.SourceDate != pin.SourceDateEpoch {
-		t.Fatalf("agent must select the locked workload-identity release %+v", pin)
+	got := Pin{Tag: component.Tag, Commit: component.Commit, TreeHash: component.TreeHash, SourceDateEpoch: component.SourceDate}
+	if !exactPinSetVersion(pin.Tag) || !reflect.DeepEqual(got, pin) {
+		t.Fatalf("agent source pin = %+v, want locked release %+v", got, pin)
 	}
 	if len(cat.Sources) != 6 {
 		t.Fatalf("catalog declares %d sources, want the agent source plus five admitted actions", len(cat.Sources))
@@ -76,12 +76,15 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 	if source.Repo != "https://github.com/dsx-ai-factory/nvidia-workload-identity" || source.ToolchainBaseImage != "" || source.Kind != "" {
 		t.Fatalf("unexpected source declaration: %+v", source)
 	}
-	wantImages := map[string]string{
-		"amd64": component.ToolchainImages["amd64"],
-		"arm64": component.ToolchainImages["arm64"],
+	// The compiler image is authored in the registry, not the source lock.
+	maintained, err := ReadSourcesContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(source.ToolchainImagesByArch, wantImages) {
-		t.Fatalf("toolchain images = %v, want %v", source.ToolchainImagesByArch, wantImages)
+	image := maintained["nvke-profiles"].ToolchainImage
+	wantImages := map[string]string{"amd64": image, "arm64": image}
+	if !strings.HasPrefix(image, "docker.io/library/golang:"+repositoryGoVersion(t)+"@sha256:") || !reflect.DeepEqual(component.ToolchainImages, wantImages) {
+		t.Fatalf("agent toolchain images = %v, want maintained Go images %v", component.ToolchainImages, wantImages)
 	}
 
 	// The generated workflow actions must stay on the maintained shared cohort: the

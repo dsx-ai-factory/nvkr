@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -262,16 +263,37 @@ func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 	}
 }
 
+func repositoryGoVersion(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("../../../.go-version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 	sha256sum, err := exec.LookPath("sha256sum")
 	if err != nil {
 		t.Skip("compiler acquisition requires sha256sum")
 	}
-	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
+	raw, err := os.ReadFile("../../../toolchains/nvkr-packer/toolchain.lock.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := readRegistry(bound)
+	var lock struct {
+		Go struct {
+			Version  string
+			Archives map[string]string
+		}
+	}
+	if err := json.Unmarshal(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if want := repositoryGoVersion(t); lock.Go.Version != want || want == "" {
+		t.Fatalf("Packer Go version = %q, want %q", lock.Go.Version, want)
+	}
+	sources, err := ReadSourcesContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +302,7 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 		t.Fatal(err)
 	}
 	vendors := map[string][]string{
-		"native":   registry.Sources["nvke-os"].VendorCommand,
+		"native":   sources["nvke-os"].VendorCommand,
 		"ubuntu24": overlay.Components["nvke-agent"].Component.VendorCommand,
 	}
 	for _, name := range []string{"nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64"} {
@@ -333,18 +355,16 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 					t.Fatalf("checksum was not checked: %s", output)
 				}
 				if arch != "unsupported" {
-					wantChecksum := map[string]string{
-						"x86_64":  "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
-						"aarch64": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
-					}[arch]
-					checksum, err := os.ReadFile(filepath.Join(root, "checksum-input"))
-					if err != nil || string(checksum) != wantChecksum+"  .nvkr-tools/go.tar.gz\n" {
-						t.Fatalf("compiler checksum input = %q, %v", checksum, err)
-					}
 					goArch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[arch]
+					want := lock.Go.Archives[goArch]
+					checksum, err := os.ReadFile(filepath.Join(root, "checksum-input"))
+					if err != nil || !digestPinned.MatchString(want) || string(checksum) != strings.TrimPrefix(want, "sha256:")+"  .nvkr-tools/go.tar.gz\n" {
+						t.Fatalf("compiler checksum input = %q, want %s (%v)", checksum, want, err)
+					}
 					args, err := os.ReadFile(filepath.Join(root, "curl-args"))
-					if err != nil || !strings.Contains(string(args), "https://go.dev/dl/go1.27.5.linux-"+goArch+".tar.gz\n") {
-						t.Fatalf("compiler acquisition must match the pinned source's Go requirement and execution architecture: %s (%v)", args, err)
+					url := "https://go.dev/dl/go" + lock.Go.Version + ".linux-" + goArch + ".tar.gz"
+					if err != nil || !slices.Contains(strings.Fields(string(args)), url) {
+						t.Fatalf("compiler acquisition = %q, want %s (%v)", args, url, err)
 					}
 				}
 			})

@@ -337,19 +337,19 @@ func assertAICRSourceProducer(t *testing.T, cat *catalog.Catalog, producer, fetc
 	commit, tree, image := pin.Commit, pin.TreeHash, cat.Sources["aicr"].ToolchainImage
 	if fetch.Repo != "https://github.com/NVIDIA/aicr" || fetch.Commit != commit || fetch.TreeHash != tree ||
 		fetch.VendorImage != image || fetch.VendorSpecDigest == "" || fetch.Network != ir.NetworkDefault {
-		t.Fatalf("AICR fetch lost its pinned source/vendor identity: %+v", fetch)
+		t.Fatalf("AICR fetch = %+v, want source %+v and vendor image %q", fetch, pin, image)
 	}
 	if producer.SourceCommit != commit || producer.SourceTreeHash != tree || producer.Toolchain != image ||
 		producer.OutputType != "tarball" || producer.Network != ir.NetworkNone || !producer.SourceReadOnly ||
 		producer.WriteDir == "" || !strings.HasPrefix(producer.ArtifactPath, producer.WriteDir+"/") {
-		t.Fatalf("AICR build lost its offline archive/private-output contract: %+v", producer)
+		t.Fatalf("AICR build = %+v, want offline archive from %+v with %q", producer, pin, image)
 	}
 	environment := make(map[string]string)
 	for _, value := range producer.Env {
 		environment[value.Name] = value.Value
 	}
 	if environment["GIT_VERSION"] != commit || environment["BUILD_VERSION"] != catalog.NormalizeVersion(pin.Tag) || environment["SOURCE_DATE_EPOCH"] != strconv.FormatInt(pin.SourceDateEpoch, 10) {
-		t.Fatalf("AICR build stamps do not bind the frozen source: %+v", environment)
+		t.Fatalf("AICR build stamps = %+v, want source %+v", environment, pin)
 	}
 	for _, required := range []string{"go mod download", "go mod verify", "go mod vendor", "sha256sum -c -"} {
 		if !strings.Contains(strings.Join(fetch.VendorCmd, "\n"), required) {
@@ -407,7 +407,7 @@ func assertAICRPinnedFlux(t *testing.T, build BuildPlan) {
 		}
 		producers[n.Component] = n
 		if n.BuilderType != ir.BuilderPinnedTool || n.Platform != "linux/arm64" || n.Digest != tool.ExecutableDigest || n.ExecutableArchive == nil || n.ExecutableArchive.Digest != tool.ArchiveDigest || n.Network != ir.NetworkNone {
-			t.Fatalf("Flux lost released ARM64 tool identity: %+v", n)
+			t.Fatalf("Flux producer = %+v, want ARM64 executable %s from %s", n, tool.ExecutableDigest, tool.ArchiveDigest)
 		}
 	}
 	recipe := producers["aicr-gb300-generic-training-recipe"]

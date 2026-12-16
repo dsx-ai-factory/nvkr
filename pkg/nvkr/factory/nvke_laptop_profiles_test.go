@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -536,28 +537,31 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 					if node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" || node.WriteDir != "bin" ||
 						node.ArtifactPath != "bin/nvke-local-profiles-arm64.oci.tar" || !node.SourceReadOnly ||
 						node.Toolchain != profile.ToolchainImage {
-						t.Fatalf("unexpected producer: %+v", node)
+						t.Fatalf("unexpected producer: %+v, want BuildKit image %q", node, profile.ToolchainImage)
 					}
 					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" ||
 						len(profile.BuildCommand) != 3 || node.Command[2] != strings.ReplaceAll(profile.BuildCommand[2], "{{.Arch}}", "arm64") {
 						t.Fatalf("expected source-owned Dockerfile image packaging, got %v", node.Command)
 					}
+					// BuildKit looks up the familiar name even for a fully qualified FROM.
+					if !regexp.MustCompile(`\scontext:alpine:3\.24\.1=docker-image://docker\.io/library/alpine@sha256:[0-9a-f]{64}\s`).MatchString(node.Command[2]) {
+						t.Fatal("missing digest-pinned Alpine build context")
+					}
 					for _, required := range []string{
 						"  controller/profiles/example/Dockerfile", "sha256sum -c -",
 						"--local context=/src/bin/profiles-context", "--local dockerfile=/src/controller/profiles/example",
 						"--opt platform=linux/arm64", "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH",
-						// BuildKit dockerui.NamedContext uses reference.FamiliarString
-						// for lookup even when the source-owned FROM is fully qualified.
-						"context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:",
 						"type=oci,dest=/src/bin/nvke-local-profiles-arm64.oci.tar,oci-mediatypes=true,rewrite-timestamp=true",
 					} {
 						if !strings.Contains(node.Command[2], required) {
 							t.Fatalf("missing native image instruction %q", required)
 						}
 					}
-					if len(node.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" ||
-						len(profile.Patches) != 1 || node.Patches[0].SHA256 != profile.Patches[0].SHA256 {
-						t.Fatal("Plan must retain the exact authenticated source patch")
+					if len(node.Patches) != 1 || len(profile.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" {
+						t.Fatal("expected one local profile patch")
+					}
+					if got, want := node.Patches[0].SHA256, profile.Patches[0].SHA256; got != want {
+						t.Fatalf("profile patch digest = %q, want %q", got, want)
 					}
 					command := node.Patches[0].Content
 					for _, required := range []string{

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -67,12 +68,31 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 				len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "installer-tools-arm64" {
 				t.Fatal("tools must be one complete five-component executable bundle")
 			}
+			const tools = "inputs/catalogs/tools"
+			lock, err := catalog.LoadLockContext(t.Context(), tools)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir(tools))
+			if err != nil {
+				t.Fatal(err)
+			}
+			images := make(map[string]string)
+			pending := make(map[string]catalog.Pin)
 			for _, component := range plan.Builds[0].ResolvedComponents {
-				want := plan.CatalogSnapshot.Components[component.Name]
-				if want.Tag == "" || component.Tag != want.Tag || component.Commit != want.Commit || component.TreeHash != want.TreeHash || !component.FromSource || component.Prebuilt != nil ||
-					component.OutputType != "raw" || component.ArtifactPath != "nvkr-output/"+strings.TrimSuffix(component.Name, "-installer-local") {
-					t.Fatalf("%s must compile the exact upstream tool, not acquire a release binary", component.Name)
+				tool := strings.TrimSuffix(component.Name, "-installer-local")
+				source := tool + "-installer-hosted"
+				if tool == "helm" {
+					source = "helm-installer-local"
 				}
+				pin := lock.Pins[source]
+				if pin.Tag != "v"+sources[source].Constraint || component.Tag != pin.Tag || component.Commit != pin.Commit || component.TreeHash != pin.TreeHash ||
+					component.Repo != sources[source].Repo || !component.FromSource || component.Prebuilt != nil ||
+					component.OutputType != "raw" || component.ArtifactPath != "nvkr-output/"+tool {
+					t.Fatalf("%s selected %s %s %s %s, want %s %+v", component.Name, component.Repo, component.Tag, component.Commit, component.TreeHash, source, pin)
+				}
+				pending[component.Repo] = pin
+				images[component.Name] = sources[source].ToolchainImagesByArch["arm64"]
 			}
 			fetches, producers := 0, 0
 			for _, node := range plan.Builds[0].Graph.Nodes {
@@ -81,6 +101,11 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 					t.Fatal("tools must not fall back to prebuilt release acquisition")
 				case ir.KindFetch:
 					fetches++
+					pin, ok := pending[node.Repo]
+					if !ok || node.Commit != pin.Commit || node.TreeHash != pin.TreeHash {
+						t.Fatalf("unexpected fetch %s %s %s, pending pin %+v", node.Repo, node.Commit, node.TreeHash, pin)
+					}
+					delete(pending, node.Repo)
 					command := strings.Join(node.VendorCmd, " ")
 					if command != "" {
 						for _, required := range []string{"GOTOOLCHAIN=local", "go mod download", "go mod verify", "go mod vendor", "sha256sum --quiet -c -"} {
@@ -107,9 +132,10 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 					}
 				case ir.KindBuild:
 					producers++
+					image := images[node.Component]
 					if node.BuilderType != ir.BuilderOCIHermetic || node.Network != ir.NetworkNone || !node.SourceReadOnly ||
-						node.Toolchain != plan.CatalogSnapshot.Components[node.Component].ToolchainImages["arm64"] {
-						t.Fatal("prepared tools must build offline in the exact native compiler image")
+						image == "" || node.Toolchain != image {
+						t.Fatalf("%s must build offline in %q, got %q", node.Component, image, node.Toolchain)
 					}
 					command := strings.Join(node.Command, " ")
 					if !strings.Contains(command, "GOPROXY=off") || !strings.Contains(command, "-mod=vendor") || strings.Contains(command, "GOFLAGS=") {
@@ -123,8 +149,8 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 					}
 				}
 			}
-			if fetches != 5 || producers != 5 {
-				t.Fatalf("fetches=%d producers=%d; want five independently pinned source tools", fetches, producers)
+			if len(pending) != 0 || fetches != len(want) || producers != len(want) {
+				t.Fatalf("fetches=%d producers=%d; missing source pins: %v", fetches, producers, pending)
 			}
 			for _, node := range plan.Graph.Nodes {
 				if node.Kind == "sign" || node.Kind == "publish" {
