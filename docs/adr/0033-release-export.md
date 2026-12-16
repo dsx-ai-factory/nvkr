@@ -1,7 +1,7 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Implemented and contract-tested: template rendering, offline JSON/YAML schema
+- **Implementation maturity:** Implemented and contract-tested: YAML file rendering, offline JSON/YAML schema
   validation, local previews, catalog declaration and pinning, Plan capture and replay, canonical statements,
   signing and verification, generated GitHub export jobs, registry push and bounded OCI bundle discovery.
   See [Acceptance evidence](#acceptance-evidence) for the code and tests.
@@ -77,6 +77,10 @@ The template is read node by node. Each scalar keeps its tag and style, so `1.10
 written as they were. Keys keep the template's order. Anchors, aliases, merge keys and custom tags are
 refused. A key that must start with `$`, such as `$schema`, is written as `$$schema` and comes out as
 `$schema`.
+
+The implemented v1 contract accepts only `output: {format: yaml}`. An export requesting JSON output
+fails with `NVKR-E-INVALID-CATALOG`; JSON schema input does not enable JSON file output. The broader
+output-format wording in #605 remains an [open question](#open-questions).
 
 For that hypothetical Release, the filled file has this shape:
 
@@ -384,6 +388,13 @@ Without `--spec`, `release export` returns the generic Release description.
 - Human-readable tags for a pushed export
 - Signing outside GitHub keyless
 
+## Open questions
+
+Should v1 also support JSON output as requested in #605? The current contract tests explicitly refuse
+`output.format: json`. Extending it needs a decision covering scalar conversion and key ordering,
+signed subject filenames, retained artifact paths, and the OCI artifact media type. Generic Release
+description export already writes JSON, but does not render a consumer template or sign that file.
+
 ## Consequences
 
 **Positive**
@@ -438,6 +449,18 @@ they do not establish hosted or external-registry acceptance.
 | Hosted export jobs and exact Release authentication | `pkg/nvkr/factory/github_export.go` and `pkg/nvkr/lifecycle/release_export_hosted.go`: `TestGitHubReleaseExportJobs`, `TestReleaseExportGenerationAdmissionBeforeFetch`, `TestGitHubReleaseExportPlatformPushValidation` and `TestReleaseExportHostedCaller` |
 | Push defaults, unchanged OCI transport and bundle discovery | `pkg/nvkr/factory/release_export_push.go`, `pkg/nvkr/delivery/document_registry.go` and `pkg/nvkr/lifecycle/release_export_verify.go`: `TestReleaseExportPushPlanCapture`, `TestReleaseExportPushFiles`, `TestDocumentFallbackPublicationReadback`, `TestDocumentFallbackPublicationDescriptorBound`, `TestReleaseExportRegistryVerify` and `TestReleaseExportDiscoveryCandidateFailures` |
 | NVKE proposed schema conformance | `pkg/nvkr/releaseexport/nvke_install_test.go`: `TestNVKEVendoredBytes`, `TestReleaseExportNVKEInstallManifest` and `TestNVKEBootstrapSchema` |
+| YAML output format admission | `pkg/nvkr/releaseexport/releaseexport_test.go`: `TestDecodeSpecRefusals` refuses JSON output; `pkg/nvkr/sign/release_export.go` requires a canonical `.yaml` subject filename |
+
+### Issue #605 success criteria
+
+These rows reconcile the issue with the current implementation. The former reconciliation ledger and
+external-run-reference index were retired in #680; this ADR owns the export evidence and its limits.
+
+| Criterion | Status | Evidence or remaining requirement |
+|---|---|---|
+| Hosted Run produces a signed NVKE install manifest accepted for the expected Release and signer | No recorded external acceptance | The tests above cover synthetic facts, fake signing and an in-process registry. Acceptance still needs the NVKE contract and outputs described below, then a hosted Run and independent verification. |
+| Existing signing, SBOM, publication and per-output verification remain intact | Contract coverage exists; external regression acceptance is unestablished | `TestExportPinsPreserveBuildCatalogAndGrants` checks build-catalog and grant isolation; `TestReleaseExportHostedCaller` checks exact Release authentication. The full repository gate must also pass on the candidate revision. |
+| External Run reference records only exercised behavior | Pending the acceptance Run | No export acceptance Run reference is recorded here. Add its immutable reference, exact inputs, selected registry, exported file and bundle digests, and independent verification scope when exercised. |
 
 Signing tests use fake runners and verifiers. Registry tests use an in-process registry, including bearer
 authentication, subject binding, referrers, redirects and fallback-index repair. Opt-in pinned-cosign tests,
