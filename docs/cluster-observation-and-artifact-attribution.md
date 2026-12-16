@@ -495,6 +495,15 @@ does not turn a failed read into success.
 
 ## Delivery and acceptance
 
+`bash scripts/test-observe-kind.sh` and `.github/workflows/observe-kind.yml` provide a kind
+acceptance harness for scoped live reads, private captured-snapshot import and a controlled image-digest
+change. It requires the repository Go version, kind v0.31.0 (`go install sigs.k8s.io/kind@v0.31.0`),
+kubectl, jq, Python 3 and a working container provider. For Podman, set
+`KIND_EXPERIMENTAL_PROVIDER=podman`. Reports remain private and are not uploaded by the workflow.
+The harness does not exercise authenticated Release comparison: that path requires a signed
+`pipeline-attested` Release, signer policy and pinned static cosign on Linux, as described above.
+The harness passed locally on kind on 2026-12-16. No CI pass is recorded yet.
+
 | Slice | Deliverable | Dependency and acceptance |
 | --- | --- | --- |
 | API observation | Implemented, contract-tested observation owner and operator command sharing NVKR's existing Pod/node identity rules; no real-cluster acceptance | Real selected target, explicit access/scope, inventory without a build baseline; denied reads, wrong expected target, missing nodes and budgets remain explicit. No test run or API mutation. |
