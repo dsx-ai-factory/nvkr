@@ -25,30 +25,34 @@ import (
 
 func TestPublicCommandPresentationCoverage(t *testing.T) {
 	foundLeaf := false
-	var visit func([]*cli.Command, string)
-	visit = func(commands []*cli.Command, parent string) {
+	var visit func([]*cli.Command, string, bool)
+	visit = func(commands []*cli.Command, parent string, parentHidden bool) {
 		for _, command := range commands {
-			if command.Hidden {
-				continue
-			}
 			name := strings.TrimSpace(parent + " " + command.Name)
+			hidden := parentHidden || command.Hidden
 			if len(command.Subcommands) > 0 {
-				visit(command.Subcommands, name)
+				visit(command.Subcommands, name, hidden)
 				continue
 			}
-			foundLeaf = true
-			flags := make(map[string]bool)
-			for _, flag := range command.Flags {
-				for _, name := range flag.Names() {
-					flags[name] = true
-				}
+			// TestInterfaceConventions checks both flags on every public leaf.
+			if !hidden {
+				foundLeaf = true
+				continue
 			}
-			if !flags["ui"] || !flags["no-color"] {
-				t.Errorf("public command %s has no presentation flags", name)
+			// The deprecated alias retains presentation flags for existing callers.
+			if name == "catalog source-pin" {
+				continue
+			}
+			for _, flag := range command.Flags {
+				for _, key := range flag.Names() {
+					if key == "ui" || key == "no-color" {
+						t.Errorf("hidden command %s has public presentation flag --%s", name, key)
+					}
+				}
 			}
 		}
 	}
-	visit(newApp().Commands, "")
+	visit(newApp().Commands, "", false)
 	if !foundLeaf {
 		t.Fatal("found no public leaf commands")
 	}

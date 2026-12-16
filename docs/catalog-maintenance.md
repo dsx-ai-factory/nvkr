@@ -35,7 +35,7 @@ Omit it to use the existing registry transport. It retains its accepted values d
 two-minor-release window; non-default runtime values still fail before catalog reads.
 The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
 
-The NVKE family policy lists the source roles it updates in each domain catalog.
+The `family` selection in the maintained NVKE policy lists the source roles to update in each domain catalog.
 Their shared source identities also advance the diagnostic node-image, NVIDIA profile, local-site CLI/controller
 and module CLI consumers. The separately pinned local-site Helm and management NKTP sources remain outside this family. All selected roots must have identical repository,
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
