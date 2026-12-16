@@ -243,10 +243,12 @@ case "$*" in
     if [[ $FAIL == yes ]]; then exit 17; fi
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure"}' ;;
   *workflows/project-metrics.yml*)
-    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
+    # With SECOND_RUN=retry, run 55 is retried after run 56 and its attempt 4 holds the highest ID.
+    attempt=3; if [[ ${SECOND_RUN:-} == retry ]]; then attempt=4; fi
+    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":'"$attempt"'}'
     # A newer producer whose attempt 1 holds a higher artifact ID than run 55's attempt 3.
     run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"success","run_attempt":1}'
-    if [[ ${SECOND_RUN:-} == yes ]]; then
+    if [[ ${SECOND_RUN:-no} != no ]]; then
       echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
     else
       echo '{"total_count":1,"workflow_runs":['"$run55"']}'
@@ -260,7 +262,14 @@ case "$*" in
     older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
     newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
     if [[ ${NEWER_FIRST:-} == yes ]]; then pair="$newer,$older"; else pair="$older,$newer"; fi
-    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}' ;;
+    if [[ ${SECOND_RUN:-} == retry ]]; then
+      echo '{"total_count":4,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"',{"id":81,"name":"project-metrics-ci-tests-4","expired":false}]}'
+    else
+      echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}'
+    fi ;;
+  'run download 55 '*'-n project-metrics-ci-tests-4 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 9' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
@@ -300,6 +309,8 @@ esac
 		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 1 | 1 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
 		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
 		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 1 | 1 | 2 / 8 | 0.25 | 2 | 0 | 4 |"},
+		// Selection is global: a later retry of the older run 55 (ID 81) beats the newer run 56 (ID 80).
+		{"later retry of an older producer wins", "no", "no", "retry", "| 2026-12-28 | 1 / 1 | 1 | 2 / 10 | 0.2 | 2 | 0 | 5 |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
