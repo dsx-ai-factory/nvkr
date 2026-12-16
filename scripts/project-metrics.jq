@@ -159,7 +159,7 @@ def overview:
     "Last full week: code gate p50 \(.p50|display) min; all paths p90 \(.all_paths_p90|display) min; " +
     "runs missing a named job: \(.untimed); canceled pushes: \($weeks[-2].main_red_rate.canceled)."),
   "", ($weeks[-2].merge_queue_pr_ejection_rate |
-    "Queue: \(.ejections) failed-check removals across \(.ejected_prs) pull requests; " +
+    "Queue: \(.ejections) failed-check removals this week; \(.ejected_prs) of \(.n) entrants later ejected; " +
     "\(.manual_removals) manual removals; \(.conflict_prs) pull requests removed for conflicts."),
   ($weeks[-1].main_mttr_minutes | select(.open) |
     "Main still red: \(.open_minutes|display) minutes\(if .over_limit then " (over limit)" else "" end).");

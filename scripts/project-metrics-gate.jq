@@ -64,12 +64,17 @@ def queue_events($number; $start; $now):
 
 # A failure behind a bad entry can fail every run in a merge group. Only
 # timeline removals for failed checks count as ejections, once per PR. The
-# week a PR enters the queue owns its later ejection, so the rate is at most 1.
+# entry a removal follows owns it, so the week a PR enters the queue owns
+# its later ejection and the rate is at most 1.
 def queue_point($w):
-  (map(select(.kind == "added" and (.t | week_start) == $w))
-   | group_by(.pr) | map({pr:.[0].pr, t:(map(.t) | min)})) as $entrants
-  | map(select(.reason == "failed_checks")) as $all_failed
-  | ($entrants | map(. as $e | select(any($all_failed[]; .pr == $e.pr and .t >= $e.t))) | length) as $out
+  . as $all
+  | (map(select(.kind == "added" and (.t | week_start) == $w))
+     | group_by(.pr) | map({pr:.[0].pr, t:(map(.t) | min), last:(map(.t) | max)})) as $entrants
+  | ($entrants | map(. as $e
+      | ([$all[] | select(.kind == "added" and .pr == $e.pr and .t > $e.last) | .t] | min) as $next
+      | select(any($all[]; .reason == "failed_checks" and .pr == $e.pr and .t >= $e.t
+                           and ($next == null or .t < $next))))
+    | length) as $out
   | map(select((.t | week_start) == $w)) as $events
   | [$events[] | select(.reason == "failed_checks")] as $failed
   | {week_start:$w, value:ratio($out; $entrants | length), n:($entrants | length), ejected_prs:$out,
@@ -78,18 +83,29 @@ def queue_point($w):
      conflict_prs:([$events[]|select(.reason == "merge_conflict")|.pr]|unique|length)};
 
 # Order failures and restorations by completion, not run creation: a later
-# push can restore main before an earlier push's rerun ends. Verdicts after
-# the report cutoff are not yet known. Cancellation neither restores nor
-# starts an episode.
+# push can restore main before an earlier push's rerun ends. Only a green
+# completion of the newest failed push, or of a later one, restores main, and
+# a failure of a push older than a green one does not reopen it. Verdicts
+# after the report cutoff are not yet known. Cancellation neither restores
+# nor starts an episode.
 def episodes($now):
-  [.[] | (select(.first_conclusion | IN("failure","timed_out")) | {t:.first_done, red:true}),
-         (select(.restored != null) | {t:.restored, red:false})]
+  [.[] | [.created_at, .id] as $order
+     | (select(.first_conclusion | IN("failure","timed_out")) | {t:.first_done, order:$order, red:true}),
+       (select(.restored != null) | {t:.restored, order:$order, red:false})]
+  | if any(.[]; .t | type != "number") then error("missing main verdict time") else . end
   | map(select(.t <= $now)) | sort_by(.t, (.red | not))
   | reduce .[] as $e ({closed:[]};
-      if $e.red then (if .open == null then .open = $e.t else . end)
-      elif .open != null then .closed += [{start:.open, minutes:($e.t - .open | minutes)}] | .open = null
-      else . end);
-
+      if $e.red then
+        if .green != null and $e.order < .green then .
+        elif .open == null then .open = $e.t | .red = $e.order
+        else .red = ([.red, $e.order] | max) end
+      else
+        .green = ([.green, $e.order] | max)
+        | if .open != null and $e.order >= .red then
+            .closed += [{start:.open, minutes:($e.t - .open | minutes)}] | .open = null | .red = null
+          else . end
+      end)
+  | {closed, open};
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes($now)) as $eps

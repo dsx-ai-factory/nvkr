@@ -103,7 +103,10 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		{"green before the failure does not restore", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
+		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200)`, `{"closed":[],"open":null}`, false},
+		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
+			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
+		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
 		{"simultaneous restore", `[$red,$green+{restored:$t}] | episodes($t) | .closed[0].minutes`, "0", false},
 		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
 		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
@@ -118,6 +121,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| .[0].main_mttr_minutes | [.open,.n,.value,.over_limit]`, "[true,0,null,true]", false},
 		{"distinct queue entrants", `[$add,$add,$add+{pr:6},$remove,$remove,$remove+{pr:6,reason:"manual"},$remove+{pr:6,reason:"merge_conflict"}]
 			| queue_point("2026-12-28") | [.value,.n,.ejected_prs,.ejections,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1]", false},
+		{"re-entry owns a later ejection", `[$add+{pr:7},$remove+{pr:7,reason:"manual"},$add+{pr:7,t:($t+600)},$remove+{pr:7,t:($t+900)}]
+			| [queue_point("2026-12-28"),queue_point("2027-01-04")] | map([.value,.n,.ejections])`, "[[0,1,0],[1,1,1]]", false},
 		{"entry week owns the ejection", `[$add+{pr:7},$remove+{pr:7,t:($t+600)}] | [queue_point("2026-12-28"),queue_point("2027-01-04")]
 			| map([.value,.n,.ejections])`, "[[1,1,0],[null,0,1]]", false},
 		{"ratio keeps precision", `[ratio(21;1049) > 0.02, ratio(1;3) * 3]`, "[true,1]", false},
