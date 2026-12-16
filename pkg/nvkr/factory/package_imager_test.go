@@ -146,6 +146,7 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			declare  func(*definition.DefinitionOutput) // change the Plan's declaration after packaging
 			producer bool                               // change the producer's bytes after packaging
 			inspect  bool                               // bundle inspection itself refuses the forged bundle
+			packaged bool                               // the one-packaged-member guard refuses the inspected bundle
 			want     e.Code
 		}{
 			{name: "valid"},
@@ -169,12 +170,12 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 				extra := b.Entries[0]
 				extra.Name, extra.InstallPath = "zz-extra", "/efi/zz-extra"
 				b.Entries = append(b.Entries, extra)
-			}, want: e.CodeVerifyFailed},
-			{name: "executable member", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Mode = 0o755 }, want: e.CodeVerifyFailed},
-			{name: "other install path", forge: func(b *delivery.BinaryBundle) { b.Entries[0].InstallPath = "/usr/local/bin/" + member }, want: e.CodeVerifyFailed},
+			}, packaged: true, want: e.CodeVerifyFailed},
+			{name: "executable member", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Mode = 0o755 }, packaged: true, want: e.CodeVerifyFailed},
+			{name: "other install path", forge: func(b *delivery.BinaryBundle) { b.Entries[0].InstallPath = "/usr/local/bin/" + member }, packaged: true, want: e.CodeVerifyFailed},
 			{name: "release metadata", forge: func(b *delivery.BinaryBundle) {
 				b.ReleaseSetDigest, b.InventoryDigest = "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-			}, want: e.CodeVerifyFailed},
+			}, packaged: true, want: e.CodeVerifyFailed},
 		} {
 			t.Run(arch+"/"+tc.name, func(t *testing.T) {
 				if localBootMockBuild && tc.name == "uninspected binding" {
@@ -238,9 +239,16 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 					forged.Path = forgeBinaryBundle(t, forged.Path, tc.forge)
 					artifacts["package"] = forged
 					// Pin the stage that refuses: inspection here, otherwise the observer.
-					_, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
+					inspected, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
 					if tc.inspect && factoryErrorCode(err) != e.CodeVerifyFailed || !tc.inspect && err != nil {
 						t.Fatalf("inspection of the forged bundle: %v", err)
+					}
+					// The one-member guard, not a later producer lookup, refuses these.
+					if tc.packaged {
+						_, err := imagerBundleMember(plan, plan.LifecycleOutputs[0].Name, "linux/"+arch, inspected)
+						if factoryErrorCode(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "differs from its one packaged member") {
+							t.Fatalf("one-member guard did not refuse the forged bundle: %v", err)
+						}
 					}
 				}
 				if tc.declare != nil {
