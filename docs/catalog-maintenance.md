@@ -657,11 +657,11 @@ output per image and platform, and the qualification policy names those outputs 
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
 Today the exact `v0.25.0-rc.5` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
-their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
-expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.
-That test names its source file and this section when the
-selection commit and the controller's NVKE commit diverge. Maintenance does not perform or check this
-coordination; it is a documented limit, not a capability.
+their native digest locks, the Definition's image outputs, and the qualification policy's `nonToolOutputs`.
+Compare the deployment's image set at the selected NVKE commit with the runtime catalog, then reconcile those
+references, locks, outputs, and policy entries together.
+`TestMaintainedNVKEDeploymentImageMembership` points to this section when the selection commit differs
+from the controller's NVKE commit. Maintenance does not coordinate or check these updates.
 
 Not exercised against GitHub: the scheduled trigger, matrix selection, the App token exchange and revocation,
 the API commit, its signature and DCO attribution, PR creation, the PR's automatically started checks, closing
