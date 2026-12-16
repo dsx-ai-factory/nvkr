@@ -138,8 +138,23 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 		}
 	}
 	dockerfile := read("imager/Dockerfile")
-	if strings.Count(dockerfile, "\nRUN ") != 4 || strings.Count(dockerfile, "\nRUN --network=none ") != 3 ||
-		strings.Count(dockerfile, "--security=insecure") != 1 || !strings.Contains(dockerfile, "\nRUN --network=none --security=insecure ") {
-		t.Fatal("only the acquire step may have network access, and only the offline mkosi step the insecure entitlement")
+	// Each RUN instruction, with its continuation lines, ends in the step it runs.
+	step := func(command string) string {
+		match := regexp.MustCompile(`(?m)^RUN ((?:.*\\\n)*.*` + regexp.QuoteMeta(command) + `)`).FindStringSubmatch(dockerfile)
+		if match == nil {
+			t.Fatalf("Dockerfile has no RUN instruction for %q", command)
+		}
+		return match[1]
+	}
+	for command, want := range map[string]struct{ online, insecure bool }{
+		"imager.sh acquire": {online: true}, "imager.sh runtime": {}, "disk_imaging_test.sh": {}, "imager.sh build": {insecure: true},
+	} {
+		run := step(command)
+		if strings.Contains(run, "--network=none") == want.online || strings.Contains(run, "--security=insecure") != want.insecure {
+			t.Fatalf("the %q step has the wrong network or insecure entitlement: %s", command, run)
+		}
+	}
+	if strings.Count(dockerfile, "\nRUN ") != 4 || strings.Count(dockerfile, "--security=insecure") != 1 {
+		t.Fatal("the Dockerfile has an unexpected RUN instruction or insecure entitlement")
 	}
 }
