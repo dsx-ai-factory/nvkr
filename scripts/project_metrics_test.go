@@ -248,6 +248,13 @@ case "$*" in
     echo '{"total_count":1,"workflow_runs":[{"id":43,"head_branch":"feature","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"pull_request","created_at":"2027-01-02T21:00:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
   *workflows/merge-gate.yaml*created=2027-01-04*)
     echo '{"total_count":1,"workflow_runs":[{"id":44,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-04T09:00:00Z","updated_at":"2027-01-04T09:10:00Z","status":"in_progress","conclusion":null,"run_attempt":2}]}' ;;
+  *workflows/merge-gate.yaml*created=2026-11-29T*'&event=push&branch=main'*)
+    # Only the main-push lookback request sees the outage that began before the reported weeks.
+    if [[ ${LOOKBACK:-} == yes ]]; then
+      echo '{"total_count":1,"workflow_runs":[{"id":40,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T20:00:00Z","updated_at":"2026-11-29T20:30:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}'
+    else
+      echo '{"total_count":0,"workflow_runs":[]}'
+    fi ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
   'run download 42 '*)
@@ -268,7 +275,11 @@ case "$*" in
       echo 'unexpected EOF' >&2
       exit 1
     fi
-    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+    r40=''
+    if [[ $* == *r40:* ]]; then
+      r40='"r40":{"databaseId":40,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T20:30:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}},'
+    fi
+    echo '{"data":{'"$r40"'"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r44":{"databaseId":44,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r43":{"databaseId":43,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2027-01-02T21:08:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}}}}' ;;
   *runs/44/attempts/1)
@@ -278,9 +289,10 @@ case "$*" in
     echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
     run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
-    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's attempt 3.
-    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"success","run_attempt":1}'
-    if [[ ${SECOND_RUN:-} == yes ]]; then
+    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's
+    # attempt 3. It failed after uploading, so status=success would hide it.
+    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"failure","run_attempt":1}'
+    if [[ ${SECOND_RUN:-} == yes && $* != *status=success* ]]; then
       echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
     else
       echo '{"total_count":1,"workflow_runs":['"$run55"']}'
@@ -326,19 +338,22 @@ esac
 		}
 	})
 	for _, tc := range []struct {
-		name, fail, newerFirst, secondRun, row string
+		name, fail, newerFirst, secondRun, row, lookback, restore string
 	}{
-		{"failed request stops collection", "yes", "no", "no", ""},
+		{"failed request stops collection", "yes", "no", "no", "", "no", ""},
 		// Same-day artifacts in both API orders: the highest ID wins either way.
-		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
-		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
+		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
-		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |"},
+		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
+		// A main push that failed in the lookback week is listed only by the main-push lookback request.
+		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | healthy | healthy |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
 			t.Setenv("NEWER_FIRST", tc.newerFirst)
 			t.Setenv("SECOND_RUN", tc.secondRun)
+			t.Setenv("LOOKBACK", tc.lookback)
 			dir := t.TempDir()
 			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
 			t.Setenv("FAILED", filepath.Join(dir, "failed"))
@@ -363,7 +378,7 @@ esac
 				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
-				!strings.Contains(out, "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |") ||
+				!strings.Contains(out, tc.restore) ||
 				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
