@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,13 +97,8 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64, arm64 := cat.Components["qcow-imager-amd64"], cat.Components["qcow-imager-arm64"]
-	if len(cat.Components) != 2 || !amd64.FromSource || amd64.BuildKitProfile != execution.RootlessNestedBuildProfile ||
-		amd64.Commit != lock.Pins["qcow-imager"].Commit || amd64.Prebuilt != nil || len(amd64.Materials) != 0 || amd64.ToolchainFromRun {
-		t.Fatalf("amd64 producer must build the pinned source under the nested profile: %+v", amd64)
-	}
-	if arm64.ExclusionReason == "" || arm64.FromSource || arm64.Prebuilt != nil || arm64.ToolchainImage != "" {
-		t.Fatal("arm64 producer enabled execution before its package inventory was admitted")
+	if len(cat.Components) != 2 {
+		t.Fatalf("want two imager producers, got %d", len(cat.Components))
 	}
 	read := func(name string) string {
 		t.Helper()
@@ -113,27 +109,26 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 		return string(raw)
 	}
 	// Hosted CI does not build this recipe, so these text checks stand in for its own.
-	inventory, entry, previous := read("imager/amd64.lock"), regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]+) [A-Za-z0-9.+~:-]+ (amd64|all) [0-9a-f]{64}$`), ""
-	for line := range strings.SplitSeq(strings.TrimSuffix(inventory, "\n"), "\n") {
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
-		match := entry.FindStringSubmatch(line)
-		if match == nil || match[1] <= previous {
-			t.Fatalf("amd64 inventory line %q is malformed, unsorted or repeats a package", line)
-		}
-		previous = match[1]
-		for _, server := range []string{"openssh-server", "openssh-sftp-server", "dropbear", "tinysshd", "telnetd"} {
-			if strings.HasPrefix(match[1], server) {
-				t.Fatalf("amd64 inventory lists %s, a login server the image must not carry", match[1])
+	build, script, dockerfile := read("scripts/build-imager.sh"), read("imager/imager.sh"), read("imager/Dockerfile")
+	for _, tc := range []struct{ arch, profile, kernel string }{
+		{"amd64", "qcow-imager", "linux-image-nvidia-hwe-26.04"},
+		{"arm64", "qcow-imager-aarch64", "linux-image-nvidia-64k-hwe-26.04"},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			c := cat.Components["qcow-imager-"+tc.arch]
+			if !c.FromSource || c.BuildKitProfile != execution.RootlessNestedBuildProfile ||
+				c.Commit != lock.Pins["qcow-imager"].Commit || c.Prebuilt != nil || len(c.Materials) != 0 || c.ToolchainFromRun ||
+				!slices.Equal(c.Platforms, []string{"linux/" + tc.arch}) {
+				t.Fatal("producer must build the pinned source natively under the nested profile")
 			}
-		}
+			inventory := read("imager/" + tc.arch + ".lock")
+			want := []string{"sh", "-ec", build, "qcow-imager", tc.arch, dockerfile, script, inventory}
+			if !slices.Equal(c.BuildCommand, want) || !strings.Contains(build, tc.arch+") profile="+tc.profile+" ;;") {
+				t.Fatal("producer must use the shared recipe with its own profile and inventory")
+			}
+			checkImagerInventory(t, inventory, build, tc.arch, tc.kernel)
+		})
 	}
-	snapshot := regexp.MustCompile(`UBUNTU_SNAPSHOT=(\S+)`).FindStringSubmatch(read("scripts/build-imager.sh"))
-	if previous == "" || snapshot == nil || !strings.Contains(inventory, "# "+snapshot[1]+":") {
-		t.Fatal("amd64 inventory is empty or its header names another snapshot than the build uses")
-	}
-	script := read("imager/imager.sh")
 	for _, want := range []string{"sha256sum -c --strict ", " --with-network=no --cache-only=always ", " --root-password= ", `"--remove-files=/etc/ssh/ssh_host_*"`, `sed -i '/^ *openssh-server$/d'`,
 		// Fail when upstream no longer lists the SSH server the recipe removes.
 		"grep -q '^ *openssh-server$' \"$conf\" || {\n        echo 'upstream profile no longer lists openssh-server' >&2\n        exit 1\n    }"} {
@@ -142,7 +137,6 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 		}
 	}
 	testImagerProfileEdit(t, script)
-	dockerfile := read("imager/Dockerfile")
 	// Each RUN instruction, with its continuation lines, ends in the step it runs.
 	step := func(command string) string {
 		match := regexp.MustCompile(`(?m)^RUN ((?:.*\\\n)*.*` + regexp.QuoteMeta(command) + `)`).FindStringSubmatch(dockerfile)
@@ -209,5 +203,36 @@ func testImagerProfileEdit(t *testing.T, script string) {
 				t.Fatalf("edit of a profile with openssh-server: err=%v output=%s profile=%q", err, output, got)
 			}
 		})
+	}
+}
+
+func checkImagerInventory(t *testing.T, inventory, build, arch, kernel string) {
+	t.Helper()
+	entry := regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]+) [A-Za-z0-9.+~:-]+ (` + arch + `|all) [0-9a-f]{64}$`)
+	previous, foundKernel := "", false
+	for line := range strings.SplitSeq(strings.TrimSuffix(inventory, "\n"), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		match := entry.FindStringSubmatch(line)
+		if match == nil || match[1] <= previous {
+			t.Fatalf("inventory line %q is malformed, unsorted or repeats a package", line)
+		}
+		previous = match[1]
+		if match[1] == kernel && match[2] == arch {
+			foundKernel = true
+		}
+		for _, server := range []string{"openssh-server", "openssh-sftp-server", "dropbear", "tinysshd", "telnetd"} {
+			if strings.HasPrefix(match[1], server) {
+				t.Fatalf("inventory lists %s, a login server the image must not carry", match[1])
+			}
+		}
+	}
+	if !foundKernel {
+		t.Fatalf("inventory lacks native kernel package %s", kernel)
+	}
+	snapshot := regexp.MustCompile(`UBUNTU_SNAPSHOT=(\S+)`).FindStringSubmatch(build)
+	if snapshot == nil || !strings.Contains(inventory, "# "+snapshot[1]+":") {
+		t.Fatal("inventory header must name the snapshot the build uses")
 	}
 }

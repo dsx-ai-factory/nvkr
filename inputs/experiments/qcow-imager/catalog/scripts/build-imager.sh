@@ -8,6 +8,7 @@ set -eu
 arch=$1
 case "$arch" in
   amd64) profile=qcow-imager ;;
+  arm64) profile=qcow-imager-aarch64 ;;
   *) echo 'unsupported imager architecture' >&2; exit 1 ;;
 esac
 

@@ -485,9 +485,8 @@ producer on one Linux platform. Factory packaging routes that original declarati
 `BuildImagerBundle`, preserving the captured EFI bytes under the declared regular member name.
 The declaration participates in Definition/Plan identity and the original bundle's metadata;
 an Environment's boot selection cannot supply or replace it. This packaging integration is
-contract-tested with synthetic UKIs. One local build of the experimental amd64 recipe also passed
-through it once, as diagnostic evidence. Boot acceptance, a hosted Run and arm64 remain outstanding
-for the experimental catalog.
+contract-tested with synthetic UKIs. The experimental catalog also passed this inspection in one
+native local Run each on amd64 and arm64. Boot acceptance and a hosted Run remain outstanding.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 
