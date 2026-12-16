@@ -362,6 +362,10 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 				wantGaps = []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
 			}
 			for name, result := range map[string]*Snapshot{"live": snap, "import": imported} {
+				wantDigestGap := tc.want == RowObserved && result.Containers[0].Digest == ""
+				if got := slices.Contains(result.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}); got != wantDigestGap {
+					t.Errorf("%s digest gap = %t, want %t", name, got, wantDigestGap)
+				}
 				var gaps []Gap
 				for _, gap := range result.Gaps {
 					if gap.Code == GapRuntimeIdentityAbsent {

@@ -99,10 +99,12 @@ const (
 	GapCoverageLimited       = "coverage-limited"
 	GapCoverageUnavailable   = "coverage-unavailable"
 	GapRuntimeIdentityAbsent = "runtime-identity-unavailable"
+	GapRuntimeDigestAbsent   = "runtime-digest-unavailable"
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
 const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
+const runtimeDigestAbsentDetail = "container runtime digest was not observed"
 
 // Gap states one visible collection gap.
 type Gap struct {
@@ -481,6 +483,9 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	}
 	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
 		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
+	}
+	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status == RowObserved && row.Digest == "" }) {
+		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail})
 	}
 	sortContainers(out.Containers)
 
