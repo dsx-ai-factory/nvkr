@@ -17,6 +17,11 @@ pins:
     sourceDateEpoch: 1794634586
     tag: 15f1775b1baa453fa8d7f53082ece17f8f2bf091
     treeHash: faef6def2d58a3d50cc5aa61111950d9f047ef30
+  qcow-imager-external-attacher:
+    commit: 40d44ae14961a415348180a0e666651e82e44eb7
+    sourceDateEpoch: 1788444025
+    tag: 40d44ae14961a415348180a0e666651e82e44eb7
+    treeHash: 6edf0cefda5248873bbd626ab28f90e63b05c940
   qcow-imager-ipxe:
     commit: bbd7821bd42da5456ee068a471ef73d525ea26a1
     sourceDateEpoch: 1782747792

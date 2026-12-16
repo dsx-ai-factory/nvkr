@@ -509,8 +509,10 @@ from the Environment's `offline-only` build-network policy. Tool construction in
 the Run, authentication of the complete pinned package closure, bounded acquisition
 retries and an offline final build are recipe obligations that this admission path
 does not enforce. The declared regular EFI file is inspected by the imager package
-owner before consumption. No producer recipe is enabled yet; namespace probes and
-contract tests do not demonstrate a cold EFI build or boot on either architecture.
+owner before consumption. One recipe uses this profile: the amd64 qcow-imager
+experiment. One local build of it on a Linux AMD64 host completed a Run and passed
+imager inspection. That build is diagnostic evidence for one host. It demonstrates no
+hosted Run, no boot and nothing for arm64, whose recipe is not enabled.
 The first producer recipe using this profile requires its own security review before
 that recipe is pushed. That review must account for `ResolveBuild` and SBOM identity
 recomputation: both currently use standalone compilation and cannot reproduce a

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 )
 
 func TestQCOWImagerCandidatePreparation(t *testing.T) {
@@ -27,7 +28,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "missing doca-platform pin", "missing nv-rms pin", "changed parent patch", "changed child patch"} {
+	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "missing doca-platform pin", "missing nv-rms pin", "missing external-attacher pin", "changed parent patch", "changed child patch"} {
 		t.Run(scenario, func(t *testing.T) {
 			candidate := clonePinLock(lock)
 			files := bytesProvider{}
@@ -49,6 +50,8 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 				delete(candidate.Pins, "qcow-imager-doca-platform")
 			case "missing nv-rms pin":
 				delete(candidate.Pins, "qcow-imager-nv-rms")
+			case "missing external-attacher pin":
+				delete(candidate.Pins, "qcow-imager-external-attacher")
 			case "changed parent patch":
 				name := sources["qcow-imager"].Patches[0].Name
 				files[name] = append(files[name], '\n')
@@ -85,12 +88,12 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat.Components) != 2 || cat.Components["qcow-imager-amd64"].ExclusionReason == "" || cat.Components["qcow-imager-arm64"].ExclusionReason == "" {
-		t.Fatalf("candidate must declare exactly the two excluded architecture components: %v", cat.Components)
+	amd64, arm64 := cat.Components["qcow-imager-amd64"], cat.Components["qcow-imager-arm64"]
+	if len(cat.Components) != 2 || !amd64.FromSource || amd64.BuildKitProfile != execution.RootlessNestedBuildProfile ||
+		amd64.Commit != lock.Pins["qcow-imager"].Commit || amd64.Prebuilt != nil || len(amd64.Materials) != 0 || amd64.ToolchainFromRun {
+		t.Fatalf("amd64 producer must build the pinned source under the nested profile: %+v", amd64)
 	}
-	for name, component := range cat.Components {
-		if component.ExclusionReason == "" || component.FromSource || component.Prebuilt != nil || component.ToolchainImage != "" {
-			t.Fatalf("candidate %s enabled execution before runtime/package closure admission", name)
-		}
+	if arm64.ExclusionReason == "" || arm64.FromSource || arm64.Prebuilt != nil || arm64.ToolchainImage != "" {
+		t.Fatal("arm64 producer enabled execution before its package inventory was admitted")
 	}
 }
