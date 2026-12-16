@@ -25,7 +25,7 @@ func TestMakeSizesAvoidArithmetic(t *testing.T) {
 	checkConstruction(t, (*bindings).makeSize, "use prealloc.Hint for capacities or prealloc.AddWithin with a checked limit for exact byte counts")
 }
 
-type constructionRule func(*bindings, ast.Node) ast.Expr
+type constructionRule func(*bindings, ast.Node) []ast.Expr
 
 func checkConstruction(t *testing.T, rule constructionRule, advice string) {
 	t.Helper()
@@ -68,8 +68,8 @@ func constructionViolations(fset *token.FileSet, files []*ast.File, rule constru
 					}
 				}
 				ast.Inspect(decl, func(node ast.Node) bool {
-					if expr := rule(b, node); expr != nil {
-						violations = append(violations, expr)
+					if found := rule(b, node); len(found) > 0 {
+						violations = append(violations, found...)
 						return false
 					}
 					return true
@@ -186,7 +186,7 @@ func returnSlots(fn *ast.FuncDecl) [][]ast.Expr {
 	return slots
 }
 
-func (b *bindings) makeSize(node ast.Node) ast.Expr {
+func (b *bindings) makeSize(node ast.Node) []ast.Expr {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || len(call.Args) < 2 {
 		return nil
@@ -199,11 +199,11 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 		return nil
 	}
 	if b.isSlice(call.Args[0]) && b.hintFlows(call.Args[1], map[types.Object]bool{}) {
-		return call.Args[1] // Hint may truncate; a slice length must be exact.
+		return []ast.Expr{call.Args[1]} // Hint may truncate; a slice length must be exact.
 	}
 	for _, size := range call.Args[1:] {
 		if b.sizeGrowth(size, map[types.Object]bool{}) {
-			return size
+			return []ast.Expr{size}
 		}
 	}
 	return nil
@@ -211,27 +211,57 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 
 // Prefer the checked type, so named slices and aliases count; fall back to syntax.
 func (b *bindings) isSlice(expr ast.Expr) bool {
-	if typ := b.TypeOf(expr); typ != nil {
-		if _, ok := typ.Underlying().(*types.Slice); ok {
-			return true
-		}
+	if typ := b.TypeOf(expr); typ != nil && sliceType(typ) {
+		return true
 	}
 	_, ok := ast.Unparen(expr).(*ast.ArrayType)
 	return ok
 }
 
-// Follow conversions, local bindings and local helpers to a Hint call.
+// A type parameter is a slice when every term of its constraint is one.
+func sliceType(typ types.Type) bool {
+	param, ok := typ.(*types.TypeParam)
+	if !ok {
+		_, ok := typ.Underlying().(*types.Slice)
+		return ok
+	}
+	constraint, ok := param.Constraint().Underlying().(*types.Interface)
+	if !ok || constraint.NumEmbeddeds() == 0 {
+		return false
+	}
+	for embedded := range constraint.EmbeddedTypes() {
+		union, ok := embedded.(*types.Union)
+		if !ok {
+			if !sliceType(embedded) {
+				return false
+			}
+			continue
+		}
+		for term := range union.Terms() {
+			if !sliceType(term.Type()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Follow conversions, arithmetic, local bindings and local helpers to Hint.
 func (b *bindings) hintFlows(expr ast.Expr, seen map[types.Object]bool) bool {
 	switch x := ast.Unparen(expr).(type) {
+	case *ast.SelectorExpr:
+		return b.packageFunc(x, preallocPath, "Hint") // Hint as a function value.
+	case *ast.BinaryExpr:
+		return b.hintFlows(x.X, seen) || b.hintFlows(x.Y, seen) // Arithmetic keeps the truncation.
 	case *ast.CallExpr:
-		if isHintCall(x) {
+		if b.packageFunc(x.Fun, preallocPath, "Hint") {
 			return true
 		}
 		if b.Types[x.Fun].IsType() && len(x.Args) == 1 {
 			return b.hintFlows(x.Args[0], seen)
 		}
 		if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
-			return b.hintFlows(id, seen) // A local helper returning Hint.
+			return b.hintFlows(id, seen) // A local helper returning Hint, or a Hint value.
 		}
 	case *ast.Ident:
 		obj := b.ObjectOf(x)
@@ -248,13 +278,20 @@ func (b *bindings) hintFlows(expr ast.Expr, seen map[types.Object]bool) bool {
 	return false
 }
 
-func isHintCall(expr ast.Expr) bool {
-	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+const preallocPath = "github.com/dsx-ai-factory/nvkr/internal/prealloc"
+
+// Match a function by its import, under any alias, not a same-named method.
+func (b *bindings) packageFunc(expr ast.Expr, importPath, name string) bool {
+	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
 	if !ok {
 		return false
 	}
-	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "Hint"
+	pkg, ok := b.Uses[id].(*types.PkgName)
+	return ok && pkg.Imported().Path() == importPath
 }
 
 // Follow assignments, counter mutations and direct local helpers. Inspect
@@ -308,7 +345,7 @@ var (
 	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[cqsv]`)
 )
 
-func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
+func (b *bindings) quotedOperand(node ast.Node) []ast.Expr {
 	if b.checked[node] {
 		return nil
 	}
@@ -329,7 +366,7 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		return nil
 	case *ast.AssignStmt:
 		// Go evaluates the right-hand side with the incoming values.
-		if found := b.checkFirst(x.Rhs); found != nil {
+		if found := b.checkAll(x.Rhs); len(found) > 0 {
 			return found
 		}
 		if x.Tok == token.ASSIGN || x.Tok == token.DEFINE {
@@ -343,7 +380,7 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 			appendTo = b.ObjectOf(id)
 		}
 	case *ast.CallExpr:
-		if formatArgument(x) == nil {
+		if b.formatArgument(x) == nil {
 			return nil
 		}
 		expr = x
@@ -357,7 +394,7 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 	}
 	text := b.template(expr, map[types.Object]bool{})
 	if actionOperand.MatchString(text) {
-		return expr
+		return []ast.Expr{expr}
 	}
 	if appendTo != nil {
 		b.prefixes[appendTo] = text
@@ -365,16 +402,18 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 	return nil
 }
 
-func (b *bindings) checkFirst(exprs []ast.Expr) ast.Expr {
-	var found ast.Expr
+// Report every right-hand-side operand; each is evaluated with the incoming values.
+func (b *bindings) checkAll(exprs []ast.Expr) []ast.Expr {
+	var found []ast.Expr
 	for _, expr := range exprs {
 		ast.Inspect(expr, func(node ast.Node) bool {
-			if found != nil || node == nil {
+			if node == nil {
 				return false
 			}
-			found = b.quotedOperand(node)
+			hits := b.quotedOperand(node)
 			b.checked[node] = true
-			return found == nil
+			found = append(found, hits...)
+			return len(hits) == 0
 		})
 	}
 	return found
@@ -405,15 +444,11 @@ func (b *bindings) replacePrefixes(lhs, rhs []ast.Expr, always bool) {
 	}
 }
 
-func formatArgument(call *ast.CallExpr) ast.Expr {
-	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return nil
-	}
+func (b *bindings) formatArgument(call *ast.CallExpr) ast.Expr {
 	switch {
-	case sel.Sel.Name == "Sprintf" && len(call.Args) >= 2:
+	case b.packageFunc(call.Fun, "fmt", "Sprintf") && len(call.Args) >= 2:
 		return call.Args[0]
-	case (sel.Sel.Name == "Fprintf" || sel.Sel.Name == "Appendf") && len(call.Args) >= 3:
+	case (b.packageFunc(call.Fun, "fmt", "Fprintf") || b.packageFunc(call.Fun, "fmt", "Appendf")) && len(call.Args) >= 3:
 		return call.Args[1]
 	}
 	return nil
@@ -442,7 +477,7 @@ func (b *bindings) template(expr ast.Expr, seen map[types.Object]bool) string {
 			return text
 		}
 	case *ast.CallExpr:
-		if format := formatArgument(x); format != nil {
+		if format := b.formatArgument(x); format != nil {
 			return stringVerb.ReplaceAllStringFunc(b.template(format, seen), func(verb string) string {
 				if verb == "%%" {
 					return "%"
@@ -491,6 +526,9 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"literal percent", `return fmt.Sprintf("x == '%%s' && %s", id)`, (*bindings).quotedOperand, 0},
 		{"integer", `return fmt.Sprintf("${{ inputs.days || '%d' }}", n)`, (*bindings).quotedOperand, 0},
 		{"character", `return fmt.Sprintf("${{ x == '%c' }}", n)`, (*bindings).quotedOperand, 1},
+		{"aliased format", `return fm.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
+		{"format method", `var r interface{ Sprintf(string, ...any) string }; return r.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 0},
+		{"two operands", `x, y := "needs['" + id, "other['" + id; _ = y; return x`, (*bindings).quotedOperand, 2},
 		{"quoted helper", `return "needs" + githubIndex(id) + ".result == 'success'"`, (*bindings).quotedOperand, 0},
 		{"raw format", "return `format('{{` + strings.Join(fields, \",\") + `}}')`", (*bindings).quotedOperand, 1},
 		{"escaped", `return "x == 'it''s' && " + id`, (*bindings).quotedOperand, 0},
@@ -534,13 +572,19 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"bound conversion as length", `size := int(prealloc.Hint(n)); _ = make([]byte, size)`, (*bindings).makeSize, 1},
 		{"helper hint as length", `_ = make([]byte, hint(n))`, (*bindings).makeSize, 1},
 		{"hint cycle", `a := n; b := a; a = b; _ = make([]byte, a)`, (*bindings).makeSize, 0},
+		{"aliased hint as length", `_ = make([]byte, pa.Hint(n))`, (*bindings).makeSize, 1},
+		{"hint arithmetic as length", `_ = make([]byte, prealloc.Hint(n)/2)`, (*bindings).makeSize, 1},
+		{"hint value as length", `h := prealloc.Hint; _ = make([]byte, h(n))`, (*bindings).makeSize, 1},
+		{"hint as type parameter length", `return "" }; func allocate[S ~[]byte](n int) S { return make(S, prealloc.Hint(n)) }; func tail() {`, (*bindings).makeSize, 1},
+		{"hint as type parameter capacity", `return "" }; func allocate[S ~[]byte](n int) S { return make(S, 0, prealloc.Hint(n)) }; func tail() {`, (*bindings).makeSize, 0},
+		{"hint method as length", `var s interface{ Hint() int }; _ = make([]byte, s.Hint())`, (*bindings).makeSize, 0},
 		{"hoisted hint as capacity", `size := prealloc.Hint(n); _ = make([]byte, 0, size)`, (*bindings).makeSize, 0},
 		{"hoisted hint as map hint", `size := prealloc.Hint(n); _ = make(map[int]int, size)`, (*bindings).makeSize, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
 			const prefix = `package qualification
-import ("fmt"; "crypto/sha256")
+import ("fmt"; fm "fmt"; "crypto/sha256"; "github.com/dsx-ai-factory/nvkr/internal/prealloc"; pa "github.com/dsx-ai-factory/nvkr/internal/prealloc")
 const open = "needs['"
 func sum(a,b []int) int { return len(a)+len(b) }; func hint(n int) int { return prealloc.Hint(n) }; func count(n int) (size int) { size = n + 1; return }
 func probe(id string, n int, a,b []int) string { `
