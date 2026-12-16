@@ -161,7 +161,7 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"capitalized local action", step + "  - Uses: ./.github/actions/new\n", one, external},
 		{"folded action", step + "  - uses: >-\n      ./.github/actions/new\n", one, external},
 		{"explicit key", step + "  - ? continue-on-error\n    : true\n", one, added},
-		{"escaped key", step + `  - "continue-on-error": true`, one, added},
+		{"escaped key", step + `  - "continue-on-\u0065rror": true`, one, added},
 		{"quoted key", step + `  - "continue-on-error": true`, one, added},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
