@@ -264,6 +264,7 @@ func TestProcessContextRoots(t *testing.T) {
 		{"closure beside root", "main", "func main() { _ = context.Background(); go func() { _ = context.Background() }() }", "main calls context.Background 2 time(s)"},
 		{"function value", "main", "func main() { f := context.Background; _, _ = f(), f() }", "main calls context.Background"},
 		{"function argument", "main", "func main() { run(context.Background) }; func run(f func() context.Context) { _ = f() }", "main calls context.Background"},
+		{"parenthesized call", "main", "func main() { _ = (context.Background)() }", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -609,6 +610,13 @@ func directCall(parent map[ast.Node]ast.Node, identifier *ast.Ident) bool {
 	var callee ast.Node = identifier
 	if selector, ok := parent[identifier].(*ast.SelectorExpr); ok && selector.Sel == identifier {
 		callee = selector
+	}
+	for {
+		paren, ok := parent[callee].(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		callee = paren // (context.Background)() is still a direct call.
 	}
 	call, ok := parent[callee].(*ast.CallExpr)
 	if !ok || call.Fun != callee {
