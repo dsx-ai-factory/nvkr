@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )

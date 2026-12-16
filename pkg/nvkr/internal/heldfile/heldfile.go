@@ -36,8 +36,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 var (

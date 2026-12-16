@@ -5,151 +5,394 @@ package architecture
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"path"
-	"strconv"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestGitHubExpressionQuoting(t *testing.T) {
-	fset := token.NewFileSet()
-	files, err := architectureSources("../..", factoryDir, fset)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		name := path.Base(fset.PositionFor(file.Pos(), false).Filename)
-		if !strings.HasPrefix(name, "github") && !containsActionsExpression(file) {
-			continue
-		}
-		for _, decl := range file.Decls {
-			// These two encoders quote different languages, not Actions operands.
-			if fn, ok := decl.(*ast.FuncDecl); ok && name == "github.go" && (fn.Name.Name == "yamlSingle" || fn.Name.Name == "shellQuote") {
-				continue
-			}
-			ast.Inspect(decl, func(n ast.Node) bool {
-				if expr, ok := n.(*ast.BinaryExpr); ok && expr.Op == token.ADD && interpolatesQuotedValue(expr) {
-					t.Errorf("%s: use githubExpressionString, githubIndex or githubFormat instead of concatenating inside quotes: %s",
-						fset.PositionFor(expr.Pos(), false), types.ExprString(expr))
-					return false
-				}
-				return true
-			})
-		}
-	}
-}
-
-// Shared emitters such as object_publication.go also build Actions expressions.
-func containsActionsExpression(file *ast.File) bool {
-	for n := range ast.Preorder(file) {
-		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && strings.Contains(lit.Value, "${{") {
-			return true
-		}
-	}
-	return false
-}
-
-// Walk the operands of one concatenation in order. A doubled apostrophe
-// leaves the quote state unchanged. Calls are operands, not part of the text.
-func interpolatesQuotedValue(expr ast.Expr) bool {
-	quoted := false
-	var visit func(ast.Expr) bool
-	visit = func(operand ast.Expr) bool {
-		switch part := ast.Unparen(operand).(type) {
-		case *ast.BinaryExpr:
-			if part.Op == token.ADD {
-				return visit(part.X) || visit(part.Y)
-			}
-		case *ast.BasicLit:
-			if part.Kind == token.STRING {
-				text, _ := strconv.Unquote(part.Value) // Already parsed as Go.
-				if strings.Count(text, "'")%2 != 0 {
-					quoted = !quoted
-				}
-				return false
-			}
-		}
-		return quoted
-	}
-	return visit(expr)
+	checkConstruction(t, (*bindings).quotedOperand, "use githubExpressionString, githubIndex or githubFormat for dynamic Actions literals")
 }
 
 func TestMakeSizesAvoidArithmetic(t *testing.T) {
+	checkConstruction(t, (*bindings).makeSize, "use prealloc.Hint for capacities or prealloc.AddWithin with a checked limit for exact byte counts")
+}
+
+type constructionRule func(*bindings, ast.Node) ast.Expr
+
+func checkConstruction(t *testing.T, rule constructionRule, advice string) {
+	t.Helper()
 	fset := token.NewFileSet()
 	files, err := architectureSources("../..", "module references", fset)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, expr := range constructionViolations(fset, files, rule) {
+		t.Errorf("%s: %s: %s", fset.PositionFor(expr.Pos(), false), advice, types.ExprString(expr))
+	}
+}
+
+func constructionViolations(fset *token.FileSet, files []*ast.File, rule constructionRule) []ast.Expr {
+	packages := map[string][]*ast.File{}
 	for _, file := range files {
 		name := fset.PositionFor(file.Pos(), false).Filename
-		if name == "pkg/nvkr/internal/prealloc/hint.go" || strings.Contains(name, "/testdata/") {
+		if strings.Contains(name, "/testdata/") {
 			continue
 		}
+		key := path.Dir(name) + "/" + file.Name.Name
+		packages[key] = append(packages[key], file)
+	}
+	var violations []ast.Expr
+	for _, key := range slices.Sorted(maps.Keys(packages)) {
+		b := resolveBindings(fset, packages[key])
+		for _, file := range packages[key] {
+			for _, decl := range file.Decls {
+				b.function = ""
+				if fn, ok := decl.(*ast.FuncDecl); ok {
+					b.function = fset.PositionFor(fn.Pos(), false).Filename + ":" + fn.Name.Name
+				}
+				ast.Inspect(decl, func(node ast.Node) bool {
+					if expr := rule(b, node); expr != nil {
+						violations = append(violations, expr)
+						return false
+					}
+					return true
+				})
+			}
+		}
+	}
+	return violations
+}
+
+// Resolve names by object, not spelling, across the package's source files.
+// As in the context-root guard, imports are stand-ins: we want local bindings
+// even in files for other platforms. This is not whole-program data flow.
+type bindings struct {
+	types.Info
+	function string
+	values   map[types.Object][]ast.Expr
+	grows    map[types.Object]bool
+	prefixes map[types.Object]string
+}
+
+func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
+	b := &bindings{
+		Info: types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{},
+			Defs:  map[*ast.Ident]types.Object{},
+			Uses:  map[*ast.Ident]types.Object{},
+		},
+		values:   map[types.Object][]ast.Expr{},
+		grows:    map[types.Object]bool{},
+		prefixes: map[types.Object]string{},
+	}
+	config := types.Config{Importer: contextOnlyImporter{}, Error: func(error) {}}
+	_, _ = config.Check(files[0].Name.Name, fset, files, &b.Info)
+	record := func(id *ast.Ident, expr ast.Expr) {
+		if obj := b.ObjectOf(id); obj != nil {
+			b.values[obj] = append(b.values[obj], expr)
+		}
+	}
+	for _, file := range files {
 		for n := range ast.Preorder(file) {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) < 2 {
-				continue
-			}
-			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); !ok || id.Name != "make" {
-				continue
-			}
-			for _, size := range call.Args[1:] {
-				if hasSizeArithmetic(size) {
-					t.Errorf("%s: arithmetic in make size %s; use prealloc.Hint for combined capacities, never for an exact length",
-						fset.PositionFor(size.Pos(), false), types.ExprString(size))
+			switch stmt := n.(type) {
+			case *ast.ValueSpec:
+				if len(stmt.Names) == len(stmt.Values) {
+					for i, name := range stmt.Names {
+						record(name, stmt.Values[i])
+					}
+				}
+			case *ast.AssignStmt:
+				for i, lhs := range stmt.Lhs {
+					id, ok := ast.Unparen(lhs).(*ast.Ident)
+					if !ok {
+						continue
+					}
+					switch stmt.Tok {
+					case token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.SHL_ASSIGN:
+						b.grows[b.ObjectOf(id)] = true
+					case token.ASSIGN, token.DEFINE:
+						if len(stmt.Lhs) == len(stmt.Rhs) {
+							record(id, stmt.Rhs[i])
+						}
+					}
+				}
+			case *ast.IncDecStmt:
+				if id, ok := ast.Unparen(stmt.X).(*ast.Ident); ok {
+					b.grows[b.ObjectOf(id)] = true
+				}
+			case *ast.FuncDecl:
+				if stmt.Body != nil && stmt.Type.Results.NumFields() == 1 {
+					ast.Inspect(stmt.Body, func(node ast.Node) bool {
+						if ret, ok := node.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+							record(stmt.Name, ret.Results[0])
+						}
+						_, nested := node.(*ast.FuncLit)
+						return !nested
+					})
 				}
 			}
 		}
 	}
+	return b
 }
 
-// Inspect nested conversions and helper arguments too: Hint cannot bound
-// an addition that overflowed before the call. Fixed buffers such as 128<<10
-// are checked by the compiler.
-func hasSizeArithmetic(size ast.Expr) bool {
-	for n := range ast.Preorder(size) {
-		expr, ok := n.(*ast.BinaryExpr)
-		if !ok {
-			continue
+func (b *bindings) makeSize(node ast.Node) ast.Expr {
+	call, ok := node.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return nil
+	}
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || id.Name != "make" {
+		return nil
+	}
+	if obj := b.ObjectOf(id); obj != nil && obj != types.Universe.Lookup("make") {
+		return nil
+	}
+	for _, size := range call.Args[1:] {
+		if b.sizeGrowth(size, map[types.Object]bool{}) {
+			return size
 		}
-		switch expr.Op {
-		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.SHL, token.SHR:
-			_, left := ast.Unparen(expr.X).(*ast.BasicLit)
-			_, right := ast.Unparen(expr.Y).(*ast.BasicLit)
-			if !left || !right {
+	}
+	return nil
+}
+
+// Follow assignments, counter mutations and direct local helpers. Inspect
+// arguments even inside Hint: an overflow can occur before the call.
+func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
+	if b.Types[expr].Value != nil {
+		return false // Go checked the constant expression.
+	}
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.BinaryExpr:
+		return x.Op == token.ADD || x.Op == token.MUL || x.Op == token.SHL ||
+			b.sizeGrowth(x.X, seen) || b.sizeGrowth(x.Y, seen)
+	case *ast.Ident:
+		obj := b.ObjectOf(x)
+		if obj == nil || seen[obj] {
+			return false
+		}
+		seen[obj] = true
+		if b.grows[obj] {
+			return true
+		}
+		for _, value := range b.values[obj] {
+			if b.sizeGrowth(value, seen) {
 				return true
 			}
 		}
+	case *ast.CallExpr:
+		if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
+			if obj := b.ObjectOf(id); obj == types.Universe.Lookup("len") || obj == types.Universe.Lookup("cap") {
+				return false // Index arithmetic and string joins are not sizes.
+			}
+			if b.sizeGrowth(id, seen) {
+				return true
+			}
+		}
+		for _, arg := range x.Args {
+			if b.sizeGrowth(arg, seen) {
+				return true
+			}
+		}
+	case *ast.UnaryExpr:
+		return b.sizeGrowth(x.X, seen)
 	}
 	return false
 }
 
-func TestConstructionRules(t *testing.T) {
+// Look for the start of a quoted operand, not an apostrophe in prose.
+// Doubled apostrophes are part of the operand. Numeric verbs are safe.
+var (
+	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|==|!=|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
+	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[sqv]`)
+)
+
+func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
+	var expr ast.Expr
+	var appendTo types.Object
+	switch x := node.(type) {
+	case *ast.BinaryExpr:
+		if x.Op != token.ADD {
+			return nil
+		}
+		expr = x
+	case *ast.AssignStmt:
+		if x.Tok != token.ADD_ASSIGN {
+			return nil
+		}
+		expr = &ast.BinaryExpr{X: x.Lhs[0], Op: token.ADD, Y: x.Rhs[0]}
+		if id, ok := ast.Unparen(x.Lhs[0]).(*ast.Ident); ok {
+			appendTo = b.ObjectOf(id)
+		}
+	case *ast.CallExpr:
+		if formatArgument(x) == nil {
+			return nil
+		}
+		expr = x
+	default:
+		return nil
+	}
+	switch b.function {
+	case factoryDir + "/github.go:yamlSingle", factoryDir + "/github.go:shellQuote",
+		"pkg/nvkr/qualification/generate.go:qualificationYAML", "pkg/nvkr/qualification/generate.go:qualificationShell":
+		return nil // YAML and shell encoders, not Actions string interpolation.
+	}
+	text := b.template(expr, map[types.Object]bool{})
+	if actionOperand.MatchString(text) {
+		return expr
+	}
+	if appendTo != nil {
+		b.prefixes[appendTo] = text
+	}
+	return nil
+}
+
+func formatArgument(call *ast.CallExpr) ast.Expr {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	switch {
+	case sel.Sel.Name == "Sprintf" && len(call.Args) >= 2:
+		return call.Args[0]
+	case sel.Sel.Name == "Fprintf" && len(call.Args) >= 3:
+		return call.Args[1]
+	}
+	return nil
+}
+
+// Represent dynamic operands with NUL so the same rule checks concatenations,
+// named prefixes, += and formatted strings. Do not expand cycles or joins.
+func (b *bindings) template(expr ast.Expr, seen map[types.Object]bool) string {
+	if val := b.Types[expr].Value; val != nil && val.Kind() == constant.String {
+		return constant.StringVal(val)
+	}
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.BinaryExpr:
+		if x.Op == token.ADD {
+			return b.template(x.X, seen) + b.template(x.Y, seen)
+		}
+	case *ast.Ident:
+		obj := b.ObjectOf(x)
+		if prefix, ok := b.prefixes[obj]; ok {
+			return prefix
+		}
+		if values := b.values[obj]; len(values) == 1 && !seen[obj] {
+			seen[obj] = true
+			return b.template(values[0], seen)
+		}
+	case *ast.CallExpr:
+		if format := formatArgument(x); format != nil {
+			return stringVerb.ReplaceAllStringFunc(b.template(format, seen), func(verb string) string {
+				if verb == "%%" {
+					return "%"
+				}
+				return "\x00"
+			})
+		}
+	}
+	return "\x00"
+}
+
+func TestConstructionGuardSelfTests(t *testing.T) {
 	for _, tc := range []struct {
-		source string
-		check  func(ast.Expr) bool
-		want   bool
+		name, body string
+		rule       constructionRule
+		want       int
 	}{
-		{`"needs['" + id + "']"`, interpolatesQuotedValue, true},
-		{`prefix + (" == 'refs/heads/" + branch) + "'"`, interpolatesQuotedValue, true},
-		{"`format('{{` + strings.Join(fields, \",\") + `}}')`", interpolatesQuotedValue, true},
-		{`"needs" + githubIndex(id) + ".result == 'success'"`, interpolatesQuotedValue, false},
-		{`"x == 'it''s' && " + guard`, interpolatesQuotedValue, false},
-		{`len(a) + len(b)`, hasSizeArithmetic, true},
-		{`int(2 * n)`, hasSizeArithmetic, true},
-		{`prealloc.Hint((len(a) + 1))`, hasSizeArithmetic, true},
-		{`prealloc.Hint(len(a), 1)`, hasSizeArithmetic, false},
-		{`128 << 10`, hasSizeArithmetic, false},
+		{"index", `return "needs['" + id + "']"`, (*bindings).quotedOperand, 1},
+		{"constant", `return open + id + "']"`, (*bindings).quotedOperand, 1},
+		{"local", `s := " == 'refs/heads/"; return s + id + "'"`, (*bindings).quotedOperand, 1},
+		{"append", `s := "needs['"; s += id; s += "']"; return s`, (*bindings).quotedOperand, 1},
+		{"split append", `s := "needs"; s += "['"; s += id; return s`, (*bindings).quotedOperand, 1},
+		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
+		{"named format", `const f = "${{ vars['%[1]v'] }}"; return fmt.Sprintf(f, id)`, (*bindings).quotedOperand, 1},
+		{"writer", `fmt.Fprintf(w, "if: ${{ github.ref == 'refs/heads/%q' }}\n", id)`, (*bindings).quotedOperand, 1},
+		{"integer", `return fmt.Sprintf("${{ inputs.days || '%d' }}", n)`, (*bindings).quotedOperand, 0},
+		{"quoted helper", `return "needs" + githubIndex(id) + ".result == 'success'"`, (*bindings).quotedOperand, 0},
+		{"raw format", "return `format('{{` + strings.Join(fields, \",\") + `}}')`", (*bindings).quotedOperand, 1},
+		{"escaped", `return "x == 'it''s' && " + id`, (*bindings).quotedOperand, 0},
+		{"prose", `return "can't read " + id`, (*bindings).quotedOperand, 0},
+		{"shell", `return "echo '" + shellQuote(id) + "'"`, (*bindings).quotedOperand, 0},
+		{"capacity", `_ = make([]byte, 0, len(a)+len(b))`, (*bindings).makeSize, 1},
+		{"length", `_ = make([]byte, int(2*n))`, (*bindings).makeSize, 1},
+		{"shift", `_ = make(chan bool, n<<1)`, (*bindings).makeSize, 1},
+		{"alias", `size := n+1; m := size; _ = make([]byte, m)`, (*bindings).makeSize, 1},
+		{"var product", `var size = 2*len(a); _ = make(map[int]int, size)`, (*bindings).makeSize, 1},
+		{"assigned", `var size int; size = len(a)+len(b); _ = make([]int, 0, size)`, (*bindings).makeSize, 1},
+		{"compound", `n += len(a); _ = make(map[int]int, n)`, (*bindings).makeSize, 1},
+		{"multiply", `n *= 2; _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"shift assign", `n <<= 1; _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"increment", `n++; _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"decrement", `n--; _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"subtract assign", `n -= len(a); _ = make([]byte, n)`, (*bindings).makeSize, 1},
+		{"helper", `_ = make([]int, 0, sum(a,b))`, (*bindings).makeSize, 1},
+		{"nested", `_ = make([]int, 0, prealloc.Hint(len(a)+1))`, (*bindings).makeSize, 1},
+		{"hoisted hint", `total := len(a)+1; _ = make([]int, 0, prealloc.Hint(total))`, (*bindings).makeSize, 1},
+		{"constants", `const k = 1024; _ = make([]byte, 4*k*k)`, (*bindings).makeSize, 0},
+		{"literal expression", `_ = make([]byte, (1<<10)*64)`, (*bindings).makeSize, 0},
+		{"index arithmetic", `_ = make([]byte, len(a[n+1:])/2)`, (*bindings).makeSize, 0},
+		{"shadowed", `size := n+1; { size := len(a); _ = make([]byte, size) }`, (*bindings).makeSize, 0},
+		{"shadowed make", `make := f; _ = make(n, n+1)`, (*bindings).makeSize, 0},
+		{"hint", `_ = make([]int, 0, prealloc.Hint(len(a), 1))`, (*bindings).makeSize, 0},
 	} {
-		expr, err := parser.ParseExpr(tc.source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := tc.check(expr); got != tc.want {
-			t.Errorf("%s: violation = %t, want %t", tc.source, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			const prefix = `package qualification
+import "fmt"
+const open = "needs['"
+func sum(a,b []int) int { return len(a)+len(b) }
+func probe(id string, n int, a,b []int) string { `
+			const name = "pkg/nvkr/qualification/plain.go"
+			file, err := parser.ParseFile(fset, name, prefix+tc.body+" }", parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := constructionViolations(fset, []*ast.File{file}, tc.rule)
+			if len(got) != tc.want {
+				t.Fatalf("%s: got %d violations, want %d", tc.body, len(got), tc.want)
+			}
+			for _, expr := range got {
+				if pos := fset.PositionFor(expr.Pos(), false); pos.Filename != name || pos.Line != 5 {
+					t.Errorf("unexpected diagnostic location: %s", pos)
+				}
+			}
+		})
+	}
+}
+
+func TestConstructionEncoderScope(t *testing.T) {
+	// The exemptions apply only to the existing encoders, not namesakes
+	// in new emitters or other functions in the same file.
+	const src = `package factory
+func yamlSingle(v string) string { return "'" + v + "'" }
+func operand(v string) string { return "'" + v + "'" }`
+	for _, tc := range []struct {
+		name string
+		want int
+	}{
+		{factoryDir + "/github.go", 1},
+		{factoryDir + "/nested/github.go", 2},
+		{"pkg/nvkr/catalogmaintenance/workflow.go", 2},
+		{factoryDir + "/testdata/github.go", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, tc.name, src, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := constructionViolations(fset, []*ast.File{file}, (*bindings).quotedOperand); len(got) != tc.want {
+				t.Fatalf("got %d violations, want %d", len(got), tc.want)
+			}
+		})
 	}
 }

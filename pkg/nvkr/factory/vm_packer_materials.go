@@ -8,10 +8,10 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"

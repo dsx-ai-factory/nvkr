@@ -37,11 +37,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/google/go-containerregistry/pkg/authn"
 )
 

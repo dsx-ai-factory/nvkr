@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 // OCIKeyTrust explicitly maps one independently selected public key to a

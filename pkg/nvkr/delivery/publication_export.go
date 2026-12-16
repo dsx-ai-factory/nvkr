@@ -7,8 +7,8 @@ import (
 	"context"
 	"io"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 // WriteLayout exports the complete captured closure without reopening its source.

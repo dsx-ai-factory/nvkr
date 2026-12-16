@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"go.yaml.in/yaml/v3"
 )
@@ -25,8 +26,7 @@ const maxExactFloatDigits = 15
 func project(node *yaml.Node) (any, error) {
 	switch node.Kind {
 	case yaml.MappingNode:
-		pairCount := len(node.Content) / 2
-		object := make(map[string]any, pairCount)
+		object := make(map[string]any, prealloc.Hint(len(node.Content)/2))
 		for index := 0; index < len(node.Content); index += 2 {
 			value, err := project(node.Content[index+1])
 			if err != nil {

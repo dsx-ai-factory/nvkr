@@ -16,8 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 )
 
 // PublicationObject describes one exact member of a captured OCI layout. Key is

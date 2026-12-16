@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/moby/sys/mountinfo"
 	"golang.org/x/sys/unix"
 )
