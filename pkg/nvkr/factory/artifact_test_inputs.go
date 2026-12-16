@@ -12,11 +12,12 @@ import (
 )
 
 // ArtifactTestComponent is the producer component whose test inputs validation
-// admits. Remove in B2 (ADR-36 follow-up 1).
+// admits. Remove when validation consumes test inputs (ADR-36 follow-up 1).
 const ArtifactTestComponent = "nvkectl"
 
 // CLIArtifactTestInputs temporarily preserves the validator catalog's field
-// names. Remove this alias and its selector in B2 (ADR-36 follow-up 1).
+// names. Remove this alias and its selector when validation consumes test
+// inputs (ADR-36 follow-up 1).
 type CLIArtifactTestInputs = struct {
 	Output          string
 	BuildDigest     string

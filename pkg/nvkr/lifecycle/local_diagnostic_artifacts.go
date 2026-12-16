@@ -127,7 +127,7 @@ func (owner *LocalDiagnosticArtifacts) Description() (LocalDiagnosticDescription
 // Plan returns a detached copy of the Plan this owner replayed from the Run's
 // captured compiler inputs; its digest is the description's PlanDigest. It is
 // a description for deriving producer inputs, not a receipt.
-// Remove this bridge when validation uses test inputs in B2 (ADR-36 follow-up 1).
+// Remove this bridge when validation uses test inputs (ADR-36 follow-up 1).
 func (owner *LocalDiagnosticArtifacts) Plan() (*factory.Plan, error) {
 	if owner == nil || owner.state == nil {
 		return nil, e.New(e.CodeGateUnmet, "local diagnostic artifacts have not been captured")

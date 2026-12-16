@@ -6,6 +6,7 @@ package lifecycle
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -247,6 +248,23 @@ func TestLocalTestInputsReferenceFinalization(t *testing.T) {
 	got, err := testinput.Decode(raw)
 	if err != nil || got.Outputs[0].Producers[0].SubjectDigest != digest {
 		t.Fatalf("reference release subject lost: %+v, %v", got, err)
+	}
+
+	// A join failure before either record is linked still records the attempt.
+	release.subjects = nil
+	dir = t.TempDir()
+	failed, err := finalizeLocalReferenceRelease(t.Context(), filepath.Join(dir, "lifecycle.json"), &pending,
+		prepared.plan, release, nil, localExecutionDependencies{writeRecordState: writeRunRecordState})
+	assertCode(t, err, e.CodeVerifyFailed)
+	var stored struct {
+		Status string `json:"status"`
+	}
+	raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
+	if readErr != nil || json.Unmarshal(raw, &stored) != nil || stored.Status != RunFailed || failed == nil || failed.Status != RunFailed {
+		t.Fatalf("join failure left no failed attempt: %q, %v", raw, readErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, testInputsFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("join failure wrote test inputs: %v", statErr)
 	}
 }
 

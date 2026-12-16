@@ -293,8 +293,11 @@ func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *
 	if err := result.Close(); err != nil {
 		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
 	}
-	if _, err := deps.writeLocalRecords(ctx, recordPath, plan, bound, subjects, nil); err != nil {
-		return nil, err
+	if linked, err := deps.writeLocalRecords(ctx, recordPath, plan, bound, subjects, nil); err != nil {
+		if linked {
+			return nil, err
+		}
+		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
 	}
 	return bound, nil
 }
