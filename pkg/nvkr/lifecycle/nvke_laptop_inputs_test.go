@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
@@ -42,26 +43,26 @@ func TestLaptopARM64DefinitionMembership(t *testing.T) {
 	}
 	replaced := map[string]bool{}
 	for _, tc := range []struct {
-		file  string
-		count int
-		disk  bool
+		file   string
+		single string
+		disk   bool
 	}{
-		{"inputs/definitions/demo/arm64-nvidia-tcg.json", 32, true},
-		{"inputs/definitions/diagnostics/demo-arm64/components.json", 22, false},
-		{"inputs/definitions/diagnostics/demo-arm64/os.json", 1, true},
-		{"inputs/definitions/diagnostics/demo-arm64/simulator.json", 1, false},
-		{"inputs/definitions/diagnostics/demo-arm64/tools.json", 1, false},
-		{"inputs/definitions/diagnostics/demo-arm64/profiles.json", 1, false},
+		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "", true},
+		{"inputs/definitions/diagnostics/demo-arm64/components.json", "", false},
+		{"inputs/definitions/diagnostics/demo-arm64/os.json", "nvke-node-image-arm64", true},
+		{"inputs/definitions/diagnostics/demo-arm64/simulator.json", "nicosim-tools-arm64", false},
+		{"inputs/definitions/diagnostics/demo-arm64/tools.json", "installer-tools-arm64", false},
+		{"inputs/definitions/diagnostics/demo-arm64/profiles.json", "controller-profiles", false},
 		// Installer-aligned selections replace the three older component slots.
-		{"inputs/definitions/diagnostics/demo-arm64/site.json", 5, false},
+		{"inputs/definitions/diagnostics/demo-arm64/site.json", "", false},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			d, err := authored.LoadDefinition(t.Context(), filepath.Join(root, tc.file))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(d.Outputs) != tc.count {
-				t.Fatalf("outputs=%d want %d", len(d.Outputs), tc.count)
+			if tc.single != "" && (len(d.Outputs) != 1 || d.Outputs[0].Name != tc.single) {
+				t.Fatalf("diagnostic must select only %s", tc.single)
 			}
 			hasDisk := false
 			for _, output := range d.Outputs {
@@ -241,15 +242,15 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 	for _, tc := range []struct {
 		file        string
 		environment string
-		outputs     int
+		complete    bool
 		tier        factory.EvidenceTier
 	}{
-		{"inputs/definitions/diagnostics/demo-arm64/providers.json", "local-arm64-tcg.json", 2, factory.TierStaticUnqualified},
-		{"inputs/definitions/diagnostics/demo-arm64/components.json", "local-arm64-tcg.json", 22, factory.TierStaticUnqualified},
-		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", 32, factory.TierStaticUnqualified},
-		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", 32, factory.TierStaticUnqualified},
-		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", 32, factory.TierStaticUnqualified},
-		{"inputs/definitions/management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json", 40, factory.TierLocalExecution},
+		{"inputs/definitions/diagnostics/demo-arm64/providers.json", "local-arm64-tcg.json", false, factory.TierStaticUnqualified},
+		{"inputs/definitions/diagnostics/demo-arm64/components.json", "local-arm64-tcg.json", false, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", true, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
+		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
+		{"inputs/definitions/management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json", false, factory.TierLocalExecution},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			path := tc.file
@@ -269,18 +270,28 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.LifecycleOutputs) != tc.outputs || plan.Qualification != tc.tier {
-				t.Fatalf("unexpected compiled membership/tier: %d %s", len(plan.LifecycleOutputs), plan.Qualification)
+			assertLaptopOutputNames(t, doc, plan)
+			if plan.Qualification != tc.tier {
+				t.Fatalf("qualification = %s, want %s", plan.Qualification, tc.tier)
 			}
 			if tc.file == "inputs/definitions/management-clusters/site-capnico-local-arm64.json" {
 				assertManagementIndexPlatforms(t, plan)
 			}
-			if tc.outputs == 32 {
+			if tc.complete {
 				t.Run("complete-catalog-smoke-scope", func(t *testing.T) {
-					t.Skip("deferred: complete 32-output smoke policy fixture needs reconciliation with native producer version contracts; catalog compilation and smoke admission remain required")
+					t.Skip("deferred: complete smoke policy fixture needs reconciliation with native producer version contracts; catalog compilation and smoke admission remain required")
 				})
 			}
 		})
+	}
+}
+
+func assertLaptopOutputNames(t *testing.T, doc authored.Definition, plan *factory.Plan) {
+	t.Helper()
+	if !slices.EqualFunc(doc.Outputs, plan.LifecycleOutputs, func(want authored.DefinitionOutput, got factory.LifecycleOutputPlan) bool {
+		return want.Name == got.Name
+	}) {
+		t.Fatal("compiled output names differ from the Definition")
 	}
 }
 
@@ -365,9 +376,7 @@ func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.LifecycleOutputs) != 34 {
-				t.Fatal("AMD64 output closure changed", len(plan.LifecycleOutputs))
-			}
+			assertLaptopOutputNames(t, d, plan)
 			for _, build := range plan.Builds {
 				if build.Platform != "linux/amd64" {
 					t.Fatal("foreign build in AMD64 Plan", build.Name, build.Platform)

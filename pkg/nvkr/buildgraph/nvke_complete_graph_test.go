@@ -6,6 +6,7 @@ package buildgraph_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -36,17 +37,19 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 		_, ok := runtimeCatalog.Components[output.Components[0]]
 		return ok
 	}
-	declaredImages := 0
+	declaredImages := map[string]bool{}
 	disks := map[string]string{
 		"nvke-node-fde-amd64": "linux/amd64", "nvke-node-fde-arm64": "linux/arm64",
 		"nvke-node-image-amd64": "linux/amd64", "nvke-node-image-arm64": "linux/arm64",
 	}
 	declaredDisks := 0
-	outputBuilds := 0
 	for _, output := range authored.Outputs {
-		outputBuilds += max(1, len(output.Platforms))
 		if isRuntime(output) {
-			declaredImages++
+			component := output.Components[0]
+			if declaredImages[component] || !slices.Equal(output.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+				t.Fatalf("expected one dual-platform index for %s", component)
+			}
+			declaredImages[component] = true
 		}
 		if output.Format == definition.OutputDiskImage {
 			if disks[output.Name] != output.Platform {
@@ -55,8 +58,10 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			declaredDisks++
 		}
 	}
-	if declaredImages != 15 {
-		t.Fatalf("declared %d required image indexes, want 15", declaredImages)
+	for component := range runtimeCatalog.Components {
+		if !declaredImages[component] {
+			t.Fatalf("missing runtime image index for %s", component)
+		}
 	}
 	if declaredDisks != len(disks) {
 		t.Fatal("both native architectures must retain FDE and non-FDE outputs")
@@ -79,7 +84,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err := plan.Graph.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != outputBuilds+len(authored.InternalTools) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
+	if len(plan.Builds) != nvkeBuildCount(authored) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
 		t.Fatal("compiled Plan does not preserve every required output")
 	}
 	builds := make(map[string]factory.BuildPlan, len(plan.Builds))
@@ -92,27 +97,32 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if len(plan.InternalTools) != len(authored.InternalTools) {
 		t.Fatalf("compiled %d internal tools, want %d", len(plan.InternalTools), len(authored.InternalTools))
 	}
-	runtime, ok := builds["internal/capnico-chart-runtime"]
-	if !ok {
+	if _, ok := builds["internal/capnico-chart-runtime"]; !ok {
 		t.Fatal("missing internal chart runtime build")
 	}
-	if err := runtime.Graph.Validate(); err != nil {
-		t.Fatal(err)
+	for _, tool := range authored.InternalTools {
+		build, ok := builds["internal/"+tool.Name]
+		if !ok || build.Graph == nil || build.Graph.Platform != tool.Platform {
+			t.Fatalf("missing internal tool %s on %s", tool.Name, tool.Platform)
+		}
+		if err := build.Graph.Validate(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	images := 0
-	graphs := 0
 	for _, output := range authored.Outputs {
+		if output.Derived != nil {
+			continue
+		}
 		t.Run(output.Name, func(t *testing.T) {
 			if len(output.Platforms) != 0 {
 				for _, platform := range output.Platforms {
 					build, ok := builds[output.Name+"/"+platform]
-					if !ok || build.Graph.Platform != platform {
+					if !ok || build.Graph == nil || build.Graph.Platform != platform {
 						t.Fatalf("aggregate native build missing: %s", platform)
 					}
 					if err := build.Graph.Validate(); err != nil {
 						t.Fatal(err)
 					}
-					graphs++
 					if isRuntime(output) {
 						pulls := 0
 						for _, node := range build.Graph.Nodes {
@@ -123,37 +133,27 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 						if pulls != 1 {
 							t.Fatalf("image child has %d acquired producers", pulls)
 						}
-						images++
 					}
 				}
 				return
 			}
 			build, ok := builds[output.Name]
-			if !ok || build.Graph.Platform != output.Platform {
+			if !ok || build.Graph == nil || build.Graph.Platform != output.Platform {
 				t.Fatal("named output or native platform missing from compiled Plan")
 			}
 			if err := build.Graph.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			graphs++
-			if isRuntime(output) {
-				pulls := 0
-				for _, node := range build.Graph.Nodes {
-					if node.Kind == ir.KindPull && node.OutputType == "oci-image" {
-						pulls++
-					}
-				}
-				if pulls != 1 {
-					t.Fatalf("image output has %d acquired producers", pulls)
-				}
-				images++
-			}
 		})
 	}
-	if images != 30 {
-		t.Fatalf("compiled %d required image subjects, want 30", images)
+}
+
+func nvkeBuildCount(doc definition.Definition) int {
+	count := len(doc.InternalTools)
+	for _, output := range doc.Outputs {
+		if output.Derived == nil {
+			count += len(output.TargetPlatforms())
+		}
 	}
-	if graphs != outputBuilds {
-		t.Fatalf("validated %d required build graphs, want %d", graphs, outputBuilds)
-	}
+	return count
 }

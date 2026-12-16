@@ -20,13 +20,13 @@ import (
 )
 
 var nvkeSplitFamilies = []struct {
-	name            string
-	outputs, native int
+	name string
+	disk bool
 }{
-	{"core", 26, 39},
-	{"services", 25, 40},
-	{"disks", 4, 4},
-	{"disks-ubuntu24", 4, 4},
+	{"core", false},
+	{"services", false},
+	{"disks", true},
+	{"disks-ubuntu24", true},
 }
 
 // Combined-only outputs belong to no family. Each maps to the family output that
@@ -70,9 +70,6 @@ var nvkeFamilyOnlyOutputs = map[string]struct {
 func TestNVKEUbuntu24DisksMatchDiagnostics(t *testing.T) {
 	nvkeSplitRepository(t)
 	family := nvkeSplitDefinition(t, "inputs/definitions/nvke/disks-ubuntu24.yaml")
-	if len(family.Outputs) != 4 {
-		t.Fatalf("Ubuntu 24.04 disks family has %d outputs, want 4", len(family.Outputs))
-	}
 	for _, output := range family.Outputs {
 		t.Run(output.Name, func(t *testing.T) {
 			variant := strings.Replace(strings.TrimPrefix(output.Name, "nvke-node-"), "-ubuntu24", "", 1)
@@ -157,9 +154,7 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 		}
 		original[output.Name] = nvkeSplitCanonical(t, output)
 	}
-	wantOutputs, wantNative := nvkeSplitExpectedTotals(combined)
 	seen := make(map[string]string)
-	nativeTotal := 0
 	for _, family := range nvkeSplitFamilies {
 		t.Run(family.name, func(t *testing.T) {
 			path, _ := nvkeSplitPaths(family.name)
@@ -168,12 +163,14 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 				doc.SBOMTool != combined.SBOMTool || doc.CosignTool != combined.CosignTool {
 				t.Fatal("family changed the shared catalog or evidence tools")
 			}
-			native := 0
 			for _, output := range doc.Outputs {
 				if previous, exists := seen[output.Name]; exists {
 					t.Fatalf("output %q is required by both %s and %s", output.Name, previous, family.name)
 				}
 				seen[output.Name] = family.name
+				if (output.Format == definition.OutputDiskImage) != family.disk {
+					t.Fatalf("output %q has the wrong execution family %s", output.Name, family.name)
+				}
 				if nvkeExecutableAggregates[output.Name] {
 					if family.name != "core" {
 						t.Fatal("executable index escaped the core family")
@@ -182,7 +179,12 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 						output.Catalog = &doc.Catalog
 					}
 					assertNVKEExecutableAggregateSelection(t, output, original)
-					native += len(output.Platforms)
+					// The index also selects the former standalone ARM64 output.
+					arm64 := output.Name + "-linux-arm64"
+					if previous, exists := seen[arm64]; exists {
+						t.Fatalf("index %q duplicates %q in %s", output.Name, arm64, previous)
+					}
+					seen[arm64] = family.name
 					continue
 				}
 				if want, ok := nvkeFamilyOnlyOutputs[output.Name]; ok {
@@ -195,7 +197,6 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 					if _, combinedAlso := original[output.Name]; combinedAlso {
 						t.Fatalf("family-only output %q is also in the combined Definition", output.Name)
 					}
-					native += max(1, len(output.Platforms))
 					continue
 				}
 				if output.Catalog == nil {
@@ -206,15 +207,7 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 				if !bytes.Equal(nvkeSplitCanonical(t, output), original[output.Name]) {
 					t.Fatalf("output %q is added or changes the combined selection", output.Name)
 				}
-				if (output.Format == definition.OutputDiskImage) != nvkeDiskFamily(family.name) {
-					t.Fatalf("disk output %q escaped its native execution family", output.Name)
-				}
-				native += max(1, len(output.Platforms))
 			}
-			if len(doc.Outputs) != family.outputs || native != family.native {
-				t.Fatalf("outputs/native targets = %d/%d, want %d/%d", len(doc.Outputs), native, family.outputs, family.native)
-			}
-			nativeTotal += native
 		})
 	}
 	for name, replacement := range nvkeCombinedOnlyOutputs {
@@ -231,8 +224,15 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 			t.Fatalf("%q no longer delivers the selection of combined-only %q", replacement, name)
 		}
 	}
-	if len(seen) != wantOutputs || nativeTotal != wantNative {
-		t.Fatalf("partition requires %d outputs and %d native targets; want %d and %d", len(seen), nativeTotal, wantOutputs, wantNative)
+	for name := range original {
+		if _, combinedOnly := nvkeCombinedOnlyOutputs[name]; !combinedOnly && seen[name] == "" {
+			t.Errorf("no family selects combined output %q", name)
+		}
+	}
+	for name, only := range nvkeFamilyOnlyOutputs {
+		if seen[name] == "" {
+			t.Errorf("missing family-only output %q in %s", name, only.family)
+		}
 	}
 }
 
@@ -310,7 +310,7 @@ func TestNVKEDefinitionSplitEnvironmentIsolation(t *testing.T) {
 			want.GitHubExecutionPartitions = false
 			// Families have no release qualifier, so only the combined release publishes results (ADR-31).
 			want.QualificationResults = nil
-			if !nvkeDiskFamily(family.name) {
+			if !family.disk {
 				want.GitHubARC, want.DiskEvidence = "", ""
 				want.ExecutionClasses = nil
 				want.ToolchainAccess = &definition.ToolchainAccess{PublicRoots: []string{
@@ -457,7 +457,7 @@ func TestNVKEDefinitionSplitCompiledIdentityAndGeneratedBundles(t *testing.T) {
 					t.Fatalf("family helper %s permits nondefault-ref execution: %q", id, job.If)
 				}
 			}
-			if !nvkeDiskFamily(family.name) {
+			if !family.disk {
 				assertNoPrivateToolchainPreparation(t, bundle)
 			}
 			if bundle.WorkflowPath != ".github/workflows/nvkr-run-nvke-"+family.name+".yml" ||
@@ -565,12 +565,6 @@ func nvkeSplitRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(root)
-}
-
-// nvkeDiskFamily reports whether a family owns native disk execution; each Ubuntu
-// series is a sibling disk family, not an exception to the other.
-func nvkeDiskFamily(family string) bool {
-	return family == "disks" || family == "disks-ubuntu24"
 }
 
 func nvkeSplitPaths(family string) (string, string) {

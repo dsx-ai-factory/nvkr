@@ -82,7 +82,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 		"spire-controller-manager-image", "spire-oidc-image", "spire-server-image",
 		"spire-tpm-server-image", "temporal-admin-tools-image", "temporal-server-image", "temporal-ui-image",
 	}
-	rows := 0
+	arches := []string{"amd64", "arm64"}
 	for _, component := range components {
 		t.Run(component, func(t *testing.T) {
 			raw, exists := declarations.Components[component]
@@ -97,7 +97,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 				t.Fatal(err)
 			}
 			pin, exists := lock.Artifacts[component]
-			if !exists || len(pin.Digests) != 2 || pin.ImageParentDigest == "" {
+			if !exists || len(pin.Digests) != len(arches) || pin.ImageParentDigest == "" {
 				t.Fatalf("%s must retain both native artifact pins", component)
 			}
 			fixtureRegistry := declarations
@@ -120,7 +120,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 				t.Fatal("loaded fixture changed the authored transport or native pins")
 			}
 			buildDigests := make(map[string]string)
-			for _, arch := range []string{"amd64", "arm64"} {
+			for _, arch := range arches {
 				t.Run(arch, func(t *testing.T) {
 					platform := "linux/" + arch
 					resolved, err := Resolve(cat, Selection{
@@ -152,16 +152,12 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					rows++
 				})
 			}
-			if buildDigests["amd64"] == buildDigests["arm64"] {
-				t.Fatal("native platform and subject changes must change BuildDigest")
+			if len(buildDigests) != len(arches) || buildDigests["amd64"] == buildDigests["arm64"] {
+				t.Fatal("both native builds must produce distinct BuildDigests")
 			}
 		})
-	}
-	if rows != 20 {
-		t.Fatalf("got %d compiled tag-backed native rows, want 20", rows)
 	}
 }
 
@@ -258,7 +254,6 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		t.Fatalf("deployment selection source %s differs from the controller nvke pin %s%s", lock.Pins["nvke-deployment-selection"].Commit, commit, coordinateImages)
 	}
 	seen := map[string]map[string]bool{}
-	selections := 0
 	for _, output := range authored.Outputs {
 		if len(output.Components) != 1 || expected[output.Components[0]] == "" {
 			continue
@@ -312,11 +307,7 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 			if at := strings.LastIndex(want, "@"); at >= 0 && pull.ImageParentDigest != want[at+1:] {
 				t.Fatal("authored parent did not enter frozen IR")
 			}
-			selections++
 		}
-	}
-	if selections != 30 {
-		t.Fatalf("got %d literal image selections; all 30 must remain selected and statically compiled", selections)
 	}
 	for component := range expected {
 		if !seen[component]["linux/amd64"] || !seen[component]["linux/arm64"] {
