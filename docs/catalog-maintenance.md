@@ -136,7 +136,10 @@ bin/nvkr-exec catalog pin --catalog inputs/catalogs/runtime-dependencies \
   --commit "${SEED_COMMIT:?set the reviewed NVKE commit}" nvke-seed-selection
 ```
 
-In the same change, update the seed source assertion in `TestMaintainedNVKEDeploymentImageMembership`.
+In the same change, relax the single-source guard in `TestMaintainedNVKEDeploymentImageMembership`,
+which requires `nvke-deployment-selection` to be the only source in `runtime-dependencies`. Admit
+`nvke-seed-selection` only with `seed-postgresql-image` as its sole consumer; every other image
+stays on `nvke-deployment-selection`.
 `TestNVKEReleasePinsStayAligned` otherwise requires the maintained release for every NVKE source
 in `runtime-dependencies`. Add or update an exception only for `nvke-seed-selection` in that catalog.
 Require the repo-only NVKE declaration above and `seed-postgresql-image` as its sole consumer.
@@ -176,7 +179,8 @@ test and update `scripts/prepare-management-check-inputs.sh`, which names that s
 a commit pin. If `seed-postgresql-image` uses `nvke-seed-selection`, rebind it to
 `nvke-deployment-selection` once that revision declares the chart's `image.digest`, then remove
 `nvke-seed-selection` and its alignment exception. Regenerate the `seed-postgresql-image` artifact
-lock and restore the seed source assertion in `TestMaintainedNVKEDeploymentImageMembership`.
+lock and restore the single-source guard in `TestMaintainedNVKEDeploymentImageMembership`
+to admit only `nvke-deployment-selection`.
 Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
 PostgreSQL chart version. Update the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
 in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and

@@ -19,13 +19,14 @@ path still resolves. Omit `--dry-run` to execute the producers.
 ```sh
 make build
 arch=amd64
+attempt="seed-postgresql-$arch-$(date -u +%Y%m%d%H%M%S)"
 (
   set -eu
   def=$(mktemp testdata/seed-postgresql-chart/native.XXXXXXXX)
   trap 'unlink "$def"' EXIT
   PLATFORM=linux/$arch yq -o=yaml '(.internalTools[], .outputs[]).platform = strenv(PLATFORM)' \
     testdata/seed-postgresql-chart/definition.yaml > "$def"
-  bin/nvkr run local --definition "$def" --attempt "seed-postgresql-$arch" \
+  bin/nvkr run local --definition "$def" --attempt "$attempt" \
     --environment "docs/examples/nvke-tutorial/environment-local-$arch.yaml" --dry-run
 )
 ```
