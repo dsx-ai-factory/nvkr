@@ -37,7 +37,6 @@ type contextRootException struct {
 }
 
 const (
-	processRoot    = "process root: signal-bound context for the command's whole lifetime"
 	boundedCleanup = "bounded cleanup: must outlive the canceled caller and owns its own deadline"
 	// The conformance producer recovers results, cleans up and observes the
 	// environment after its canceled suite is joined.
@@ -72,7 +71,7 @@ var contextRootBuildConfigs = []struct {
 	{"linux", "amd64", false, []string{"nvkrbootmock"}},
 }
 
-func TestContextRootsMatchExactInventory(t *testing.T) {
+func TestContextRoots(t *testing.T) {
 	found, err := findModuleContextRoots(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +84,7 @@ func TestContextRootsMatchExactInventory(t *testing.T) {
 func TestContextRootViolations(t *testing.T) {
 	site := contextRoot{"pkg/p/p.go", "Run", "Background"}
 	other := contextRoot{"pkg/p/q.go", "Wait", "TODO"}
+	entry := contextRoot{"cmd/example/entry.go", "main", "Background"}
 	for _, test := range []struct {
 		name       string
 		found      map[contextRoot][]string
@@ -108,6 +108,12 @@ func TestContextRootViolations(t *testing.T) {
 			want:       []string{"context-root: pkg/p/p.go:3:9, pkg/p/p.go:7:9: Run calls context.Background 2 time(s); inventory allows exactly 1"},
 		},
 		{
+			name:       "explicit count overrides process rule",
+			found:      map[contextRoot][]string{entry: {"cmd/example/entry.go:3:9"}},
+			exceptions: map[contextRoot]contextRootException{entry: {2, "two independent roots"}},
+			want:       []string{"context-root: cmd/example/entry.go:3:9: main calls context.Background 1 time(s); inventory allows exactly 2"},
+		},
+		{
 			name:       "stale exception",
 			exceptions: map[contextRoot]contextRootException{site: {1, boundedCleanup}},
 			want:       []string{"context-root: pkg/p/p.go: Run context.Background exception is stale"},
@@ -128,7 +134,8 @@ func TestContextRootViolations(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := contextRootViolations(&contextRootFindings{sites: test.found}, test.exceptions)
+			scan := &contextRootFindings{sites: test.found, processRoots: map[contextRoot]bool{entry: true}}
+			got := contextRootViolations(scan, test.exceptions)
 			if len(got) != len(test.want) {
 				t.Fatalf("violations = %q; want prefixes %q", got, test.want)
 			}
@@ -146,7 +153,7 @@ type contextRootFindings struct {
 	processRoots map[contextRoot]bool
 }
 
-// Explicit inventories take precedence, including the nested demo's process roots.
+// An explicit exception takes precedence over the process entry point rule.
 func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot]contextRootException) []string {
 	found := scan.sites
 	sites := make([]contextRoot, 0, len(found)+len(exceptions))
@@ -172,9 +179,6 @@ func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot
 	for _, site := range sites {
 		positions, present := found[site]
 		allowed, listed := exceptions[site]
-		if !listed && scan.processRoots[site] {
-			allowed, listed = contextRootException{1, processRoot}, true
-		}
 		where := strings.Join(positions, ", ")
 		switch {
 		case listed && allowed.Reason == "":
@@ -182,6 +186,10 @@ func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot
 		case !present:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s context.%s exception is stale; remove it from contextRootExceptions",
 				contextRootRule, site.File, site.Function, site.Symbol))
+		case !listed && scan.processRoots[site]:
+			if len(positions) > 1 {
+				violations = append(violations, fmt.Sprintf("%s: %s: func main in package main may use context.Background only once", contextRootRule, where))
+			}
 		case !listed:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s calls context.%s %d time(s); pass the caller's context instead, "+
 				"or add an exact cleanup or recovery entry with its reason to contextRootExceptions",
@@ -247,7 +255,7 @@ func TestProcessContextRoots(t *testing.T) {
 		{"library", "p", "func main() { _ = context.Background() }", "main calls context.Background"},
 		{"method", "main", "type T struct{}; func (T) main() { _ = context.Background() }", "T.main calls context.Background"},
 		{"placeholder", "main", "func main() { _ = context.TODO() }", "main calls context.TODO"},
-		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "inventory allows exactly 1"},
+		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "main may use context.Background only once"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()

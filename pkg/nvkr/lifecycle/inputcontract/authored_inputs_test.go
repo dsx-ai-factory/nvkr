@@ -46,7 +46,10 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+	if err := canonical.ValidateJSONDocument(raw); err != nil {
+		t.Fatalf("%s: %v", matrixPath, err)
+	}
+	if err := canonical.RejectFieldAliases(raw, &matrix); err != nil {
 		t.Fatalf("%s: %v", matrixPath, err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
