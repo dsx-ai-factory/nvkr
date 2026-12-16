@@ -73,7 +73,11 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 	// Keep repeated checks separate from each other and the nightly attempt.
 	build.AttemptPrefix = fmt.Sprintf("preflight-%d", time.Now().UnixNano())
-	if os.Getenv("NVKR_NIGHTLY_PREFLIGHT_KEEP") != "1" {
+	keep, err := nativeE2EOptIn("NVKR_NIGHTLY_PREFLIGHT_KEEP", os.Getenv("NVKR_NIGHTLY_PREFLIGHT_KEEP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keep {
 		// Keep a failed attempt for inspection.
 		t.Cleanup(func() {
 			if !t.Failed() {
@@ -105,5 +109,35 @@ func removePreflightAttempt(t *testing.T, env []string, repository, attempt stri
 	remove.Env = env
 	if output, err := remove.CombinedOutput(); err != nil {
 		t.Logf("remove preflight toolchain image %s: %v: %s", tag, err, output)
+	}
+}
+
+func TestRemovePreflightAttempt(t *testing.T) {
+	repo := t.TempDir()
+	for _, name := range []string{"preflight-1", "preflight-2"} {
+		if err := os.MkdirAll(filepath.Join(repo, ".nvkr", "native-build", name, "work"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, record := t.TempDir(), filepath.Join(t.TempDir(), "docker.args")
+	// A failing fake daemon client: removal is best effort, so the test must still pass.
+	script := "#!/bin/sh\necho \"$* $BUILD_ENV\" > \"$RECORD\"\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	removePreflightAttempt(t, []string{"BUILD_ENV=build-daemon", "RECORD=" + record}, repo, "preflight-1")
+	got, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "image rm localhost/nvkr-packer-toolchain:laptop-preflight-1 build-daemon\n"; string(got) != want {
+		t.Fatalf("docker call = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".nvkr", "native-build", "preflight-1")); !os.IsNotExist(err) {
+		t.Fatalf("attempt directory still present: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".nvkr", "native-build", "preflight-2")); err != nil {
+		t.Fatalf("sibling attempt removed: %v", err)
 	}
 }
