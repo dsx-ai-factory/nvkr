@@ -109,17 +109,18 @@ exit 0
 	}
 }
 
-// Capture actual shell arguments without starting BuildKit. This guards the
-// separately authored runtime catalog against drifting from acquisition locks.
-func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
-	type toolPin struct {
-		Version            string
-		Archives, Binaries map[string]string
-	}
-	var lock struct {
-		BaseImage, DownloadImage, UbuntuSnapshot        string
-		Packer, QEMUPlugin, Go, Crane, NFPM, Helm, ORAS toolPin
-	}
+type toolPin struct {
+	Version            string
+	Archives, Binaries map[string]string
+}
+
+type acquisitionLock struct {
+	BaseImage, DownloadImage, UbuntuSnapshot        string
+	Packer, QEMUPlugin, Go, Crane, NFPM, Helm, ORAS toolPin
+}
+
+func readAcquisitionLocks(t *testing.T) (lock, nightly acquisitionLock) {
+	t.Helper()
 	read := func(path string, target any) {
 		t.Helper()
 		raw, err := os.ReadFile(path)
@@ -131,6 +132,14 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 		}
 	}
 	read("toolchain.lock.json", &lock)
+	read("nightly-packer.lock.json", &nightly)
+	return lock, nightly
+}
+
+// Capture actual shell arguments without starting BuildKit. This guards the
+// separately authored runtime catalog against drifting from acquisition locks.
+func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
+	lock, nightly := readAcquisitionLocks(t)
 	// Matching the lock isn't enough if both inputs move to a mutable tag.
 	pinned := regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 	for _, image := range []string{lock.BaseImage, lock.DownloadImage} {
@@ -138,8 +147,6 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 			t.Fatalf("runtime base image %q is not digest-pinned", image)
 		}
 	}
-	var nightly struct{ Packer, QEMUPlugin toolPin }
-	read("nightly-packer.lock.json", &nightly)
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)
