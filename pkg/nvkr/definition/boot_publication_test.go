@@ -25,6 +25,15 @@ func TestBootSelectionOutputNames(t *testing.T) {
 	if got, want := selection.OutputNames(), []string{"imager-amd64", "imager-arm64", "node-amd64", "node-arm64"}; !slices.Equal(got, want) {
 		t.Fatalf("OutputNames() = %v, want %v", got, want)
 	}
+	interleaved := bootSelectionFixture()
+	interleaved.Disks[0].Output, interleaved.Disks[1].Output = "b-disk", "d-disk"
+	interleaved.Imagers[0].Output, interleaved.Imagers[1].Output = "c-imager", "a-imager"
+	if err := interleaved.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := interleaved.OutputNames(), []string{"a-imager", "b-disk", "c-imager", "d-disk"}; !slices.Equal(got, want) {
+		t.Fatalf("OutputNames() = %v, want %v", got, want)
+	}
 	duplicate := BootSelection{Disks: []BootDisk{{Output: "same"}}, Imagers: []BootImager{{Output: "same"}}}
 	if got := duplicate.OutputNames(); !slices.Equal(got, []string{"same", "same"}) {
 		t.Fatalf("duplicates were not kept: %v", got)

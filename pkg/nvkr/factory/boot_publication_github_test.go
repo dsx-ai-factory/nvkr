@@ -223,7 +223,14 @@ func TestBootPublicationSourcesProjectExactCarriers(t *testing.T) {
 			t.Chdir(t.TempDir())
 			want := map[string]string{}
 			selection := plan.Environment.Publication.BootSelection
-			for _, name := range []string{selection.Disks[0].Output, selection.Imagers[0].Output} {
+			var names []string
+			for _, disk := range selection.Disks {
+				names = append(names, disk.Output)
+			}
+			for _, imager := range selection.Imagers {
+				names = append(names, imager.Output)
+			}
+			for _, name := range names {
 				route := outputPublicationRoute(name)
 				ref := plan.Targets[route].Ref + "@sha256:" + strings.Repeat("a", 64)
 				if tc.foreign {
