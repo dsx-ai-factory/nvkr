@@ -156,6 +156,5 @@ type logRecorder struct {
 }
 
 func (r *logRecorder) Logf(format string, args ...any) {
-	r.TB.Helper()
 	r.lines = append(r.lines, fmt.Sprintf(format, args...))
 }
