@@ -196,12 +196,17 @@ func TestLocalTimedBuildPreservesFailures(t *testing.T) {
 	}
 	t.Run("singly wrapped deadline", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
+			var producerErr error
 			session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(_ ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
 				<-opts.Ctx.Done()
-				return nil, fmt.Errorf("collecting output: %w", opts.Ctx.Err())
+				producerErr = fmt.Errorf("collecting output: %w", opts.Ctx.Err())
+				return nil, producerErr
 			})
 			err := session.dispatch(t.Context(), plan, node)
 			assertFactoryErrorCode(t, err, e.CodeTimeout)
+			if !errors.Is(err, producerErr) {
+				t.Fatalf("lost the original producer error: %v", err)
+			}
 			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "collecting output") {
 				t.Fatalf("lost deadline cause or producer diagnostic: %v", err)
 			}
@@ -400,11 +405,14 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 	if original.ExecutionBinding == nil || original.Requirements == nil || original.Requirements.TimeoutSeconds != 600 {
 		t.Fatalf("%s producer must have a bound 600-second timeout", want)
 	}
-	digest, err := plan.IdentityDigest()
+	before, err := plan.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := &LocalRunResult{PlanDigest: digest}
+	if plan.identityDigest != "" && plan.identityDigest != before {
+		t.Fatal("timed tool launch fixture requires an unrelocated Plan")
+	}
+	owner := &LocalRunResult{PlanDigest: before}
 	stop := e.New(e.CodeEngineCapability, "stop before BuildKit")
 	admitted := false
 	check := func(kind string, graph *ir.Graph, buildDigest, component string, opts pipeline.RunOptions) {
@@ -446,10 +454,6 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 			}
 			return nil, nil, stop
 		},
-	}
-	before, err := plan.Digest()
-	if err != nil {
-		t.Fatal(err)
 	}
 	err = executeProducerWithRuntime(ctx, plan, node, "docker", 1, io.Discard, io.Discard, nil, owner, access)
 	if !errors.Is(err, stop) {
