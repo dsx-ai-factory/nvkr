@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,17 +76,17 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
 		return "", errors.New("expected a management runtime shell recipe")
 	}
-	// One line of NUL-terminated arguments per invocation, appended to a file so that
-	// redirecting a call's output cannot hide it.
+	// Each invocation appends its argument count and NUL-terminated arguments to one file, so
+	// redirecting a call's output cannot hide it and argument bytes cannot frame a second call.
 	capture := filepath.Join(dir, "capture")
-	stub := []byte("#!/bin/sh\n{ printf '%s\\0' \"$@\"; printf '\\n'; } >> '" + capture + "'\n")
+	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >> \"$CAPTURE\"\n")
 	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-euc", strings.ReplaceAll(command[2], "{{.Arch}}", arch))
-	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir}
+	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir, "CAPTURE=" + capture}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("run recipe: %w: %s", err, output)
 	}
@@ -93,61 +94,100 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 	if err != nil {
 		return "", fmt.Errorf("expected one BuildKit invocation: %w", err)
 	}
-	calls := strings.Split(strings.TrimSuffix(string(out), "\x00\n"), "\x00\n")
-	if len(calls) != 1 {
-		return "", fmt.Errorf("expected one BuildKit invocation, got %d: %q", len(calls), out)
+	calls, err := invocations(out)
+	if err != nil {
+		return "", err
 	}
-	args := strings.Split(calls[0], "\x00")
-	count := func(substr string) int {
-		n := 0
-		for _, arg := range args {
-			n += strings.Count(arg, substr)
-		}
-		return n
+	if len(calls) != 1 || len(calls[0]) == 0 {
+		return "", fmt.Errorf("expected one BuildKit invocation, got %q", calls)
 	}
+	args := calls[0]
+	opts, locals := flagValues(args, "opt"), flagValues(args, "local")
 	// The pin is checked against this directory's Dockerfile, so require that BuildKit
 	// reads exactly that file for exactly the requested platform.
-	if args[0] != "build" || count("dockerfile=") != 1 || count("platform=") != 1 || count("filename=") != 0 ||
-		!slices.Contains(pairs(args), "--local dockerfile=/src/toolchains/management-runtime") ||
-		!slices.Contains(pairs(args), "--opt platform=linux/"+arch) {
+	if args[0] != "build" ||
+		!slices.Equal(keyed(locals, "dockerfile="), []string{"/src/toolchains/management-runtime"}) ||
+		!slices.Equal(keyed(opts, "platform="), []string{"linux/" + arch}) ||
+		len(keyed(opts, "filename=")) != 0 {
 		return "", fmt.Errorf("build must read toolchains/management-runtime/Dockerfile for linux/%s only: %q", arch, args)
 	}
-	pins := compilerPins(args)
-	// Any other spelling of the build argument would hide a second pin, so count those too.
-	if len(pins) != 1 || count("build-arg:GOLANG_IMAGE=") != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
+	pins := keyed(opts, "build-arg:GOLANG_IMAGE=")
+	if len(pins) != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
 		return "", fmt.Errorf("expected one digest-pinned compiler, got %q in %q", pins, args)
 	}
 	return pins[0], nil
 }
 
-// pairs joins each argument with the one after it, so a flag and its value compare as one string.
-func pairs(args []string) []string {
-	var joined []string
-	for i := 1; i < len(args); i++ {
-		joined = append(joined, args[i-1]+" "+args[i])
+// invocations reads stub calls framed as an argument count followed by that many
+// NUL-terminated arguments.
+func invocations(raw []byte) ([][]string, error) {
+	fields := strings.Split(string(raw), "\x00")
+	if fields[len(fields)-1] != "" {
+		return nil, fmt.Errorf("truncated capture %q", raw)
 	}
-	return joined
+	fields = fields[:len(fields)-1]
+	var calls [][]string
+	for len(fields) > 0 {
+		n, err := strconv.Atoi(fields[0])
+		if err != nil || n < 0 || n > len(fields)-1 {
+			return nil, fmt.Errorf("malformed capture %q", raw)
+		}
+		calls, fields = append(calls, fields[1:1+n]), fields[1+n:]
+	}
+	return calls, nil
+}
+
+// flagValues returns the values of a BuildKit flag in every spelling Go's flag package
+// accepts: -name v, --name v, -name=v and --name=v.
+func flagValues(args []string, name string) []string {
+	var values []string
+	for i := 0; i < len(args); i++ {
+		flag, ok := strings.CutPrefix(args[i], "-")
+		if !ok {
+			continue
+		}
+		flag = strings.TrimPrefix(flag, "-")
+		if value, ok := strings.CutPrefix(flag, name+"="); ok {
+			values = append(values, value)
+		} else if flag == name && i+1 < len(args) {
+			values = append(values, args[i+1])
+			i++
+		}
+	}
+	return values
+}
+
+// keyed returns the values that start with key, with the key removed.
+func keyed(values []string, key string) []string {
+	var matched []string
+	for _, value := range values {
+		if rest, ok := strings.CutPrefix(value, key); ok {
+			matched = append(matched, rest)
+		}
+	}
+	return matched
 }
 
 func TestCompilerBuildRejects(t *testing.T) {
-	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/management-clusters"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := resolved.Components["management-aicr-runtime"].BuildCommand
-	if _, err := compilerBuild(t.Context(), t.TempDir(), command, "amd64"); err != nil {
-		t.Fatalf("catalog recipe: %v", err)
-	}
-	const pin = "--opt 'build-arg:GOLANG_IMAGE="
-	if len(command) != 3 || strings.Count(command[2], pin) != 1 || strings.Count(command[2], "--output") != 1 {
-		t.Fatal("unexpected management runtime recipe shape")
-	}
+	// A controlled recipe, so the mutations do not depend on the catalog's shell spelling;
+	// TestCompilerImageMatchesCatalog checks the catalog recipe itself.
+	const recipe = "buildctl-daemonless.sh build --frontend dockerfile.v0 \\\n" +
+		"  --local context=/src --local dockerfile=/src/toolchains/management-runtime \\\n" +
+		"  --opt 'platform=linux/{{.Arch}}' --opt 'build-arg:GOLANG_IMAGE=golang@sha256:" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \\\n" +
+		"  --output type=oci,dest=/src/out/management-runtime.oci.tar\n"
 	const (
+		pin      = "--opt 'build-arg:GOLANG_IMAGE="
 		selector = "build must read toolchains/management-runtime/Dockerfile"
 		calls    = "expected one BuildKit invocation"
 	)
 	for _, tc := range []struct{ name, old, new, want string }{
+		{"controlled recipe", "", "", ""},
+		{"joined pin spelling", pin, "--opt='build-arg:GOLANG_IMAGE=", ""},
+		{"selector text in another value", "--output", "--opt 'build-arg:EXTRA=platform=linux/ppc64le' --output", ""},
+		{"argument starting with a newline", "--output", "--opt '\nx' --output", ""},
 		{"conflicting platform", "--output", "--opt 'platform=linux/ppc64le' --output", selector},
+		{"single-dash platform", "--output", "-opt=platform=linux/ppc64le --output", selector},
 		{"second dockerfile", "--output", "--local dockerfile=/src --output", selector},
 		{"filename selector", "--output", "--opt filename=Other.Dockerfile --output", selector},
 		{"joined second pin", "--output", "--opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --output", "expected one digest-pinned compiler"},
@@ -156,42 +196,55 @@ func TestCompilerBuildRejects(t *testing.T) {
 		{"no call", "buildctl-daemonless.sh build", ": build", calls},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changed := []string{command[0], command[1], strings.Replace(command[2], tc.old, tc.new, 1)}
-			if _, err := compilerBuild(t.Context(), t.TempDir(), changed, "amd64"); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("got %v, want an error containing %q for %q", err, tc.want, changed[2])
+			changed := strings.Replace(recipe, tc.old, tc.new, 1)
+			if tc.old != "" && changed == recipe {
+				t.Fatalf("mutation %q does not apply", tc.old)
+			}
+			_, err := compilerBuild(t.Context(), t.TempDir(), []string{"sh", "-euc", changed}, "amd64")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("got %v, want an error containing %q for %q", err, tc.want, changed)
 			}
 		})
 	}
 }
 
-// compilerPins returns GOLANG_IMAGE values from both BuildKit spellings:
-// --opt build-arg:GOLANG_IMAGE=<ref> and --opt=build-arg:GOLANG_IMAGE=<ref>.
-func compilerPins(args []string) []string {
-	var pins []string
-	for i, arg := range args {
-		if pin, ok := strings.CutPrefix(arg, "--opt=build-arg:GOLANG_IMAGE="); ok {
-			pins = append(pins, pin)
-		} else if pin, ok := strings.CutPrefix(arg, "build-arg:GOLANG_IMAGE="); ok && i > 0 && args[i-1] == "--opt" {
-			pins = append(pins, pin)
-		}
-	}
-	return pins
-}
-
-func TestCompilerPins(t *testing.T) {
+func TestFlagValues(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
 		want []string
 	}{
-		{"split", []string{"build", "--opt", "build-arg:GOLANG_IMAGE=a"}, []string{"a"}},
-		{"joined", []string{"build", "--opt=build-arg:GOLANG_IMAGE=a"}, []string{"a"}},
-		{"split and joined", []string{"--opt", "build-arg:GOLANG_IMAGE=a", "--opt=build-arg:GOLANG_IMAGE=b"}, []string{"a", "b"}},
-		{"not an option", []string{"build-arg:GOLANG_IMAGE=a"}, nil},
+		{"split", []string{"build", "--opt", "a"}, []string{"a"}},
+		{"joined", []string{"build", "--opt=a"}, []string{"a"}},
+		{"single dash", []string{"-opt", "a", "-opt=b"}, []string{"a", "b"}},
+		{"value that looks like a flag", []string{"--opt", "--opt=a"}, []string{"--opt=a"}},
+		{"other flag", []string{"--optional", "a", "--local", "b"}, nil},
+		{"not a flag", []string{"opt", "a"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := compilerPins(tc.args); !slices.Equal(got, tc.want) {
-				t.Fatalf("compilerPins(%q) = %q, want %q", tc.args, got, tc.want)
+			if got := flagValues(tc.args, "opt"); !slices.Equal(got, tc.want) {
+				t.Fatalf("flagValues(%q) = %q, want %q", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInvocations(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		want      [][]string
+		ok        bool
+	}{
+		{"one call", "2\x00build\x00\na\x00", [][]string{{"build", "\na"}}, true},
+		{"two calls", "1\x00build\x000\x00", [][]string{{"build"}, {}}, true},
+		{"truncated", "1\x00build", nil, false},
+		{"short", "2\x00build\x00", nil, false},
+		{"not a count", "build\x00", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := invocations([]byte(tc.raw))
+			if (err == nil) != tc.ok || !slices.EqualFunc(got, tc.want, slices.Equal) {
+				t.Fatalf("invocations(%q) = %q, %v", tc.raw, got, err)
 			}
 		})
 	}

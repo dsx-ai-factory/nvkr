@@ -5,9 +5,12 @@ package scripts_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -143,7 +146,7 @@ func TestHelperImageBuildArguments(t *testing.T) {
 		// The fake compiler writes the same bytes for every build, so the determinism gate passes.
 		"go": "#!/bin/sh\n[ \"$1\" = version ] && { echo 'go version go" + strings.TrimSpace(string(version)) + " linux/amd64'; exit 0; }\n" +
 			"while [ $# -gt 0 ]; do [ \"$1\" = -o ] && { printf x > \"$2\"; exit 0; }; shift; done\nexit 1\n",
-		"podman": "#!/bin/sh\nprintf '%s\\0' \"$@\" >> \"$CAPTURE\"\nprintf '\\n' >> \"$CAPTURE\"\n",
+		"podman": "#!/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >> \"$CAPTURE\"\n",
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
@@ -165,11 +168,14 @@ func TestHelperImageBuildArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each stub call is NUL-terminated arguments followed by a newline; inspect calls are ignored.
+	calls, err := invocations(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inspect calls are ignored.
 	var platforms []string
-	for _, call := range strings.Split(strings.TrimSuffix(string(raw), "\x00\n"), "\x00\n") {
-		args := strings.Split(call, "\x00")
-		if args[0] != "build" {
+	for _, args := range calls {
+		if len(args) == 0 || args[0] != "build" {
 			continue
 		}
 		flags := map[string][]string{}
@@ -192,25 +198,9 @@ func TestHelperImageBuildArguments(t *testing.T) {
 		if want, err := os.ReadFile(filepath.Join(root, "toolchains/nvkr-exec/Dockerfile")); err != nil || string(dockerfile) != string(want) {
 			t.Fatalf("build must use toolchains/nvkr-exec/Dockerfile, got %s: %v", flags["-f"][0], err)
 		}
-		// The image is built from the last stage, so require exactly one FROM and resolve it
-		// with the build arguments the Dockerfile declares before it.
-		declared := map[string]bool{}
-		from := ""
-		for line := range strings.Lines(string(dockerfile)) {
-			fields := strings.Fields(line)
-			if len(fields) == 2 && fields[0] == "ARG" {
-				declared[fields[1]] = true
-			} else if len(fields) > 0 && strings.EqualFold(fields[0], "FROM") {
-				if from != "" || len(fields) != 2 {
-					t.Fatalf("expected a single-stage Dockerfile, got %q", line)
-				}
-				from = os.Expand(fields[1], func(name string) string {
-					if !declared[name] {
-						t.Fatalf("FROM uses undeclared argument %q", name)
-					}
-					return values[name]
-				})
-			}
+		from, err := singleStageBase(string(dockerfile), values)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if len(values) != 2 || from != ref {
 			t.Fatalf("FROM resolves to %q from %q, want %q", from, flags["--build-arg"], ref)
@@ -218,5 +208,86 @@ func TestHelperImageBuildArguments(t *testing.T) {
 	}
 	if strings.Join(platforms, " ") != "linux/amd64 linux/arm64" {
 		t.Fatalf("expected one build per platform, got %q", platforms)
+	}
+}
+
+// invocations reads stub calls framed as an argument count followed by that many
+// NUL-terminated arguments, so no argument bytes can look like a call boundary.
+func invocations(raw []byte) ([][]string, error) {
+	fields := strings.Split(string(raw), "\x00")
+	if fields[len(fields)-1] != "" {
+		return nil, fmt.Errorf("truncated capture %q", raw)
+	}
+	fields = fields[:len(fields)-1]
+	var calls [][]string
+	for len(fields) > 0 {
+		n, err := strconv.Atoi(fields[0])
+		if err != nil || n < 0 || n > len(fields)-1 {
+			return nil, fmt.Errorf("malformed capture %q", raw)
+		}
+		calls, fields = append(calls, fields[1:1+n]), fields[1+n:]
+	}
+	return calls, nil
+}
+
+// singleStageBase returns the base image of a single-stage Dockerfile, expanded with the build
+// arguments declared before its FROM. The image is built from the last stage, so any second
+// stage is an error, whatever its base expands to.
+func singleStageBase(dockerfile string, values map[string]string) (string, error) {
+	declared := map[string]bool{}
+	stages, from := 0, ""
+	for line := range strings.Lines(dockerfile) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "ARG" {
+			declared[fields[1]] = true
+		} else if len(fields) > 0 && strings.EqualFold(fields[0], "FROM") {
+			if stages++; stages > 1 || len(fields) != 2 {
+				return "", fmt.Errorf("expected a single-stage Dockerfile, got %q", line)
+			}
+			var undeclared []string
+			from = os.Expand(fields[1], func(name string) string {
+				if !declared[name] {
+					undeclared = append(undeclared, name)
+				}
+				return values[name]
+			})
+			if len(undeclared) > 0 {
+				return "", fmt.Errorf("FROM uses undeclared arguments %q", undeclared)
+			}
+		}
+	}
+	if stages == 0 {
+		return "", errors.New("Dockerfile has no FROM")
+	}
+	return from, nil
+}
+
+func TestSingleStageBase(t *testing.T) {
+	raw, err := os.ReadFile("../toolchains/nvkr-exec/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const from = "FROM ${RUNTIME_REPOSITORY}@sha256:${RUNTIME_SHA256}"
+	source := string(raw)
+	values := map[string]string{"RUNTIME_REPOSITORY": "registry.example.com/podman", "RUNTIME_SHA256": "a"}
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"helper Dockerfile", "", "", ""},
+		{"empty earlier stage", from, "ARG EMPTY\nFROM ${EMPTY}\n" + from, "single-stage"},
+		{"later stage", from, from + "\nfrom ubuntu", "single-stage"},
+		{"named stage", from, from + " AS base", "single-stage"},
+		{"undeclared argument", "ARG RUNTIME_SHA256\n", "", "undeclared"},
+		{"no stage", from, "", "no FROM"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := strings.Replace(source, tc.old, tc.new, 1)
+			if tc.old != "" && changed == source {
+				t.Fatalf("mutation %q does not apply", tc.old)
+			}
+			got, err := singleStageBase(changed, values)
+			if tc.want == "" && (err != nil || got != "registry.example.com/podman@sha256:a") ||
+				tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("got %q, %v; want an error containing %q", got, err, tc.want)
+			}
+		})
 	}
 }
