@@ -315,7 +315,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 			components = append(components, name)
 			resultRecord, ok := checkedResults[name]
 			if !ok || resultRecord.SHA256 != entry.SHA256 || resultRecord.Size != entry.Size {
-				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, entry.Name)
+				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, name)
 			}
 		}
 		if !equalFactoryStrings(components, expected.Components) || delivered != len(companions) {
@@ -435,15 +435,29 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 }
 
 // imagerBundleMember returns the member an imager output declares, after
-// checking the bundle's inspected original binding. Other outputs return "".
+// checking the bundle's inspected original binding and its one packaged
+// member. Other outputs return "" and may not carry a binding.
 func imagerBundleMember(plan *Plan, output, platform string, bundle delivery.BinaryBundle) (string, error) {
 	for _, declared := range plan.Definition.Outputs {
 		if declared.Name != output || declared.Imager == nil {
 			continue
 		}
+		if declared.Format != definition.OutputExecutable || declared.Platform != platform || len(declared.Components) != 1 {
+			return "", e.New(e.CodeVerifyFailed, "imager output %q differs from its one declared executable producer", output)
+		}
 		entry, err := bundle.BootMember(definition.BootImager{Output: output, Member: declared.Imager.Member,
 			Profile: declared.Imager.Profile, Platform: platform})
-		return entry.Name, err
+		if err != nil {
+			return "", err
+		}
+		// Packaging writes exactly this one regular member.
+		if len(bundle.Entries) != 1 || entry.Mode != 0o644 || entry.InstallPath != "/efi/"+entry.Name {
+			return "", e.New(e.CodeVerifyFailed, "imager output %q bundle differs from its one packaged member", output)
+		}
+		return entry.Name, nil
+	}
+	if bundle.Boot != nil && localBootMockBinding(plan, output) == nil {
+		return "", e.New(e.CodeVerifyFailed, "lifecycle output %q carries an undeclared boot binding", output)
 	}
 	return "", nil
 }
