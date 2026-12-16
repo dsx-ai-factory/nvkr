@@ -262,6 +262,10 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 					if factoryErrorCode(err) != tc.want {
 						t.Fatalf("code = %q, want %q: %v", factoryErrorCode(err), tc.want, err)
 					}
+					// A producer lookup refuses with the same code, so pin the observer's reason too.
+					if tc.packaged && !strings.Contains(err.Error(), "differs from its one packaged member") {
+						t.Fatalf("observer did not refuse through the one-member guard: %v", err)
+					}
 					return
 				}
 				if err != nil {
