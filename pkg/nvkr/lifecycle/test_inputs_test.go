@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -19,6 +20,64 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
+
+// An unlinked record failure on the ordinary local path records a failed
+// attempt. A linked one returns its cause and leaves the complete record.
+func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unlinked", true: "linked"}[linked], func(t *testing.T) {
+			root, prepared := capturedLocalFixture(t)
+			root, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(root)
+			cause := e.New(e.CodeImmutableViolation, "synthetic record failure")
+			run, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{}, localExecutionDependencies{
+				admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+				runFactory: func(_ context.Context, plan *factory.Plan, opts factory.LocalRunOptions) (localExecutionResult, error) {
+					writeCanonicalTestFile(t, filepath.Join(opts.Workspace, ".runner", "plan.json"), plan)
+					if err := os.WriteFile(filepath.Join(opts.Workspace, "compile-inputs.json"), []byte(opts.CompileInputs), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					writeLocalCaptureFixture(t, opts.Workspace, prepared, []byte("local test input fixture"))
+					return &fakeDiskExporter{}, nil
+				},
+				writeRecordState: func(ctx context.Context, path string, bound *Run) (bool, error) {
+					if linked {
+						return writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+					}
+					return false, cause
+				},
+				beginDiskCommit: beginDiskAttemptTransaction,
+			})
+			if !errors.Is(err, cause) {
+				t.Fatalf("error = %v, want the record failure unchanged", err)
+			}
+			dir := LocalAttemptDirectory("", prepared.Description().Attempt)
+			var stored struct {
+				Status string `json:"status"`
+			}
+			raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
+			if readErr != nil || json.Unmarshal(raw, &stored) != nil {
+				t.Fatalf("no attempt record: %q, %v", raw, readErr)
+			}
+			_, statErr := os.Stat(filepath.Join(dir, testInputsFile))
+			if linked {
+				if run != nil || stored.Status != RunComplete || statErr != nil || strings.Contains(err.Error(), "recording failed run") {
+					t.Fatalf("linked failure replaced the complete record: run=%v status=%q inputs=%v", run, stored.Status, statErr)
+				}
+				return
+			}
+			if run == nil || run.Status != RunFailed || stored.Status != RunFailed {
+				t.Fatalf("unlinked failure left no failed attempt: run=%v status=%q", run, stored.Status)
+			}
+			if !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("unlinked failure kept test inputs: %v", statErr)
+			}
+		})
+	}
+}
 
 func TestLocalTestInputsCompletionAndReplay(t *testing.T) {
 	root, prepared := capturedLocalFixture(t)
@@ -265,6 +324,20 @@ func TestLocalTestInputsReferenceFinalization(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, testInputsFile)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("join failure wrote test inputs: %v", statErr)
+	}
+
+	// A linked record whose sync then fails keeps the complete record.
+	release.subjects = map[string][]delivery.BuildSubject{"cli": {{Component: "kubectl", Digest: digest}}}
+	dir = t.TempDir()
+	cause := e.New(e.CodeImmutableViolation, "synthetic record sync failure")
+	failed, err = finalizeLocalReferenceRelease(t.Context(), filepath.Join(dir, "lifecycle.json"), &pending,
+		prepared.plan, release, nil, localExecutionDependencies{writeRecordState: func(ctx context.Context, path string, bound *Run) (bool, error) {
+			return writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
+		}})
+	stored.Status = ""
+	raw, readErr = os.ReadFile(filepath.Join(dir, "lifecycle.json"))
+	if !errors.Is(err, cause) || strings.Contains(err.Error(), "recording failed run") || failed != nil || readErr != nil || json.Unmarshal(raw, &stored) != nil || stored.Status != RunComplete {
+		t.Fatalf("linked failure: run=%v err=%v status=%q read=%v", failed, err, stored.Status, readErr)
 	}
 }
 
