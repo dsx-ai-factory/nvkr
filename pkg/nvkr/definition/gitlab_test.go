@@ -204,6 +204,7 @@ func TestGitLabEnvironmentAdmission(t *testing.T) {
 			r := e.GitLab.Runners["linux/amd64"]
 			e.GitLab.Runners["linux/arm64"], e.GitLab.Runners["linux/ppc64le"] = r, r
 		}, code: e.CodeInvalidCatalog},
+		{name: "GitHub results credentials", change: func(e *Environment) { e.QualificationResults = validQualificationResults() }, code: e.CodeEngineCapability},
 		{name: "mixed provider", change: func(e *Environment) { e.GitHubBundle = "other" }, code: e.CodeEngineCapability},
 		{name: "legacy runner", change: func(e *Environment) { e.RunsOn = "ubuntu-latest" }, code: e.CodeEngineCapability},
 		{name: "empty tags", change: func(e *Environment) {

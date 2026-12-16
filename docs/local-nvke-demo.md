@@ -58,10 +58,16 @@ so they are built once in the artifact Run. `run` consumes explicitly
 selected completed Runs. `e2e` calls those same stages in sequence. NVKR owns
 builds, acquisition, observation and artifact verification; NVKE owns bootstrap,
 site deployment and tenant operations. All hosts derive the Kubernetes version
-from the selected NVKE source’s shipped site-spec template. The current source
-selects 1.36.3; site package installation, bootstrap, tenant creation, node checks
-and conformance use that selection. The conformance Definition selects the
-matching 1.36.3 suite image and tools.
+from the selected installer source's shipped site-spec template. The base tools
+catalog's [rc.5 installer](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/cli/internal/bootstrap/sitespec/template.yaml#L35)
+selects 1.37.4 on the default AMD64, ARM64 Linux and Mac paths. The AMD64
+`nightly-go` overlays select the same rc.5 installer, CLI and controller source
+identities, checked against the release pins. Site package installation, bootstrap, tenant
+creation and node checks follow that installer selection. The node image stages
+1.37.4, 1.36.8 and 1.35.12 kubeadm packages. ARM64 conformance selects the
+matching 1.37.4 suite image and source-built kubectl. These input checks do not
+establish a successful guest boot or conformance run. The default AMD64
+Definition does not select conformance.
 
 Site installation adds a controller startup probe through the source installer's
 Helm extension point so migrations can finish before HTTP liveness checks start.
@@ -463,13 +469,13 @@ of NVKE's source-owned host workflow. Neither Calico nor upstream is NVIDIA-fork
 
 Add `--conformance` to native Mac or Ubuntu ARM64 `e2e`. Both use the same
 conformance Definition and source pins: the ordinary selection plus Linux and Darwin
-Hydrophone/kubectl outputs, the matching Linux ARM64 Kubernetes v1.36.3
+Hydrophone/kubectl outputs, the matching Linux ARM64 Kubernetes v1.37.4
 conformance image and BusyBox. Run
 `bin/nvkr definition inspect --definition inputs/definitions/demo/arm64-nvidia-local-kvm-conformance.json`
 to list the exact outputs. Each host executes its native tools; the suite
-pods run in the same fresh Linux tenant. The kubectl source is v1.36.3 with the
-catalog's declared dependency updates, built using Go 1.27.2. It reports
-`v1.36.3-dirty`; see the [conformance producer](../inputs/definitions/kubernetes-conformance-arm64/README.md)
+pods run in the same fresh Linux tenant. The kubectl source is v1.37.4 with its
+source-owned dependency versions, built using the catalog-pinned Go 1.27.5. It reports
+`v1.37.4-dirty`; see the [conformance producer](../inputs/definitions/kubernetes-conformance-arm64/README.md)
 for the exact source and dependency transformations.
 
 Conformance requires exactly one Ready control plane and two Ready schedulable
@@ -939,23 +945,34 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 
 ## Where the NVKE versions come from
 
-The SPIRE package and shared OS source use merged NVKE commit
-[`643e5eb7`](https://github.com/dsx-ai-factory/nvke/commit/643e5eb773a5d9834564089461403e1c16f37b64)
-and tree `d6a2a3af5ac4cced018a17663bfeb0b02601413e`. These are exact commit pins,
-not a new release tag. Other NVKE product sources select `v0.24.1` at commit
-[`9261977a`](https://github.com/dsx-ai-factory/nvke/commit/9261977adfa370f69f818b064e8071af3af3016e).
-Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+Every NVKE release-family product source, including the SPIRE package and the shared OS source, uses NVKE release
+candidate `v0.25.0-rc.5` at commit
+[`676e6794`](https://github.com/dsx-ai-factory/nvke/commit/676e67942b206f4ab4fff02ca8f7a3a5d215850a)
+and tree `f53622ff93ce8ebc632a7a60f955617273ac45fb`. Two kinds of source keep their own revisions instead:
+
+1. Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
+2. The `nvke-provisioned-provider` source, used by the provisioned-provider chart and by its packaging runtime, is
+   retained at its independently reviewed commit `b3a5d172`. Migrating its packaging stream to rc.5 is separate
+   from updating the release-family pins. See the
+   [catalog maintenance guide](catalog-maintenance.md).
+
 NVKR verifies each pinned commit and tree; NVIDIA OVN retains its separate pin.
+
+The first two rows show the base locks. The default AMD64 Definition also applies the `nightly-go` overlays in the
+third row, which replace four producer contracts while retaining those release identities.
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
-| Native host CLI, installer and NICoSim | `v0.24.1` / `9261977a` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
-| Site CLI/controller/charts and provisioned provider | `v0.24.1` / `9261977a` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| Shared OS, agent and image-input sources | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
-| Kubeadm and other NVKE package sources | `v0.24.1` / `9261977a` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Native host CLI, installer and NICoSim (base lock) | `v0.25.0-rc.5` / `676e6794` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
+| Site CLI/controller/other charts (base lock) | `v0.25.0-rc.5` / `676e6794` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Default AMD64 `nightly-go` rebuild of `nvkectl`, `nvke-installer-sources`, `nvkectl-native-site` and `nvke-controller-native-site` | `v0.25.0-rc.5` / `676e6794` | [Tools overlay](../inputs/catalogs/tools/variants/nightly-go.json) and [native site overlay](../inputs/catalogs/nvke/variants/nightly-go.json) |
+| Provisioned-provider chart and its packaging runtime | commit `b3a5d172`, no release tag | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Node-image sysconfig, boot and identity packages | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Shared OS, agent and image-input sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Kubeadm and other NVKE package sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | Frozen local/TCG producer overrides | recorded per producer | [Overlay maintenance inputs](../inputs/policies/ovn-producer-overlays.json) |
-| Profiles and runbooks | `v0.24.1` / `9261977a` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| SPIRE/TPM/IMDS agent packaging | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Profiles and runbooks | `v0.25.0-rc.5` / `676e6794` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| SPIRE/TPM/IMDS agent packaging | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | NVIDIA OVN image/chart | [`8af51273`](https://github.com/dsx-ai-factory/ovn-kubernetes/commit/8af51273d52dfa07454435d18d37230e582d797a), 2.4.2 | [Native NVIDIA overlay](../inputs/catalogs/node-images/variants/native-nvidia.json) |
 
 These host architectures use the same package source selections. SPIRE packaging

@@ -148,7 +148,7 @@ func TestMixedLocalUtilityAdmissionRejectsEachUnsupportedRoute(t *testing.T) {
 	t.Chdir(t.TempDir())
 	base := mixedLocalUtilityPlan(t)
 	const id = "worker/terminal-observe"
-	if err := admitExecuteNodeRequirements(base, id); err != nil {
+	if err := admitExecuteNodeRequirements(base, id, true); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := canonical.Marshal(base)
@@ -194,7 +194,7 @@ func TestMixedLocalUtilityAdmissionRejectsEachUnsupportedRoute(t *testing.T) {
 				t.Fatal("fixture must select a non-IR offline utility")
 			}
 			tc.edit(&plan, node)
-			err := admitExecuteNodeRequirements(&plan, id)
+			err := admitExecuteNodeRequirements(&plan, id, true)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 			if !strings.Contains(err.Error(), tc.guard) {
 				t.Fatalf("wrong admission branch: %v; want %q", err, tc.guard)

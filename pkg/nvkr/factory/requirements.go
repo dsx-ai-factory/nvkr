@@ -5,8 +5,35 @@ package factory
 
 import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+const maxProducerTimeoutSeconds = 3600
+
+func producerTimeoutOnly(r *execution.Requirements) bool {
+	return r != nil && r.Resources == nil && r.AllowedHostPlatforms == nil && r.Capabilities == nil &&
+		r.TimeoutSeconds > 0 && r.TimeoutSeconds <= maxProducerTimeoutSeconds
+}
+
+func timedBuild(instruction ir.Node) bool {
+	return instruction.Kind == ir.KindBuild && instruction.BuilderType != ir.BuilderVMImage &&
+		producerTimeoutOnly(instruction.Requirements) && instruction.ExecutionBinding != nil &&
+		instruction.Requirements.TimeoutSeconds <= instruction.ExecutionBinding.Class.MaxTimeoutSeconds
+}
+
+// Local container builds can run under a different host architecture (e.g.
+// Darwin). A wall-clock limit alone imposes no additional host constraint.
+// Environment shape does not identify the route. Hosted admission rejects
+// these builds independently, even without an explicit runner selection.
+func localTimedBuild(plan *Plan, instruction ir.Node) bool {
+	return allowsLocalBuildTimeout(plan) && timedBuild(instruction)
+}
+
+func allowsLocalBuildTimeout(plan *Plan) bool {
+	env := &plan.Environment
+	return env.GitLab == nil && env.Tekton == nil && env.GitHubARC == "" && len(env.GitHubRunners) == 0
+}
 
 func rejectUnsupportedNodeRequirements(node Node, adapter string) error {
 	if node.Requirements == nil {
@@ -20,14 +47,24 @@ func rejectUnsupportedNodeRequirements(node Node, adapter string) error {
 // its VM request, but only the original Run owner may consume its admission and
 // held disk. Admit the complete local description without granting that child
 // helper a producer, disk observation, publication or signing route.
-func admitExecuteNodeRequirements(plan *Plan, nodeID string) error {
+func admitExecuteNodeRequirements(plan *Plan, nodeID string, local bool) error {
 	const adapter = "factory execute-node"
 	unpublished := plan.Qualification == TierStaticUnqualified && plan.Environment.Publication == nil && plan.Environment.Signing == nil
-	if plan.Environment.GitHubARC != "" || !hasLocalVMBuild(plan) || !unpublished && !localBootMock(plan) {
+	mixed := hasLocalVMBuild(plan)
+	if plan.Environment.GitHubARC != "" || !mixed || !unpublished && !localBootMock(plan) {
 		if plan.Environment.GitHubARC != "" || len(plan.Environment.GitHubRunners) > 0 {
 			return admitGitHubRequirements(plan, adapter)
 		}
-		if err := admitSharedExecutionRequirements(plan, adapter); err != nil {
+		// A local utility may see the owner's timed builds, but cannot
+		// dispatch one. Mixed VM plans keep the narrower checks below.
+		if local && !mixed && planNode(plan, nodeID).IRNode == "" {
+			if err := admitSharedExecutionPolicy(plan, adapter); err != nil {
+				return err
+			}
+			if err := rejectUnsupportedLocalPlanRequirements(plan, adapter); err != nil {
+				return err
+			}
+		} else if err := admitSharedExecutionRequirements(plan, adapter); err != nil {
 			return err
 		}
 		_, err := plan.imageUses("local")
@@ -112,12 +149,20 @@ func rejectUnsupportedPlanRequirements(plan *Plan, adapter string) error {
 	return nil
 }
 
-// rejectUnsupportedLocalPlanRequirements keeps ordinary requirement-bearing
-// nodes closed while allowing vm-image requirements to reach the dedicated
+// rejectUnsupportedLocalPlanRequirements admits only executor-owned deadlines
+// on ordinary builds. VM requirements still have to reach the dedicated
 // single-use host-admission boundary. It grants no execution authority: the
 // local VM dispatcher must still consume AdmitLocalVMBuild before resolving a
 // driver or touching its toolchain.
 func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
+	refuse := func(kind, name string) error {
+		if !allowsLocalBuildTimeout(plan) {
+			return e.New(e.CodeEngineCapability, "%s cannot enforce execution requirements for %s %q", adapter, kind, name)
+		}
+		return e.New(e.CodeEngineCapability,
+			"%s cannot enforce execution requirements for %s %q; ordinary builds support only buildRequirements.timeoutSeconds from 1 to %d seconds within the bound class limit",
+			adapter, kind, name, maxProducerTimeoutSeconds)
+	}
 	selected := make(map[string]map[string]struct{})
 	for _, node := range plan.Graph.Nodes {
 		if node.Kind == NodeBuild {
@@ -131,13 +176,12 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 		}
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil || instruction.BuilderType != ir.BuilderVMImage {
-			return e.New(e.CodeEngineCapability,
-				"%s cannot enforce execution requirements for node %q", adapter, node.ID)
+			return refuse("node", node.ID)
 		}
 	}
 	for _, build := range plan.Builds {
 		selectedNodes := selected[build.Name]
-		vmComponents := make(map[string]struct{})
+		admitted := make(map[string]struct{})
 		if build.Graph != nil {
 			for _, node := range build.Graph.Nodes {
 				if node.Kind != ir.KindBuild {
@@ -146,13 +190,12 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 				if _, ok := selectedNodes[node.ID]; !ok {
 					continue
 				}
-				if node.BuilderType == ir.BuilderVMImage {
-					vmComponents[node.Component] = struct{}{}
+				if node.BuilderType == ir.BuilderVMImage || localTimedBuild(plan, node) {
+					admitted[node.Component] = struct{}{}
 					continue
 				}
 				if node.Requirements != nil {
-					return e.New(e.CodeEngineCapability,
-						"%s cannot enforce execution requirements for node %q", adapter, node.ID)
+					return refuse("node", node.ID)
 				}
 			}
 		}
@@ -160,9 +203,8 @@ func rejectUnsupportedLocalPlanRequirements(plan *Plan, adapter string) error {
 			if component.BuildRequirements == nil {
 				continue
 			}
-			if _, ok := vmComponents[component.Name]; !ok {
-				return e.New(e.CodeEngineCapability,
-					"%s cannot enforce execution requirements for component %q", adapter, component.Name)
+			if _, ok := admitted[component.Name]; !ok {
+				return refuse("component", component.Name)
 			}
 		}
 	}

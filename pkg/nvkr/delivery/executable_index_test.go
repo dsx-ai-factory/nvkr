@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
@@ -262,7 +263,6 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 				t.Fatal("index carries a binary path annotation")
 			}
 			for i, d := range wire.Manifests {
-
 				var manifest ociManifest
 				if err := decodeExecutableBlob(context.Background(), index.storage.closure, d.Descriptor, &manifest); err != nil {
 					t.Fatal(err)
@@ -287,7 +287,6 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 					t.Fatal("child identity differs from index")
 				}
 				semantic, _ := description.Children[i].Record.Digest()
-
 				if d.Annotations["dev.nvkr.semantic.digest"] != semantic {
 					t.Fatal("missing semantic binding")
 				}
@@ -307,50 +306,93 @@ func TestExecutableIndexAnnotations(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsBeforeIO(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		change func(*ExecutableIndexRequest)
-		code   e.Code
-	}{
-		{"darwin", func(r *ExecutableIndexRequest) { r.RequiredPlatforms[0] = "darwin/arm64" }, e.CodeInvalidCatalog},
-		{"both children absent", func(r *ExecutableIndexRequest) { r.Children = nil }, e.CodeInvalidCatalog},
-		{"wrong platform", func(r *ExecutableIndexRequest) { r.Children[1].Platform = "linux/amd64" }, e.CodeInvalidCatalog},
-		{"source policy", func(r *ExecutableIndexRequest) { r.Identity.SourcePolicy = "unknown" }, e.CodeInvalidCatalog},
-		{"negative epoch", func(r *ExecutableIndexRequest) { r.Epoch = -1 }, e.CodeInvalidCatalog},
-		{"source credentials", func(r *ExecutableIndexRequest) {
+	baseline := func(t *testing.T) ExecutableIndexRequest {
+		t.Helper()
+		r := executableRequest(t)
+		// A mode failure must not mask duplicate names or executable ordering.
+		r.Children[1].Files[1].Mode = 0o755
+		return r
+	}
+	// Rename the unselected file and preserve sort order so "cli" stays selected.
+	renameCompanion := func(name string) func(*ExecutableIndexRequest) {
+		return func(r *ExecutableIndexRequest) {
+			files := r.Children[1].Files
+			files[1].Name = name
+			if name < files[0].Name {
+				files[0], files[1] = files[1], files[0]
+			}
+		}
+	}
+	const (
+		unsafeName = "exceeds bounds or has an unsafe name"
+		selection  = "selected executables must be sorted, unique executable files"
+	)
+	tests := []testutil.GuardCase[ExecutableIndexRequest]{
+		{Name: "darwin", Change: func(r *ExecutableIndexRequest) {
+			r.RequiredPlatforms[0], r.Children[0].Platform = "darwin/arm64", "darwin/arm64"
+		}, Code: e.CodeInvalidCatalog, Detail: `target platform "darwin/arm64" must be linux/amd64 or linux/arm64`},
+		{Name: "both children absent", Change: func(r *ExecutableIndexRequest) { r.Children = nil },
+			Code: e.CodeInvalidCatalog, Detail: "exact platform membership"},
+		{Name: "wrong platform", Change: func(r *ExecutableIndexRequest) { r.Children[1].Platform = "linux/amd64" },
+			Code: e.CodeInvalidCatalog, Detail: "child requires its exact platform"},
+		{Name: "source policy", Change: func(r *ExecutableIndexRequest) { r.Identity.SourcePolicy = "unknown" },
+			Code: e.CodeInvalidCatalog, Detail: "explicit source-annotation policy"},
+		{Name: "negative epoch", Change: func(r *ExecutableIndexRequest) { r.Epoch = -1 },
+			Code: e.CodeInvalidCatalog, Detail: "requires a bounded epoch"},
+		{Name: "source credentials", Change: func(r *ExecutableIndexRequest) {
 			r.Identity.Sources[0].Repository = "https://synthetic:placeholder@example.com/repo"
-		}, e.CodeInvalidCatalog},
-		{"missing source", func(r *ExecutableIndexRequest) { r.Identity.Sources = nil }, e.CodeInvalidCatalog},
-		{"invalid title encoding", func(r *ExecutableIndexRequest) { r.Identity.Purpose = string([]byte{0xff}) }, e.CodeInvalidCatalog},
-		{"invalid filename encoding", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli." + string([]byte{0xff}) }, e.CodeVerifyFailed},
-		{"invalid install path encoding", func(r *ExecutableIndexRequest) {
-			r.Children[1].Files[1].InstallPath = "/usr/local/bin/" + string([]byte{0xff})
-		}, e.CodeVerifyFailed},
-		{"epoch beyond year 9999", func(r *ExecutableIndexRequest) { r.Epoch = 253402300800 }, e.CodeInvalidCatalog},
-		{"unsorted executables", func(r *ExecutableIndexRequest) {
-			r.Children[1].Files[1].Mode = 0o755
-			r.Children[1].Executables = []string{"cli.sigstore.json", "cli"}
-		}, e.CodeVerifyFailed},
-		{"duplicate executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"cli", "cli"} }, e.CodeVerifyFailed},
-		{"whiteout file", func(r *ExecutableIndexRequest) {
-			r.Children[1].Files[1].Name = ".wh.cli.sigstore.json"
-			r.Children[1].Files[0], r.Children[1].Files[1] = r.Children[1].Files[1], r.Children[1].Files[0]
-		}, e.CodeVerifyFailed},
-		{"duplicate file", func(r *ExecutableIndexRequest) { r.Children[1].Files[1].Name = "cli" }, e.CodeVerifyFailed},
-		{"parent file", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Name = ".." }, e.CodeVerifyFailed},
-		{"missing executable", func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"absent"} }, e.CodeVerifyFailed},
-		{"non executable mode", func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Mode = 0o644 }, e.CodeVerifyFailed},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			request := executableRequest(t)
-			request.Children[0].Files[0].Path = "/does-not-exist/executable-index"
-			test.change(&request)
-			index, err := BuildExecutableIndex(context.Background(), request)
+		}, Code: e.CodeInvalidCatalog, Detail: "source must have an HTTPS repository"},
+		{Name: "missing source", Change: func(r *ExecutableIndexRequest) { r.Identity.Sources = nil },
+			Code: e.CodeInvalidCatalog, Detail: "requires a purpose, pinned sources"},
+		{Name: "invalid title encoding", Change: func(r *ExecutableIndexRequest) { r.Identity.Purpose = "\xff" },
+			Code: e.CodeInvalidCatalog, Detail: "executable index requires a purpose"},
+		{Name: "invalid filename encoding", Change: renameCompanion("cli.\xff"), Code: e.CodeVerifyFailed, Detail: unsafeName},
+		{Name: "invalid install path encoding", Change: func(r *ExecutableIndexRequest) { r.Children[1].Files[1].InstallPath = "/usr/local/bin/\xff" },
+			Code: e.CodeVerifyFailed, Detail: unsafeName},
+		{Name: "epoch beyond year 9999", Change: func(r *ExecutableIndexRequest) { r.Epoch = 253402300800 },
+			Code: e.CodeInvalidCatalog, Detail: "requires a bounded epoch"},
+		{Name: "unsorted executables", Change: func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"cli.sigstore.json", "cli"} },
+			Code: e.CodeVerifyFailed, Detail: selection},
+		{Name: "duplicate executable", Change: func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"cli", "cli"} },
+			Code: e.CodeVerifyFailed, Detail: selection},
+		{Name: "whiteout file", Change: renameCompanion(".wh.cli.sigstore.json"), Code: e.CodeVerifyFailed, Detail: unsafeName},
+		{Name: "duplicate file", Change: renameCompanion("cli"), Code: e.CodeVerifyFailed,
+			Detail: "invalid executable file record", CauseDetail: "binary bundle entries must be sorted, unique"},
+		{Name: "parent file", Change: renameCompanion(".."), Code: e.CodeVerifyFailed, Detail: unsafeName},
+		{Name: "missing executable", Change: func(r *ExecutableIndexRequest) { r.Children[1].Executables = []string{"absent"} },
+			Code: e.CodeVerifyFailed, Detail: selection},
+		{Name: "non executable mode", Change: func(r *ExecutableIndexRequest) { r.Children[1].Files[0].Mode = 0o644 },
+			Code: e.CodeVerifyFailed, Detail: selection},
+	}
+	build := func(r ExecutableIndexRequest) error {
+		index, err := BuildExecutableIndex(t.Context(), r)
+		if index != nil {
+			_ = index.Close()
+			if err != nil {
+				t.Fatal("invalid request issued a capability")
+			}
+		} else if err == nil {
+			t.Fatal("successful build returned no capability")
+		}
+		return err
+	}
+	if err := testutil.CheckGuards(func() ExecutableIndexRequest { return baseline(t) }, build, tests); err != nil {
+		t.Fatal(err)
+	}
+
+	// Repeat each case with the first child's first file missing. Admission
+	// must reject the request before opening that file.
+	for _, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			request := baseline(t)
+			request.Children[0].Files[0].Path = filepath.Join(t.TempDir(), "missing")
+			test.Change(&request)
+			index, err := BuildExecutableIndex(t.Context(), request)
 			if index != nil {
 				_ = index.Close()
 				t.Fatal("invalid request issued a capability")
 			}
-			requireExecutableCode(t, err, test.code)
+			requireExecutableCode(t, err, test.Code)
 			if strings.Contains(err.Error(), "capturing") {
 				t.Fatal("opened source before complete admission")
 			}
@@ -654,7 +696,7 @@ func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
 }
 
 func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
-	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
+	for _, kind := range []string{"missing", "extra", "duplicate", "symlink", "directory", "parent", "mode", "content", "legacy prefix", "trailing tar", "truncated header", "truncated body", "uid", "gid", "user name", "group name", "xattr", "fractional mtime", "GNU atime", "GNU ctime"} {
 		t.Run(kind, func(t *testing.T) {
 			request := executableRequest(t)
 			index, expected := builtExecutableIndex(t, request)
@@ -733,12 +775,20 @@ func TestExecutableIndexRejectsChangedFileMembership(t *testing.T) {
 				if kind == "trailing tar" {
 					raw.WriteString("hidden")
 				}
-				if kind == "truncated" {
-					return raw.Bytes()[:600]
+				if kind == "truncated header" {
+					// Entry 1's header starts after entry 0's 1024-byte padded record.
+					return raw.Bytes()[:1200]
+				}
+				if kind == "truncated body" {
+					return raw.Bytes()[:512+int(expected.Children[0].Record.Entries[0].Size)/2]
 				}
 				return raw.Bytes()
 			})
-			requireExecutableCode(t, verifyExecutableIndex(context.Background(), index.storage.closure, expected), e.CodeVerifyFailed)
+			err := verifyExecutableIndex(context.Background(), index.storage.closure, expected)
+			requireExecutableCode(t, err, e.CodeVerifyFailed)
+			if kind == "truncated header" && !strings.Contains(err.Error(), "reading binary-bundle tar layer: unexpected EOF") {
+				t.Fatalf("header truncation was refused for another reason: %v", err)
+			}
 		})
 	}
 }

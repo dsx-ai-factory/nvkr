@@ -81,8 +81,12 @@ func TestLocalNativeOnlyRefusesBeforeInputs(t *testing.T) {
 						}
 					}
 					for _, key := range []string{"recordAvailable", "cleanupIncomplete"} {
-						if string(fields[key]) != "false" {
-							t.Fatalf("admission refusal %s = %s; want explicit false", key, fields[key])
+						value, present := fields[key]
+						if !present {
+							t.Fatalf("admission refusal omitted required field %s", key)
+						}
+						if string(value) != "false" {
+							t.Fatalf("admission refusal %s = %s; want explicit false", key, value)
 						}
 					}
 					if result.SchemaVersion != lifecycle.LocalRunResultSchemaVersion || result.Authority != "description-only" ||
@@ -140,6 +144,13 @@ func TestLocalPartialResultPreservesExitAndRequirements(t *testing.T) {
 				if result.Status != lifecycle.RunPartial || result.ExitCode != 0 || !result.RecordAvailable || len(result.RequiredOutputs) != 2 || len(result.ObservedOutputs) != 1 || result.NativeSelection == nil || len(result.NativeSelection.Skipped) != 1 {
 					t.Fatalf("partial result lost requirements or selection: %+v", result)
 				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+					t.Fatal(err)
+				}
+				if value, present := fields["exitCode"]; !present || string(value) != "0" {
+					t.Fatalf("partial result exitCode present=%v, value=%s; want explicit zero", present, value)
+				}
 			} else {
 				for _, want := range []string{"status: partial", "not produced:", "linux/amd64"} {
 					if !strings.Contains(out.String(), want) {
@@ -175,12 +186,14 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 			}
 			var out bytes.Buffer
 			var expectedRequired []runResultOutput
+			var expectedAttempt, expectedPlanDigest string
 			cause := e.New(tc.code, "synthetic native failure")
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				if options.NativeOnly != tc.nativeOnly {
 					t.Fatalf("NativeOnly = %v; want %v", options.NativeOnly, tc.nativeOnly)
 				}
 				run := prepared.Description()
+				expectedAttempt, expectedPlanDigest = run.Attempt, run.PlanDigest
 				for _, output := range run.Expected {
 					expectedRequired = append(expectedRequired, runResultOutput{Name: output.Name, Kind: output.Kind})
 				}
@@ -190,6 +203,12 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				}
 				run.Status, run.Lane = lifecycle.RunFailed, factory.TierLocalExecution.String()
 				run.NativeSelection = tc.selection.Clone()
+				// Different returned identity and requirements prove JSON projects the prepared ones.
+				run.Attempt, run.PlanDigest = expectedAttempt+"-returned", "sha256:"+strings.Repeat("b", 64)
+				run.Expected[0].Name += "-returned"
+				if run.PlanDigest == expectedPlanDigest {
+					t.Fatal("returned plan digest must differ from the prepared digest")
+				}
 				return &run, cause
 			}
 			args := nativePresentationArgs(t, "--format=json")
@@ -207,6 +226,7 @@ func TestLocalNativeFailureJSONSelection(t *testing.T) {
 				wantStatus = "unavailable"
 			}
 			if result.Status != wantStatus || result.FailureCode != string(tc.code) || result.ExitCode != e.ExitCode(cause) ||
+				result.Attempt != expectedAttempt || result.PlanDigest != expectedPlanDigest ||
 				result.RecordAvailable == tc.unavailable || !reflect.DeepEqual(result.RequiredOutputs, expectedRequired) || len(result.ObservedOutputs) != 0 ||
 				!reflect.DeepEqual(result.NativeSelection, tc.selection) {
 				t.Fatalf("failed JSON result lost selection or failure state: %+v", result)
@@ -288,13 +308,32 @@ func TestLocalNativeOnlyDryRun(t *testing.T) {
 
 func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 	lifecycleCommandRepo(t)
-	for _, mode := range []string{"cleanup-json", "presentation-tui", "cleanup-tui"} {
+	for _, mode := range []string{"cleanup-json", "cleanup-complete-json", "presentation-tui", "cleanup-tui"} {
 		t.Run(mode, func(t *testing.T) {
 			var out bytes.Buffer
 			cause := e.New(e.CodeImmutableViolation, "retained result cleanup")
+			var expectedRequired, expectedObserved []runResultOutput
+			wantStatus := lifecycle.RunPartial
+			if mode == "cleanup-complete-json" {
+				wantStatus = lifecycle.RunComplete
+			}
 			execute := func(_ context.Context, prepared *lifecycle.PreparedRun, _ lifecycle.LocalOptions) (*lifecycle.Run, error) {
 				run := completedPresentationRun(prepared)
-				run.Status = lifecycle.RunPartial
+				run.Status = wantStatus
+				for _, output := range run.Expected {
+					expectedRequired = append(expectedRequired, runResultOutput{Name: output.Name, Kind: output.Kind})
+				}
+				sort.Slice(expectedRequired, func(i, j int) bool { return expectedRequired[i].Name < expectedRequired[j].Name })
+				if wantStatus == lifecycle.RunPartial {
+					run.Observed = run.Observed[1:2]
+				}
+				for i := range run.Observed {
+					run.Observed[i].Digest = fmt.Sprintf("sha256:%064x", i+1)
+				}
+				for _, output := range run.Observed {
+					expectedObserved = append(expectedObserved, runResultOutput{Name: output.Name, Kind: output.Kind, Digest: output.Digest})
+				}
+				sort.Slice(expectedObserved, func(i, j int) bool { return expectedObserved[i].Name < expectedObserved[j].Name })
 				run.NativeSelection = &factory.NativeSelectionDescription{Platform: "linux/arm64", Native: 5}
 				if strings.HasPrefix(mode, "cleanup") {
 					return run, cause
@@ -311,19 +350,28 @@ func TestLocalPartialResultRetainedWithErrors(t *testing.T) {
 				return shown
 			}
 			flags := []string{"--ui=tui"}
-			if mode == "cleanup-json" {
+			jsonMode := strings.HasSuffix(mode, "-json")
+			if jsonMode {
 				flags = []string{"--format=json"}
 			}
 			args := nativePresentationArgs(t, flags...)
 			err := localPresentationTestApp(execute, &out, services).RunContext(t.Context(), args)
 			assertLifecycleCommandCode(t, err, e.CodeImmutableViolation)
-			if mode == "cleanup-json" {
+			if jsonMode {
 				var result localRunResult
 				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}
-				if result.Status != lifecycle.RunPartial || !result.RecordAvailable || !result.CleanupIncomplete {
-					t.Fatalf("lost retained partial: %+v", result)
+				if result.Status != wantStatus || !result.RecordAvailable || !result.CleanupIncomplete ||
+					result.ExitCode == 0 || result.ExitCode != e.ExitCode(cause) || result.FailureCode != string(e.CodeImmutableViolation) {
+					t.Fatalf("lost retained %s or its error fields: %+v", wantStatus, result)
+				}
+				if !reflect.DeepEqual(result.RequiredOutputs, expectedRequired) {
+					t.Fatalf("retained %s required outputs = %+v; want %+v", wantStatus, result.RequiredOutputs, expectedRequired)
+				}
+				if (len(expectedObserved) == len(expectedRequired)) != (wantStatus == lifecycle.RunComplete) ||
+					!reflect.DeepEqual(result.ObservedOutputs, expectedObserved) {
+					t.Fatalf("retained %s observed outputs = %+v; want %+v", wantStatus, result.ObservedOutputs, expectedObserved)
 				}
 			} else if !strings.Contains(out.String(), "native platform: linux/arm64") || !strings.Contains(out.String(), "status: partial") {
 				t.Fatalf("partial summary replaced by failure summary: %s", out.String())

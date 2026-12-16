@@ -27,6 +27,8 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs-diagnostic
   - nvke-kubeadm-distro-diagnostic
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image-amd64-diagnostic
   - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
@@ -43,6 +45,8 @@ outputs:
     nvke-cni-ovn-diagnostic: nvke-node-image-amd64-runtime
     nvke-doca-ovs: nvke-node-image-amd64-runtime
     nvke-image-inputs-diagnostic: nvke-node-image-amd64-runtime
+    nvke-node-boot: nvke-node-image-amd64-runtime
+    nvke-node-identity: nvke-node-image-amd64-runtime
     nvke-node-sysconfig: nvke-node-image-amd64-runtime
     nvke-kubeadm-distro-diagnostic: nvke-node-image-amd64-runtime
     nvke-node-image-amd64-diagnostic: nvke-node-image-amd64-runtime

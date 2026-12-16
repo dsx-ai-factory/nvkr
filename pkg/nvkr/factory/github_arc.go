@@ -87,7 +87,7 @@ func admitGitHubRequirements(plan *Plan, adapter string) error {
 
 // Capability checks are shared with in-process helpers. Image routes are
 // admitted separately so a local image ID never becomes a hosted pull target.
-func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
+func admitSharedExecutionPolicy(plan *Plan, adapter string) error {
 	if err := admitRuntimeImageRuntime(plan); err != nil {
 		return err
 	}
@@ -102,6 +102,13 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 				return e.New(e.CodeEngineCapability, "%s per-output target %q requires the job-scoped GITHUB_TOKEN or fixed production read/write credentials", adapter, name)
 			}
 		}
+	}
+	return nil
+}
+
+func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
+	if err := admitSharedExecutionPolicy(plan, adapter); err != nil {
+		return err
 	}
 	if plan.Environment.GitHubARC == "" {
 		if err := rejectUnsupportedPlanRequirements(plan, adapter); err != nil {
@@ -127,8 +134,8 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 	disks := 0
 	for _, build := range plan.Builds {
 		for _, component := range build.ResolvedComponents {
-			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage {
-				return deny()
+			if component.BuildRequirements != nil && component.BuilderType != ir.BuilderVMImage && !producerTimeoutOnly(component.BuildRequirements) {
+				return e.New(e.CodeEngineCapability, "%s non-VM component %q permits only buildRequirements.timeoutSeconds from 1 to %d on a native ARC disk", adapter, component.Name, maxProducerTimeoutSeconds)
 			}
 		}
 		for _, instruction := range build.Graph.Nodes {
@@ -136,10 +143,19 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			if instruction.BuilderType == ir.BuilderPinnedTool && (instruction.ToolchainProducer == nil || runtimeTargets[build.Name] != build.Platform) {
 				return e.New(e.CodeEngineCapability, "%s native ARC disk route does not admit pinned-tool producer %q", adapter, instruction.Component)
 			}
-			if instruction.Requirements == nil && instruction.BuilderType != ir.BuilderVMImage {
+			if instruction.BuilderType != ir.BuilderVMImage {
+				if instruction.Requirements != nil {
+					node := planNode(plan, build.Name+"/"+instruction.ID)
+					if runtimeTargets[build.Name] != "" {
+						return e.New(e.CodeEngineCapability, "%s runtime group cannot enforce a disk timeout for %q", adapter, node.ID)
+					}
+					if err := admitGitHubDiskTimedBuild(plan, node, instruction); err != nil {
+						return err
+					}
+				}
 				continue
 			}
-			if instruction.Kind != ir.KindBuild || instruction.BuilderType != ir.BuilderVMImage ||
+			if instruction.Kind != ir.KindBuild ||
 				instruction.Packer == nil || len(instruction.Command) != 0 || instruction.Disk == nil ||
 				instruction.Disk.Format != "qcow2" ||
 				instruction.Packer.AcquisitionArchive == "" || instruction.Requirements == nil || instruction.ExecutionBinding == nil {
@@ -178,6 +194,32 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 		}
 	}
 	return nil
+}
+
+// A package scan also uses the disk scheduler, but does not run the native
+// disk executor. Only the latter enforces a deadline around each launch.
+func admitGitHubDiskTimedBuild(plan *Plan, node Node, instruction ir.Node) error {
+	if plan.Environment.GitHubARC != "native-kvm-v1" || node.Kind != NodeBuild || !timedBuild(instruction) {
+		return e.New(e.CodeEngineCapability, "producer %q requires a timeout-only native ARC build within its bound class limit", node.ID)
+	}
+	class := instruction.ExecutionBinding.Class
+	output := githubDiskOutput(plan, node)
+	for _, disk := range plan.Definition.Outputs {
+		if disk.Name != output {
+			continue
+		}
+		if disk.Format != PackageDiskImage {
+			return e.New(e.CodeEngineCapability, "output %q (%s) cannot enforce a disk timeout for %q", output, disk.Format, node.ID)
+		}
+		runner := githubARCRunner(disk.Platform)
+		if disk.Platform != instruction.Platform || string(class.HostPlatform) != disk.Platform ||
+			class.RunsOn != runner || runner == "" {
+			return e.New(e.CodeEngineCapability, "timed producer %q (%s) selected class %q (%s, %s); disk %q requires %s on %s",
+				node.ID, instruction.Platform, class.Name, class.HostPlatform, class.RunsOn, output, disk.Platform, runner)
+		}
+		return nil
+	}
+	return e.New(e.CodeEngineCapability, "timed producer %q has no native ARC disk job", node.ID)
 }
 
 func githubDiskOutput(plan *Plan, node Node) string {
