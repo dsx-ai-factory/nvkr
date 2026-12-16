@@ -46,6 +46,10 @@ const (
 	// strategies take it.
 	withOutput = "output"
 
+	// withPlatform requires that the output contain the requested native child.
+	// The location remains the aggregate reference for an index.
+	withPlatform = "platform"
+
 	// withVersionComponent names the component of the output whose source tag is
 	// the version the suite takes for it. Only the location strategy takes it,
 	// for an output such as a node image whose components come from sources at
@@ -113,6 +117,9 @@ func strategies(release validationplan.Release) qualification.Strategies {
 				if err != nil {
 					return nil, err
 				}
+				if cfg.platform != "" && (found.Platform != "" && len(found.Platforms) != 0 || found.Platform != cfg.platform && !slices.Contains(found.Platforms, cfg.platform)) {
+					return nil, fmt.Errorf("output %q does not contain requested platform %q", cfg.output, cfg.platform)
+				}
 				if cfg.versionComponent != "" && found.ComponentVersions[cfg.versionComponent] == "" {
 					return nil, fmt.Errorf("output %q has no component %q built from a tagged source", cfg.output, cfg.versionComponent)
 				}
@@ -148,6 +155,7 @@ func sourceRefWith(with map[string]string) (output, component string, err error)
 // locationConfig is what a registry entry's with block says about a location.
 type locationConfig struct {
 	output           string
+	platform         string
 	versionComponent string
 
 	// base and path place a node image on the artifact CDN. base is the
@@ -161,16 +169,19 @@ func locationWith(with map[string]string) (locationConfig, error) {
 	var unknown []string
 	for k := range with {
 		switch k {
-		case withOutput, withVersionComponent, withBase, withPath:
+		case withOutput, withPlatform, withVersionComponent, withBase, withPath:
 		default:
 			unknown = append(unknown, k)
 		}
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return locationConfig{}, fmt.Errorf("strategy %s takes only %q, %q, %q and %q in with, not %s", StrategyLocation, withOutput, withVersionComponent, withBase, withPath, strings.Join(unknown, ", "))
+		return locationConfig{}, fmt.Errorf("strategy %s takes only %q, %q, %q, %q and %q in with, not %s", StrategyLocation, withOutput, withPlatform, withVersionComponent, withBase, withPath, strings.Join(unknown, ", "))
 	}
-	return locationConfig{output: with[withOutput], versionComponent: with[withVersionComponent], base: with[withBase], path: with[withPath]}, nil
+	if platform, present := with[withPlatform]; present && platform != "linux/amd64" && platform != "linux/arm64" {
+		return locationConfig{}, fmt.Errorf("strategy %s requires an explicit supported Linux platform", StrategyLocation)
+	}
+	return locationConfig{output: with[withOutput], platform: with[withPlatform], versionComponent: with[withVersionComponent], base: with[withBase], path: with[withPath]}, nil
 }
 
 // cdnURL is where the artifact CDN is assumed to hold a node image. It is the

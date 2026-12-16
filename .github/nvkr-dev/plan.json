@@ -271,22 +271,22 @@
     {
       "catalogDigest": "sha256:183764bb558675e5d453a992ed1a6e3375960b54d23f5f44ddbb174b84bf11f7",
       "file": ".github/nvkr-plan-store/steps/nvke/nvkectl/linux-amd64.json",
-      "name": "nvkectl"
+      "name": "nvkectl/linux/amd64"
     },
     {
       "catalogDigest": "sha256:183764bb558675e5d453a992ed1a6e3375960b54d23f5f44ddbb174b84bf11f7",
-      "file": ".github/nvkr-plan-store/steps/nvke/nvkectl-linux-arm64/linux-arm64.json",
-      "name": "nvkectl-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke/nvkectl/linux-arm64.json",
+      "name": "nvkectl/linux/arm64"
     },
     {
       "catalogDigest": "sha256:ee8434df3bdc8524492d4687ab4da0a9da66caefca4962d4a2bd061c1aaa41e2",
       "file": ".github/nvkr-plan-store/steps/nvke/operator-tools/linux-amd64.json",
-      "name": "operator-tools"
+      "name": "operator-tools/linux/amd64"
     },
     {
       "catalogDigest": "sha256:ee8434df3bdc8524492d4687ab4da0a9da66caefca4962d4a2bd061c1aaa41e2",
-      "file": ".github/nvkr-plan-store/steps/nvke/operator-tools-linux-arm64/linux-arm64.json",
-      "name": "operator-tools-linux-arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke/operator-tools/linux-arm64.json",
+      "name": "operator-tools/linux/arm64"
     },
     {
       "catalogDigest": "sha256:183764bb558675e5d453a992ed1a6e3375960b54d23f5f44ddbb174b84bf11f7",
@@ -543,7 +543,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke.json"
   },
-  "definitionDigest": "sha256:c7380dc9675edbc1086fb0197b4ddf1359a216287a2b3f6659b49e8b767fad35",
+  "definitionDigest": "sha256:e0e6b47e1a47dfb64e211237ff6407691f3388fc06f99935c7c61f35843b6926",
   "definitionPath": "inputs/definitions/nvke/nvke.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-github-dev-nvkr-dev.json"

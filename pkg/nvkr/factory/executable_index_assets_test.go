@@ -35,7 +35,18 @@ func executableAssetPlan(t *testing.T, scan bool) *Plan {
 
 func exerciseExecutableAssetSBOM(t *testing.T, scan bool) {
 	t.Helper()
-	plan := executableAssetPlan(t, scan)
+	observed := packageExecutableFixture(t, executableAssetPlan(t, scan), "package/assets", scan)
+	for i, child := range observed.ExecutableIndex.Description.Children {
+		if !slices.Equal(child.Executables, []string{"nico-simctl"}) || len(child.Record.Entries) != 2 || len(observed.ExecutableIndex.Builds[i].BuildSubjects) != 2 {
+			t.Fatalf("mixed child lost executable or asset membership: %+v", child)
+		}
+	}
+}
+
+// packageExecutableFixture writes each native producer's bytes and result,
+// then packages and observes the Plan's first lifecycle output.
+func packageExecutableFixture(t *testing.T, plan *Plan, packageID string, scan bool) LifecyclePayloadObservation {
+	t.Helper()
 	_, artifacts := planIndex(plan)
 	root := t.TempDir()
 	for id, artifact := range artifacts {
@@ -47,7 +58,7 @@ func exerciseExecutableAssetSBOM(t *testing.T, scan bool) {
 			t.Fatal(err)
 		}
 	}
-	node := planNode(plan, "package/assets")
+	node := planNode(plan, packageID)
 	for _, child := range node.ExecutableIndex.Children {
 		for _, component := range child.Components {
 			artifact := artifacts["artifact/"+child.BuildTarget+"/"+component]
@@ -93,11 +104,7 @@ func exerciseExecutableAssetSBOM(t *testing.T, scan bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, child := range observed.ExecutableIndex.Description.Children {
-		if !slices.Equal(child.Executables, []string{"nico-simctl"}) || len(child.Record.Entries) != 2 || len(observed.ExecutableIndex.Builds[i].BuildSubjects) != 2 {
-			t.Fatalf("mixed child lost executable or asset membership: %+v", child)
-		}
-	}
+	return observed
 }
 
 func writeAssetArchive(t *testing.T, body []byte) string {
