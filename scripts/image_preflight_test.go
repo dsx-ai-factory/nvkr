@@ -14,8 +14,8 @@ import (
 )
 
 func TestImageReferencePreflight(t *testing.T) {
-	// A valid reference must reach runtime discovery, but neither script may
-	// reach the host's tools or replace the helper's prior output.
+	// With only dirname on PATH, the diagnostic tells us whether reference
+	// validation and runtime discovery happened before any build commands.
 	root := t.TempDir()
 	const helper = "toolchains/nvkr-exec/build-nvkr-exec.sh"
 	const demo = "scripts/demo-m1-local.sh"
@@ -51,6 +51,7 @@ func TestImageReferencePreflight(t *testing.T) {
 	}
 
 	pin := "@sha256:" + strings.Repeat("a", 64)
+	placeholder := "[::1]:5001/registry@sha256:" + strings.Repeat("0", 64)
 	for _, tc := range []struct {
 		ref   string
 		valid bool
@@ -60,6 +61,8 @@ func TestImageReferencePreflight(t *testing.T) {
 		{"[2001:db8::1]/mirror/podman:stable" + pin, true},
 		{"[::1]:5001/registry:3", false},
 		{"[::1/registry" + pin, false},
+		{"[::ffff:127.0.0.1]:5001/registry" + pin, false},
+		{placeholder, false},
 		{"-registry" + pin, false},
 		{"registry@sha256:abc", false},
 	} {
@@ -70,6 +73,9 @@ func TestImageReferencePreflight(t *testing.T) {
 			{demo, "REGISTRY_IMAGE", "missing required command: docker", nil},
 			{helper, "RUNTIME_BASE", "--image requires Podman or Docker", []string{"--image"}},
 		} {
+			if tc.ref == placeholder && script.path == demo {
+				continue // Only the helper reserves the zero digest.
+			}
 			t.Run(script.variable+"/"+tc.ref, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()

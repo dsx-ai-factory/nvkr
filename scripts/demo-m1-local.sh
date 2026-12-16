@@ -95,7 +95,7 @@ case "$ATTEMPT" in ""|*/*|*..*) demo_die "--attempt must be one clean name" ;; e
 WORKSPACE=$ATTEMPTS_ROOT/$ATTEMPT
 case "$CONSUME" in .nvkr/?*) ;; *) demo_die "--consume must be a repository-relative child of .nvkr" ;; esac
 [ "$WORKSPACE" != "$CONSUME" ] || demo_die "the Run attempt and --consume must differ"
-image_ref='^(\[[0-9a-fA-F:.]*:[0-9a-fA-F:.]+\](:[0-9]+)?/)?[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
+image_ref='^(\[[0-9a-fA-F:]*:[0-9a-fA-F:]+\](:[0-9]+)?/)?[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
 [[ "$REGISTRY_IMAGE" =~ $image_ref ]] || demo_die "REGISTRY_IMAGE must be pinned by SHA-256 digest"
 
 demo_need_command docker
