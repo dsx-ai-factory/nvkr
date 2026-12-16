@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -129,6 +130,33 @@ func TestSelectTestInputProducerDescribesUnadmittedToolchain(t *testing.T) {
 	if err != nil || producer.ToolchainImage != admitted.ToolchainImage || producer.ToolchainLocal ||
 		!strings.Contains(producer.ToolchainRefusal, "toolchainAccess root") || strings.Contains(producer.ToolchainRefusal, "[NVKR-E-") {
 		t.Fatalf("unadmitted toolchain: %+v, %v", producer, err)
+	}
+}
+
+// A private toolchain is never admitted for local use, even with a declared
+// reader: the reader serves only the native hosted route.
+func TestSelectTestInputProducerRefusesAPrivateLocalToolchain(t *testing.T) {
+	plan := cliTestPlan(t, "amd64", "scalar", 1)
+	admitted, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
+	if err != nil || !admitted.ToolchainLocal {
+		t.Fatalf("admitted control: %+v, %v", admitted, err)
+	}
+	private := "ghcr.io/example/cli@sha256:" + strings.Repeat("a", 64)
+	for b := range plan.Builds {
+		for i := range plan.Builds[b].Graph.Nodes {
+			if node := &plan.Builds[b].Graph.Nodes[i]; node.Toolchain == admitted.ToolchainImage {
+				node.Toolchain = private
+			}
+		}
+	}
+	access := *plan.Environment.ToolchainAccess
+	access.PrivateRoots = []string{"ghcr.io/example/cli"}
+	access.Reader = &authored.ToolchainReader{CredentialRef: "github:NVKR_REGISTRY_READ", UsernameRef: "github:NVKR_REGISTRY_READ_USER"}
+	plan.Environment.ToolchainAccess = &access
+	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
+	if err != nil || producer.ToolchainImage != private || producer.ToolchainLocal ||
+		!strings.Contains(producer.ToolchainRefusal, "private image") || !strings.Contains(producer.ToolchainRefusal, "routes are unsupported") {
+		t.Fatalf("private local toolchain: %+v, %v", producer, err)
 	}
 }
 

@@ -124,8 +124,10 @@ the declared component. Callers supply no artifact paths or digests. Binding der
 in the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
 execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
-Only that role's toolchain is launched, so other roles' toolchains are not checked, and its refusal names the image
-and the access rule's reason, such as no declared root, or a private image, which the local route never admits. A role's version is the value
+Only that role's toolchain is launched, so only it must be admitted; every role's toolchain is still described with
+whether it is admitted, and another role's refusal does not fail binding. The image role's refusal names the image
+and the access rule's reason, such as no declared root, or a private image, which the local route never admits even
+with a declared reader. A role's version is the value
 of the build stamp its `versionStamp` names, as rendered for the bound build; a registration that reads a role's
 version must name one. A bound component without that stamp does not match the registration and is refused as
 `verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect

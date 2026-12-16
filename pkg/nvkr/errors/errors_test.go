@@ -177,6 +177,15 @@ func TestReason(t *testing.T) {
 		{"wrapped by fmt", fmt.Errorf("lookup: %w", Wrap(CodeVerifyFailed, leaf, "outer")),
 			`lookup: outer: execution image "x" has no declared toolchainAccess root`},
 		{"joined", stderrors.Join(New(CodeUsage, "first"), New(CodeInternal, "second")), "first\nsecond"},
+		// Only a coded error's own marker goes; the same text elsewhere stays.
+		{"marker in an uncoded cause", stderrors.Join(New(CodeUsage, "first"), stderrors.New("received [NVKR-E-USAGE] token")),
+			"first\nreceived [NVKR-E-USAGE] token"},
+		{"marker in a message", Wrap(CodeUsage, stderrors.New("cause"), "saw [NVKR-E-USAGE] token"), "saw [NVKR-E-USAGE] token: cause"},
+		{"marker in a wrapper", fmt.Errorf("saw [NVKR-E-USAGE] token: %w", leaf),
+			`saw [NVKR-E-USAGE] token: execution image "x" has no declared toolchainAccess root`},
+		{"multi-cause wrapper with its own text", summaryError{"2 refusals", []error{leaf, New(CodeUsage, "second")}}, "2 refusals"},
+		{"wrapper not ending in its cause", fmt.Errorf("%w (retried)", leaf),
+			`[NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root (retried)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Reason(tc.err); got != tc.want {
@@ -185,3 +194,12 @@ func TestReason(t *testing.T) {
 		})
 	}
 }
+
+// summaryError has several causes but text of its own, unlike errors.Join.
+type summaryError struct {
+	text   string
+	causes []error
+}
+
+func (s summaryError) Error() string   { return s.text }
+func (s summaryError) Unwrap() []error { return s.causes }
