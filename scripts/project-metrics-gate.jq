@@ -37,7 +37,9 @@ def timing($suite; $earlier):
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
       | .done = (if .run_attempt == 1 then ($suite.gate[0].completedAt // .updated_at)
                  else .updated_at end | timestamp)
-      | .first_done = (if $r.run_attempt == 1 then .done else ($earlier[0].updated_at | timestamp) end)
+      # The earliest failed attempt starts an outage, even after a canceled first attempt.
+      | .failed_done = ([($earlier[] | select(.conclusion | IN("failure","timed_out")) | .updated_at | timestamp),
+                         (select(.conclusion | IN("failure","timed_out")) | .done)] | first)
     else . end;
 
 def connection:
@@ -67,13 +69,17 @@ def queue_point($w):
 
 # Walk runs in creation order across week boundaries. A rerun can both
 # open and close an episode. Cancellation neither restores nor starts one.
+# Main may already be red when the window opens: an outage with no earlier
+# green run in the window has an unknown start and no exact duration.
 def episodes:
-  reduce (sort_by(.created_at, .id)[]) as $r ({closed:[]};
-    if .open == null and ($r.first_conclusion | IN("failure","timed_out"))
-    then .open = $r.first_done else . end
-    | if .open != null and $r.conclusion == "success" then
-        .closed += [{start:.open, minutes:([0, $r.done - .open] | max | minutes)}]
-        | .open = null
+  reduce (sort_by(.created_at, .id)[]) as $r ({closed:[], green:false};
+    if .open == null and $r.failed_done != null
+    then .open = $r.failed_done | .known = .green else . end
+    | if $r.conclusion == "success" then
+        (if .open != null then
+           .closed += [{start:.open, known, minutes:([0, $r.done - .open] | max | minutes)}]
+         else . end)
+        | .open = null | .green = true
       else . end);
 
 def gate_series($now; $gate; $queue; $open_limit):
@@ -96,8 +102,11 @@ def gate_series($now; $gate; $queue; $open_limit):
       | .merge_queue_pr_ejection_rate = ($events | queue_point($w))
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
           canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
-      | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open,
-          value:($restored | map(.minutes) | percentile(90))}
+      | ($restored | map(select(.known))) as $timed_restores
+      | .main_mttr_minutes = {week_start:$w, n:($timed_restores|length), open:$open,
+          unknown_start:(($restored|length) - ($timed_restores|length)),
+          incomplete:($timed_restores != $restored),
+          value:($timed_restores | map(.minutes) | percentile(90))}
       | if $open then
           ([0, $now - $eps.open] | max) as $elapsed
           | .main_mttr_minutes.open_minutes = ($elapsed | minutes)

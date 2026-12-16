@@ -126,6 +126,9 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"explicit key", step + "    ? continue-on-error\n    : true\n", one, true},
 		{"escaped key", step + `    "continue-on-\u0065rror": true`, one, true},
 		{"quoted key", step + `    "continue-on-error": true`, one, true},
+		{"anchored step reused", "  - &report\n    name: diagnostic\n    continue-on-error: true\n  - *report\n", one, true},
+		{"aliased action", step + "  - uses: *local\n", one, true},
+		{"merge key", step + "  - <<: {continue-on-error: true}\n", one, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -194,6 +197,8 @@ case "$*" in
     echo '{"total_count":1,"workflow_runs":[{"id":43,"head_branch":"feature","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"pull_request","created_at":"2027-01-02T21:00:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
   *workflows/merge-gate.yaml*created=2027-01-04*)
     echo '{"total_count":1,"workflow_runs":[{"id":44,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-04T09:00:00Z","updated_at":"2027-01-04T09:10:00Z","status":"in_progress","conclusion":null,"run_attempt":2}]}' ;;
+  *workflows/merge-gate.yaml*created=2026-12-14*)
+    echo '{"total_count":1,"workflow_runs":[{"id":41,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-12-14T09:00:00Z","updated_at":"2026-12-14T09:10:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
   'run download 42 '*)
@@ -216,7 +221,8 @@ case "$*" in
       echo 'unexpected EOF' >&2
       exit 1
     fi
-    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+    echo '{"data":{"r41":{"databaseId":41,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+      "r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r44":{"databaseId":44,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r43":{"databaseId":43,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2027-01-02T21:08:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}}}}' ;;
   *runs/44/attempts/1)
@@ -249,7 +255,7 @@ esac
 		marker := filepath.Join(dir, "called")
 		t.Setenv("UNEXPECTED_CALL", marker)
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) {
+		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "already exists") {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})

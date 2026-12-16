@@ -28,13 +28,16 @@ if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} != workflow_dispatch
 fi
 
 # actionlint validates the workflow. Keep report-only controls in the gate's
-# literal block style so an expression, alias or inline map cannot silently
-# evade the count. Local actions would need their own comparison.
+# literal block style so an expression, anchor, alias or inline map cannot
+# silently evade the count. An alias can repeat a step without its key line.
+# Local actions would need their own comparison.
 count() {
   jq -Rn '
     [inputs | select(test("^\\s*#") | not)
       | if test("(^|[\\s{,])\"[^\"\\\\]*\\\\[^\"]*\"\\s*:")
         then error("use unescaped keys in the merge gate")
+        elif test("(^|[\\s:\\[{,-])[&*][A-Za-z0-9_-]") or test("<<\\s*:")
+        then error("use no YAML anchors, aliases or merge keys in the merge gate")
         elif test("(^|[\\s{,])[\u0027\"]?uses[\u0027\"]?\\s*:\\s*([>|]|[\u0027\"]?\\./|$)"; "i")
         then error("use a single-line external action in the merge gate") else . end
       | select(test("(^|[\\s{,])[\u0027\"]?continue-on-error([\\s:\u0027\"]|$)"; "i"))

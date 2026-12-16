@@ -14,10 +14,17 @@ def compare($rule; $v):
 
 def positive_integer: type == "number" and . > 0 and floor == .;
 
+# Reject a misspelled field before any default applies.
+def known_fields($allowed):
+  if . == null or (type == "object" and (keys - $allowed) == []) then . else error("unknown threshold field") end;
+
 # Evaluate oldest first. A skipped point preserves both the last judgment
 # and the streak. A provisional value can only increase as repairs arrive.
 def states($m; $in_progress):
-  ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
+  [$m | known_fields(["alerting","calibration","direction","empty_is_healthy","healthy","min_n","ratchet","warning"])
+    | (.healthy, .ratchet | known_fields(["high","low","op","value"])),
+      (.warning | known_fields(["consecutive_weeks","high","low","op","value"]))] as $_
+  | ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
   | if ($m.min_n | positive_integer | not) or ($k | positive_integer | not)
        or ($m | has("empty_is_healthy") and (.empty_is_healthy | type != "boolean"))
     then error("invalid minimum sample or streak rule") else . end
