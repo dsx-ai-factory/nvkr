@@ -647,6 +647,9 @@ func TestExecuteLocalRecordsFailureAfterLinkedRecordSyncFault(t *testing.T) {
 		t.Fatalf("failed Run = %+v, error=%v", run, err)
 	}
 	workspace := filepath.Join(".nvkr", "runs", "record-sync-fault")
+	if _, err := os.Stat(filepath.Join(workspace, testInputsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("test inputs remained after rollback: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(workspace, diskAttemptMarker)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("transaction marker remained after clean rollback: %v", err)
 	}
@@ -694,6 +697,9 @@ func TestDiskLifecycleUsesRunLocalAndRetainsDiskAfterResultClose(t *testing.T) {
 	}
 	if _, err := os.Stat(".nvkr/runs/disk-attempt/lifecycle.json"); err != nil {
 		t.Fatalf("immutable successful attempt record: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(".nvkr/runs/disk-attempt", testInputsFile)); err != nil {
+		t.Fatalf("successful disk Run omitted test inputs: %v", err)
 	}
 }
 

@@ -43,6 +43,13 @@ func InspectLocalRunInputs(ctx context.Context, attemptDirectory string) (*facto
 // directory, rejects an incomplete commit, and rederives every required slot
 // from the original compiler reads. It never consults the current checkout.
 func loadLocalQualificationInputs(ctx context.Context, workspace string) (*localQualificationInputs, error) {
+	return loadLocalInputs(ctx, workspace, nil)
+}
+
+// Only diagnostic opening reads the optional test record. It is not part of
+// the qualification transport, and must be read under the same directory as
+// the captured Plan and Run.
+func loadLocalInputs(ctx context.Context, workspace string, storedTestInputs *[]byte) (*localQualificationInputs, error) {
 	if ctx == nil || workspace == "" {
 		return nil, e.New(e.CodeUsage, "local qualification requires a context and explicit attempt directory")
 	}
@@ -92,6 +99,12 @@ func loadLocalQualificationInputs(ctx context.Context, workspace string) (*local
 	replayed, err := replayLocalQualificationInputs(ctx, rawPlan, rawRun, rawInputs)
 	if err != nil {
 		return nil, err
+	}
+	if storedTestInputs != nil {
+		*storedTestInputs, err = readStoredTestInputs(ctx, root)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// Reject commits that began while metadata was being read. No directory
 	// or serialized status is used as a claim about producer liveness.
@@ -200,6 +213,11 @@ func readLocalQualificationMetadata(ctx context.Context, root *os.File, name str
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "opening local qualification metadata %s", name)
 	}
 	defer source.Close()
+	return readLocalMetadataFile(ctx, source, info, limit)
+}
+
+func readLocalMetadataFile(ctx context.Context, source *os.File, info os.FileInfo, limit int64) ([]byte, error) {
+	name := source.Name()
 	if info.Size() <= 0 || info.Size() > limit {
 		return nil, e.New(e.CodeVerifyFailed, "local qualification metadata %s is empty or oversized", name)
 	}
