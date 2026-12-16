@@ -112,6 +112,10 @@ func TestImageReferencePreflight(t *testing.T) {
 // The helper's Dockerfile joins RUNTIME_REPOSITORY and RUNTIME_SHA256 back into its FROM
 // reference, so check the split for a tagged reference with a registry port on both platforms.
 func TestHelperImageBuildArguments(t *testing.T) {
+	// The helper uses associative arrays; stock macOS bash 3.2 lacks them.
+	if exec.CommandContext(t.Context(), "bash", "-c", "declare -A x").Run() != nil {
+		t.Skip("the image helper needs bash 4 or later")
+	}
 	root := t.TempDir()
 	const helper = "toolchains/nvkr-exec/build-nvkr-exec.sh"
 	for _, name := range []string{helper, ".go-version"} {
@@ -160,6 +164,10 @@ func TestHelperImageBuildArguments(t *testing.T) {
 	raw, err := os.ReadFile(capture)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// One pair per platform, so no second value can hide elsewhere in the arguments.
+	if strings.Count(string(raw), "RUNTIME_REPOSITORY=") != 2 || strings.Count(string(raw), "RUNTIME_SHA256=") != 2 {
+		t.Fatalf("expected one runtime build-arg pair per platform in %q", raw)
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		want := "--platform\x00linux/" + arch + "\x00--build-arg\x00RUNTIME_REPOSITORY=registry.example.com:5000/team/podman:stable\x00" +
