@@ -4,10 +4,8 @@
 package factory
 
 import (
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -111,20 +109,10 @@ func SelectTestInputProducer(plan *Plan, output, component string) (*TestInputPr
 		}, false)
 		producer.ToolchainImage, producer.ToolchainLocal = node.Toolchain, err == nil
 		if err != nil {
-			producer.ToolchainRefusal = refusalReason(err)
+			producer.ToolchainRefusal = e.Reason(err)
 		}
 	}
 	return producer, nil
-}
-
-// refusalReason is a refusal's text without its error code, for a description
-// that records why a rule refused without being that refusal.
-func refusalReason(err error) string {
-	var coded *e.Error
-	if errors.As(err, &coded) {
-		return strings.TrimPrefix(err.Error(), "["+string(coded.Code)+"] ")
-	}
-	return err.Error()
 }
 
 // executableBundleMember reports whether the binary bundle of output packages

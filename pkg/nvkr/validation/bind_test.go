@@ -195,6 +195,29 @@ func TestBindReadsTheNamedVersionStamp(t *testing.T) {
 	}
 }
 
+// A stamp's length is limited only where the launch uses it: a registration
+// that names a stamp without reading the version binds a long one unchanged.
+func TestBindKeepsALongStampTheLaunchDoesNotUse(t *testing.T) {
+	root := registrationFixture(t)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"),
+		bytes.Replace(shippedContract(t), []byte("NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}"), []byte("NVKECTL_ARTIFACT_VERSION: unused"), 1))
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("v", maxLaunchStringBytes+1)
+	run, opened := fixtureRun(), []string{}
+	run.producers["nvkectl"].VersionStamps = map[string]string{"NVKECTL_VERSION": long}
+	bound, err := p.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	if version := bound.Suites()[0].Inputs["executable"].Version; version != long {
+		t.Fatalf("version of %d bytes, want the full stamp", len(version))
+	}
+}
+
 func TestBindRefusesIncompatibleRuns(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

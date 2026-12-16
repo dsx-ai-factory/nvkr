@@ -127,7 +127,7 @@ func TestSelectTestInputProducerDescribesUnadmittedToolchain(t *testing.T) {
 	producer, err := SelectTestInputProducer(plan, "renamed-cli", "nvkectl")
 	// The pin is described unchanged, with the access rule's own reason.
 	if err != nil || producer.ToolchainImage != admitted.ToolchainImage || producer.ToolchainLocal ||
-		!strings.Contains(producer.ToolchainRefusal, "toolchainAccess root") || strings.HasPrefix(producer.ToolchainRefusal, "[") {
+		!strings.Contains(producer.ToolchainRefusal, "toolchainAccess root") || strings.Contains(producer.ToolchainRefusal, "[NVKR-E-") {
 		t.Fatalf("unadmitted toolchain: %+v, %v", producer, err)
 	}
 }

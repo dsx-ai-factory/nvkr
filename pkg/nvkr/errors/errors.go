@@ -26,6 +26,7 @@ package errors
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Code is a stable, documented error identifier. Codes never change meaning so
@@ -186,6 +187,41 @@ func New(code Code, format string, args ...any) *Error {
 // Wrap builds a coded error carrying an underlying cause.
 func Wrap(code Code, cause error, format string, args ...any) *Error {
 	return &Error{Code: code, Msg: fmt.Sprintf(format, args...), Err: cause}
+}
+
+// Reason is err's text without the code marker of any coded error in its
+// chain, for a record that states why a rule refused without being that
+// refusal. Every cause stays in the text; only the "[code] " markers go.
+func Reason(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	for _, code := range chainCodes(err) {
+		text = strings.ReplaceAll(text, "["+string(code)+"] ", "")
+	}
+	return text
+}
+
+// chainCodes lists the codes of the coded errors in err's chain, following
+// both single and joined causes.
+func chainCodes(err error) []Code {
+	if err == nil {
+		return nil
+	}
+	var codes []Code
+	if coded, ok := err.(*Error); ok {
+		codes = append(codes, coded.Code)
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, cause := range wrapped.Unwrap() {
+			codes = append(codes, chainCodes(cause)...)
+		}
+	case interface{ Unwrap() error }:
+		codes = append(codes, chainCodes(wrapped.Unwrap())...)
+	}
+	return codes
 }
 
 // ExitCode returns the process exit status for err: the mapped status for a coded

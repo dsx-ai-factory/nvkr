@@ -161,3 +161,27 @@ func TestRetryable(t *testing.T) {
 		}
 	}
 }
+
+func TestReason(t *testing.T) {
+	leaf := New(CodeEngineCapability, "execution image %q has no declared toolchainAccess root", "x")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"nil", nil, ""},
+		{"uncoded", stderrors.New("plain cause"), "plain cause"},
+		{"coded", leaf, `execution image "x" has no declared toolchainAccess root`},
+		{"nested coded", Wrap(CodeEngineCapability, leaf, "image access for %s", "toolchain"),
+			`image access for toolchain: execution image "x" has no declared toolchainAccess root`},
+		{"wrapped by fmt", fmt.Errorf("lookup: %w", Wrap(CodeVerifyFailed, leaf, "outer")),
+			`lookup: outer: execution image "x" has no declared toolchainAccess root`},
+		{"joined", stderrors.Join(New(CodeUsage, "first"), New(CodeInternal, "second")), "first\nsecond"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Reason(tc.err); got != tc.want {
+				t.Fatalf("Reason() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
