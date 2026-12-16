@@ -161,7 +161,9 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 				b.Boot = &delivery.BinaryBootBinding{Member: "producer", Profile: "original-v1", Inspection: delivery.ImagerInspectionVersion}
 			}, declare: func(o *definition.DefinitionOutput) { o.Imager = nil }, want: e.CodeVerifyFailed},
 			{name: "other producer bytes", producer: true, want: e.CodeVerifyFailed},
-			{name: "other member size", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, want: e.CodeVerifyFailed},
+			// The forged layer keeps the real bytes, so bundle inspection refuses this before
+			// the observer. A consistent size change needs other bytes: "other producer bytes".
+			{name: "config size differs from its layer", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Size++ }, want: e.CodeVerifyFailed},
 			{name: "extra entry", forge: func(b *delivery.BinaryBundle) {
 				extra := b.Entries[0]
 				extra.Name, extra.InstallPath = "zz-extra", "/efi/zz-extra"
