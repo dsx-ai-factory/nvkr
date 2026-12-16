@@ -514,10 +514,11 @@ owner before consumption. One recipe uses this profile: the amd64 qcow-imager
 experiment. One local build of it on a Linux AMD64 host completed a Run and passed
 imager inspection. That build is diagnostic evidence for one host. It demonstrates no
 hosted Run, no boot and nothing for arm64, whose recipe is not enabled.
-The first producer recipe using this profile requires its own security review before
-that recipe is pushed. That review must account for `ResolveBuild` and SBOM identity
-recomputation: both currently use standalone compilation and cannot reproduce a
-granted graph.
+This experiment is the first producer recipe using this profile, and its own security
+review is still open. No maintained Definition selects it, and none may select it until
+that review's outcome is recorded here. The review must account for `ResolveBuild` and
+SBOM identity recomputation: both currently use standalone compilation and cannot
+reproduce a granted graph.
 
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,
