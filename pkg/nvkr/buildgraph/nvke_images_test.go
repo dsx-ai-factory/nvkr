@@ -5,6 +5,7 @@ package buildgraph
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -81,18 +82,16 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 		Prebuilt *struct{ Image string }
 	}
 	tagged := map[string]declaration{}
-	var components []string
 	for component, raw := range declarations.Components {
 		var declared declaration
 		if err := json.Unmarshal(raw, &declared); err != nil {
-			t.Fatal(err)
+			t.Fatalf("decode component %s: %v", component, err)
 		}
 		if declared.Prebuilt != nil && !strings.Contains(declared.Prebuilt.Image, "@sha256:") {
 			tagged[component] = declared
-			components = append(components, component)
 		}
 	}
-	slices.Sort(components)
+	components := slices.Sorted(maps.Keys(tagged))
 	if len(components) == 0 {
 		t.Fatal("no tag-backed runtime images declared")
 	}
