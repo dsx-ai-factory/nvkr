@@ -111,6 +111,10 @@ func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
 					for i, name := range stmt.Names {
 						record(name, stmt.Values[i])
 					}
+				} else if len(stmt.Values) == 1 {
+					for _, name := range stmt.Names {
+						record(name, stmt.Values[0]) // Multi-result call, as in the assignment case.
+					}
 				}
 			case *ast.AssignStmt:
 				for i, lhs := range stmt.Lhs {
@@ -216,7 +220,7 @@ func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
 // Look for the start of a quoted operand, not an apostrophe in prose.
 // Doubled apostrophes are part of the operand. Numeric verbs other than %c are safe.
 var (
-	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|\bif:|==|!=|[<>]=?|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
+	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|\bif:|==|!=|[<>]=?|&&|\|\||[\[(,!])\s*'(?:[^']|'')*\x00`)
 	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[cqsv]`)
 )
 
@@ -342,6 +346,7 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"inequality", `return "x != '" + id + "'"`, (*bindings).quotedOperand, 1},
 		{"and", `return "x && '" + id + "'"`, (*bindings).quotedOperand, 1},
 		{"or", `return "x || '" + id + "'"`, (*bindings).quotedOperand, 1},
+		{"negation", `return "if: ${{ !'" + id + "' }}"`, (*bindings).quotedOperand, 1},
 		{"argument", `return "contains(x, '" + id + "')"`, (*bindings).quotedOperand, 1},
 		{"constant", `return open + id + "']"`, (*bindings).quotedOperand, 1},
 		{"local", `s := " == 'refs/heads/"; return s + id + "'"`, (*bindings).quotedOperand, 1},
@@ -379,6 +384,7 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"subtract assign", `n -= len(a); _ = make([]byte, n)`, (*bindings).makeSize, 0},
 		{"unary", `_ = make([]byte, +(n+1))`, (*bindings).makeSize, 1},
 		{"exact size", `size, _ := prealloc.AddWithin(int64(n+1), 1, 1024); _ = make([]byte, size)`, (*bindings).makeSize, 1},
+		{"var multi-result", `var size, ok = prealloc.AddWithin(int64(n+1), 1, 1024); _ = ok; _ = make([]byte, size)`, (*bindings).makeSize, 1},
 		{"helper", `_ = make([]int, 0, sum(a,b))`, (*bindings).makeSize, 1},
 		{"nested", `_ = make([]int, 0, prealloc.Hint(len(a)+1))`, (*bindings).makeSize, 1},
 		{"hoisted hint", `total := len(a)+1; _ = make([]int, 0, prealloc.Hint(total))`, (*bindings).makeSize, 1},
