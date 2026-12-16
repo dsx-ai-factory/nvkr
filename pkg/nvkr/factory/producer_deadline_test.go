@@ -6,6 +6,7 @@ package factory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -193,6 +194,24 @@ func TestLocalTimedBuildPreservesFailures(t *testing.T) {
 			})
 		})
 	}
+	t.Run("singly wrapped deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var producerErr error
+			session := localOperationSession(plan, withLocalDefaults(LocalRunOptions{}), nil, func(_ ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+				<-opts.Ctx.Done()
+				producerErr = fmt.Errorf("collecting output: %w", opts.Ctx.Err())
+				return nil, producerErr
+			})
+			err := session.dispatch(t.Context(), plan, node)
+			assertFactoryErrorCode(t, err, e.CodeTimeout)
+			if !errors.Is(err, producerErr) {
+				t.Fatalf("lost the original producer error: %v", err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "collecting output") {
+				t.Fatalf("lost deadline cause or producer diagnostic: %v", err)
+			}
+		})
+	})
 }
 
 func TestLocalTimedBuildSuccessKeepsResultContract(t *testing.T) {
@@ -383,11 +402,17 @@ func TestLocalTimedExecutableLauncher(t *testing.T) {
 
 func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node Node, build BuildPlan, original ir.Node, want string) {
 	t.Helper()
-	digest, err := plan.IdentityDigest()
+	if original.ExecutionBinding == nil || original.Requirements == nil || original.Requirements.TimeoutSeconds != 600 {
+		t.Fatalf("%s producer must have a bound 600-second timeout", want)
+	}
+	before, err := plan.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := &LocalRunResult{PlanDigest: digest}
+	if plan.identityDigest != "" && plan.identityDigest != before {
+		t.Fatal("timed tool launch fixture requires an unrelocated Plan")
+	}
+	owner := &LocalRunResult{PlanDigest: before}
 	stop := e.New(e.CodeEngineCapability, "stop before BuildKit")
 	admitted := false
 	check := func(kind string, graph *ir.Graph, buildDigest, component string, opts pipeline.RunOptions) {
@@ -434,9 +459,12 @@ func checkTimedToolLaunch(ctx context.Context, t *testing.T, plan *Plan, node No
 	if !errors.Is(err, stop) {
 		t.Fatalf("timed tool failed before %s launch: %v", want, err)
 	}
-	_, retained, err := plan.producerInstruction(node)
-	if err != nil || retained.ExecutionBinding == nil || retained.Requirements == nil || retained.Requirements.TimeoutSeconds != 600 {
-		t.Fatalf("%s launch changed the Plan's timed instruction: %v", want, err)
+	after, err := plan.Digest()
+	if err != nil {
+		t.Fatalf("%s launch left an invalid Plan: %v", want, err)
+	}
+	if after != before {
+		t.Fatalf("%s launch changed the Plan: before=%s after=%s", want, before, after)
 	}
 }
 

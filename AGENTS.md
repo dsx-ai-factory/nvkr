@@ -44,7 +44,8 @@ paths; macOS builds and runs tests and diagnostics.
 1. Current ADR-01–31 contain the engineering contracts directly, accepted by njhensley on 2026-11-14.
    Each section states its lane and any deferred capability; this is one maintainer's acceptance, not an
    organizational one. Sections explicitly marked proposed, including ADR-20's GitLab publication extension,
-   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09.
+   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09
+   and ADR-20's selective boot-asset extension on 2026-12-15.
 2. Code and tests establish implementation; unit tests do not prove external services or production workflows.
 
 `docs/sadd.md` explains architecture, `CONTEXT.md` defines vocabulary, `docs/milestones.md` is the outcome
