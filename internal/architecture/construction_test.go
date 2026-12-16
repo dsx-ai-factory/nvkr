@@ -58,8 +58,14 @@ func constructionViolations(fset *token.FileSet, files []*ast.File, rule constru
 		for _, file := range packages[key] {
 			for _, decl := range file.Decls {
 				b.function = ""
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-					b.function = fset.PositionFor(fn.Pos(), false).Filename + ":" + fn.Name.Name
+				b.straight = map[ast.Stmt]bool{}
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+					for _, stmt := range fn.Body.List {
+						b.straight[stmt] = true
+					}
+					if fn.Recv == nil {
+						b.function = fset.PositionFor(fn.Pos(), false).Filename + ":" + fn.Name.Name
+					}
 				}
 				ast.Inspect(decl, func(node ast.Node) bool {
 					if expr := rule(b, node); expr != nil {
@@ -80,6 +86,7 @@ func constructionViolations(fset *token.FileSet, files []*ast.File, rule constru
 type bindings struct {
 	types.Info
 	function string
+	straight map[ast.Stmt]bool // Statements every call of the function reaches.
 	values   map[types.Object][]ast.Expr
 	grows    map[types.Object]bool
 	prefixes map[types.Object]string
@@ -139,18 +146,42 @@ func resolveBindings(fset *token.FileSet, files []*ast.File) *bindings {
 				}
 			case *ast.FuncDecl:
 				if stmt.Body != nil && stmt.Type.Results.NumFields() == 1 {
-					ast.Inspect(stmt.Body, func(node ast.Node) bool {
-						if ret, ok := node.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
-							record(stmt.Name, ret.Results[0])
-						}
-						_, nested := node.(*ast.FuncLit)
-						return !nested
-					})
+					for _, result := range returnSlots(stmt)[0] {
+						record(stmt.Name, result)
+					}
 				}
 			}
 		}
 	}
 	return b
+}
+
+// Collect what each result slot can return. A bare return yields the named
+// results, whose own assignments and mutations then apply.
+func returnSlots(fn *ast.FuncDecl) [][]ast.Expr {
+	var named []ast.Expr
+	for _, field := range fn.Type.Results.List {
+		for _, name := range field.Names {
+			named = append(named, name)
+		}
+	}
+	slots := make([][]ast.Expr, fn.Type.Results.NumFields())
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if ret, ok := node.(*ast.ReturnStmt); ok {
+			results := ret.Results
+			if len(results) == 0 {
+				results = named
+			}
+			if len(results) == len(slots) {
+				for i, result := range results {
+					slots[i] = append(slots[i], result)
+				}
+			}
+		}
+		_, nested := node.(*ast.FuncLit)
+		return !nested
+	})
+	return slots
 }
 
 func (b *bindings) makeSize(node ast.Node) ast.Expr {
@@ -165,12 +196,24 @@ func (b *bindings) makeSize(node ast.Node) ast.Expr {
 	if obj := b.ObjectOf(id); obj != nil && obj != types.Universe.Lookup("make") {
 		return nil
 	}
+	if _, slice := call.Args[0].(*ast.ArrayType); slice && isHintCall(call.Args[1]) {
+		return call.Args[1] // Hint may truncate; a slice length must be exact.
+	}
 	for _, size := range call.Args[1:] {
 		if b.sizeGrowth(size, map[types.Object]bool{}) {
 			return size
 		}
 	}
 	return nil
+}
+
+func isHintCall(expr ast.Expr) bool {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Hint"
 }
 
 // Follow assignments, counter mutations and direct local helpers. Inspect
@@ -233,9 +276,16 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 			return nil
 		}
 		expr = x
+	case *ast.ValueSpec:
+		lhs := make([]ast.Expr, len(x.Names))
+		for i, name := range x.Names {
+			lhs[i] = name
+		}
+		b.replacePrefixes(lhs, x.Values, true)
+		return nil
 	case *ast.AssignStmt:
 		if x.Tok == token.ASSIGN || x.Tok == token.DEFINE {
-			b.replacePrefixes(x)
+			b.replacePrefixes(x.Lhs, x.Rhs, b.straight[x])
 		}
 		if x.Tok != token.ADD_ASSIGN {
 			return nil
@@ -268,19 +318,27 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 }
 
 // A replaced string no longer ends with an appended prefix. Track the new value,
-// evaluated against the old one, so later appends see what precedes them.
-func (b *bindings) replacePrefixes(assign *ast.AssignStmt) {
-	for i, lhs := range assign.Lhs {
-		id, ok := ast.Unparen(lhs).(*ast.Ident)
+// evaluated against the old ones, so later appends see what precedes them. A
+// replacement that may be skipped keeps an old prefix that opens an operand.
+func (b *bindings) replacePrefixes(lhs, rhs []ast.Expr, always bool) {
+	texts := make([]string, len(rhs))
+	for i, value := range rhs {
+		texts[i] = b.template(value, map[types.Object]bool{})
+	}
+	for i, target := range lhs {
+		id, ok := ast.Unparen(target).(*ast.Ident)
 		if !ok {
 			continue
 		}
 		obj := b.ObjectOf(id)
-		if len(assign.Lhs) != len(assign.Rhs) {
+		old, known := b.prefixes[obj]
+		switch {
+		case !always && known && actionOperand.MatchString(old+"\x00"):
+		case len(lhs) != len(rhs):
 			delete(b.prefixes, obj)
-			continue
+		default:
+			b.prefixes[obj] = texts[i]
 		}
-		b.prefixes[obj] = b.template(assign.Rhs[i], map[types.Object]bool{})
 	}
 }
 
@@ -356,7 +414,11 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"self append", `s := "needs"; s += "['"; s = s + "a"; s += id; return s`, (*bindings).quotedOperand, 1},
 		{"branch replace", `s := "needs"; s += "['"; if n > 0 { s = "other['" }; s += id; return s`, (*bindings).quotedOperand, 1},
 		{"replaced prefix", `s := "x"; s += "y"; s = "needs['"; s += id; return s`, (*bindings).quotedOperand, 1},
-		{"repeated local", `part := "release"; return "${{ x == '" + part + part + "' }}"`, (*bindings).quotedOperand, 0},
+		{"skipped replace", `s := "needs['"; if n > 0 { s = "label: " }; return s + id`, (*bindings).quotedOperand, 1},
+		{"var snapshot", `p := "needs['"; var q = p; p = "label: "; return q + id + "']"`, (*bindings).quotedOperand, 1},
+		{"swap", `x, y := "needs['", "label: "; x, y = y, x; return y + id + "']"`, (*bindings).quotedOperand, 1},
+		// A package variable declared later is not a snapshot, so repeated uses expand.
+		{"repeated package var", `return "${{ x == '" + part + part + "' }}" }; var part = "release"; func tail() {`, (*bindings).quotedOperand, 0},
 		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
 		{"named format", `const f = "${{ vars['%[1]v'] }}"; return fmt.Sprintf(f, id)`, (*bindings).quotedOperand, 1},
 		{"writer", `fmt.Fprintf(w, "if: ${{ github.ref == 'refs/heads/%q' }}\n", id)`, (*bindings).quotedOperand, 1},
@@ -385,6 +447,7 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"unary", `_ = make([]byte, +(n+1))`, (*bindings).makeSize, 1},
 		{"exact size", `size, _ := prealloc.AddWithin(int64(n+1), 1, 1024); _ = make([]byte, size)`, (*bindings).makeSize, 1},
 		{"var multi-result", `var size, ok = prealloc.AddWithin(int64(n+1), 1, 1024); _ = ok; _ = make([]byte, size)`, (*bindings).makeSize, 1},
+		{"named result", `_ = make([]byte, count(n))`, (*bindings).makeSize, 1},
 		{"helper", `_ = make([]int, 0, sum(a,b))`, (*bindings).makeSize, 1},
 		{"nested", `_ = make([]int, 0, prealloc.Hint(len(a)+1))`, (*bindings).makeSize, 1},
 		{"hoisted hint", `total := len(a)+1; _ = make([]int, 0, prealloc.Hint(total))`, (*bindings).makeSize, 1},
@@ -395,13 +458,15 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"shadowed", `size := n+1; { size := len(a); _ = make([]byte, size) }`, (*bindings).makeSize, 0},
 		{"shadowed make", `make := f; _ = make(n, n+1)`, (*bindings).makeSize, 0},
 		{"hint", `_ = make([]int, 0, prealloc.Hint(len(a), 1))`, (*bindings).makeSize, 0},
+		{"hint as length", `_ = make([]byte, prealloc.Hint(n))`, (*bindings).makeSize, 1},
+		{"hint as map hint", `_ = make(map[int]int, prealloc.Hint(n))`, (*bindings).makeSize, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
 			const prefix = `package qualification
 import ("fmt"; "crypto/sha256")
 const open = "needs['"
-func sum(a,b []int) int { return len(a)+len(b) }
+func sum(a,b []int) int { return len(a)+len(b) }; func count(n int) (size int) { size = n + 1; return }
 func probe(id string, n int, a,b []int) string { `
 			const name = "pkg/nvkr/qualification/plain.go"
 			file, err := parser.ParseFile(fset, name, prefix+tc.body+" }", parser.SkipObjectResolution)
