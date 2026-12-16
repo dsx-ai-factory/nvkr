@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:af78d9f6f36aa6f949ac3a5a97d050b3714dc214d2baa295afe04d34cd9fdaa5",
+  "buildDigest": "sha256:182ccd08abd04d94592d01be23cdba63ed69d8acd244b421d55bb16e9a90f5a3",
   "components": [
     "helm-operator",
     "kubectl-operator"
@@ -29,14 +29,14 @@
         "version": "4.1.4"
       },
       {
-        "artifact": "https://dl.k8s.io/release/v1.36.3/bin/linux/arm64/kubectl",
+        "artifact": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl",
         "artifactPath": "kubectl-operator",
         "component": "kubectl-operator",
-        "digest": "sha256:3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62",
+        "digest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
         "env": [
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1784743658"
+            "value": "1796767715"
           }
         ],
         "id": "pull-kubectl-operator",
@@ -44,7 +44,7 @@
         "network": "default",
         "outputType": "host-package",
         "platform": "linux/arm64",
-        "version": "1.36.3"
+        "version": "1.37.4"
       },
       {
         "id": "verify",
@@ -92,7 +92,7 @@
     },
     {
       "Name": "kubectl-operator",
-      "commit": "0f29094e5b73085e3802ecc1298ecae13866bfe6",
+      "commit": "f1f5c455cad34a306c94bf844cc68f5feb1ee861",
       "fromSource": false,
       "outputType": "host-package",
       "platforms": [
@@ -100,24 +100,24 @@
       ],
       "prebuilt": {
         "digests": {
-          "arm64": "sha256:3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62"
+          "arm64": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"
         },
         "evidence": {
           "none": true
         },
         "executable": {
-          "archiveDigest": "sha256:3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62",
-          "executableDigest": "sha256:3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62",
+          "archiveDigest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+          "executableDigest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
           "executablePath": "kubectl",
           "format": "raw",
           "platform": "linux/arm64",
-          "url": "https://dl.k8s.io/release/v1.36.3/bin/linux/arm64/kubectl"
+          "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl"
         },
-        "url": "https://dl.k8s.io/release/v1.36.3/bin/linux/arm64/kubectl"
+        "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl"
       },
       "repo": "https://github.com/kubernetes/kubernetes",
-      "sourceDateEpoch": 1784743658,
-      "tag": "v1.36.3"
+      "sourceDateEpoch": 1796767715,
+      "tag": "v1.37.4"
     }
   ]
 }
