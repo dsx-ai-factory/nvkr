@@ -12,20 +12,20 @@ import (
 )
 
 // ArtifactTestComponent is the producer component whose test inputs validation
-// admits. Selection below also accepts explicit CLI recipe variants.
+// admits. Remove in B2 (ADR-36 follow-up 1).
 const ArtifactTestComponent = "nvkectl"
 
-// CLIArtifactTestInputs is the validator catalog's temporary
-// pre-ADR-36 view. Remove with SelectCLIArtifactTestInputs when binding migrates.
+// CLIArtifactTestInputs temporarily preserves the validator catalog's field
+// names. Remove this alias and its selector in B2 (ADR-36 follow-up 1).
 type CLIArtifactTestInputs = struct {
-	Output          string `json:"output"`
-	BuildDigest     string `json:"buildDigest"`
-	Platform        string `json:"platform"`
-	Repo            string `json:"repo"`
-	Commit          string `json:"commit"`
-	TreeHash        string `json:"treeHash"`
-	ToolchainImage  string `json:"toolchainImage"`
-	ExpectedVersion string `json:"expectedVersion"`
+	Output          string
+	BuildDigest     string
+	Platform        string
+	Repo            string
+	Commit          string
+	TreeHash        string
+	ToolchainImage  string
+	ExpectedVersion string
 }
 
 // SelectCLIArtifactTestInputs keeps the existing catalog's admission rules
@@ -74,8 +74,13 @@ func SelectCLIArtifactTestInputs(plan *Plan, output, component string) (*CLIArti
 	if version == "" {
 		return nil, e.New(e.CodeInvalidCatalog, "CLI version stamp is required")
 	}
-	if !producer.ExecutableMember || producer.Source == nil || !producer.ToolchainLocal {
-		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require a source-built executable and local container toolchain")
+	switch {
+	case !producer.ExecutableMember:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q lacks an executable member", output)
+	case producer.Source == nil:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q requires a source build", output)
+	case !producer.ToolchainLocal:
+		return nil, e.New(e.CodeEngineCapability, "CLI output %q requires a toolchain image admitted for local use", output)
 	}
 	if producer.Component != component {
 		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, producer.Component, component)

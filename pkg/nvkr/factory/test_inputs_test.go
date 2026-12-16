@@ -88,6 +88,36 @@ func TestTestInputsContract(t *testing.T) {
 	}
 }
 
+func TestTestInputsRetainCommonFacts(t *testing.T) {
+	native := func() testinput.Producer {
+		return testinput.Producer{Component: "tool", Source: &testinput.Revision{Repository: "repo", Commit: "commit", Tree: "tree"},
+			ToolchainImage: "image", ToolchainLocal: true, VersionStamps: map[string]string{"VERSION": "v1", "BUILD": "1"}}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*testinput.Producer)
+		want func(*testinput.Producer)
+	}{
+		{"different revision", func(p *testinput.Producer) { p.Source.Commit = "other" }, func(p *testinput.Producer) { p.Source = nil }},
+		{"missing source", func(p *testinput.Producer) { p.Source = nil }, func(p *testinput.Producer) { p.Source = nil }},
+		{"native image", func(p *testinput.Producer) { p.ToolchainImage = "other" }, func(p *testinput.Producer) { p.ToolchainImage, p.ToolchainLocal = "", false }},
+		{"local access", func(p *testinput.Producer) { p.ToolchainLocal = false }, func(p *testinput.Producer) { p.ToolchainLocal = false }},
+		{"different stamp", func(p *testinput.Producer) { p.VersionStamps["BUILD"] = "2" }, func(p *testinput.Producer) { delete(p.VersionStamps, "BUILD") }},
+		{"no common stamps", func(p *testinput.Producer) { p.VersionStamps = map[string]string{"VERSION": "v2"} }, func(p *testinput.Producer) { p.VersionStamps = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, other, want := native(), native(), native()
+			tc.edit(&other)
+			tc.want(&want)
+			retainCommonFacts(&got, other)
+			retainCommonFacts(&got, native()) // A later match cannot restore a discarded fact.
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("common facts = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestTestInputsMemberModes(t *testing.T) {
 	for _, tc := range []struct {
 		kind string

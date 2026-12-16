@@ -361,6 +361,7 @@ func authenticateReferenceRelease(ctx context.Context, workspace string, plan *P
 // ReferenceRelease authenticates a completed local profile
 // Run's per-output reference release and locates its selective boot
 // inventories, exactly as hosted finalization does for its own Run.
+// It preserves the original signature for callers that do not need build subjects.
 func (result *LocalRunResult) ReferenceRelease(ctx context.Context) ([]delivery.Output, []BootInventoryLocator, error) {
 	outputs, inventories, _, err := result.ReferenceReleaseWithSubjects(ctx)
 	return outputs, inventories, err

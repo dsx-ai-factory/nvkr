@@ -79,27 +79,6 @@ that skip when the container has only loopback, as the offline test phase always
 recipe expands `GO_TEST_FLAGS` unquoted into its shell command, so that `-skip` pattern is quoted for
 the shell, with its `$` doubled for Make.
 
-### Test input record
-
-A complete local Run writes `test-inputs.json` next to `lifecycle.json`. It describes every output,
-including those no suite can use. Pass the attempt directory to `--run`, never the file. Local diagnostic
-capture still requires the original compiler inputs and checks every output. It recomputes the record and
-rejects any byte difference as `pipeline-drift`. Older attempts without the file use the recomputed record.
-
-The canonical JSON has `schemaVersion: nvkr.dev/test-inputs/v1` and these fields:
-
-- `source`: `kind` (`run`), `planDigest`, `attempt` when known and `contentSubject` on completion.
-- `outputs`, sorted by `name`: `format`, `platform` when applicable, `multiPlatform` for an index,
-  `buildDigest`, observed `digest` and `producers`. An index has no single platform.
-- `producers`, sorted by `component`: `source` (`repository`, `commit`, `tree`) for source builds,
-  `toolchainImage`, `toolchainLocal` for an image admitted locally, `versionStamps` by name,
-  `executableMember` for one executable of that name and its observed `subjectDigest`.
-  Index producers report only facts shared by their native builds.
-
-False flags and unavailable optional facts are omitted. The hidden `run artifact-test-inputs --plan <plan>`
-command prints the planned form for all outputs, without an attempt or observations. Neither form is proof
-of membership or a substitute for the checked bytes.
-
 ### Run registrations
 
 ```sh
@@ -283,6 +262,27 @@ NVKE clone is required.
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
 emulation and may affect timing and signal tests. The selected toolchain image
 must provide Go and Make; Plan validation does not prove those tools are present.
+
+### Test input record
+
+A complete local Run writes `test-inputs.json` next to `lifecycle.json`. It describes every output,
+including those no suite can use. Pass the attempt directory to `--run`, never the file. Local diagnostic
+capture still requires the original compiler inputs and checks every output. It recomputes the record and
+rejects any byte difference as `pipeline-drift`. Older attempts without the file use the recomputed record.
+
+The canonical JSON has `schemaVersion: nvkr.dev/test-inputs/v1` and these fields:
+
+- `source`: `kind` (`run`), `planDigest`, `attempt` when known and `contentSubject` on completion.
+- `outputs`, sorted by `name`: `format`, `platform` when applicable, `multiPlatform` for an index,
+  `buildDigest`, observed `digest` and `producers`. An index has no single platform.
+- `producers`, sorted by `component`: `source` (`repository`, `commit`, `tree`) for source builds,
+  `toolchainImage`, `toolchainLocal` for an image admitted locally, `versionStamps` by name,
+  `executableMember` for one executable of that name and its observed `subjectDigest`.
+  Index producers report only facts shared by their native builds.
+
+False flags and unavailable optional facts are omitted. The hidden `run artifact-test-inputs --plan <plan>`
+command prints the planned form for all outputs, without an attempt or observations. Neither form is proof
+of membership or a substitute for the checked bytes.
 
 ## Source import
 

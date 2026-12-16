@@ -1,6 +1,6 @@
 # ADR-36 — Test input record
 
-- **Decision status:** Proposed, pending named-decider ratification. Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
+- **Decision status:** Proposed (2026-12-15), pending named-decider ratification. Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Local Run publisher and provider. Catalog binding still uses the existing factory and lifecycle interfaces.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.

@@ -105,6 +105,7 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 
 // CLIArtifactTestInputs derives one explicitly named CLI output's test inputs
 // from the compiled Plan before any build. The Plan itself stays owned here.
+// Remove this bridge when validation uses TestInputs in B2 (ADR-36 follow-up 1).
 func (prepared *PreparedRun) CLIArtifactTestInputs(output, component string) (*factory.CLIArtifactTestInputs, error) {
 	if prepared == nil || prepared.plan == nil {
 		return nil, e.New(e.CodeUsage, "CLI test inputs require a prepared Run")

@@ -93,6 +93,9 @@ func (r Record) Validate() error {
 		previous = out.Name
 		component := ""
 		for _, p := range out.Producers {
+			if src := p.Source; src != nil && (src.Repository == "" || src.Commit == "" || src.Tree == "") {
+				return e.New(e.CodeVerifyFailed, "incomplete source revision for %q in %q", p.Component, out.Name)
+			}
 			if p.Component <= component || (p.ToolchainLocal && p.ToolchainImage == "") ||
 				(p.ExecutableMember && (out.MultiPlatform || out.Format != "executable")) ||
 				(complete && p.ExecutableMember && !canonical.IsDigest(p.SubjectDigest)) ||

@@ -119,6 +119,9 @@ func retainCommonFacts(p *testinput.Producer, next testinput.Producer) {
 			delete(p.VersionStamps, name)
 		}
 	}
+	if len(p.VersionStamps) == 0 {
+		p.VersionStamps = nil
+	}
 }
 
 func hasExecutableMember(members []Artifact, component string) bool {

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -152,6 +153,33 @@ func TestLocalTestInputsCompletionAndReplay(t *testing.T) {
 	}
 	_, err = provider.Open(ctx, dir)
 	assertCode(t, err, e.CodePipelineDrift)
+}
+
+func TestLocalTestInputStreamAdmission(t *testing.T) {
+	owner, _, _ := localDiagnosticFixture(t)
+	in := localTestInputs{owner: owner}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		limit int64
+		w     io.Writer
+		code  e.Code
+	}{
+		{"nil context", nil, 1, io.Discard, e.CodeUsage},
+		{"nil destination", t.Context(), 1, nil, e.CodeUsage},
+		{"invalid limit", t.Context(), 0, io.Discard, e.CodeUsage},
+		{"canceled", canceled, 1, io.Discard, e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			digest, err := in.WriteExecutable(tc.ctx, "missing", "missing", tc.limit, tc.w)
+			assertCode(t, err, tc.code)
+			if digest != "" {
+				t.Fatal("refused stream returned a digest")
+			}
+		})
+	}
 }
 
 func TestLocalTestInputsNeverReplace(t *testing.T) {

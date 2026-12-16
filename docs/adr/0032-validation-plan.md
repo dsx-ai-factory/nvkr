@@ -283,7 +283,7 @@ caller supply resolvers, this choice is worth revisiting.
 |---|---|---|
 | Release authentication | ADR-16 (release gates) and ADR-20 (publication) | The fast route checks the root only and reads the SBOMs it binds, so a plan is no membership evidence |
 | Suite registration and execution | ADR-24 (validator catalog) | A plan names a suite and does not register or run it. The catalog is one executor of a plan and reads no release |
-| Test source derivation | ADR-24 §4 and [ADR-36](0036-test-input-record.md) (proposed) | Local Runs describe producers in a test input record. Release planning still reads SBOMs pending ADR-36 phase 3. |
+| Test source derivation | ADR-24 §4 and [ADR-36](0036-test-input-record.md) (proposed) | Local Runs describe producers in a test input record. Release planning still reads SBOMs pending ADR-36 follow-up 3. |
 | Job scheduling and runners | ADR-18 (pipeline IR and CI adapter emission) and ADR-21 (generated pipeline maintenance) | No generated job consumes a plan |
 | Downstream NVKE E2E adapter | ADR-16 §6 (release gates) and ADR-18 §3 (pipeline IR and CI adapter emission) | Stays downstream CI, outside the product lifecycle, until a validator catalog executor replaces it. The hardware workflow that consumes a plan has runner and trust constraints that ADR-18 §3 does not record yet |
 | SBOM source properties | ADR-13 (supply-chain evidence) | A release whose SBOMs do not record `nvkr:tag` cannot be planned, because the version a build stamps is derived from the tag and cannot be rebuilt from the other properties |

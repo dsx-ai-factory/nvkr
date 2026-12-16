@@ -61,7 +61,12 @@ func (provider LocalTestInputProvider) Build(ctx context.Context, request testin
 	directory := LocalAttemptDirectory(request.AttemptsRoot, run.Attempt)
 	inputs, err := provider.Open(ctx, directory)
 	if err != nil {
-		return nil, err
+		code := e.CodeVerifyFailed
+		var coded *e.Error
+		if errors.As(err, &coded) {
+			code = coded.Code
+		}
+		return nil, e.Wrap(code, err, "built Run %q was kept; bind it later", directory)
 	}
 	record, err := inputs.Record()
 	if err == nil && (record.Source.Attempt != run.Attempt || record.Source.PlanDigest != run.PlanDigest || record.Source.ContentSubject != run.ContentSubject) {
@@ -97,6 +102,12 @@ func (in localTestInputs) Hold(ctx context.Context, use func(context.Context) er
 }
 
 func (in localTestInputs) WriteExecutable(ctx context.Context, output, component string, maxBytes int64, w io.Writer) (string, error) {
+	if ctx == nil || w == nil || maxBytes <= 0 || output == "" || component == "" {
+		return "", e.New(e.CodeUsage, "executable streaming requires context, output, component, destination and a positive byte limit")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", e.Wrap(e.CodeTimeout, err, "executable streaming canceled")
+	}
 	record, err := in.Record()
 	if err != nil {
 		return "", err
