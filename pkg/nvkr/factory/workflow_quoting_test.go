@@ -90,13 +90,18 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 
 	// Public rendering rejects invalid names before emission. Exercise the
 	// job validator separately so it must compare the encoded operand.
-	plan.Environment.Publication.ObjectStores[0].S3.RoleRef = "github:Publish'Role"
+	const roleRef = "github:Publish'Role"
+	plan.Environment.Publication.ObjectStores[0].S3.RoleRef = roleRef
 	rejected, err := RenderGitHub(t.Context(), plan)
 	assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
 	if rejected != nil {
 		t.Fatal("invalid role emitted a workflow")
 	}
-	job.Env["NVKR_S3_ROLE_ARN"] = "${{ vars['Publish''Role'] }}"
+	encoded := githubVariableExpression(roleRef)
+	if encoded != "${{ vars['Publish''Role'] }}" {
+		t.Fatalf("encoded role: %s", encoded)
+	}
+	job.Env["NVKR_S3_ROLE_ARN"] = encoded
 	if err := validateObjectPublicationJob(plan, node, stage, job); err != nil {
 		t.Fatal(err)
 	}
@@ -107,22 +112,32 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 func TestGitHubPartitionNestedQuoting(t *testing.T) {
 	// The same key appears as a JSON member inside format(), as a lookup,
 	// and in the missing-worker fallback (which is not a format template).
-	const id = `a'b"\{0}${{ x }}` + "\n"
-	const key = `"a''b\"\\\u007b0\u007d$\u007b\u007b x \u007d\u007d\n"`
+	const id = `a'b"\{0}${{ secrets.QUOTED }}` + "\n"
+	const key = `"a''b\"\\\u007b0\u007d$\u007b\u007b secrets.QUOTED \u007d\u007d\n"`
 	const lookup = `[fromJSON('` + key + `')]`
 	ids := []string{id}
 	inline := map[string]string{id: id}
-	worker := map[string]string{id: "w'1"}
+	// Status expressions include the worker name but not the member key.
+	worker := map[string]string{id: "w' secrets.OWNER"}
 	for _, tc := range []struct{ name, got, want string }{
 		{"fragment", githubPartitionResultsFragment(ids), `format('` + key + `:{0}', toJSON(needs` + lookup + `))`},
 		{"inline", githubPartitionResultsExpression("c", ids, inline), `format('{{` + key + `:{0}}}', toJSON(needs` + lookup + `))`},
-		{"fallback", githubPartitionResultsExpression("c'1", ids, worker), `format('{{{0}}}', (needs['w''1'].outputs['c''1'] || '` + key + `:null'))`},
-		{"worker", githubPartitionResultExpression(id, worker), `fromJSON(needs['w''1'].outputs.results || '{}')` + lookup},
-		{"status", githubPartitionStatusesExpression("c'1", ids, worker), `format('{0}', (needs['w''1'].outputs['c''1-statuses'] || ''))`},
+		{"fallback", githubPartitionResultsExpression("c'1", ids, worker), `format('{{{0}}}', (needs['w'' secrets.OWNER'].outputs['c''1'] || '` + key + `:null'))`},
+		{"worker", githubPartitionResultExpression(id, worker), `fromJSON(needs['w'' secrets.OWNER'].outputs.results || '{}')` + lookup},
+		{"status", githubPartitionStatusesExpression("c'1", ids, worker), `format('{0}', (needs['w'' secrets.OWNER'].outputs['c''1-statuses'] || ''))`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.got != tc.want {
-				t.Fatalf("got %s, want %s", tc.got, tc.want)
+				t.Errorf("got %s, want %s", tc.got, tc.want)
+			}
+			// Only the reference after the encoded names should be visible.
+			body := " " + tc.got + " && secrets.REAL "
+			value := "${{" + body + "}}"
+			if bodies, err := githubExpressions(value); err != nil || len(bodies) != 1 || bodies[0] != body {
+				t.Fatalf("expression bodies=%q, error=%v", bodies, err)
+			}
+			if names, err := githubPartitionSecretNames(githubYAMLString(value)); err != nil || len(names) != 1 || names[0] != "REAL" {
+				t.Fatalf("secret names=%v, error=%v", names, err)
 			}
 		})
 	}

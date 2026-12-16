@@ -216,7 +216,7 @@ func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig
 	}
 	reference := "registry.example.test/product/releases@" + aggregate.RootDigest
 	sparse := filepath.Join(t.TempDir(), "selected-aggregate")
-	if _, err := delivery.CopySelectedMetadataWithExpectedRoot(t.Context(), aggregatePath, sparse, aggregate.RootDigest, selectedBootNames(selection)); err != nil {
+	if _, err := delivery.CopySelectedMetadataWithExpectedRoot(t.Context(), aggregatePath, sparse, aggregate.RootDigest, selection.OutputNames()); err != nil {
 		t.Fatal(err)
 	}
 	f.paths[reference] = sparse
