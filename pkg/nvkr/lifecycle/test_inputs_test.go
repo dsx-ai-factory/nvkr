@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -27,9 +26,6 @@ import (
 func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 	for _, mode := range []string{"unlinked", "linked", "rollback"} {
 		t.Run(mode, func(t *testing.T) {
-			if mode == "rollback" && os.Geteuid() == 0 {
-				t.Skip("root ignores the read-only attempt directory")
-			}
 			root, prepared := capturedLocalFixture(t)
 			root, err := filepath.EvalSymlinks(root)
 			if err != nil {
@@ -55,12 +51,14 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 						linked, writerErr = writeRunRecordStateWithSync(ctx, path, bound, func(*os.File) error { return cause })
 						return linked, writerErr
 					case "rollback":
-						// Keep the sibling in place: its removal then fails.
-						dir := filepath.Dir(path)
-						if err := os.Chmod(dir, 0o500); err != nil {
+						// Make the sibling a non-empty directory: its removal fails, but the attempt directory stays writable.
+						sibling := filepath.Join(filepath.Dir(path), testInputsFile)
+						if err := os.Remove(sibling); err != nil {
 							t.Fatal(err)
 						}
-						t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+						if err := os.MkdirAll(filepath.Join(sibling, "x"), 0o700); err != nil {
+							t.Fatal(err)
+						}
 					}
 					return false, cause
 				},
@@ -74,7 +72,7 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 			raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
 			if mode == "rollback" {
 				assertCode(t, err, e.CodeImmutableViolation)
-				if run != nil || !errors.Is(readErr, os.ErrNotExist) || statErr != nil || strings.Contains(err.Error(), "recording failed run") {
+				if run != nil || !errors.Is(readErr, os.ErrNotExist) || statErr != nil {
 					t.Fatalf("rollback failure recorded an attempt: run=%v record=%v inputs=%v err=%v", run, readErr, statErr, err)
 				}
 				return

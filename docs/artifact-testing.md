@@ -281,7 +281,8 @@ The canonical JSON has `schemaVersion: nvkr.dev/test-inputs/v1` and these fields
   Index producers report only facts shared by their native builds.
 
 False flags and unavailable optional facts are omitted. The hidden `run artifact-test-inputs --plan <plan>`
-command prints the planned form for all outputs, without an attempt or observations. Neither form is proof
+command prints the planned form for all outputs, without an attempt or observations. It takes no `--output`
+and does not describe one native child of an index (`<output>/<os>/<arch>`). Neither form is proof
 of membership or a substitute for the checked bytes.
 
 ## Source import

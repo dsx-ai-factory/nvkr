@@ -91,8 +91,9 @@ func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]deli
 
 // Publish the descriptive sibling first. Only lifecycle.json commits a Run;
 // an interrupted write cannot turn a test record into a completed attempt.
-// The bool reports that no failed record may follow: the Run record linked,
-// or the unlinked sibling could not be removed.
+// Without a transaction the bool reports that no failed record may follow: the Run
+// record linked, or the written test-inputs.json could not be removed. With a
+// transaction it reports only whether the Run record linked.
 func (deps localExecutionDependencies) writeLocalRecords(ctx context.Context, path string, plan *factory.Plan, run *Run,
 	subjects map[string][]delivery.BuildSubject, transaction *diskAttemptTransaction,
 ) (bool, error) {
