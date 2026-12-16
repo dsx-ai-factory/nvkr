@@ -4,14 +4,19 @@
 package delivery
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
@@ -306,4 +311,115 @@ func TestPublicationImageExportConcurrentClose(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A named export stores the image under a tag an importer such as containerd
+// uses, while the archive still holds the exact selected digest.
+func TestPublicationNamedImageExport(t *testing.T) {
+	root, pin, reference := heldNativeImageFixture(t, types.OCIManifestSchema1)
+	publication, err := OpenPublication(t.Context(), root, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publication.Close()
+	repository, digest, _ := strings.Cut(reference, "@")
+	named := filepath.Join(t.TempDir(), "named.tar")
+	result, err := publication.ExportNamedImage(t.Context(), "worker", reference, repository+":v1.2.3", "linux/amd64", named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Name != repository+":v1.2.3" || result.Reference != reference || result.ManifestDigest != digest {
+		t.Fatalf("named export %+v", result)
+	}
+	index := archiveIndex(t, named)
+	if len(index.Manifests) != 1 || index.Manifests[0].Digest != digest ||
+		!reflect.DeepEqual(index.Manifests[0].Annotations, map[string]string{"org.opencontainers.image.ref.name": repository + ":v1.2.3"}) {
+		t.Fatalf("archive index %+v", index)
+	}
+	// Apart from the name, the archive is the unnamed export's.
+	unnamed := filepath.Join(t.TempDir(), "unnamed.tar")
+	if _, err := publication.ExportImage(t.Context(), "worker", reference, "linux/amd64", unnamed); err != nil {
+		t.Fatal(err)
+	}
+	if got := archiveIndex(t, unnamed); got.Manifests[0].Digest != digest || got.Manifests[0].Annotations["org.opencontainers.image.ref.name"] != reference {
+		t.Fatalf("unnamed archive index %+v", got)
+	}
+	if !reflect.DeepEqual(archiveBlobs(t, named), archiveBlobs(t, unnamed)) {
+		t.Fatal("named export changed image bytes")
+	}
+	for _, test := range []struct{ name, imageName string }{
+		{"empty", ""},
+		{"other-repository", "registry.example.test/other:v1.2.3"},
+		{"digest-form", reference},
+		{"no-tag", repository},
+		{"uppercase-repository", strings.ToUpper(repository) + ":v1.2.3"},
+		{"invalid-tag", repository + ":v1.2.3+build"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "image.tar")
+			_, err := publication.ExportNamedImage(t.Context(), "worker", reference, test.imageName, "linux/amd64", out)
+			assertRegistryCode(t, err, e.CodeUsage)
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatal("refused export exposed output", err)
+			}
+		})
+	}
+}
+
+// A name the parser would rewrite is refused, so the archive never carries a
+// name other than the one requested.
+func TestAdmitImageNameRefusesRewrittenNames(t *testing.T) {
+	ref, err := name.NewDigest("index.docker.io/library/worker@sha256:"+strings.Repeat("a", 64), name.StrictValidation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admitImageName(ref, "index.docker.io/library/worker:v1"); err != nil {
+		t.Fatal(err)
+	}
+	assertRegistryCode(t, admitImageName(ref, "docker.io/library/worker:v1"), e.CodeUsage)
+}
+
+func archiveMembers(t *testing.T, archive string) map[string][]byte {
+	t.Helper()
+	file, err := os.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	members := map[string][]byte{}
+	reader := tar.NewReader(file)
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			return members
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members[header.Name] = raw
+	}
+}
+
+func archiveIndex(t *testing.T, archive string) ociIndex {
+	t.Helper()
+	var index ociIndex
+	if err := json.Unmarshal(archiveMembers(t, archive)["index.json"], &index); err != nil {
+		t.Fatal(err)
+	}
+	return index
+}
+
+func archiveBlobs(t *testing.T, archive string) map[string][]byte {
+	t.Helper()
+	blobs := map[string][]byte{}
+	for name, raw := range archiveMembers(t, archive) {
+		if strings.HasPrefix(name, "blobs/") {
+			blobs[name] = raw
+		}
+	}
+	return blobs
 }

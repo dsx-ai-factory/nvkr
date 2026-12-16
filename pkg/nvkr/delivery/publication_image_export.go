@@ -16,8 +16,27 @@ import (
 // validation before selection. The archive preserves image bytes and establishes
 // transport integrity only; it grants no signer or qualification authority.
 func (publication *Publication) ExportImage(ctx context.Context, objectName, reference, platform, out string) (PublishedImageExport, error) {
+	return publication.exportImage(ctx, objectName, reference, "", platform, out)
+}
+
+// ExportNamedImage writes one exact native image as ExportImage does, but names
+// it in the archive with imageName, a tag reference in the digest reference's
+// repository, so an importer such as containerd stores it under that tag. The
+// digest reference still binds the selected native digest; the name is an
+// import locator only.
+func (publication *Publication) ExportNamedImage(ctx context.Context, objectName, reference, imageName, platform, out string) (PublishedImageExport, error) {
+	if imageName == "" {
+		return PublishedImageExport{}, e.New(e.CodeUsage, "named image export requires an image name")
+	}
+	return publication.exportImage(ctx, objectName, reference, imageName, platform, out)
+}
+
+func (publication *Publication) exportImage(ctx context.Context, objectName, reference, imageName, platform, out string) (PublishedImageExport, error) {
 	ref, err := admitImageExport(ctx, objectName, reference, platform, out)
 	if err != nil {
+		return PublishedImageExport{}, err
+	}
+	if err := admitImageName(ref, imageName); err != nil {
 		return PublishedImageExport{}, err
 	}
 	if publication == nil || publication.publicationState == nil {
@@ -90,5 +109,5 @@ func (publication *Publication) ExportImage(ctx context.Context, objectName, ref
 	if platform != "" && platform != actual {
 		return PublishedImageExport{}, e.New(e.CodeVerifyFailed, "image export platform differs from named output")
 	}
-	return exportHeldPublishedImage(ctx, ref, actual, out, descriptor, blobs)
+	return exportHeldPublishedImage(ctx, ref, imageName, actual, out, descriptor, blobs)
 }

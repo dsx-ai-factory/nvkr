@@ -66,7 +66,8 @@ binary to reproduce the original Plan. An uncaptured Run does not become replaya
 The validator catalog binds, admits and stages inputs through `testinput`, without importing `factory` or
 reading a Plan, catalog snapshot or publication description: selection, binding and admission read the record, and
 reach `lifecycle` only for the local provider and its output-kind and attempt-path names. The provider changes with the source, not the binding rules. The local provider
-currently streams executables; image archive staging remains unsupported.
+streams executables and writes a single-platform OCI image output as a named archive holding the manifest the
+record names; an image index is refused.
 
 Release planning keeps reading SBOMs until a Release publishes a record under the deferred decision.
 

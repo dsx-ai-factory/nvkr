@@ -117,7 +117,7 @@ func TestPrepareAdmitsEnvironmentAndExecutorRequirements(t *testing.T) {
 		{"unknown-environment", "forge", "", "", e.CodeUnsupported},
 		{"unmet-capability", "local", "capabilities: [docker]", "capabilities: [docker, bare-metal]", e.CodeEngineCapability},
 		{"unsupported-platform", "local", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux/amd64, darwin/arm64]", e.CodeEngineCapability},
-		{"unsupported-format", "local", "format: executable", "format: oci", e.CodeEngineCapability},
+		{"unsupported-format", "local", "format: executable", "format: helm-oci", e.CodeEngineCapability},
 		// The executor stages each input as /inputs/<role>/<output>.
 		{"unstageable-output-name", "local", "output: nvkectl", "output: bin/nvkectl", e.CodeEngineCapability},
 		{"unstageable-output-dots", "local", "output: nvkectl", "output: ..", e.CodeEngineCapability},
@@ -164,7 +164,7 @@ func TestPrepareAdmitsAnyComponent(t *testing.T) {
 func TestPrepareAdmissionRefusalDeterministic(t *testing.T) {
 	roles := "inputs:\n"
 	for _, role := range []string{"e", "d", "c", "b", "a"} {
-		roles += "  " + role + ":\n    output: nvkectl\n    component: kubectl\n    format: oci\n"
+		roles += "  " + role + ":\n    output: nvkectl\n    component: kubectl\n    format: helm-oci\n"
 	}
 	raw := bytes.Replace(shippedContract(t), []byte("inputs:\n"), []byte(roles), 1)
 	root := selectionFixture(t)

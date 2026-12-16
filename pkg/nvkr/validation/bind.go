@@ -15,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
+	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // openLocalRun opens a captured, completed local Run's test inputs. Lifecycle
@@ -172,6 +173,9 @@ func selectProducer(output testinput.Output, input RegistrationInput) (testinput
 			producer = candidate
 		}
 	}
+	if matches == 0 {
+		return testinput.Producer{}, e.New(e.CodeVerifyFailed, "output %q is not built from %q", input.Output, input.Component)
+	}
 	if matches != 1 {
 		return testinput.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q producer", input.Output, input.Component)
 	}
@@ -185,8 +189,12 @@ func bindInput(record testinput.Record, platforms []string, input RegistrationIn
 	if err != nil {
 		return BoundInput{}, testinput.Producer{}, err
 	}
-	// An index has no single platform, and the record does not select one of
-	// its native builds.
+	// An image index has no single platform, and staging writes one image.
+	if selected.Format == lifecycle.OutputOCI && (selected.MultiPlatform || selected.Platform == "") {
+		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is an image index, not a single-platform image", input.Output)
+	}
+	// Any other index has no single platform either, and the record does not
+	// select one of its native builds.
 	if selected.MultiPlatform {
 		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", input.Output)
 	}
@@ -197,9 +205,25 @@ func bindInput(record testinput.Record, platforms []string, input RegistrationIn
 	if err != nil {
 		return BoundInput{}, testinput.Producer{}, err
 	}
+	// The bytes under test: an executable's checked member, or an image's
+	// manifest. Images have no member subjects.
+	digest := producer.SubjectDigest
+	if selected.Format == lifecycle.OutputOCI {
+		digest = selected.Digest
+	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: selected.Platform,
-		Digest: producer.SubjectDigest, OutputDigest: selected.Digest, BuildDigest: selected.BuildDigest}, producer, nil
+		Digest: digest, OutputDigest: selected.Digest, BuildDigest: selected.BuildDigest}, producer, nil
 }
+
+// imageArchiveName is the tag an image input's archive names it with. The
+// .invalid domain never resolves, so a node that imports the archive cannot
+// pull another image under this name.
+func imageArchiveName(output, version string) string {
+	return imageArchiveRepository + output + ":" + version
+}
+
+// imageArchiveRepository prefixes every staged image's repository.
+const imageArchiveRepository = "nvkr.invalid/"
 
 // admitProducer requires what a registration derives from one input role's
 // producer, the same before a build and at binding, and returns the role's
@@ -239,6 +263,11 @@ func admitProducer(r Registration, role, format string, producer testinput.Produ
 	}
 	if strings.TrimSpace(version) == "" || !safetext.Valid(version, len(version), false) {
 		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", input.Component, input.VersionStamp)
+	}
+	if input.Format == lifecycle.OutputOCI {
+		if _, err := name.NewTag(imageArchiveName(input.Output, version), name.StrictValidation); err != nil {
+			return "", e.New(e.CodeEngineCapability, "component %q %s version stamp is not a valid image tag", input.Component, input.VersionStamp)
+		}
 	}
 	return version, nil
 }

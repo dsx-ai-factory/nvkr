@@ -120,6 +120,45 @@ func TestLocalDiagnosticArtifactsCaptureAndNestedStream(t *testing.T) {
 	}
 }
 
+// Image archives are written only for one exact single-platform OCI output,
+// named by a canonical tag; every refusal comes before the destination exists.
+func TestLocalDiagnosticArtifactsImageArchiveAdmission(t *testing.T) {
+	owner, _, _ := localDiagnosticFixture(t)
+	const name = "nvkr.invalid/cli:v1.2.3"
+	for _, tc := range []struct {
+		name, output, platform, imageName string
+		code                              e.Code
+	}{
+		{"missing output", "other", "linux/amd64", name, e.CodeVerifyFailed},
+		// The fixture's only output is an executable, not an image.
+		{"not an image", "cli", "linux/amd64", name, e.CodeEngineCapability},
+		{"unsupported platform", "cli", "darwin/arm64", name, e.CodeEngineCapability},
+		{"empty output", "", "linux/amd64", name, e.CodeUsage},
+		{"untagged name", "cli", "linux/amd64", "nvkr.invalid/cli", e.CodeUsage},
+		{"digest name", "cli", "linux/amd64", "nvkr.invalid/cli@sha256:" + strings.Repeat("a", 64), e.CodeUsage},
+		{"uppercase repository", "cli", "linux/amd64", "nvkr.invalid/CLI:v1", e.CodeUsage},
+		{"invalid tag", "cli", "linux/amd64", "nvkr.invalid/cli:v1+build", e.CodeUsage},
+		// The parser rewrites docker.io, so the archive would carry another name.
+		{"rewritten registry", "cli", "linux/amd64", "docker.io/library/cli:v1", e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "image.tar")
+			_, err := owner.WriteImageArchive(t.Context(), tc.output, tc.platform, tc.imageName, out)
+			assertCode(t, err, tc.code)
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatal("refused archive exposed output", err)
+			}
+		})
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := owner.WriteImageArchive(t.Context(), "cli", "linux/amd64", name, filepath.Join(t.TempDir(), "image.tar"))
+	if err == nil {
+		t.Fatal("closed owner wrote an archive")
+	}
+}
+
 func TestLocalDiagnosticArtifactsRejectIncompleteOrChangedRun(t *testing.T) {
 	for _, mode := range []string{"incomplete", "changed plan", "changed payload"} {
 		t.Run(mode, func(t *testing.T) {

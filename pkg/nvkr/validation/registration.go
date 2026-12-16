@@ -16,6 +16,7 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
 const (
@@ -142,6 +143,10 @@ func (r *Registration) validate(id string) error {
 		}
 		if input.VersionStamp != "" && !environmentName.MatchString(input.VersionStamp) {
 			return e.New(e.CodeUsage, "input role %q versionStamp must name a build stamp", role)
+		}
+		// An image is staged under a tag made from its version.
+		if input.Format == lifecycle.OutputOCI && input.VersionStamp == "" {
+			return e.New(e.CodeUsage, "input role %q is an image, so it must name its versionStamp", role)
 		}
 	}
 	if _, ok := r.Inputs[r.TestOrigin.FromInput]; !ok {

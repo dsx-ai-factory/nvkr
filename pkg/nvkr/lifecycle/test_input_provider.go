@@ -133,8 +133,37 @@ func (in localTestInputs) WriteExecutable(ctx context.Context, output, component
 	return "", e.New(e.CodeEngineCapability, "test input is not a named native executable")
 }
 
-func (localTestInputs) WriteImageArchive(context.Context, string, string, string) (string, string, error) {
-	return "", "", e.New(e.CodeEngineCapability, "image archive staging is not supported for local test inputs")
+// WriteImageArchive writes one single-platform OCI image output from held local
+// bytes to a new archive at path, named with imageName, and requires the
+// archive to hold the manifest the record names. An image index is refused.
+func (in localTestInputs) WriteImageArchive(ctx context.Context, output, imageName, path string) (string, string, error) {
+	if ctx == nil || output == "" || imageName == "" || path == "" {
+		return "", "", e.New(e.CodeUsage, "image archive staging requires context, output, image name and destination")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", e.Wrap(e.CodeTimeout, err, "image archive staging canceled")
+	}
+	record, err := in.Record()
+	if err != nil {
+		return "", "", err
+	}
+	for _, out := range record.Outputs {
+		if out.Name != output {
+			continue
+		}
+		if out.Format != OutputOCI || out.MultiPlatform {
+			break
+		}
+		archive, err := in.owner.WriteImageArchive(ctx, output, out.Platform, imageName, path)
+		if err != nil {
+			return "", "", err
+		}
+		if archive.ManifestDigest != out.Digest {
+			return "", "", e.New(e.CodeVerifyFailed, "image archive differs from its checked test input")
+		}
+		return archive.ManifestDigest, archive.ArchiveDigest, nil
+	}
+	return "", "", e.New(e.CodeEngineCapability, "test input is not a named single-platform OCI image")
 }
 
 func (in localTestInputs) Close() error { return in.owner.Close() }

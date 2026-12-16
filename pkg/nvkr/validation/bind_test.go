@@ -48,6 +48,13 @@ type fakeRun struct {
 	operations int
 	// afterOperation is the held Run's recheck result after an operation.
 	afterOperation error
+	// archive is the image archive written for an image output; archives
+	// records each request, and archiveManifest overrides the manifest digest.
+	archive         []byte
+	archives        []string
+	archiveManifest string
+	archiveDigest   string
+	archiveErr      error
 }
 
 func (r *fakeRun) Record() (testinput.Record, error) { return r.record, r.recordErr }

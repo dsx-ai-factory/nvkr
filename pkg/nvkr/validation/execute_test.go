@@ -70,8 +70,25 @@ func (r *fakeRun) WriteExecutable(_ context.Context, output, component string, m
 	return payloadDigest(payload), err
 }
 
-func (r *fakeRun) WriteImageArchive(context.Context, string, string, string) (string, string, error) {
-	return "", "", e.New(e.CodeEngineCapability, "image archive staging is not supported for local test inputs")
+// WriteImageArchive writes the fake image archive bytes to a new file, as the
+// held Run would, naming the image's manifest digest.
+func (r *fakeRun) WriteImageArchive(_ context.Context, output, imageName, out string) (string, string, error) {
+	r.archives = append(r.archives, output+" "+r.output(output).Platform+" "+imageName)
+	if r.archiveErr != nil {
+		return "", "", r.archiveErr
+	}
+	manifest := r.archiveManifest
+	if manifest == "" {
+		manifest = r.output(output).Digest
+	}
+	if err := os.WriteFile(out, r.archive, 0o600); err != nil {
+		return "", "", err
+	}
+	archiveDigest := payloadDigest(r.archive)
+	if r.archiveDigest != "" {
+		archiveDigest = r.archiveDigest
+	}
+	return manifest, archiveDigest, nil
 }
 
 // fakeExecutor stands in for source import and container execution, which

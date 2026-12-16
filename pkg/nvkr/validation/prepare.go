@@ -6,6 +6,7 @@ package validation
 import (
 	"context"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -206,9 +207,13 @@ func (c *Registrations) resolve(selections []string) ([]string, error) {
 	return ids, nil
 }
 
+// imageRepositoryComponent is the distribution reference grammar's path
+// component, which containerd applies when it imports an archive's name.
+var imageRepositoryComponent = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*$`)
+
 // admitSuite refuses requirements the environment or executor cannot meet.
-// The executor stages only executable outputs, of any component, and each
-// output name must be one file name it can stage.
+// The executor stages executables and single-platform images, of any
+// component, and each output name must be one file name it can stage.
 func admitSuite(r Registration, environment testEnvironment) error {
 	for _, capability := range r.Requires.Capabilities {
 		if !slices.Contains(environment.capabilities, capability) {
@@ -222,12 +227,17 @@ func admitSuite(r Registration, environment testEnvironment) error {
 	}
 	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
 		input := r.Inputs[role]
-		if input.Format != lifecycle.OutputExecutable {
-			return e.New(e.CodeEngineCapability, "input role %q format %q cannot be staged; the executor stages executables", role, input.Format)
+		if input.Format != lifecycle.OutputExecutable && input.Format != lifecycle.OutputOCI {
+			return e.New(e.CodeEngineCapability, "input role %q format %q cannot be staged; the executor stages executables and images", role, input.Format)
 		}
 		// Definition output names are single file names, staged as /inputs/<role>/<output>.
 		if !definition.ValidName(input.Output) {
 			return e.New(e.CodeEngineCapability, "input role %q output %q is not a Definition output name", role, input.Output)
+		}
+		// An image is named after its output in the archive it is staged as, so
+		// the output must be a repository path component importers accept.
+		if input.Format == lifecycle.OutputOCI && !imageRepositoryComponent.MatchString(input.Output) {
+			return e.New(e.CodeEngineCapability, "input role %q output %q cannot name an image repository", role, input.Output)
 		}
 	}
 	return nil

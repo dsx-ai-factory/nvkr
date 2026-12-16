@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
+	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // LocalDiagnosticDescription describes a complete retained local Run and its held
@@ -225,6 +226,71 @@ func (owner *LocalDiagnosticArtifacts) WriteExecutableMember(ctx context.Context
 		return ExecutableMemberDescription{}, err
 	}
 	return result, nil
+}
+
+// ImageArchiveDescription describes one native image written from held local
+// bytes: the tag the archive names it with, its exact manifest digest, and the
+// archive file's own digest and size.
+type ImageArchiveDescription struct {
+	Output         string `json:"output"`
+	Platform       string `json:"platform"`
+	Name           string `json:"name"`
+	ManifestDigest string `json:"manifestDigest"`
+	ArchiveDigest  string `json:"archiveDigest"`
+	Size           int64  `json:"size"`
+}
+
+// WriteImageArchive writes one exact single-platform OCI image output from held
+// local bytes to a new OCI archive at out, naming it with imageName, a canonical
+// tag reference. The archive holds the output's exact manifest digest and
+// unchanged bytes; the name is an import locator only. An image index output,
+// which has no single platform, is refused. It grants payload access only;
+// complete use belongs inside WithDiagnosticOperation.
+func (owner *LocalDiagnosticArtifacts) WriteImageArchive(ctx context.Context, output, platform, imageName, out string) (ImageArchiveDescription, error) {
+	if !safetext.Valid(output, 4096, false) || strings.TrimSpace(output) != output || out == "" {
+		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires an explicit output and destination")
+	}
+	tag, err := name.NewTag(imageName, name.StrictValidation)
+	if err != nil || tag.Name() != imageName {
+		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires a canonical tag reference")
+	}
+	operation, done, err := owner.beginOperation(ctx)
+	if err != nil {
+		return ImageArchiveDescription{}, err
+	}
+	defer done()
+	description, err := owner.Description()
+	if err != nil {
+		return ImageArchiveDescription{}, err
+	}
+	var selected *delivery.PublicationOutput
+	for i := range description.Outputs {
+		if description.Outputs[i].Name == output {
+			if selected != nil {
+				return ImageArchiveDescription{}, e.New(e.CodeVerifyFailed, "local image output is ambiguous")
+			}
+			selected = &description.Outputs[i]
+		}
+	}
+	if selected == nil {
+		return ImageArchiveDescription{}, e.New(e.CodeVerifyFailed, "local image archive requires one exact named output")
+	}
+	if selected.Kind != OutputOCI || selected.ImageIndex != nil || selected.OS+"/"+selected.Arch != platform {
+		return ImageArchiveDescription{}, e.New(e.CodeEngineCapability, "local image output is not a single-platform OCI image for %s", platform)
+	}
+	reference := tag.Context().Name() + "@" + selected.Digest
+	exported, err := owner.state.capture.ordinary.ExportNamedImage(operation, selected.Name, reference, imageName, platform, out)
+	if err != nil {
+		return ImageArchiveDescription{}, err
+	}
+	if exported.ManifestDigest != selected.Digest || exported.Platform != platform {
+		return ImageArchiveDescription{}, e.New(e.CodeVerifyFailed, "local image archive differs from its held output")
+	}
+	if _, err := owner.Description(); err != nil {
+		return ImageArchiveDescription{}, err
+	}
+	return ImageArchiveDescription{Output: selected.Name, Platform: platform, Name: imageName, ManifestDigest: exported.ManifestDigest,
+		ArchiveDigest: exported.ArchiveDigest, Size: exported.Size}, nil
 }
 
 // Close revokes all shallow copies, cancels active work and joins its cleanup

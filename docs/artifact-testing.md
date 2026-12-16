@@ -208,13 +208,16 @@ It is printed only; no record is retained.
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
-one named output of a completed local Run. Inputs may be executables of any component, as long as
-the output's bundle packages that component as one executable member: runtime assets, release
-companions and other files it packages without an execute mode are refused as `engine-capability`. The
+one named output of a completed local Run. Inputs may be executables or single-platform OCI images
+(`format: oci`) of any component. An executable's output bundle must package that component as one
+executable member: runtime assets, release companions and other files it packages without an execute
+mode are refused as `engine-capability`. An image input must name its `versionStamp`, because it is
+staged under that version's tag, and its output name must be a valid image repository path component;
+an image index, which has no single platform, is refused. The
 `testOrigin` role's component must be built from source and the `image` role's built in a pinned
 container toolchain that the Run's `toolchainAccess` admits for local use, and a refusal names the
 image and the access rule's reason; other roles' toolchains are never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
-subject. That Run is either an existing local attempt with captured compiler inputs, which
+subject; an image, which has no build subject, is bound by its manifest digest. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
 root. Before building, the compiled Plan must contain every selected input as an output of the
@@ -225,10 +228,14 @@ refuses, the attempt is kept, the error names its directory, and it can be bound
 
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
 
-1. Stream each input's executable from the held Run into a private workspace as a read-only
-   file, and require its bytes to be the bound build subject. Each input's output must be a
-   Definition output name, which is always one file name; admission refuses any other before
-   work starts.
+1. Stage each input from the held Run into a private workspace as a read-only file. An
+   executable is streamed and its bytes must be the bound build subject. An image is written,
+   with its bytes unchanged, as a single-platform OCI archive whose `index.json` names it
+   `nvkr.invalid/<output>:<version>` in `org.opencontainers.image.ref.name`, and the archive
+   must hold the bound manifest digest; `ctr images import` and `docker load` store it under that
+   name. The `.invalid` domain never resolves, so a node that imports the archive cannot pull
+   another image under the name. Each input's output must be a Definition output name, which is
+   always one file name; admission refuses any other before work starts.
 2. Import the exact test origin (repository, commit and tree) with the existing local source
    policy, and require `workingDirectory` to exist in it.
 3. Run `acquisition.command`, if declared, with network access and without any input
@@ -236,7 +243,7 @@ The package then executes one bound suite at a time, holding the Run open for th
 4. Run `command` with no network, bounded by the registration's `timeout`, with each input
    mounted read-only at `/inputs/<role>/<output>` and, when the interpreter reads a report, an
    empty writable `/reports`.
-5. Rehash every staged input, then remove the workspace.
+5. Rehash every staged file, executable or archive, then remove the workspace.
 
 Both commands run in the bound image as the invoking user's UID and GID, not the image's default
 user, from `/src/<workingDirectory>`. The first element of each command replaces the image's

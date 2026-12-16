@@ -43,11 +43,11 @@ executor, `container-command/v1`, admits each registration's:
 
 | Configuration | Meaning |
 |---|---|
-| Input roles | Exact Run outputs, expected formats, the required producer component and, when the role's version is read, the build stamp that gives it |
+| Input roles | Exact Run outputs, expected formats (an executable or a single-platform OCI image), the required producer component and, when the role's version is read or the input is an image, the build stamp that gives its version |
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
-| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the value of the build stamp the role names) or `${parameters.<name>}` (a run-scoped value) |
+| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input: an executable, or an image's OCI archive), `${inputs.<role>.version}` (the value of the build stamp the role names) or `${parameters.<name>}` (a run-scoped value) |
 | Parameters | The names of the run-scoped values the commands read, each with an optional default (§3) |
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
@@ -121,8 +121,9 @@ before building, and a failed build binds nothing. Validation continues only fro
 
 Lifecycle opens the Run's test input record ([ADR-36](0036-test-input-record.md)) after checking every output's
 bytes and the record itself. Each input role binds to exactly one named output with the declared format, a declared
-platform and one producer of the declared component; a multi-platform index has no single platform and is refused,
-so a suite binds a Run that builds the output for one platform. Callers supply no artifact paths or digests. Binding derives
+platform and one producer of the declared component: an executable by that producer's checked member, and an image,
+which records no member, by its manifest digest. A multi-platform index has no single platform and is refused, so a
+suite binds a Run that builds the output for one platform. Callers supply no artifact paths or digests. Binding derives
 facts only from the record, never the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
 execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
@@ -135,7 +136,11 @@ version must name one. A bound component without that stamp does not match the r
 `verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect
 and is refused as `invalid-catalog`. A stamp's length is bounded only by the launch limits below. A role reads exactly the stamp it names, with no alias: the
 shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
-pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the planned record
+pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. An image input must name its
+stamp: the executor stages the image with unchanged bytes as a single-platform OCI archive that names it
+`nvkr.invalid/<output>:<version>`, so an importer such as containerd stores it under that tag, and a version that is
+not a valid tag is refused. The name is an import locator only; `.invalid` never resolves, so nothing can be pulled
+under it. Build-first checks the same from the planned record
 before building. An existing Run must be a local Run with
 captured inputs: the default `run local` captures them, and a Run with an explicit `--environment` needs
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;

@@ -199,6 +199,15 @@ func TestLocalTestInputsCompletionAndReplay(t *testing.T) {
 			assertCode(t, err, e.CodeEngineCapability)
 			_, _, err = in.WriteImageArchive(ctx, "image", "unused", "unused")
 			assertCode(t, err, e.CodeEngineCapability)
+			// Only a single-platform OCI image output is written as an archive.
+			archive := filepath.Join(t.TempDir(), "image.tar")
+			_, _, err = in.WriteImageArchive(ctx, "cli", "nvkr.invalid/cli:v1", archive)
+			assertCode(t, err, e.CodeEngineCapability)
+			if _, statErr := os.Lstat(archive); !os.IsNotExist(statErr) {
+				t.Fatal("refused image archive exposed output")
+			}
+			_, _, err = in.WriteImageArchive(ctx, "", "nvkr.invalid/cli:v1", archive)
+			assertCode(t, err, e.CodeUsage)
 			if err := in.Close(); err != nil {
 				t.Fatal(err)
 			}
