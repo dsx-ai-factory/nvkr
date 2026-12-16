@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
-- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
+- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, per-placement identity-level requirement, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -193,6 +193,11 @@ an established different native child or manifest is mismatched. A platform cons
 observed node platform; a conflicting constraint is mismatched, while a missing node platform or authenticated
 child is unverified. Unsupported or ambiguous runtime IDs stay unverified.
 
+Each placement may require `native-manifest` identity before collection. An index-level observation then
+remains unverified, while an established wrong child remains mismatched. An empty requirement or `index`
+accepts either a supported index or native-manifest match. The requirement is retained in the diagnostic;
+it does not change the strict conformance gate or establish a public wire schema.
+
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
 the digest derived from that imageID alone, and the row's gaps. When a container has no observed runtime image ID,
 because it has not started, is pulling, or has an ambiguous status, a live or imported snapshot records one
@@ -296,6 +301,14 @@ when selected. Collection uses that retained target rather than reopening the in
 requirements that depend on Release membership are admitted after authentication. Destination creation
 repeats the path, parent and no-replace checks to reject changes since initial admission.
 The final stdout write is synchronous and cannot be interrupted by the timeout if the reader stops reading.
+
+### Comparison evidence reconciliation
+
+| Evidence | Status |
+| --- | --- |
+| Frozen placement identity level, index and native-child outcomes, and conformance regression cases | Contract tests; no cluster acceptance implied. |
+| Controlled image change on a real cluster with an authenticated baseline and retained private reports | Not recorded; operational acceptance remains pending. |
+| Profile spelling and diagnostic representation | Implementation subject to review; no stable public wire schema is established. |
 
 ## Consequences
 

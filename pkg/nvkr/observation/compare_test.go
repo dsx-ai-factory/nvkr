@@ -92,6 +92,7 @@ func TestBaselineImmutabilityAndAdmission(t *testing.T) {
 		{"unknown output", func(p *ComparisonProfile) { p.Placements[0].OutputName = "other" }},
 		{"duplicate placement", func(p *ComparisonProfile) { p.Placements = append(p.Placements, p.Placements[0]) }},
 		{"platform", func(p *ComparisonProfile) { p.Placements[0].ExpectedPlatform = "host" }},
+		{"identity level", func(p *ComparisonProfile) { p.Placements[0].RequiredIdentityLevel = "config" }},
 		{"nonapplicable conflicts", func(p *ComparisonProfile) {
 			p.NonApplicable = []NonApplicableOutput{{OutputName: "app", Reason: "unused"}}
 		}},
@@ -105,6 +106,33 @@ func TestBaselineImmutabilityAndAdmission(t *testing.T) {
 			tc.change(&p)
 			_, err := freezeComparison(d, p)
 			assertLiveCode(t, err, e.CodeUsage)
+		})
+	}
+}
+
+func TestRequiredIdentityLevel(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		level  conformance.OCIIdentityLevel
+		digest string
+		want   ComparisonOutcome
+	}{
+		{"default index", "", digestIndex, OutcomeMatched},
+		{"index required", conformance.OCIIdentityLevelIndex, digestIndex, OutcomeMatched},
+		{"native required index observed", conformance.OCIIdentityLevelNativeManifest, digestIndex, OutcomeUnverified},
+		{"native required child observed", conformance.OCIIdentityLevelNativeManifest, digestA, OutcomeMatched},
+		{"native required wrong child", conformance.OCIIdentityLevelNativeManifest, digestB, OutcomeMismatched},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, s := comparisonFixture(t)
+			p.Placements[0].RequiredIdentityLevel = tc.level
+			s.Containers[0].RuntimeImageID = "registry.example/app@" + tc.digest
+			plan := fixturePlan(t, d, p)
+			p.Placements[0].RequiredIdentityLevel = ""
+			r := compareFixture(t, s, plan)
+			if r.OverallOutcome != tc.want || r.Outputs[0].Placements[0].RequiredIdentityLevel != tc.level {
+				t.Fatalf("comparison: %+v", r)
+			}
 		})
 	}
 }

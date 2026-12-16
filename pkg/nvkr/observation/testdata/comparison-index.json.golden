@@ -44,6 +44,7 @@
             "ContainerType": ""
           },
           "ExpectedPlatform": "",
+          "RequiredIdentityLevel": "",
           "ExpectedCount": 1,
           "ObservedCount": 1,
           "Coverage": {

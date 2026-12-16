@@ -439,7 +439,9 @@ This example maps the Release output `controller` to one Pod in `apps`:
 ```
 
 `NonApplicable` entries use `OutputName` and a nonempty `Reason`. The profile freezes requirements
-before collection. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
+before collection. An optional placement `RequiredIdentityLevel` accepts `index` or `native-manifest`;
+when omitted, either supported identity level can match. A native-manifest requirement leaves an index-only
+observation unverified. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
 the UID diagnostically; live `--expected-cluster-uid` additionally restricts reads before Nodes
 or Pods and must equal the profile's `ExpectedClusterUID`; it is refused when that profile field is
 empty. Imported scope and target identity stay unverified.
