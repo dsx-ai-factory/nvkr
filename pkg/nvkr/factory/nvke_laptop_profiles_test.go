@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -548,7 +549,7 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 						t.Fatal("missing digest-pinned Alpine build context")
 					}
 					for _, required := range []string{
-						"  controller/profiles/example/Dockerfile", "sha256sum -c -",
+						fmt.Sprintf("'%x  controller/profiles/example/Dockerfile'", sha256.Sum256([]byte(laptopProfilesDockerfile))), "sha256sum -c -",
 						"--local context=/src/bin/profiles-context", "--local dockerfile=/src/controller/profiles/example",
 						"--opt platform=linux/arm64", "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH",
 						"type=oci,dest=/src/bin/nvke-local-profiles-arm64.oci.tar,oci-mediatypes=true,rewrite-timestamp=true",

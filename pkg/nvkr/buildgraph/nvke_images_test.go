@@ -245,7 +245,7 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		}
 	}
 	if selections != 30 {
-		t.Fatalf("got %d literal image selections; all 30 must remain selected and statically compiled", selections)
+		t.Fatalf("compiled %d native image selections, want 30", selections)
 	}
 	for component := range expected {
 		if !seen[component]["linux/amd64"] || !seen[component]["linux/arm64"] {
