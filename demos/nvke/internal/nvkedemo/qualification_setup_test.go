@@ -26,7 +26,7 @@ import (
 
 func TestQualificationSetupScopeMatchesMaintainedDefinitions(t *testing.T) {
 	for _, network := range []string{"ovn", "upstream-ovn", "kind-calico"} {
-		for _, change := range []string{"exact", "missing", "extra", "unexpected output", "duplicate", "member", "missing sysconfig", "kind", "unknown network", "other network"} {
+		for _, change := range []string{"exact", "missing", "extra", "unexpected output", "duplicate", "member", "missing disk member", "kind", "unknown network", "other network"} {
 			t.Run(network+"/"+change, func(t *testing.T) {
 				selected, _, err := LocalArtifactInputs(network)
 				if err != nil {
@@ -55,11 +55,11 @@ func TestQualificationSetupScopeMatchesMaintainedDefinitions(t *testing.T) {
 					plan.LifecycleOutputs[0] = plan.LifecycleOutputs[1]
 				case "member":
 					plan.LifecycleOutputs[0].Components = []string{"foreign"}
-				case "missing sysconfig":
+				case "missing disk member":
 					for i := range plan.LifecycleOutputs {
 						output := &plan.LifecycleOutputs[i]
 						if output.Kind == lifecycle.OutputDiskImage {
-							output.Components = slices.DeleteFunc(slices.Clone(output.Components), func(name string) bool { return name == "nvke-node-sysconfig" })
+							output.Components = slices.DeleteFunc(slices.Clone(output.Components), func(name string) bool { return name == "nvke-spire-agent" })
 						}
 					}
 				case "kind":

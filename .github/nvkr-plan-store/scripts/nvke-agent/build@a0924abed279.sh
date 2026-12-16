@@ -2,7 +2,7 @@ test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.36' || {
   echo 'Ubuntu 24 agent requires the pinned Bookworm glibc 2.36 builder' >&2; exit 1;
 }
 PATH="/src/.nvkr-tools/go/bin:$PATH" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-amd64 \
-  VERSION=v0.25.0-rc.4 \
+  VERSION=v0.25.0-rc.5 \
   NFPM_BIN=/src/agent/nvkr-tools/nfpm \
   DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
 # Match the pinned source's build-guest.sh: the agent is dynamic, but
