@@ -94,12 +94,10 @@ func TestNightlyPreflight(t *testing.T) {
 	}
 }
 
-// TestNightlyPreflightRejectsKeepFirst reruns the preflight in a child test binary
-// whose timeout fails the later deadline check, so the bad keep value must win.
+// TestNightlyPreflightRejectsKeepFirst reruns the preflight in a child test binary.
+// The later platform check (on macOS) or deadline check (on Linux, from the short
+// timeout) fails if reached, so the bad keep value must stop the run first.
 func TestNightlyPreflightRejectsKeepFirst(t *testing.T) {
-	if os.Getenv("NVKR_NIGHTLY_PREFLIGHT") != "" {
-		t.Skip("the child run reads the preflight switches itself")
-	}
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNightlyPreflight$", "-test.timeout=30s")
 	child.Env = append(os.Environ(), "NVKR_NIGHTLY_PREFLIGHT=1", "NVKR_NIGHTLY_PREFLIGHT_KEEP=false")
 	output, err := child.CombinedOutput()
@@ -108,6 +106,11 @@ func TestNightlyPreflightRejectsKeepFirst(t *testing.T) {
 	}
 	if want := "[NVKR-E-USAGE] NVKR_NIGHTLY_PREFLIGHT_KEEP must be unset, 0 or 1"; !strings.Contains(string(output), want) {
 		t.Fatalf("preflight output lacks %q:\n%s", want, output)
+	}
+	for _, later := range []string{"nightly preflight requires native Linux", "nightly preflight requires a test timeout"} {
+		if strings.Contains(string(output), later) {
+			t.Fatalf("preflight continued past the keep error to %q:\n%s", later, output)
+		}
 	}
 }
 
