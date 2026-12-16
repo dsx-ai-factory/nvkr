@@ -75,8 +75,10 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
 		return "", errors.New("expected a management runtime shell recipe")
 	}
-	// One line of NUL-terminated arguments per invocation.
-	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$@\"\nprintf '\\n'\n")
+	// One line of NUL-terminated arguments per invocation, appended to a file so that
+	// redirecting a call's output cannot hide it.
+	capture := filepath.Join(dir, "capture")
+	stub := []byte("#!/bin/sh\n{ printf '%s\\0' \"$@\"; printf '\\n'; } >> '" + capture + "'\n")
 	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
 		return "", err
 	}
@@ -84,9 +86,12 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-euc", strings.ReplaceAll(command[2], "{{.Arch}}", arch))
 	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir}
-	out, err := cmd.Output()
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("run recipe: %w: %s", err, output)
+	}
+	out, err := os.ReadFile(capture)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("expected one BuildKit invocation: %w", err)
 	}
 	calls := strings.Split(strings.TrimSuffix(string(out), "\x00\n"), "\x00\n")
 	if len(calls) != 1 {
@@ -134,20 +139,26 @@ func TestCompilerBuildRejects(t *testing.T) {
 		t.Fatalf("catalog recipe: %v", err)
 	}
 	const pin = "--opt 'build-arg:GOLANG_IMAGE="
-	if len(command) != 3 || strings.Count(command[2], pin) != 1 || !strings.Contains(command[2], "--output") {
+	if len(command) != 3 || strings.Count(command[2], pin) != 1 || strings.Count(command[2], "--output") != 1 {
 		t.Fatal("unexpected management runtime recipe shape")
 	}
-	for _, tc := range []struct{ name, old, new string }{
-		{"conflicting platform", "--output", "--opt 'platform=linux/ppc64le' --output"},
-		{"second dockerfile", "--output", "--local dockerfile=/src --output"},
-		{"filename selector", "--output", "--opt filename=Other.Dockerfile --output"},
-		{"joined second pin", "--output", "--opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --output"},
-		{"pin in a second call", pin, "\nbuildctl-daemonless.sh build " + pin},
+	const (
+		selector = "build must read toolchains/management-runtime/Dockerfile"
+		calls    = "expected one BuildKit invocation"
+	)
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"conflicting platform", "--output", "--opt 'platform=linux/ppc64le' --output", selector},
+		{"second dockerfile", "--output", "--local dockerfile=/src --output", selector},
+		{"filename selector", "--output", "--opt filename=Other.Dockerfile --output", selector},
+		{"joined second pin", "--output", "--opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --output", "expected one digest-pinned compiler"},
+		{"pin in a second call", pin, "\nbuildctl-daemonless.sh build " + pin, calls},
+		{"hidden second call", "--output", "--output x\nbuildctl-daemonless.sh build >/dev/null; : --output", calls},
+		{"no call", "buildctl-daemonless.sh build", ": build", calls},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := []string{command[0], command[1], strings.Replace(command[2], tc.old, tc.new, 1)}
-			if _, err := compilerBuild(t.Context(), t.TempDir(), changed, "amd64"); err == nil {
-				t.Fatalf("accepted %q", changed[2])
+			if _, err := compilerBuild(t.Context(), t.TempDir(), changed, "amd64"); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want an error containing %q for %q", err, tc.want, changed[2])
 			}
 		})
 	}
