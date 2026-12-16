@@ -15,6 +15,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -47,7 +49,7 @@ func executeSourceFetch(ctx context.Context, plan *Plan, nodeID string, environm
 
 func executeSourceFetchWithSeed(ctx context.Context, plan *Plan, nodeID string, environment []string, stdout, stderr io.Writer,
 	run func(ir.Node, pipeline.RunOptions) (*pipeline.ArtifactResult, error), sourceSeed *pipeline.SourceSeed) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if plan == nil || run == nil {
@@ -171,7 +173,7 @@ func admitSourceFetchEnvironment(plan *Plan, node Node, environment []string) ([
 	if err != nil {
 		return nil, err
 	}
-	child := make(map[string]string, len(baseline)+len(expected))
+	child := make(map[string]string, prealloc.Hint(len(baseline), len(expected)))
 	for _, pair := range baseline {
 		key, value, _ := strings.Cut(pair, "=")
 		child[key] = value

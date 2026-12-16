@@ -36,6 +36,8 @@ type utilityRunnerLocation struct {
 	// localRun crosses to the helper so a contained package names the Run-wide
 	// local profile invocation.
 	localRun time.Time
+	// local marks a helper its local Run launched; see ExecuteLocalNode.
+	local bool
 }
 
 // localRunEnvironment names a local profile Run's start to its contained helper,
@@ -111,6 +113,9 @@ func executeUtilityNode(ctx context.Context, node Node, location utilityRunnerLo
 		node.Container, location.helper, "factory", "execute-node", "--plan", location.plan, "--node", node.ID, "--workspace", ".nvkr/factory")
 	if location.internalToolSBOM {
 		args = append(args, "--internal-tool-sbom")
+	}
+	if location.local {
+		args = append(args, "--local")
 	}
 	if location.planDigest != "" {
 		args = append(args, "--plan-digest", location.planDigest)

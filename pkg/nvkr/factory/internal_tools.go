@@ -175,6 +175,17 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // native hosted owner. Other consumers and cross-job capability restoration
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
+	return admitInternalToolOperations(plan, internalToolDiskOutput)
+}
+
+// A local Run is itself the one original owner of its in-Run tools; its whole
+// Plan passed admitLocalInternalTools. Its operations therefore bind each tool
+// to its exact consumers without requiring a hosted grouped executor.
+func admitLocalInternalToolExecution(plan *Plan) error {
+	return admitInternalToolOperations(plan, internalToolOutput)
+}
+
+func admitInternalToolOperations(plan *Plan, output func(*Plan, InternalToolPlan) (string, error)) error {
 	if _, err := runtimeGroupTargets(plan); err != nil {
 		return err
 	}
@@ -182,7 +193,7 @@ func admitInternalToolExecution(plan *Plan) error {
 		if !plan.usesProducedImage(tool.Name) {
 			continue
 		}
-		_, err := internalToolDiskOutput(plan, tool)
+		_, err := output(plan, tool)
 		if err != nil {
 			return err
 		}
@@ -199,11 +210,37 @@ func admitInternalToolExecution(plan *Plan) error {
 // requires the native Linux host. Darwin diagnostics replace these selections
 // through the explicit local toolchain preparation before execution.
 func admitLocalInternalTools(plan *Plan) error {
-	if err := admitRuntimeImageRuntime(plan); err != nil {
+	return admitLocalInternalToolsFor(plan, nil)
+}
+
+func admitLocalInternalToolsFor(plan *Plan, selection *localNativeSelection) error {
+	if err := admitLocalInternalToolCapabilities(plan, selection); err != nil {
 		return err
 	}
+	producers := artifactProducers(plan.Graph.Artifacts)
 	for _, tool := range plan.InternalTools {
-		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH || tool.Format != authored.OutputOCI {
+		if !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
+		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH {
+			return e.New(e.CodeEngineCapability, "runtime producer %q requires native host %s%s", tool.Name, tool.Platform, nativeSelectionHintFor(plan, runtime.GOOS+"/"+runtime.GOARCH))
+		}
+	}
+	return nil
+}
+
+// Static capability admission is shared by whole-Plan preparation and selected
+// execution. It reads declared requirements without probing the invoking host.
+func admitLocalInternalToolCapabilities(plan *Plan, selection *localNativeSelection) error {
+	if err := admitRuntimeImageRuntimeFor(plan, selection); err != nil {
+		return err
+	}
+	producers := artifactProducers(plan.Graph.Artifacts)
+	for _, tool := range plan.InternalTools {
+		if !selection.includes(producers[tool.ArtifactID]) {
+			continue
+		}
+		if tool.Format != authored.OutputOCI {
 			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
 		}
 		if !plan.usesProducedImage(tool.Name) {

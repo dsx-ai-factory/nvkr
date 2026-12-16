@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: qcow-imager-candidate
+  description: Pinned upstream EFI source preparation; execution remains excluded pending complete package and in-Run runtime closure.
+sources:
+  # Placeholder for the future runtime lock; no producer consumes this Git pin.
+  cargo-make:
+    repo: https://github.com/sagiegurari/cargo-make.git
+    constraint: 0.37.24
+  qcow-imager:
+    repo: https://github.com/NVIDIA/infra-controller.git
+    patches:
+    - name: patches/release-stale-disk-state.patch
+      sha256: sha256:8bc8c6eb1c8fc2c09acb46cf939bb33723203abbf05d86183f428d51a096c52e
+    submodules:
+      helm-prereqs/doca-platform: qcow-imager-doca-platform
+      helm-prereqs/nv-rms: qcow-imager-nv-rms
+      pxe/ipxe/upstream: qcow-imager-ipxe
+      pxe/mkosi: qcow-imager-mkosi
+  qcow-imager-doca-platform:
+    repo: https://github.com/NVIDIA/doca-platform.git
+  qcow-imager-ipxe:
+    repo: https://github.com/ipxe/ipxe.git
+  qcow-imager-mkosi:
+    repo: https://github.com/systemd/mkosi.git
+    patches:
+    - name: patches/mkosi-grub-architecture.patch
+      sha256: sha256:55d99a276d96720becbeb3bfd6e2acb48a37f659098c61d1fb79f1279c895b56
+  qcow-imager-nv-rms:
+    repo: https://github.com/dsx-ai-factory/nv-rms.git
+components:
+  qcow-imager-amd64:
+    fromSource: false
+    platforms: [linux/amd64]
+    exclusionReason: The complete package closure, in-Run mkosi runtime and compatible imager profile are not yet admitted.
+  qcow-imager-arm64:
+    fromSource: false
+    platforms: [linux/arm64]
+    exclusionReason: The complete package closure, in-Run mkosi runtime and compatible imager profile are not yet admitted.

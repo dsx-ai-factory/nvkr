@@ -19,6 +19,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
@@ -79,7 +80,7 @@ func (index ociIndex) artifactType() string {
 }
 
 func artifactAnnotations(artifactType string, annotations map[string]string) map[string]string {
-	result := make(map[string]string, len(annotations)+1)
+	result := make(map[string]string, prealloc.Hint(len(annotations), 1))
 	for key, value := range annotations {
 		result[key] = value
 	}
@@ -219,6 +220,14 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 		}
 	}
 	for _, input := range objects {
+		if input.Output != nil && input.Output.ExecutableIndex != nil {
+			if root.Release == nil {
+				return Result{}, e.New(e.CodeEngineCapability, "executable index publication requires exact release membership")
+			}
+			if _, err := admitExecutableIndexInput(input); err != nil {
+				return Result{}, err
+			}
+		}
 		if input.Output != nil && input.Output.ImageIndex != nil {
 			if root.Release == nil {
 				return Result{}, e.New(e.CodeEngineCapability, "aggregate image publication requires exact release and evidence membership")

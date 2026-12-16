@@ -109,6 +109,7 @@ type DefinitionOutput struct {
 	Format       string                   `json:"format"`
 	APT          *APTOutput               `json:"apt,omitempty"`
 	Helm         *HelmOutput              `json:"helm,omitempty"`
+	Imager       *ImagerOutput            `json:"imager,omitempty"`
 }
 
 // HelmOutput maps chart image slots to named OCI outputs. Repository locations
@@ -184,6 +185,9 @@ type Environment struct {
 	Publication     *Publication            `json:"publication,omitempty"`
 	Runtime         Runtime                 `json:"runtime,omitempty"`
 	Signing         *Signing                `json:"signing,omitempty"`
+	// QualificationResults publishes the release qualifier's outcomes (ADR-31).
+	// Absent, the Environment and its digest are unchanged.
+	QualificationResults *QualificationResults `json:"qualificationResults,omitempty"`
 }
 
 // SourceAccess configures transport-only authentication and mirroring for one
@@ -231,6 +235,8 @@ type NativeToolchain struct {
 }
 
 type Runtime struct {
+	// BuildKitProfiles independently allows versioned rootless inner-build privileges.
+	BuildKitProfiles    []string                   `json:"buildKitProfiles,omitempty"`
 	NativeToolchains    map[string]NativeToolchain `json:"nativeToolchains,omitempty"`
 	PodmanStorageDriver PodmanStorageDriver        `json:"podmanStorageDriver,omitempty"`
 	Runtime             string                     `json:"runtime,omitempty"`
@@ -313,6 +319,9 @@ func (definition Definition) Validate() error {
 		}
 		if output.Format != OutputExecutable && output.Format != OutputOCI && output.Format != OutputAPT && output.Format != OutputHelm && output.Format != OutputBundle && output.Format != OutputDiskImage && output.Format != OutputDebianPackage {
 			return e.New(e.CodeInvalidCatalog, "definition output %q has unsupported format %q", output.Name, output.Format)
+		}
+		if err := output.validateImager(); err != nil {
+			return err
 		}
 		if output.Format == OutputHelm {
 			if len(output.Components) != 1 {
@@ -411,6 +420,9 @@ func (environment Environment) Validate() error {
 		return e.New(e.CodeEngineCapability, "githubRuntimePlan requires a named production githubBundle")
 	}
 	if err := environment.validateGitHubRuntimeSource(); err != nil {
+		return err
+	}
+	if err := environment.validateQualificationResults(); err != nil {
 		return err
 	}
 	if err := ValidateGitHubBundleName(environment.GitHubBundle); err != nil {
@@ -682,6 +694,9 @@ func (profile Runtime) validate() error {
 		return e.New(e.CodeEngineCapability, "runtime.toolchainRegistry is retired; declare exact runtime.imageLocations source/repository bindings")
 	}
 	if err := validateImageLocations(profile.ImageLocations); err != nil {
+		return err
+	}
+	if err := execution.ValidateBuildKitProfiles(profile.BuildKitProfiles); err != nil {
 		return err
 	}
 	if profile.BuildNetworkPolicy != "" && profile.BuildNetworkPolicy != BuildNetworkOfflineOnly &&

@@ -17,7 +17,7 @@ func requireManagementShellTools(t *testing.T) {
 	t.Helper()
 	for _, tool := range []string{"bash", "jq", "yq"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			if os.Getenv("NVKR_REQUIRE_SHELL_TOOLS") == "1" {
+			if os.Getenv("NVKR_REQUIRE_SHELL_TOOLS") == "1" || os.Getenv("CI") != "" {
 				t.Fatal(err)
 			}
 			t.Skipf("requires %s: %v", tool, err)

@@ -9,7 +9,7 @@ The ordinary test gate (`go test ./...`, `make test`, and `make check`) also req
 Git 2.38 or later, `jq`, `sha256sum`, and `timeout` or `gtimeout` on `PATH`.
 The catalog maintenance tests also run the rendered workflow steps with `yq` v4. Those tests skip locally when
 one of these tools is missing; with `NVKR_REQUIRE_SHELL_TOOLS=1` or `CI` set they fail instead, and the merge gate
-sets the variable.
+sets the variable. `make continue-on-error-check` requires Mike Farah `yq` v4; its contract test skips locally without it, like the other shell-tool tests.
 Ordinary local source admission uses Git's bounded `ls-files --format` query to reject indexed gitlinks;
 an unsupported query fails with a coded diagnostic naming this Git version floor.
 The required [authoring lab regression](docs/examples/authoring-lab/README.md) uses these tools and fails
@@ -43,7 +43,7 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
-The management catalog check needs AICR v1.4.0, Helm v4.2.4 and the exact chart
+The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
 Native Linux prepares these diagnostic inputs from catalog pins automatically.
 On macOS, supply a matching native AICR executable and a prepared chart directory:
@@ -109,6 +109,18 @@ Passing these checks proves contracts, not CI, signing-service or registry accep
 
 ## Merge upstream main into a feature branch
 
+Before pushing a feature branch, run `make prepush-check`. It fetches upstream `main` and
+lists any commits missing from your branch that touch the merge gate's
+[`pipeline` paths](.github/workflows/merge-gate.yaml). A merge commit on `main` counts when it
+changes those paths against its first parent.
+If it lists commits, run `make merge-main` and review the regenerated files before pushing.
+Upstream commits that touch only paths outside those filters do not fail the check. A failed
+fetch, shallow history or missing matching commits cause a nonzero exit.
+
+This is a manual check, not a Git hook. It compares committed history without merging or
+regenerating files, and removes its temporary worktree ref on exit. It requires network
+access and `timeout` or `gtimeout`.
+
 Start from a clean named feature branch, with commit signing configured as described in
 [Contributing](CONTRIBUTING.md#signing-your-commits), then run:
 
@@ -120,8 +132,10 @@ The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exac
 worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
 baseline from that commit, regenerates producer overlays, the catalog index and maintained
 workflows through their owners, runs `make workflows-check`, and creates a cryptographically
-signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
-above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+signed merge commit with your DCO sign-off. It requires full (non-shallow) Git history, the
+workflow-generation prerequisites above, `jq`, and `timeout` or `gtimeout`; fetching and
+regeneration require network access.
+In a shallow clone it stops before fetching; run `git fetch --unshallow`, then rerun.
 It never pushes. When the branch already contains current upstream main it exits without a commit.
 
 Hand-written conflicts stop before restoration or generation and list the files to resolve.
@@ -190,7 +204,7 @@ resume capabilities. The [demo index](demos/README.md) provides bounded generati
 journeys with their prerequisites.
 
 The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
-The maintained release selection is the 59-output [NVKE release composite](inputs/definitions/nvke/README.md), including
+The maintained release selection is the 63-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:
@@ -266,7 +280,7 @@ leg remains follow-up; selectable runtime support alone is not proof that a part
 
 ## Test pipeline changes on a feature branch
 
-The committed `nvkr-dev.yml` runs the **66-output NVKE GPU site composite**, the four NVKE family Definitions and the GB200 AICR bundle
+The committed `nvkr-dev.yml` runs the **62-output NVKE GPU site composite**, the four NVKE family Definitions and the GB200 AICR bundle
 together, including native AMD64/ARM64 plain and public-bootstrap FDE disks for Ubuntu 26.04 and 24.04, SBOM
 attestation, per-output publication, cosign signing, verification and finalization. Its generator and helper come from the dispatched branch. The separate
 `inputs/environments/github-development.yaml` selects development credentials, protected environments,
@@ -443,6 +457,32 @@ smaller scratch-generation example. It uses one-day transfers, automatic cancell
 It does not supply the committed full-development bundle. Hosted execution, credential/pool setup and
 actual registry deletion still need a recorded external Run; local contract tests establish none of those.
 
+## Publish job failed
+
+The release qualify workflow's **Publish qualification outcomes** job sends the Run's qualification outcomes
+to the results index (ADR-31). It continues on error, so its failure never fails the Run, and it never changes
+the qualification verdict, which stays the qualify job's.
+
+To retry, re-run only the **Publish qualification outcomes** job itself within 24 hours; the index shows an
+unfinished build as running until then. It has no dependent jobs, so nothing else runs, and the qualify job
+keeps its result and report. Don't use **Re-run all jobs** or **Re-run failed jobs** only to publish: the first
+always qualifies again, and the second does when smoke or qualify failed. A re-run publishes the outcomes
+already uploaded and completes a partly published attempt. If the qualify job's outcome was lost, only running
+the qualify job again recovers it. If a re-run fails the same way, open an issue with the Run link; the job log
+names no bucket or identity.
+
+The job runs in the `nvkr-results` GitHub Environment, which holds the bucket, identity-provider and
+service-account secrets named by `qualificationResults` in `inputs/environments/github-nvke.yaml`.
+The store identity must admit the maintained `.github/workflows/nvkr-qualify-nvke.yml` workflow.
+Token exchange and dashboard readback for this workflow still require a recorded hosted Run.
+
+Publish-only retries depend on the original outcome artifacts remaining visible to the new hosted attempt.
+Local retry fixtures supply these artifacts explicitly; cross-attempt download visibility is unverified.
+A staged hosted run must qualify once, rerun only the publisher, and confirm that it downloads and publishes
+the original attempt's exact record. If a failed qualify job supplies no terminal attempt report, selection
+refuses rather than inventing an attempt identity. A publish-only retry cannot repair that missing report;
+run qualify again. A failed smoke job still permits qualify when its prerequisites finish.
+
 ## Generated and handwritten GitHub files
 
 The generator owns `.github/workflows/nvkr-run-nvke.yml` and every manifest member beneath `.github/nvkr-run-nvke/`,
@@ -461,7 +501,7 @@ runners are the default, with ADR-18's explicitly admitted native ARC disk route
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in nineteen shards: eight divide factory tests; two each divide lifecycle, qualification,
+ordinary suite in twenty-three shards: twelve divide factory tests; two each divide lifecycle, qualification,
 and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and

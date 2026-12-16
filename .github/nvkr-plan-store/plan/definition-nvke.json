@@ -120,6 +120,18 @@
       "platform": "linux/arm64",
       "result": "nvkr-packer-runtime",
       "sbomTool": "syft-arm64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "provisioned-provider-chart-runtime"
+      ],
+      "format": "oci",
+      "name": "provisioned-provider-chart-runtime",
+      "platform": "linux/amd64",
+      "result": "provisioned-provider-chart-runtime"
     }
   ],
   "kind": "Definition",
@@ -557,7 +569,9 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
         "nvke-node-fde-amd64",
+        "nvke-node-identity",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso-amd64",
         "nvke-spire-agent",
@@ -574,7 +588,9 @@
         "nvke-doca-ovs": "nvke-node-fde-amd64-runtime",
         "nvke-image-inputs": "nvke-node-fde-amd64-runtime",
         "nvke-kubeadm-distro": "nvke-node-fde-amd64-runtime",
+        "nvke-node-boot": "nvke-node-fde-amd64-runtime",
         "nvke-node-fde-amd64": "nvke-node-fde-amd64-runtime",
+        "nvke-node-identity": "nvke-node-fde-amd64-runtime",
         "nvke-node-sysconfig": "nvke-node-fde-amd64-runtime",
         "nvke-patched-installer-iso-amd64": "nvke-node-fde-amd64-runtime",
         "nvke-spire-agent": "nvke-node-fde-amd64-runtime"
@@ -593,7 +609,9 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
         "nvke-node-fde-arm64",
+        "nvke-node-identity",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
         "nvke-spire-agent",
@@ -610,7 +628,9 @@
         "nvke-doca-ovs": "nvke-node-fde-arm64-runtime",
         "nvke-image-inputs": "nvke-node-fde-arm64-runtime",
         "nvke-kubeadm-distro": "nvke-node-fde-arm64-runtime",
+        "nvke-node-boot": "nvke-node-fde-arm64-runtime",
         "nvke-node-fde-arm64": "nvke-node-fde-arm64-runtime",
+        "nvke-node-identity": "nvke-node-fde-arm64-runtime",
         "nvke-node-sysconfig": "nvke-node-fde-arm64-runtime",
         "nvke-patched-installer-iso": "nvke-node-fde-arm64-runtime",
         "nvke-spire-agent": "nvke-node-fde-arm64-runtime"
@@ -632,7 +652,9 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
         "nvke-node-fde-amd64",
+        "nvke-node-identity",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso-amd64",
         "nvke-spire-agent",
@@ -648,7 +670,9 @@
         "nvke-doca-ovs": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-image-inputs": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-node-boot": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-node-fde-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
+        "nvke-node-identity": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-patched-installer-iso-amd64": "nvke-node-fde-ubuntu24-amd64-runtime",
         "nvke-spire-agent": "nvke-node-fde-ubuntu24-amd64-runtime"
@@ -670,7 +694,9 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
         "nvke-node-fde-arm64",
+        "nvke-node-identity",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
         "nvke-spire-agent",
@@ -686,7 +712,9 @@
         "nvke-doca-ovs": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-image-inputs": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-kubeadm-distro": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-node-boot": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-node-fde-arm64": "nvke-node-fde-ubuntu24-arm64-runtime",
+        "nvke-node-identity": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-node-sysconfig": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-patched-installer-iso": "nvke-node-fde-ubuntu24-arm64-runtime",
         "nvke-spire-agent": "nvke-node-fde-ubuntu24-arm64-runtime"
@@ -705,6 +733,8 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
+        "nvke-node-identity",
         "nvke-node-image-amd64",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso-amd64",
@@ -722,6 +752,8 @@
         "nvke-doca-ovs": "nvke-node-image-amd64-runtime",
         "nvke-image-inputs": "nvke-node-image-amd64-runtime",
         "nvke-kubeadm-distro": "nvke-node-image-amd64-runtime",
+        "nvke-node-boot": "nvke-node-image-amd64-runtime",
+        "nvke-node-identity": "nvke-node-image-amd64-runtime",
         "nvke-node-image-amd64": "nvke-node-image-amd64-runtime",
         "nvke-node-sysconfig": "nvke-node-image-amd64-runtime",
         "nvke-patched-installer-iso-amd64": "nvke-node-image-amd64-runtime",
@@ -741,6 +773,8 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
+        "nvke-node-identity",
         "nvke-node-image",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
@@ -758,6 +792,8 @@
         "nvke-doca-ovs": "nvke-node-image-arm64-runtime",
         "nvke-image-inputs": "nvke-node-image-arm64-runtime",
         "nvke-kubeadm-distro": "nvke-node-image-arm64-runtime",
+        "nvke-node-boot": "nvke-node-image-arm64-runtime",
+        "nvke-node-identity": "nvke-node-image-arm64-runtime",
         "nvke-node-image": "nvke-node-image-arm64-runtime",
         "nvke-node-sysconfig": "nvke-node-image-arm64-runtime",
         "nvke-patched-installer-iso": "nvke-node-image-arm64-runtime",
@@ -780,6 +816,8 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
+        "nvke-node-identity",
         "nvke-node-image-amd64",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso-amd64",
@@ -796,6 +834,8 @@
         "nvke-doca-ovs": "nvke-node-image-ubuntu24-amd64-runtime",
         "nvke-image-inputs": "nvke-node-image-ubuntu24-amd64-runtime",
         "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-node-boot": "nvke-node-image-ubuntu24-amd64-runtime",
+        "nvke-node-identity": "nvke-node-image-ubuntu24-amd64-runtime",
         "nvke-node-image-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
         "nvke-node-sysconfig": "nvke-node-image-ubuntu24-amd64-runtime",
         "nvke-patched-installer-iso-amd64": "nvke-node-image-ubuntu24-amd64-runtime",
@@ -818,6 +858,8 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
+        "nvke-node-identity",
         "nvke-node-image",
         "nvke-node-sysconfig",
         "nvke-patched-installer-iso",
@@ -834,6 +876,8 @@
         "nvke-doca-ovs": "nvke-node-image-ubuntu24-arm64-runtime",
         "nvke-image-inputs": "nvke-node-image-ubuntu24-arm64-runtime",
         "nvke-kubeadm-distro": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-node-boot": "nvke-node-image-ubuntu24-arm64-runtime",
+        "nvke-node-identity": "nvke-node-image-ubuntu24-arm64-runtime",
         "nvke-node-image": "nvke-node-image-ubuntu24-arm64-runtime",
         "nvke-node-sysconfig": "nvke-node-image-ubuntu24-arm64-runtime",
         "nvke-patched-installer-iso": "nvke-node-image-ubuntu24-arm64-runtime",
@@ -849,18 +893,10 @@
       ],
       "format": "executable",
       "name": "nvkectl",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nvkectl-module-tags"
-      ],
-      "format": "executable",
-      "name": "nvkectl-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -872,19 +908,10 @@
       ],
       "format": "executable",
       "name": "operator-tools",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/tools"
-      },
-      "components": [
-        "helm-operator",
-        "kubectl-operator"
-      ],
-      "format": "executable",
-      "name": "operator-tools-linux-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -910,6 +937,22 @@
         "linux/amd64",
         "linux/arm64"
       ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cluster-api-provider-provisioned-chart"
+      ],
+      "format": "helm-oci",
+      "helm": {
+        "images": {
+          "manager": "cluster-api-provider-provisioned"
+        }
+      },
+      "name": "provisioned-provider-chart",
+      "platform": "linux/amd64"
     },
     {
       "catalog": {

@@ -63,8 +63,12 @@ func releasePublicationRequestFixture(t *testing.T, osName, arch string) Publica
 
 func releasePublicationRequestWithRepresentation(t *testing.T, osName, arch string, representation OCIRepresentation) PublicationRequest {
 	t.Helper()
+	return releasePublicationRequestWithPayload(t, osName, arch, representation, []byte("exact executable"))
+}
+
+func releasePublicationRequestWithPayload(t *testing.T, osName, arch string, representation OCIRepresentation, payload []byte) PublicationRequest {
+	t.Helper()
 	source := filepath.Join(t.TempDir(), "cli")
-	payload := []byte("exact executable")
 	if err := os.WriteFile(source, payload, 0o755); err != nil {
 		t.Fatal(err)
 	}

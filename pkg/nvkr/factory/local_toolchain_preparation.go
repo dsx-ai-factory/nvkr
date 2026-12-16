@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -411,7 +412,17 @@ func (p *LocalToolchainPreparation) Verify(ctx context.Context, selected *Plan, 
 	for i := range expectedDefinition.Outputs {
 		expectedDefinition.Outputs[i].Catalog = nil
 	}
-	if !reflect.DeepEqual(actualDefinition, expectedDefinition) {
+	// Compare the persisted contract: omitempty makes emptied runtime maps and
+	// membership slices identical to omitted fields after a Plan round trip.
+	actualContract, err := canonical.Marshal(actualDefinition)
+	if err != nil {
+		return err
+	}
+	expectedContract, err := canonical.Marshal(expectedDefinition)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(actualContract, expectedContract) {
 		return e.New(e.CodeVerifyFailed, "local toolchain preparation changed output contracts")
 	}
 	for i, build := range selected.Builds {

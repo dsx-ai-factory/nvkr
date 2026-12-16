@@ -10,6 +10,10 @@ Environment. A local Run is unqualified; it does not publish/sign a Release or
 install a cluster. The historical launcher's `full` name does not establish a
 complete source-built distribution. See [remaining source gaps](full-nvke-source-build.md).
 
+For a multi-platform Definition, follow the [native-only local Run guide](lifecycle.md#run-this-hosts-native-operations)
+to check one Linux host's operations. Its partial Run cannot feed the complete-Run flow below, and the flag
+is not an option of the legacy launcher.
+
 ## Start from a clean machine
 
 Use Ubuntu ARM64 with Git, Bash, jq, GNU timeout and Docker. Follow the

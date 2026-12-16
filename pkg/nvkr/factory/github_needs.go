@@ -11,6 +11,8 @@ import (
 	"slices"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
@@ -37,7 +39,7 @@ var githubNeedsWord = regexp.MustCompile(`(?i)\bneeds\b`)
 // The calling execution/generation boundary admits the complete Plan. This
 // projection independently validates its provider DAG and performs no I/O.
 func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection, error) {
-	if err := githubNeedsContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	if plan == nil {
@@ -50,7 +52,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 	full := map[string][]string{}
 	bootstrap := map[string]string{}
 	for _, node := range plan.Graph.Nodes {
-		if err := githubNeedsContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		resolved, err := plan.GitHubExecutionFor(node)
@@ -82,7 +84,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 	}
 	_, artifacts := planIndex(plan)
 	for _, stage := range stages {
-		if err := githubNeedsContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		if _, exists := full[stage.ID]; exists {
@@ -127,7 +129,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 	// Completion-scheduled verification must still observe each live reader
 	// result directly. Reachability alone does not preserve that success gate.
 	for _, stage := range stages {
-		if stage.executionCondition() == executionAfterCompletion {
+		if stage.executionCondition() == runir.AfterCompletion {
 			projection.Reduced[stage.ID] = uniqueSorted(append(projection.Reduced[stage.ID], preflightJobs...))
 		}
 	}
@@ -135,7 +137,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 }
 
 func projectGitHubNeeds(ctx context.Context, full map[string][]string, retainOrdinary bool) (*githubNeedsProjection, error) {
-	reduced, err := reduceGitHubNeeds(ctx, full)
+	reduced, err := runir.ReduceDependencies(ctx, full)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func projectGitHubNeeds(ctx context.Context, full map[string][]string, retainOrd
 	}
 	leaves := projection.Full[githubFinalizerJobID]
 	if len(leaves) <= githubMaximumResultInputs {
-		return projection, githubNeedsContext(ctx)
+		return projection, runir.CheckContext(ctx)
 	}
 	collectors, err := githubResultCollectors(ctx, full, leaves)
 	if err != nil {
@@ -159,7 +161,7 @@ func projectGitHubNeeds(ctx context.Context, full map[string][]string, retainOrd
 		projection.Reduced[id] = slices.Clone(projection.Collectors[id])
 	}
 	projection.Reduced[githubFinalizerJobID] = sortedKeys(projection.Collectors)
-	return projection, githubNeedsContext(ctx)
+	return projection, runir.CheckContext(ctx)
 }
 
 // githubResultCollectors uses the narrowest width whose fullest bucket fits
@@ -171,7 +173,7 @@ func githubResultCollectors(ctx context.Context, full map[string][]string, leave
 		collectors := map[string][]string{}
 		overflow = ""
 		for _, leaf := range leaves {
-			if err := githubNeedsContext(ctx); err != nil {
+			if err := runir.CheckContext(ctx); err != nil {
 				return nil, err
 			}
 			id := githubResultCollectorID(leaf, buckets)
@@ -211,12 +213,6 @@ func githubResultCollectorID(job string, buckets uint64) string {
 	return fmt.Sprintf("nvkr-results-%02x", hash.Sum64()%buckets)
 }
 
-func reduceGitHubNeeds(ctx context.Context, full map[string][]string) (map[string][]string, error) {
-	return reduceExecutionDependencies(ctx, full)
-}
-
-func githubNeedsContext(ctx context.Context) error { return executionContext(ctx) }
-
 func githubResultCollector(plan *Plan, id string, members []string) githubJob {
 	return githubJob{
 		Name: "Collect provider results: " + id, RunsOn: "ubuntu-24.04", TimeoutMinutes: 5,
@@ -244,7 +240,7 @@ func lowerGitHubNeeds(ctx context.Context, plan *Plan, raw []byte) ([]byte, erro
 	}
 	for index := 0; index < len(jobs.Content); index += 2 {
 		id, job := jobs.Content[index].Value, jobs.Content[index+1]
-		if err := githubNeedsContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		if job.Kind != yamlv3.MappingNode {
@@ -259,7 +255,8 @@ func lowerGitHubNeeds(ctx context.Context, plan *Plan, raw []byte) ([]byte, erro
 		}
 	}
 	if len(projection.Collectors) != 0 {
-		content := make([]*yamlv3.Node, 0, len(jobs.Content)+2*len(projection.Collectors))
+		collectors := len(projection.Collectors)
+		content := make([]*yamlv3.Node, 0, prealloc.Hint(len(jobs.Content), collectors, collectors))
 		for index := 0; index < len(jobs.Content); index += 2 {
 			if jobs.Content[index].Value == githubFinalizerJobID {
 				for _, id := range sortedKeys(projection.Collectors) {
@@ -270,7 +267,7 @@ func lowerGitHubNeeds(ctx context.Context, plan *Plan, raw []byte) ([]byte, erro
 		}
 		jobs.Content = content
 	}
-	if err := githubNeedsContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	return encodeGitHubYAML(&document)

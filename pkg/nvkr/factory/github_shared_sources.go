@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -21,7 +22,17 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 	return sourceSeeds(plan, ordered, func(node Node) (string, error) {
 		execution, err := plan.GitHubExecutionFor(node)
 		return execution.Platform, err
-	}, nil)
+	}, func(instruction ir.Node) bool {
+		// A freeze can resolve distinct pins to the same commit. Fetch these
+		// sources independently to preserve the reviewed job dependencies.
+		repository := strings.TrimSuffix(instruction.Repo, ".git")
+		if source := plan.Environment.GitHubRuntimeSource; source != nil && source.Repository == repository {
+			return false
+		}
+		return !slices.ContainsFunc(plan.Environment.GitHubRuntimeSources, func(source authored.GitHubRuntimeSource) bool {
+			return source.Repository == repository
+		})
+	})
 }
 
 func githubSharedSourceProjection(plan *Plan, ordered []Node, keys map[string]string) ([]Node, error) {

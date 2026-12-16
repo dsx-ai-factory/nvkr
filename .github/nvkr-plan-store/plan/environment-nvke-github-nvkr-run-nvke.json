@@ -48,6 +48,13 @@
     "mode": "per-output-v1",
     "repositoryPrefix": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke"
   },
+  "qualificationResults": {
+    "bucketRef": "github:NVKR_RESULTS_BUCKET",
+    "githubEnvironment": "nvkr-results",
+    "mode": "testgrid-gcs",
+    "serviceAccountRef": "github:NVKR_RESULTS_SERVICE_ACCOUNT",
+    "workloadIdentityProviderRef": "github:NVKR_RESULTS_WIF_PROVIDER"
+  },
   "runtime": {
     "buildNetworkPolicy": "producer-declared",
     "runtime": "docker"

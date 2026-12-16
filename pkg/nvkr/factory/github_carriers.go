@@ -18,6 +18,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
 
 // RestoreGitHubInputs restores the exact external carriers of one generated
@@ -243,13 +245,14 @@ func githubCarrierContext(ctx context.Context) error {
 }
 
 // githubFinalizerJobs is shared with emission so recovery accepts exactly the
-// finalizer's stage and runner-bootstrap dependencies, including grouped stages.
+// finalizer's preflight, stage and runner-bootstrap dependencies, including grouped stages.
 func githubFinalizerJobs(plan *Plan, nodeJobs map[string]string) ([]string, error) {
-	jobs := make([]string, 0, len(nodeJobs)+len(plan.Graph.Nodes))
 	preflight, err := githubImagePreflightJobs(plan)
 	if err != nil {
 		return nil, err
 	}
+	nodes := len(plan.Graph.Nodes)
+	jobs := make([]string, 0, prealloc.Hint(len(preflight), nodes, nodes))
 	jobs = append(jobs, preflight...)
 	for _, node := range plan.Graph.Nodes {
 		job := nodeJobs[node.ID]
@@ -335,7 +338,7 @@ func parseGitHubCollectedProviderResults(ctx context.Context, raw string, expect
 	if err := githubCarrierContext(ctx); err != nil {
 		return nil, err
 	}
-	if err := validateGitHubCollectorMembers(expected, collectors); err != nil {
+	if err := runir.ValidateMembers(expected, collectors); err != nil {
 		return nil, err
 	}
 	budget := &githubProviderBudget{}
@@ -364,10 +367,6 @@ func parseGitHubCollectedProviderResults(ctx context.Context, raw string, expect
 		}
 	}
 	return results, githubCarrierContext(ctx)
-}
-
-func validateGitHubCollectorMembers(expected []string, collectors map[string][]string) error {
-	return validateExecutionMembers(expected, collectors)
 }
 
 func validateGitHubCollectorStatuses(raw string, leaves map[string]githubProviderJob) error {
@@ -433,11 +432,11 @@ func parseGitHubProviderJobs(ctx context.Context, raw string, expected []string,
 	if _, err := parser.decoder.Token(); err != io.EOF {
 		return nil, e.New(e.CodeInvalidCatalog, "GitHub job results contain trailing data")
 	}
-	observations := make([]executionResult, 0, len(results))
+	observations := make([]runir.Result, 0, len(results))
 	for id, job := range results {
-		observations = append(observations, executionResult{Operation: id, Outcome: githubExecutionOutcome(job.result)})
+		observations = append(observations, runir.Result{Operation: id, Outcome: githubExecutionOutcome(job.result)})
 	}
-	if _, err := accountExecutionResults(ctx, expected, observations); err != nil {
+	if _, err := runir.AccountResults(ctx, expected, observations); err != nil {
 		return nil, err
 	}
 
@@ -555,16 +554,16 @@ func (parser *githubProviderParser) outputs() (map[string]string, error) {
 }
 
 // Translate provider vocabulary before shared exact-result accounting.
-func githubExecutionOutcome(result string) executionOutcome {
+func githubExecutionOutcome(result string) runir.Outcome {
 	switch result {
 	case "success":
-		return executionSucceeded
+		return runir.Succeeded
 	case "failure":
-		return executionFailed
+		return runir.Failed
 	case "cancelled": //nolint:misspell // GitHub result enum spelling.
-		return executionCanceled
+		return runir.Canceled
 	case "skipped":
-		return executionSkipped
+		return runir.Skipped
 	default:
 		return 0
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
 )
 
@@ -17,14 +18,14 @@ const githubMaximumExecutionPartitions = 50
 
 // githubPartitionID is shared by the worker path, caller and result exports.
 // Membership is nonempty after partition admission; naming never reorders it.
-func githubPartitionID(partition githubExecutionPartition) string {
+func githubPartitionID(partition runir.Partition) string {
 	return "w-" + slices.Min(partition.Jobs)
 }
 
 // lowerGitHubPartitions changes only provider scheduling. The original result
 // collectors and single finalizer retain their Plan-derived membership.
 func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte, map[string][]byte, error) {
-	if err := githubNeedsContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, nil, err
 	}
 	if plan == nil {
@@ -50,14 +51,14 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	if err != nil {
 		return nil, nil, err
 	}
-	dependencies, err := model.dependencies(ctx)
+	dependencies, err := model.Dependencies(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	// Keep OIDC signers in the entry: Fulcio's certificate SAN follows the
 	// reusable workflow path, so moving these jobs would change signer policy.
 	inline := layout.Pinned
-	partitions, err := partitionGitHubJobs(ctx, dependencies, layout)
+	partitions, err := runir.PartitionJobs(ctx, dependencies, layout)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,7 +85,7 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	for _, id := range sortedKeys(inline) {
 		groups = append(groups, []string{id})
 	}
-	if err := model.validatePartitions(ctx, groups); err != nil {
+	if err := model.ValidatePartitions(ctx, groups); err != nil {
 		return nil, nil, err
 	}
 	partitionParents := make([][]string, len(partitions))
@@ -162,7 +163,11 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 		if owners[id] != id {
 			continue
 		}
-		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], owners, model.operations[id].Condition)
+		operation, err := model.Job(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		job, err := projectGitHubPartitionJob(plan, id, githubYAMLField(jobs, id), dependencies[id], owners, operation.Condition)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -222,14 +227,14 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 	if err := validateGitHubWorkflowSize(entry); err != nil {
 		return nil, nil, err
 	}
-	return entry, files, githubNeedsContext(ctx)
+	return entry, files, runir.CheckContext(ctx)
 }
 
 func githubPartitionResultExpression(id string, owners map[string]string) string {
 	if owners[id] == id {
-		return "needs['" + id + "']"
+		return "needs" + githubIndex(id)
 	}
-	return "fromJSON(needs['" + owners[id] + "'].outputs.results || '{}')['" + id + "']"
+	return "fromJSON(needs" + githubIndex(owners[id]) + ".outputs.results || '{}')" + githubIndex(id)
 }
 
 // githubPartitionExport is one consumer's slice of a worker's results. Workers
@@ -262,19 +267,19 @@ func githubPartitionExports(worker string, consumers []githubPartitionExport, ow
 func githubPartitionResultsFragment(ids []string) string {
 	var fields, args []string
 	for n, id := range ids {
-		fields = append(fields, fmt.Sprintf(`"%s":{%d}`, id, n))
-		args = append(args, "toJSON(needs['"+id+"'])")
+		fields = append(fields, fmt.Sprintf("%s:{%d}", githubJSONString(id), n))
+		args = append(args, "toJSON(needs"+githubIndex(id)+")")
 	}
-	return "format('" + strings.Join(fields, ",") + "', " + strings.Join(args, ", ") + ")"
+	return githubFormat(strings.Join(fields, ","), args)
 }
 
 func githubPartitionStatusesFragment(ids []string) string {
 	var fields, args []string
 	for n, id := range ids {
 		fields = append(fields, fmt.Sprintf("{%d}", n))
-		args = append(args, "needs['"+id+"'].result")
+		args = append(args, "needs"+githubIndex(id)+".result")
 	}
-	return "format('" + strings.Join(fields, " ") + "', " + strings.Join(args, ", ") + ")"
+	return githubFormat(strings.Join(fields, " "), args)
 }
 
 // githubPartitionForwarded groups ids by owner in first-use order: inline jobs
@@ -301,19 +306,20 @@ func githubPartitionResultsExpression(consumer string, ids []string, owners map[
 	var fields, args []string
 	order, members := githubPartitionForwarded(ids, owners)
 	for _, owner := range order {
+		needs := "needs" + githubIndex(owner)
 		if owners[owner] == owner {
-			fields = append(fields, fmt.Sprintf(`"%s":{%d}`, owner, len(args)))
-			args = append(args, "toJSON(needs['"+owner+"'])")
+			fields = append(fields, fmt.Sprintf("%s:{%d}", githubJSONString(owner), len(args)))
+			args = append(args, "toJSON("+needs+")")
 			continue
 		}
 		var missing []string
 		for _, id := range members[owner] {
-			missing = append(missing, `"`+id+`":null`)
+			missing = append(missing, githubJSONString(id)+":null")
 		}
 		fields = append(fields, fmt.Sprintf("{%d}", len(args)))
-		args = append(args, "(needs['"+owner+"'].outputs['"+consumer+"'] || '"+strings.Join(missing, ",")+"')")
+		args = append(args, "("+needs+".outputs"+githubIndex(consumer)+" || "+githubExpressionString(strings.Join(missing, ","))+")")
 	}
-	return "format('{{" + strings.Join(fields, ",") + "}}', " + strings.Join(args, ", ") + ")"
+	return githubFormat("{{"+strings.Join(fields, ",")+"}}", args)
 }
 
 func githubPartitionStatusesExpression(consumer string, ids []string, owners map[string]string) string {
@@ -321,13 +327,15 @@ func githubPartitionStatusesExpression(consumer string, ids []string, owners map
 	order, members := githubPartitionForwarded(ids, owners)
 	for _, owner := range order {
 		fields = append(fields, fmt.Sprintf("{%d}", len(args)))
+		needs := "needs" + githubIndex(owner)
 		if owners[owner] == owner {
-			args = append(args, "needs['"+owner+"'].result")
+			args = append(args, needs+".result")
 		} else {
-			args = append(args, "(needs['"+owner+"'].outputs['"+consumer+"-statuses'] || '"+strings.Repeat(" ", len(members[owner])-1)+"')")
+			missing := strings.Repeat(" ", len(members[owner])-1)
+			args = append(args, "("+needs+".outputs"+githubIndex(consumer+"-statuses")+" || "+githubExpressionString(missing)+")")
 		}
 	}
-	return "format('" + strings.Join(fields, " ") + "', " + strings.Join(args, ", ") + ")"
+	return githubFormat(strings.Join(fields, " "), args)
 }
 
 func rewriteGitHubPartitionResults(node *yamlv3.Node, consumer string, ids []string, owners map[string]string) error {

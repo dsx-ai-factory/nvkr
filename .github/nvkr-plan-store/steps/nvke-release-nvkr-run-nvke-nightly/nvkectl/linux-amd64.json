@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:4cec4a87cc86024b8a8ac505ce21350da127df80d9926622dbd1a8efb9142447",
+  "buildDigest": "sha256:794d69d50bb07a002b017b124477cdb45b55e4e28c509c09a31ad9d6939262b2",
   "components": [
     "nvkectl-module-tags"
   ],
@@ -47,19 +47,19 @@
           },
           {
             "name": "NVKECTL_COMMIT",
-            "value": "9261977adfa370f69f818b064e8071af3af3016e"
+            "value": "676e67942b206f4ab4fff02ca8f7a3a5d215850a"
           },
           {
             "name": "NVKECTL_DATE",
-            "value": "2026-12-04T18:15:11Z"
+            "value": "2026-12-15T00:10:34Z"
           },
           {
             "name": "NVKECTL_VERSION",
-            "value": "v0.24.1"
+            "value": "v0.25.0-rc.5"
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1796408111"
+            "value": "1797293434"
           },
           {
             "name": "TZ",
@@ -69,38 +69,38 @@
         "id": "build-nvkectl-module-tags",
         "kind": "build",
         "needs": [
-          "fetch-source-b8cd87cb7b6a103743dcad48327ee2aa935f65c586a9f0f1b2f636de03cb26b6"
+          "fetch-source-62914b9d41094584165074b3d960488b45acf80f292eb36c36ee62f05d4406e8"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/amd64",
-        "sourceCommit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "sourceDest": "source-b8cd87cb7b6a103743dcad48327ee2aa935f65c586a9f0f1b2f636de03cb26b6",
+        "sourceCommit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "sourceDest": "source-62914b9d41094584165074b3d960488b45acf80f292eb36c36ee62f05d4406e8",
         "sourceReadOnly": true,
-        "sourceTreeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "sourceTreeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "toolchain": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-        "vendorSpecDigest": "sha256:6b33ccde6096a9feb41bab8899e7e311a719537eb9ebc3ecf8acba173620ef38",
-        "version": "0.24.1",
+        "vendorSpecDigest": "sha256:5f40f49c2d431193fb6d2e4fa098be4910e89b092697074b6b4c60f539325247",
+        "version": "0.25.0-rc.5",
         "workdir": "/src",
         "writeDir": "cli/bin"
       },
       {
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "dest": "source-b8cd87cb7b6a103743dcad48327ee2aa935f65c586a9f0f1b2f636de03cb26b6",
-        "id": "fetch-source-b8cd87cb7b6a103743dcad48327ee2aa935f65c586a9f0f1b2f636de03cb26b6",
+        "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "dest": "source-62914b9d41094584165074b3d960488b45acf80f292eb36c36ee62f05d4406e8",
+        "id": "fetch-source-62914b9d41094584165074b3d960488b45acf80f292eb36c36ee62f05d4406e8",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "vendorCmd": [
           "bash",
           "-euc",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@093f880cf15a.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@8d37ecc761b4.sh"
           }
         ],
         "vendorImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-        "vendorSpecDigest": "sha256:6b33ccde6096a9feb41bab8899e7e311a719537eb9ebc3ecf8acba173620ef38"
+        "vendorSpecDigest": "sha256:5f40f49c2d431193fb6d2e4fa098be4910e89b092697074b6b4c60f539325247"
       },
       {
         "id": "verify",
@@ -113,7 +113,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nvkectl",
+  "name": "nvkectl/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {
@@ -127,7 +127,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -135,21 +135,21 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796408111,
-      "tag": "v0.24.1",
+      "sourceDateEpoch": 1797293434,
+      "tag": "v0.25.0-rc.5",
       "toolchainImage": "golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
-      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+      "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
       "vendorCommand": [
         "bash",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@093f880cf15a.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@8d37ecc761b4.sh"
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "9261977adfa370f69f818b064e8071af3af3016e",
-        "NVKECTL_DATE": "2026-12-04T18:15:11Z",
-        "NVKECTL_VERSION": "v0.24.1"
+        "NVKECTL_COMMIT": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "NVKECTL_DATE": "2026-12-15T00:10:34Z",
+        "NVKECTL_VERSION": "v0.25.0-rc.5"
       },
       "writeDir": "cli/bin"
     }

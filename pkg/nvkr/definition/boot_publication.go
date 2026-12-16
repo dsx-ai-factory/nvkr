@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -41,6 +42,20 @@ func (selection BootSelection) Clone() BootSelection {
 	selection.Disks = slices.Clone(selection.Disks)
 	selection.Imagers = slices.Clone(selection.Imagers)
 	return selection
+}
+
+// OutputNames returns a non-nil, sorted list of disk and imager output names.
+// It preserves duplicates; Validate checks uniqueness.
+func (selection BootSelection) OutputNames() []string {
+	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
+	for _, disk := range selection.Disks {
+		names = append(names, disk.Output)
+	}
+	for _, imager := range selection.Imagers {
+		names = append(names, imager.Output)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func (imager BootImager) Validate() error {
@@ -127,6 +142,16 @@ func (selection BootSelection) ValidateOutputs(outputs []DefinitionOutput) error
 	for _, imager := range selection.Imagers {
 		if err := check(imager.Output, imager.Platform, "executable"); err != nil {
 			return err
+		}
+		output := byName[imager.Output]
+		if output.Imager != nil {
+			if err := output.validateImager(); err != nil {
+				return err
+			}
+			if imager.Member != output.Imager.Member || imager.Profile != output.Imager.Profile {
+				return e.New(e.CodeInvalidCatalog, "boot selection differs from output %q original imager member/profile", imager.Output)
+			}
+			continue
 		}
 		// The executable packager names each regular bundle member after its
 		// selected component, independently of the producer's workspace filename.

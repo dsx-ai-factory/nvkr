@@ -190,8 +190,17 @@ to build jobs. Producer commands do not receive them.
 To opt into job-token carrier access, set `githubCarrier: platform-token-v1` in the GitHub Environment.
 Hosted support is unproven; the contract requires a private/internal publishing repository (the repository
 that runs the workflow) and the exact private/internal `ghcr.io/<owner>/<repository>/ci-artifacts` package
-linked to it. Uploads can initialize this package with fixed metadata alone, then confirm package identity,
-private/internal visibility and exact repository linkage before accessing payloads. Downloads never
+readable by its job token under the [platform-token destination policy](#platform-token-destination-setup)
+(private job-token reads are treated as grant evidence under the assumed `GITHUB_TOKEN` isolation; internal
+packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null`
+`repository` link fields and valid links to any private/internal repository stay admitted, while any
+malformed, invalid-identity, or non-private present link fails closed).
+Generated workflows pass `${{ github.token }}` to the generated composite transfer action as its credential input,
+which the transfer step binds to `NVKR_CI_CARRIER_TOKEN`, and bind `NVKR_CI_REPOSITORY_TOKEN` to the step's own
+`${{ github.token }}`. NVKR refuses missing or unequal values (which relies on the caller-supplied and step
+`github.token` values being identical). See ADR-18 for what NVKR does and does not verify about that token.
+Uploads can initialize this package with fixed metadata alone, then confirm package identity, private/internal
+visibility, and link policy with the job token before accessing payloads. Downloads never
 initialize a package. See [platform-token destination setup](#platform-token-destination-setup) for the
 verification sequence. ADR-20 proposes accepting package-admin authority for private/internal publishing
 repositories. NVKR does not require inheritance changes or a Write-only Actions role for those repositories.
@@ -206,18 +215,21 @@ and non-GitHub engines are refused. Qualification generation is unsupported with
 and fails admission before output because its reader requires the dedicated unlinked carrier.
 Destination staging remains a separate migration.
 
-Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package and require opposite
-linkage, so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
+Both carrier profiles use the same `ghcr.io/<owner>/<repository>/ci-artifacts` package with opposing
+Actions-access setup (the dedicated carrier refuses repository linkage and administrators must separately
+remove Actions access, while `platform-token-v1` requires job-token package access for the publishing
+repository), so a publishing repository runs one carrier profile at a time. To migrate an existing dedicated
 carrier, first inventory the workflows. Signed development requires an independent publication writer and
 cannot use this carrier profile. Retire those workflows or, where supported, convert them to unsigned
 development builds. Also retire or convert other workflows that require independent publication
-credentials. If any must remain, keep the dedicated carrier and do not link the package. Retire
-qualification workflows before cutover too; their dedicated-carrier readers cannot use the linked package.
+credentials. If any must remain, keep the dedicated carrier and do not link the package or grant Actions access. Retire
+qualification workflows before cutover too; once the package reports a repository link, their dedicated-carrier
+readers refuse it, and removing workflow Actions access is an administrator step that NVKR cannot detect.
 
 Once every remaining workflow can migrate, finish or drain in-flight Runs and audit retained payloads:
 the repository's package readers gain access to those payloads too. Follow the
-[package setup](#platform-token-destination-setup) to link the existing carrier and grant workflow
-access. ADR-20 proposes accepting inherited access and package-admin workflow authority for this profile.
+[package setup](#platform-token-destination-setup) to grant workflow access to the existing carrier (and
+connect the repository only if using inherited access). ADR-20 proposes accepting inherited access and package-admin workflow authority for this profile.
 Set `githubCarrier: platform-token-v1` in each remaining authored
 Environment using that carrier, including unsigned development Environments, then regenerate each
 workflow bundle. Each Environment must satisfy the publication restrictions above.
@@ -259,8 +271,10 @@ check stops producer fan-out; source and publication credentials are never fallb
 The following checklist applies to the default dedicated-credential CI-storage package, private execution-image
 and smoke-image packages, and release destinations using the independent-credential publication profile.
 For a `githubCarrier: platform-token-v1` carrier or `github:GITHUB_TOKEN` release destinations, follow
-[platform-token destination setup](#platform-token-destination-setup) instead: those profiles require the
-publishing-repository connection and workflow access.
+[platform-token destination setup](#platform-token-destination-setup) instead: private/internal publishing
+repositories need workflow access for the publishing repository, while destination packages with `public`
+visibility (admitted only under `publication.allowPublicPackages: true`) and every destination of a public
+publishing repository need both workflow access and exact repository linkage.
 
 For each package covered by this checklist, an administrator must:
 
@@ -295,8 +309,11 @@ Generated workflows admit at most 2,000 record uploads per attempt, including co
 finalization uploads. The helper looks up exact selected names and fetches their record ZIPs serially,
 with bounded, cancellable waits for GitHub rate limits. Exact-name discovery avoids truncating a growing
 inventory at a fixed page count. Each ZIP must match its provider digest and contain one bounded canonical
-record for the selected Run and attempt. Public metadata is limited to 4,096 entries, 8 MiB per file,
-16 MiB total text and 32 MiB encoded JSON; the complete downloaded index is capped at 128 MiB.
+record for the selected Run. Exact-attempt downloads require the requested attempt. When retries are
+allowed, the helper also checks earlier attempts of the same Run and selects the newest eligible record
+for each name. Public metadata is limited to 4,096 entries, 8 MiB per file, 64 MiB total text and
+128 MiB encoded JSON. For each acquisition selection, serialized records extracted from all candidate
+ZIPs, including unselected earlier attempts, must total at most 256 MiB.
 Oversized or invalid metadata fails closed. Metadata-only transfers need no registry token or package API
 checks. Private payload restoration follows its existing checks. The
 generator rejects larger bundles before writing them; signed development retries require a fresh complete Run.
@@ -387,7 +404,10 @@ fixed native smoke worker. The qualifier uses `workflow_run`; the worker uses
 `workflow_call` from that same-repository qualifier at the same commit. Their
 independent policy, credentials and ownership are separate from the producer
 bundle and the downstream nightly E2E adapter. They add no generated cron or
-general callable producer interface.
+general callable producer interface. When the producer Environment declares
+`qualificationResults`, the production qualifier also gets a publish job that sends
+each attempt's qualification outcome to the results index (ADR-31); it runs in its
+own GitHub Environment and never fails the Run.
 The maintained NVKE composite selects `githubBundle: nvke` for production and
 `githubBundle: nvke-nightly` for floating-source candidates. Their generated workflows are
 `nvkr-run-nvke.yml` and `nvkr-run-nvke-nightly.yml`; each has its own explicitly bound
@@ -460,18 +480,36 @@ precede inspection of output and evidence destinations.
 It pushes the existing empty-image seed at `privacy-probe-v1`, containing fixed metadata with no payload
 layers, source labels or Run data. GitHub documents that a
 [first workflow push creates a private package and automatically links the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images).
-NVKR then reads the Packages API and requires the exact package name, type and owner, private/internal
-visibility, and a private/internal repository link matching the publishing repository's initial ID and full name.
-After confirmation succeeds, NVKR checks again before admission returns. Each check refreshes the
-publishing repository's visibility and refuses a changed ID. The carrier rechecks immediately before upload.
-Public or unknown visibility, an absent or different link, and inaccessible metadata stop the operation.
+NVKR then reads the Packages API with the job token and requires the exact package name, type, owner and
+private/internal visibility. For a `private` package on a private/internal publishing repository, that
+successful job-token read is treated as the grant evidence under the assumption that `GITHUB_TOKEN` can read
+only private packages granted to this repository (GitHub documents that isolation for registry downloads, not
+specifically for the Packages REST API read NVKR performs; a private package granted to several repositories
+is readable from each, so the read proves "granted to this repository", not "owned by it", and shows read
+access only, not a write role; a read-only grant is not detected by admission). `internal`
+packages remain admitted on ADR-20's enterprise-wide-read basis with no grant claim. Absent or `null`
+`repository` link fields stay admitted across seeding, confirmation, and later runs of existing
+private/internal destinations on private/internal publishing repositories. A present `repository` link must
+carry a nonzero repository ID and canonical `owner/name` full name and name a `private` or `internal`
+repository (it need not be the publishing repository, so a link to another private/internal repository is
+admitted); any other present link fails closed. Destination packages with `public` visibility (admitted only
+under `publication.allowPublicPackages: true`) and every destination of a public publishing repository still
+verify exact `repository` linkage in package metadata; the opt-in does not change admission of `private` or
+`internal` packages.
+After confirmation succeeds, NVKR checks again before admission returns. Each seed check (pre-seed,
+confirmation, and each seeded package's final recheck) refreshes the publishing repository's visibility and
+refuses a changed ID; for destinations that existed at entry under the platform-token profile, admission
+refreshes the publishing repository once before the final recheck loop and reuses that snapshot across those
+existing-destination rechecks. The carrier rechecks immediately before upload.
+Public or unknown visibility, invalid or non-private present link metadata, wrong package identity and
+inaccessible metadata stop the operation.
 Only API absence is retried after seeding, at most six checks with waits of 2, 4, 8, 16 and 32 seconds.
 Confirmation never repeats the seed or uploads payloads.
 
 This ordering permits only fixed seed metadata before visibility is known. Product bytes wait for
 API confirmation. NVKR cannot lock future GitHub visibility changes. During the admission call that
 seeds a destination, public visibility is refused even with `publication.allowPublicPackages`.
-Later admissions treat that package as existing and apply the configured visibility policy.
+Later admissions treat that package as existing and apply the configured visibility and access policy.
 The carrier always refuses public visibility.
 
 Private/internal repositories may keep workflow-created package settings. Repository administrators
@@ -480,16 +518,19 @@ package-admin workflow access. A job token with that access may delete or restor
 ADR-20 proposes accepting this shared administration for private/internal repositories. NVKR does not require
 disabled inheritance or Write-without-Admin access, and does not claim to verify those settings.
 
-Existing packages still need the correct link and workflow access. If admission refuses one, a package
-administrator must use **Connect repository** to select the publishing repository. For private/internal
-publishing repositories, grant **Write** or **Admin** under **Manage Actions access**, or enable inherited
-repository access where organization policy permits it. This also applies when migrating an existing
-dedicated carrier whose setup removed the repository's Actions access. See
+Existing packages on private/internal publishing repositories need workflow access (and no link to a public
+repository); public-visibility destinations and public publishing repositories also require exact repository
+linkage. If admission refuses an existing package on a private/internal publishing repository, a package
+administrator must grant **Write** or **Admin** under **Manage Actions access**, enable inherited repository
+access via **Connect repository** where organization policy permits it, or remove an unsuitable public
+repository link. This also applies when migrating an existing dedicated carrier whose setup removed the
+repository's Actions access. For public-visibility destinations or public publishing repositories, use
+**Connect repository** to select the publishing repository. See
 [GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
 NVKR does not change package visibility, links or access settings. Reserve `privacy-probe-v1` for NVKR's
 fixed seed. A Packages API 404 does not atomically reserve the package: another writer may create it
 before the seed push, which can move that tag. Subsequent admission still checks identity, visibility
-and linkage before any payload write.
+and the profile's access policy before any payload write.
 
 Public publishing repositories cannot seed missing packages. Before dispatch, their administrators
 must initialize each destination, connect the publishing repository, disable **Inherit access from
@@ -672,32 +713,35 @@ One way to connect the finalizer's carrier download to the original disk job nee
 before the generated job artifacts expire, collect the original disk job's outcome records, under
 `.nvkr/gitlab/outcomes/` in its job artifacts, and its producer-result carrier, under `.nvkr/gitlab/carriers/`. Each
 outcome record names its pipeline, its own job ID and each carrier's digest and size. Find the producer-result carrier's
-entry in the outcome record and check that the collected archive's SHA-256 digest and byte size equal that entry before
-using it. The producer-result record in that carrier then holds the payload digest to compare with the completed Run.
-After the finalizer finishes, capture the provider's job list for the pipeline, with each job's status and its creation,
-start and finish times. Request retried jobs, which the provider's job list omits by default, and follow all pages. An
-incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID against the captured
-job list. The finalizer downloads a carrier only from the provider's current job for that operation, refuses an outcome
-record that names a different job ID, and refuses carrier bytes that differ from the recorded digest or size. A
-successful finalizer therefore consumed the disk job that was current through its last check of the acquired jobs. That
-check runs before the finalizer writes the Run record and before the provider marks it finished. The job history
-identifies the attempt only when no disk-job attempt was created between the finalizer's start time and its finish time,
-inclusive. The consumed attempt is then the newest one created before the finalizer started, and it must have finished
-successfully before that start. The collected outcome record must name that attempt's job ID before its producer-result
-record is used. A missing or tied timestamp, or a disk-job attempt created inside that window, requires separate
-sanitized download evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on
-a provider record of the download.
+entry in the outcome record and check that the collected carrier `.tar` member's SHA-256 digest and byte size equal that
+entry before using it. The enclosing job-artifacts archive is not the file to hash. The producer-result record in that
+carrier then holds the payload digest to compare with the completed Run. After the finalizer finishes, match its job ID,
+project and pipeline to the completed Run, then capture the provider's job list for the pipeline, with each job's status
+and its creation, start and finish times. Request retried jobs, which the provider's job list omits by default, and
+follow all pages. An incomplete job history cannot establish the attempt. Match the outcome record's pipeline and job ID
+against the captured job list. The finalizer downloads a carrier only from the provider's current job for that
+operation, refuses an outcome record that names a different job ID, and refuses carrier bytes that differ from the
+recorded digest or size. A successful finalizer therefore consumed the disk job that was current through its last check
+of the acquired jobs. That check runs before the finalizer writes the Run record and before the provider marks it
+finished. The job history identifies the attempt only when no attempt of that disk job was created between the
+finalizer's start time and its finish time, inclusive. The consumed attempt is then the newest attempt of that disk job
+created before the finalizer started, and it must have finished successfully before that start. The collected outcome
+record must name that attempt's job ID before its producer-result record is used. A missing or tied timestamp needed for
+these comparisons, or an attempt of that disk job created inside that window, requires separate sanitized download
+evidence, and without it the attempt is reported as unproven. This rests on NVKR's own checks, not on a provider record
+of the download.
 
 Do not preserve the finalizer's request headers, which carry a job token or a private token. If a request trace is kept,
 remove all headers, redirect locations and followed object-storage URLs with their signed query strings. Keep the
 request timestamp, the target job ID, the artifact path, the response status and a sanitized record of how the capture
-point ties the request to the finalizer job ID, such as the job whose container or runner the capture ran in. The
-timestamp places the request inside the successful finalizer's execution window, which separates it from a later
-download of the same artifact. It does not separate it from another request for the same artifact made inside that
-window. Without that attribution to the finalizer job, the attempt stays unproven. Provider debug tracing prints job
-variables to the job log, so it cannot be used to capture this evidence. The generated workflow rules refuse a pipeline
-when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation and set to a value other than the literal
-`false`. They cannot see a variable set only in the runner's configuration, so do not enable debugging there.
+point ties the request to the finalizer job ID, such as a capture inside the finalizer's container, or evidence that a
+runner-level capture is exclusive to that job. The timestamp places the request inside the successful finalizer's
+execution window, which separates it from a later download of the same artifact. It does not separate it from another
+request for the same artifact made inside that window. Without that attribution to the finalizer job, the attempt stays
+unproven. Provider debug tracing prints job variables to the job log, so it cannot be used to capture this evidence. The
+generated workflow rules refuse a pipeline when `CI_DEBUG_TRACE` or `CI_DEBUG_SERVICES` is visible at pipeline creation
+and set to a value other than the literal `false`. They cannot see a variable set only in the runner's configuration, so
+do not enable debugging there.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
