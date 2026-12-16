@@ -215,6 +215,23 @@ func TestDownloadModulesRejectsManifestRepair(t *testing.T) {
 	}
 }
 
+func TestDownloadModulesRejectsDirtyManifestsBeforeDownload(t *testing.T) {
+	script := string(readFile(t, "../../scripts/ci-download-modules.sh"))
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"))
+	writeFile(t, filepath.Join(root, "go.sum"))
+	commitModuleFixture(t, root)
+	if err := os.WriteFile(filepath.Join(root, "go.sum"), []byte("example.com/dep v1.0.0/go.mod h1:edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	step := mergeGateStep{}
+	step.Run = "go() { touch downloaded; }\n" + script
+	out, code := runMergeGateStep(t, step, root, nil)
+	if _, err := os.Stat(filepath.Join(root, "downloaded")); code != 1 || !os.IsNotExist(err) || !strings.Contains(out, "committed go.mod or go.sum") {
+		t.Fatalf("dirty manifests must stop before any download: exit %d, %v, %s", code, err, out)
+	}
+}
+
 func TestDownloadModules(t *testing.T) {
 	const mod = "module example.com/dep\n\ngo 1.23\n"
 	// The zip contains only go.mod. Pin both sums so the real Go command
