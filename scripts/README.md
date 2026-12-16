@@ -134,7 +134,7 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   reason counts in neither.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
   Time to restore starts at that failure and ends at the first green completion
-  of any attempt of the same run or a later push, ordered by completion time.
+  of any attempt of the newest failed push or of a later push, ordered by completion time.
   A failure of a push older than a green one does not reopen main. Verdicts
   after the report time are ignored. A failure spanning two weeks
   belongs to the week it started. An open incident keeps every week since it
