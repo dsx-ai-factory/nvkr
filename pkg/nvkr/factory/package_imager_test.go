@@ -165,6 +165,9 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 			}, want: e.CodeVerifyFailed},
 			{name: "executable member", forge: func(b *delivery.BinaryBundle) { b.Entries[0].Mode = 0o755 }, want: e.CodeVerifyFailed},
 			{name: "other install path", forge: func(b *delivery.BinaryBundle) { b.Entries[0].InstallPath = "/usr/local/bin/" + member }, want: e.CodeVerifyFailed},
+			{name: "release metadata", forge: func(b *delivery.BinaryBundle) {
+				b.ReleaseSetDigest, b.InventoryDigest = "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+			}, want: e.CodeVerifyFailed},
 		} {
 			t.Run(arch+"/"+tc.name, func(t *testing.T) {
 				if localBootMockBuild && tc.name == "uninspected binding" {
