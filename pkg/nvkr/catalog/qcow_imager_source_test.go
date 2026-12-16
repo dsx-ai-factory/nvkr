@@ -132,7 +132,9 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 		t.Fatal("amd64 inventory is empty or its header names another snapshot than the build uses")
 	}
 	script := read("imager/imager.sh")
-	for _, want := range []string{"sha256sum -c --strict ", " --with-network=no --cache-only=always ", " --root-password= ", `"--remove-files=/etc/ssh/ssh_host_*"`, `sed -i '/^ *openssh-server$/d'`} {
+	for _, want := range []string{"sha256sum -c --strict ", " --with-network=no --cache-only=always ", " --root-password= ", `"--remove-files=/etc/ssh/ssh_host_*"`, `sed -i '/^ *openssh-server$/d'`,
+		// Fail when upstream no longer lists the SSH server the recipe removes.
+		"grep -q '^ *openssh-server$' \"$conf\" || {\n        echo 'upstream profile no longer lists openssh-server' >&2\n        exit 1\n    }"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("imager script lost %q", want)
 		}
