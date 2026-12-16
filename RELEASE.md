@@ -153,7 +153,11 @@ backports. NVKR maintains no long-term support branches.
 
 If maintainers approve a hotfix for the latest final release, branch from its
 tag, backport the reviewed fix from `main` and increment the patch version.
-Repeat the candidate checks and SBOM validation on the new commit. Follow
+Repeat the candidate checks and SBOM validation on the new commit. The
+[merge gate](.github/workflows/merge-gate.yaml) runs automatically only for
+`main`; for candidate step 3, push the hotfix branch and dispatch the gate on
+it. The run applies every gating check that branch's copy of the workflow
+defines. Record that run with the commit it checked. Follow
 [SECURITY.md](SECURITY.md) for security-sensitive reports.
 
 If `main` never had a fix to backport because the defective code was already
@@ -164,8 +168,10 @@ embargoed defect, PSIRT still sets the release timing and disclosure.
 An embargoed security fix cannot land on `main` first, because `main` is
 public. Develop and review it privately, as PSIRT directs, under the embargo
 rules in the [CVE procedure](docs/cve-management.md). When PSIRT authorizes
-publication, merge it to `main`, run the candidate checks and SBOM validation
-on the hotfix commit, then push the hotfix tag.
+publication, merge it to `main`, cut the hotfix branch from the release tag and
+backport the fix. Run the candidate checks and SBOM validation on that exact
+hotfix commit, record the merge gate run with the commit it checked, then push
+the hotfix tag.
 
 For a partial release, preserve its tag, commit and evidence, identify the
 failed step and mark the release incomplete. Retry only with the same approved
