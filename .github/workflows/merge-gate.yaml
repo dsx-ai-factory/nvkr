@@ -80,8 +80,9 @@ jobs:
 
   check-paths:
     runs-on: ubuntu-latest
-    # The original five minutes plus the three one-minute module cache steps,
-    # so slow cache work cannot time out the classifier before jobs fall back.
+    # More than the original five minutes plus the three one-minute module
+    # cache steps, so slow cache work cannot time out the classifier before
+    # jobs fall back; the extra minute covers step setup between them.
     timeout-minutes: 9
     # `pull-requests: read` is required by dorny/paths-filter: on a
     # pull_request event it lists changed files via

@@ -503,9 +503,10 @@ measured in an actual Run.
 Merge Gate shares public Go downloads for the root module across test shards and other checks.
 The cache key covers `.go-version`, `go.mod` and `go.sum`. On a cache miss, `check-paths` fills the
 shared cache once and gives that download 45 seconds. The participating root-module jobs (check,
-lint, tests, vulnerabilities, hello, file-sbom, workflows-regen, notices-regen and analyze) restore
-it and use the files as a local proxy, so Go verifies them in the runner's own module cache. If the
-fill takes longer or the cache is unavailable, those jobs download and verify independently.
+lint, tests, vulnerabilities, hello, boot-s3, file-sbom, workflows-regen, notices-regen and
+analyze) restore it and use the files as a local proxy, so Go verifies them in the runner's own
+module cache. If the fill takes longer or the cache is unavailable, those jobs download and verify
+independently.
 Nested modules, standalone tools and the test-matrix build in `check-paths` do not use this cache.
 
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
