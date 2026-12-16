@@ -43,11 +43,11 @@ executor, `container-command/v1`, admits each registration's:
 
 | Configuration | Meaning |
 |---|---|
-| Input roles | Exact Run outputs, expected formats and the required producer component |
+| Input roles | Exact Run outputs, expected formats, the required producer component and, when the role's version is read, the build stamp that gives it |
 | Test origin | Source relationship to an input's producer (§4) |
 | Execution image | The selected producer's pinned toolchain image |
 | Working directory and command | A path beneath the verified source, and an argument vector run without a shell |
-| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the producer's expected version) or `${parameters.<name>}` (a run-scoped value) |
+| Environment bindings | Literals, `${inputs.<role>.path}` (the staged input), `${inputs.<role>.version}` (the value of the build stamp the role names) or `${parameters.<name>}` (a run-scoped value) |
 | Parameters | The names of the run-scoped values the commands read, each with an optional default (§3) |
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
@@ -67,7 +67,11 @@ starts, without shell evaluation, so substituted text is never expanded again; a
 Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
 interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
-unknown, and changing a field's meaning needs a new API version.
+unknown, and changing a field's meaning needs a new API version once a release contains `v1`. No release does
+yet, so `v1` registrations built from `main` may still change incompatibly, and each such change is listed here.
+So far there is one: `${inputs.<role>.version}` once meant the producer's expected version, read from nvkectl's
+own version stamps, and now means the value of the stamp the role's `versionStamp` names, which a registration
+that reads the version must declare (§3).
 
 ### 2. Discover registrations by repository, suite group and suite
 
@@ -89,7 +93,7 @@ kind: ValidatorRegistration
 id: nvke/nvkectl/contract
 description: Run upstream process contracts against a built nvkectl executable.
 inputs:
-  executable: {output: nvkectl, component: nvkectl, format: executable}
+  executable: {output: nvkectl, component: nvkectl, format: executable, versionStamp: NVKECTL_VERSION}
 testOrigin: {fromInput: executable}
 image: {fromInput: executable}       # the producer's pinned toolchain image
 workingDirectory: cli
@@ -115,9 +119,23 @@ position; a selection matching nothing fails, and there is no implicit run-all. 
 an existing Run (`--run .nvkr/runs/<attempt>`). Build-first checks that every selected input is a planned output
 before building, and a failed build binds nothing. Validation continues only from a successfully completed Run.
 
-Lifecycle opens the Run through `CaptureLocalDiagnosticArtifacts`, which checks every output's bytes. Each input
-role binds to exactly one named output with the declared format, a declared platform and one build subject of
-the declared component. Callers supply no artifact paths or digests. An existing Run must be a local Run with
+Lifecycle opens the Run's test input record ([ADR-36](0036-test-input-record.md)) after checking every output's
+bytes and the record itself. Each input role binds to exactly one named output with the declared format, a declared
+platform and one producer of the declared component. Callers supply no artifact paths or digests. Binding derives
+facts only from the record, never the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
+execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
+image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.
+Only that role's toolchain is launched, so only it must be admitted; every role's toolchain is still described with
+whether it is admitted, and another role's refusal does not fail binding. The image role's refusal names the image
+and the access rule's reason, such as no declared root, or a private image, which the local route never admits even
+with a declared reader. A role's version is the value
+of the build stamp its `versionStamp` names, as rendered for the bound build; a registration that reads a role's
+version must name one. A bound component without that stamp does not match the registration and is refused as
+`verify-failed`; one whose stamp renders blank or with characters that are not printable text has a catalog defect
+and is refused as `invalid-catalog`. A stamp's length is bounded only by the launch limits below. A role reads exactly the stamp it names, with no alias: the
+shipped nvkectl suites name `NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION`
+pair must be rebuilt, or tested with a replacement catalog that names the legacy stamp. Build-first checks the same from the planned record
+before building. An existing Run must be a local Run with
 captured inputs: the default `run local` captures them, and a Run with an explicit `--environment` needs
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;
 composite Runs stay deferred under ADR-26.
@@ -185,8 +203,8 @@ the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source
 
-Factory derives the test source's repository, commit and tree from the origin role's producer in the Run's
-Plan, and `sourcegit` imports and verifies it. Registrations and invocations cannot substitute a branch,
+The test source's repository, commit and tree are the origin role's producer source in the Run's test input record,
+which factory projects from the Plan, and `sourcegit` imports and verifies it. Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a
 repository or version string does not establish a common revision.
 
@@ -304,9 +322,11 @@ reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
 Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, including
-the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
-formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
-ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
+the parameter refusals of §3 and a bound component's version stamp that renders blank or unprintable; unknown
+selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output whose
+format differs from the registration and an execution image the Run's `toolchainAccess` does not admit,
+`engine-capability`; missing or ambiguous outputs, subjects and version stamps, and producer disagreements
+`verify-failed`; an incomplete Run `gate-unmet`; source
 acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
 `timeout`.
 
@@ -317,7 +337,7 @@ acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
-| Test input record | [ADR-36](0036-test-input-record.md) (proposed) | Factory projects the Plan. Lifecycle checks the local record on diagnostic capture. Catalog binding still uses the existing producer selector. |
+| Test input record | [ADR-36](0036-test-input-record.md) (proposed) | Factory projects the Plan. Lifecycle checks the local record on diagnostic capture, and catalog binding reads only that record. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |

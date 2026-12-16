@@ -43,12 +43,15 @@ type Output struct {
 }
 
 type Producer struct {
-	Component        string            `json:"component"`
-	SubjectDigest    string            `json:"subjectDigest,omitempty"`
-	ExecutableMember bool              `json:"executableMember,omitempty"`
-	Source           *Revision         `json:"source,omitempty"`
-	ToolchainImage   string            `json:"toolchainImage,omitempty"`
-	ToolchainLocal   bool              `json:"toolchainLocal,omitempty"`
+	Component        string    `json:"component"`
+	SubjectDigest    string    `json:"subjectDigest,omitempty"`
+	ExecutableMember bool      `json:"executableMember,omitempty"`
+	Source           *Revision `json:"source,omitempty"`
+	ToolchainImage   string    `json:"toolchainImage,omitempty"`
+	ToolchainLocal   bool      `json:"toolchainLocal,omitempty"`
+	// ToolchainRefusal is the access rule's reason when the Run's Environment
+	// does not admit ToolchainImage locally, so a refusal can name the fix.
+	ToolchainRefusal string            `json:"toolchainRefusal,omitempty"`
 	VersionStamps    map[string]string `json:"versionStamps,omitempty"`
 }
 
@@ -97,6 +100,7 @@ func (r Record) Validate() error {
 				return e.New(e.CodeVerifyFailed, "incomplete source revision for %q in %q", p.Component, out.Name)
 			}
 			if p.Component <= component || (p.ToolchainLocal && p.ToolchainImage == "") ||
+				(p.ToolchainRefusal != "" && (p.ToolchainLocal || p.ToolchainImage == "")) ||
 				(p.ExecutableMember && (out.MultiPlatform || out.Format != "executable")) ||
 				(complete && p.ExecutableMember && !canonical.IsDigest(p.SubjectDigest)) ||
 				((!complete || !p.ExecutableMember) && p.SubjectDigest != "") {

@@ -26,7 +26,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -183,7 +182,7 @@ func (b *BoundValidation) execute(ctx context.Context, id string, options Execut
 	}
 	suite := b.suites[index]
 	var suiteErr error
-	err = b.run.WithDiagnosticOperation(ctx, func(operation context.Context, _ lifecycle.LocalDiagnosticDescription) error {
+	err = b.run.Hold(ctx, func(operation context.Context) error {
 		result.State, result.StartedAt = ExecutionPreparing, x.now()
 		suiteErr = b.runSuite(operation, suite, options, x, &result)
 		result.State, result.FinishedAt = ExecutionCompleted, x.now()
@@ -439,7 +438,7 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 			return nil, e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
 		}
 		hash := sha256.New()
-		member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Component, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
+		payload, writeErr := b.run.WriteExecutable(ctx, input.Output, input.Component, maxExecutableBytes, io.MultiWriter(destination, hash))
 		closeErr := destination.Close()
 		if writeErr != nil {
 			return nil, codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)
@@ -447,7 +446,7 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 		if closeErr != nil {
 			return nil, e.Wrap(e.CodeBuildFailed, closeErr, "staging input %q", role)
 		}
-		if member.PayloadDigest != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
+		if payload != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
 			return nil, e.New(e.CodeVerifyFailed, "staged input %q is not the bound build subject", role)
 		}
 		staged[role] = file

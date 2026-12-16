@@ -44,7 +44,7 @@ func newRunFixture(t *testing.T) *runFixture {
 	t.Helper()
 	run := fixtureRun()
 	run.payload = fixturePayload
-	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.producer("nvkectl", "nvkectl").SubjectDigest = payloadDigest(fixturePayload)
 	return &runFixture{t: t, run: run, executor: &fakeExecutor{t: t, tick: time.Date(2026, 11, 30, 0, 0, 0, 0, time.FixedZone("PST", -8*3600))}}
 }
 
@@ -85,7 +85,7 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 		t.Fatalf("existing Run not bound once and released: opened=%v builds=%d closes=%d", f.opened, len(f.builds), f.run.closes)
 	}
 	if result.SchemaVersion != ResultSchemaVersion || result.ID != fixtureResultID || result.Status != ResultPassed ||
-		result.TestEnvironment.Name != "local" || result.Build.Run == nil || *result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.description.PlanDigest, ContentSubject: fixtureContent}) {
+		result.TestEnvironment.Name != "local" || result.Build.Run == nil || *result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.record.Source.PlanDigest, ContentSubject: fixtureContent}) {
 		t.Fatalf("unexpected result header: %+v", result)
 	}
 	if len(result.Suites) != 2 || result.Suites[0].ID != bothSuites[0] || result.Suites[1].ID != bothSuites[1] {

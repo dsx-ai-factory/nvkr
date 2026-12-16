@@ -52,13 +52,11 @@ func TestDiagnosticImageAccessRefusesUnclassifiedOrPrivate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" {
-				t.Fatalf("projection lost the toolchain or admitted local use: %+v", p)
-			}
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-			if inputs != nil {
-				t.Fatal("refused diagnostic emitted executable inputs")
+			// The record keeps the access rule's reason, without its code, so a
+			// suite that runs this toolchain can say which rule refused it.
+			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" || p.ToolchainRefusal == "" ||
+				strings.Contains(p.ToolchainRefusal, "["+string(e.CodeEngineCapability)+"]") {
+				t.Fatalf("projection lost the toolchain or its refusal, or admitted local use: %+v", p)
 			}
 		})
 	}

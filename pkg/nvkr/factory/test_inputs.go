@@ -100,6 +100,9 @@ func (plan *Plan) describeTestProducer(build *BuildPlan, component string, class
 			Platform: node.ToolchainPlatform, Placement: "local",
 		}, false)
 		row.ToolchainImage, row.ToolchainLocal = node.Toolchain, err == nil
+		if err != nil {
+			row.ToolchainRefusal = e.Reason(err)
+		}
 	}
 	return row, nil
 }
@@ -114,6 +117,13 @@ func retainCommonFacts(p *testinput.Producer, next testinput.Producer) {
 		p.ToolchainImage = ""
 	}
 	p.ToolchainLocal = p.ToolchainImage != "" && p.ToolchainLocal && next.ToolchainLocal
+	// A refusal is kept only while one image is described and a native build refuses it.
+	switch {
+	case p.ToolchainImage == "" || p.ToolchainLocal:
+		p.ToolchainRefusal = ""
+	case p.ToolchainRefusal == "":
+		p.ToolchainRefusal = next.ToolchainRefusal
+	}
 	for name, value := range p.VersionStamps {
 		if other, ok := next.VersionStamps[name]; !ok || other != value {
 			delete(p.VersionStamps, name)

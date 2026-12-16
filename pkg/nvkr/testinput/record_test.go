@@ -33,6 +33,10 @@ func TestDecode(t *testing.T) {
 		{"native and index", `"multiPlatform":true`, `"multiPlatform":true,"platform":"linux/amd64"`},
 		{"missing observed digest", `"digest":"sha256:` + strings.Repeat("2", 64) + `",`, ""},
 		{"missing subject", `"subjectDigest":"sha256:` + strings.Repeat("3", 64) + `",`, ""},
+		// A refusal reason describes only a toolchain the Environment does not admit.
+		{"refusal of an admitted toolchain", `"toolchainRefusal":`, `"toolchainLocal":true,"toolchainRefusal":`},
+		{"refusal without a toolchain", `"toolchainImage":"source.example/cli@sha256:` + strings.Repeat("a", 64) + `","toolchainRefusal":`,
+			`"toolchainRefusal":`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			edited := strings.Replace(string(raw), tc.from, tc.to, 1)

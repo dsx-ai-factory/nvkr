@@ -11,6 +11,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
 func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
@@ -104,15 +105,29 @@ func cliTestPlan(t *testing.T, arch, mode string, outputs int) *Plan {
 	return plan
 }
 
-func TestCLIArtifactTestToolchains(t *testing.T) {
+// cliProducer projects a CLI Plan and returns the renamed CLI output and its producer.
+func cliProducer(t *testing.T, plan *Plan) (testinput.Output, testinput.Producer) {
+	t.Helper()
+	record, err := TestInputs(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range record.Outputs {
+		if out.Name == "renamed-cli" && len(out.Producers) == 1 {
+			return out, out.Producers[0]
+		}
+	}
+	t.Fatalf("no renamed-cli output in %+v", record.Outputs)
+	return testinput.Output{}, testinput.Producer{}
+}
+
+// The projection records the compiled node's toolchain, including a permitted
+// relocation or local image, never one it reconstructs.
+func TestCLITestInputToolchains(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, mode := range []string{"scalar", "map", "precedence", "fallback", "relocated", "local-image"} {
 			t.Run(arch+"/"+mode, func(t *testing.T) {
-				plan := cliTestPlan(t, arch, mode, 1)
-				inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-				if err != nil {
-					t.Fatal(err)
-				}
+				out, producer := cliProducer(t, cliTestPlan(t, arch, mode, 1))
 				want := "source.example/cli@sha256:" + strings.Repeat("a", 64)
 				if mode == "relocated" {
 					want = "mirror.example/tools/cli@sha256:" + strings.Repeat("a", 64)
@@ -120,59 +135,16 @@ func TestCLIArtifactTestToolchains(t *testing.T) {
 				if mode == "local-image" {
 					want = "sha256:" + strings.Repeat("a", 64)
 				}
-				if inputs.ToolchainImage != want || inputs.Platform != "linux/"+arch || inputs.Output != "renamed-cli" || inputs.ExpectedVersion != "v1" {
-					t.Fatalf("unexpected inputs: %+v", inputs)
+				if producer.ToolchainImage != want || !producer.ToolchainLocal || producer.ToolchainRefusal != "" ||
+					out.Platform != "linux/"+arch || producer.VersionStamps["NKECTL_VERSION"] != "v1" {
+					t.Fatalf("unexpected test input: %+v %+v", out, producer)
 				}
 			})
 		}
 	}
 }
 
-func TestCLIArtifactTestSelection(t *testing.T) {
-	plan := cliTestPlan(t, "amd64", "scalar", 2)
-	for _, output := range []string{"", "missing"} {
-		inputs, err := SelectCLIArtifactTestInputs(plan, output, ArtifactTestComponent)
-		assertFactoryErrorCode(t, err, e.CodeUsage)
-		if inputs != nil {
-			t.Fatal("omitted or missing output returned inputs")
-		}
-	}
-	for _, output := range []string{"other-cli", "renamed-cli"} {
-		inputs, err := SelectCLIArtifactTestInputs(plan, output, ArtifactTestComponent)
-		if err != nil || inputs.Output != output {
-			t.Fatalf("explicit selection %q: %+v, %v", output, inputs, err)
-		}
-	}
-}
-
-func TestCLIArtifactTestMixedPlatformSelection(t *testing.T) {
-	plan := cliTestPlan(t, "arm64", "mixed-platforms", 2)
-	for _, test := range []struct {
-		name   string
-		output string
-		code   e.Code
-		hint   string
-	}{
-		{"supported Linux target", "renamed-cli", "", ""},
-		{"unsupported Darwin target", "other-cli", e.CodeEngineCapability, "CLI artifact tests require Linux AMD64 or ARM64"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			inputs, err := SelectCLIArtifactTestInputs(plan, test.output, ArtifactTestComponent)
-			if test.code == "" {
-				if err != nil || inputs == nil || inputs.Output != test.output || inputs.Platform != "linux/arm64" {
-					t.Fatalf("Linux selection: %+v, %v", inputs, err)
-				}
-				return
-			}
-			assertFactoryErrorCode(t, err, test.code)
-			if inputs != nil || !strings.Contains(err.Error(), test.hint) {
-				t.Fatalf("refused selection: %+v, %v", inputs, err)
-			}
-		})
-	}
-}
-
-func TestCLIArtifactTestRejectsChangedTransport(t *testing.T) {
+func TestCLITestInputsRejectChangedTransport(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "relocated", 1)
 	for i := range plan.Builds[0].Graph.Nodes {
 		node := &plan.Builds[0].Graph.Nodes[i]
@@ -180,145 +152,17 @@ func TestCLIArtifactTestRejectsChangedTransport(t *testing.T) {
 			node.Toolchain = "unauthorized.example/cli@sha256:" + strings.Repeat("a", 64)
 		}
 	}
-	inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
+	_, err := TestInputs(plan)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if inputs != nil {
-		t.Fatal("changed transport emitted diagnostic inputs")
-	}
 }
 
-func TestCLIArtifactTestRequiresVersion(t *testing.T) {
-	for _, mode := range []string{"missing-version", "empty-version"} {
-		t.Run(mode, func(t *testing.T) {
-			plan := cliTestPlan(t, "amd64", mode, 1)
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-			if inputs != nil {
-				t.Fatal("missing expected version emitted inputs")
-			}
-		})
-	}
-}
-
-func TestCLIArtifactTestUnsupportedProducers(t *testing.T) {
-	for _, mode := range []string{"nix", "acquired", "image", "no-cli"} {
-		t.Run(mode, func(t *testing.T) {
-			plan := cliTestPlan(t, "amd64", mode, 1)
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-			code := e.CodeEngineCapability
-			if mode == "no-cli" {
-				code = e.CodeUsage
-			}
-			assertFactoryErrorCode(t, err, code)
-			if inputs != nil {
-				t.Fatal("unsupported producer emitted inputs")
-			}
-		})
-	}
-}
-
-func TestCLIArtifactTestVersionAliasAdmission(t *testing.T) {
-	for _, tc := range []struct {
-		name, mode string
-		code       e.Code
-	}{
-		{"legacy version", "scalar", ""},
-		{"current version", "alias", ""},
-		{"equal versions", "equal-alias", ""},
-		{"conflicting versions", "conflicting-alias", e.CodeInvalidCatalog},
-		{"empty current version", "empty-alias", e.CodeInvalidCatalog},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			plan := cliTestPlan(t, "amd64", tc.mode, 1)
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-			if tc.code != "" {
-				assertFactoryErrorCode(t, err, tc.code)
-				if inputs != nil {
-					t.Fatal("invalid version stamps emitted diagnostic inputs")
-				}
-				return
-			}
-			if err != nil || inputs.ExpectedVersion != "v1" {
-				t.Fatalf("admitted version stamps: %+v, %v", inputs, err)
-			}
-		})
-	}
-}
-
-func TestCLIArtifactTestValidatesUnselectedOutput(t *testing.T) {
+func TestCLITestInputsValidateEveryOutput(t *testing.T) {
 	plan := cliTestPlan(t, "amd64", "scalar", 2)
 	for i := range plan.Builds[0].Graph.Nodes {
 		if plan.Builds[0].Graph.Nodes[i].Kind == ir.KindBuild {
 			plan.Builds[0].Graph.Nodes[i].Toolchain = "tampered@sha256:" + strings.Repeat("b", 64)
 		}
 	}
-	inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
+	_, err := TestInputs(plan)
 	assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
-	if inputs != nil {
-		t.Fatal("invalid unselected output emitted inputs")
-	}
-}
-
-func TestCLIArtifactTestCatalogVariants(t *testing.T) {
-	for _, name := range []string{"nvkectl", "nvkectl-module-tags", "nvkectl-local-site", "nvkectl-native-site", "nvkectl-unknown"} {
-		t.Run(name, func(t *testing.T) {
-			plan := cliTestPlan(t, "amd64", "component:"+name, 1)
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", name)
-			if name == "nvkectl-unknown" {
-				assertFactoryErrorCode(t, err, e.CodeUsage)
-				if inputs != nil {
-					t.Fatal("unknown recipe emitted diagnostic inputs")
-				}
-				return
-			}
-			if err != nil || inputs.Output != "renamed-cli" || inputs.ExpectedVersion != "v1" || inputs.Commit != plan.Builds[0].CatalogSnapshot.Components[name].Commit {
-				t.Fatalf("variant diagnostic inputs: %+v, %v", inputs, err)
-			}
-		})
-	}
-}
-
-func TestSelectCLIArtifactTestInputsFromHeldPlan(t *testing.T) {
-	plan := cliTestPlan(t, "arm64", "scalar", 2)
-	got, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-	if err != nil || got.Output != "renamed-cli" || got.Platform != "linux/arm64" {
-		t.Fatalf("held-Plan selection differs: %+v, %v", got, err)
-	}
-	// A caller binding a named output never falls back to the sole CLI output.
-	for _, tc := range []struct {
-		name   string
-		plan   *Plan
-		output string
-	}{
-		{"nil-plan", nil, "renamed-cli"},
-		{"implicit-output", plan, ""},
-		{"unknown-output", plan, "missing"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			inputs, err := SelectCLIArtifactTestInputs(tc.plan, tc.output, ArtifactTestComponent)
-			assertFactoryErrorCode(t, err, e.CodeUsage)
-			if inputs != nil {
-				t.Fatal("refusal returned inputs")
-			}
-		})
-	}
-}
-
-// Selection admits CLI recipe variants, but a caller binding one component
-// never receives a variant's inputs.
-func TestSelectCLIArtifactTestInputsRequiresComponent(t *testing.T) {
-	plan := cliTestPlan(t, "amd64", "component:nvkectl-local-site", 1)
-	if _, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", "nvkectl-local-site"); err != nil {
-		t.Fatal(err)
-	}
-	inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if inputs != nil {
-		t.Fatal("variant returned inputs")
-	}
-	inputs, err = SelectCLIArtifactTestInputs(plan, "renamed-cli", "")
-	assertFactoryErrorCode(t, err, e.CodeUsage)
-	if inputs != nil {
-		t.Fatal("implicit component returned inputs")
-	}
 }

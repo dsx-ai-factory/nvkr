@@ -26,6 +26,7 @@ package errors
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Code is a stable, documented error identifier. Codes never change meaning so
@@ -186,6 +187,47 @@ func New(code Code, format string, args ...any) *Error {
 // Wrap builds a coded error carrying an underlying cause.
 func Wrap(code Code, cause error, format string, args ...any) *Error {
 	return &Error{Code: code, Msg: fmt.Sprintf(format, args...), Err: cause}
+}
+
+// Reason is err's text without the code marker of any coded error in its
+// chain, for a record that states why a rule refused without being that
+// refusal. Only a coded error's own marker is removed: every cause, and any
+// marker-like text a message or an uncoded cause carries, stays as written. A
+// wrapper whose text cannot be split into its own part and its causes' is kept
+// whole, markers included, rather than guessed at.
+func Reason(err error) string {
+	switch typed := err.(type) {
+	case nil:
+		return ""
+	case *Error:
+		if typed.Err == nil {
+			return typed.Msg
+		}
+		return typed.Msg + ": " + Reason(typed.Err)
+	case interface{ Unwrap() []error }:
+		// errors.Join's text, one cause per line; other multi-cause wrappers
+		// are kept whole, since their text need not be built from their causes.
+		var causes, texts []string
+		for _, cause := range typed.Unwrap() {
+			if cause != nil {
+				causes, texts = append(causes, Reason(cause)), append(texts, cause.Error())
+			}
+		}
+		if err.Error() != strings.Join(texts, "\n") {
+			return err.Error()
+		}
+		return strings.Join(causes, "\n")
+	case interface{ Unwrap() error }:
+		// A wrapper such as fmt.Errorf("...: %w") ends with its cause's text;
+		// only that suffix is rewritten.
+		text, cause := err.Error(), typed.Unwrap()
+		if cause == nil || !strings.HasSuffix(text, cause.Error()) {
+			return text
+		}
+		return strings.TrimSuffix(text, cause.Error()) + Reason(cause)
+	default:
+		return err.Error()
+	}
 }
 
 // ExitCode returns the process exit status for err: the mapped status for a coded

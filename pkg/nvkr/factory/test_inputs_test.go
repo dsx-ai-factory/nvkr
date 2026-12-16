@@ -80,6 +80,10 @@ func TestTestInputsContract(t *testing.T) {
 	record.Outputs[0].Digest = "sha256:" + strings.Repeat("2", 64)
 	record.Outputs[0].Producers[0].SubjectDigest = "sha256:" + strings.Repeat("3", 64)
 	record.Outputs[1].Digest = "sha256:" + strings.Repeat("4", 64)
+	// A toolchain the Environment refuses keeps the access rule's reason;
+	// image_uses_test checks the projection records a real one.
+	record.Outputs[1].Producers[0].ToolchainLocal = false
+	record.Outputs[1].Producers[0].ToolchainRefusal = "execution image has no declared toolchainAccess root"
 	checkGolden("complete")
 	record.Outputs[0].Producers[0].VersionStamps["NKECTL_VERSION"] = "edited"
 	after, err := canonical.Marshal(plan)
@@ -102,6 +106,14 @@ func TestTestInputsRetainCommonFacts(t *testing.T) {
 		{"missing source", func(p *testinput.Producer) { p.Source = nil }, func(p *testinput.Producer) { p.Source = nil }},
 		{"native image", func(p *testinput.Producer) { p.ToolchainImage = "other" }, func(p *testinput.Producer) { p.ToolchainImage, p.ToolchainLocal = "", false }},
 		{"local access", func(p *testinput.Producer) { p.ToolchainLocal = false }, func(p *testinput.Producer) { p.ToolchainLocal = false }},
+		// The first native build that refuses the image gives the reason.
+		{"local refusal", func(p *testinput.Producer) { p.ToolchainLocal, p.ToolchainRefusal = false, "no root" },
+			func(p *testinput.Producer) { p.ToolchainLocal, p.ToolchainRefusal = false, "no root" }},
+		// Different images describe no toolchain, so no refusal either.
+		{"refused other image", func(p *testinput.Producer) {
+			p.ToolchainImage, p.ToolchainLocal, p.ToolchainRefusal = "other", false, "no root"
+		},
+			func(p *testinput.Producer) { p.ToolchainImage, p.ToolchainLocal = "", false }},
 		{"different stamp", func(p *testinput.Producer) { p.VersionStamps["BUILD"] = "2" }, func(p *testinput.Producer) { delete(p.VersionStamps, "BUILD") }},
 		{"no common stamps", func(p *testinput.Producer) { p.VersionStamps = map[string]string{"VERSION": "v2"} }, func(p *testinput.Producer) { p.VersionStamps = nil }},
 	} {

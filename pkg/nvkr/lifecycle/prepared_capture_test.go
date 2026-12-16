@@ -111,39 +111,43 @@ func TestExecuteLocalHandsCapturedInputsToFactory(t *testing.T) {
 	}
 }
 
-func TestPreparedRunCLIArtifactTestInputs(t *testing.T) {
+// The planned record of a real Plan describes the producers validation binds,
+// for any component: an executable member and an image.
+func TestPreparedRunTestInputsDescribeRealProducers(t *testing.T) {
 	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "cli-inputs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := prepared.CLIArtifactTestInputs("nvkectl", factory.ArtifactTestComponent)
+	record, err := prepared.TestInputs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := factory.SelectCLIArtifactTestInputs(prepared.plan, "nvkectl", factory.ArtifactTestComponent)
-	if err != nil || *inputs != *want || inputs.Platform != "linux/amd64" || inputs.ExpectedVersion == "" {
-		t.Fatalf("unexpected inputs: %+v, %v", inputs, err)
-	}
 	for _, tc := range []struct {
-		name              string
-		prepared          *PreparedRun
-		output, component string
-		code              e.Code
+		output, component, format, stamp string
+		member, toolchain                bool
 	}{
-		{"unknown-output", prepared, "missing", factory.ArtifactTestComponent, e.CodeUsage},
-		{"other-component", prepared, "nvkectl", "nvkectl-local-site", e.CodeEngineCapability},
-		{"implicit-output", prepared, "", factory.ArtifactTestComponent, e.CodeUsage},
-		{"implicit-component", prepared, "nvkectl", "", e.CodeUsage},
-		{"nil", nil, "nvkectl", factory.ArtifactTestComponent, e.CodeUsage},
-		{"zero", &PreparedRun{}, "nvkectl", factory.ArtifactTestComponent, e.CodeUsage},
+		// The CLI is built in a pinned toolchain; the image builds from its Dockerfile.
+		{"nvkectl", "nvkectl", "executable", "NVKECTL_VERSION", true, true},
+		{"nvke-controller", "nvke-controller", "oci", "BUILD_VERSION", false, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			inputs, err := tc.prepared.CLIArtifactTestInputs(tc.output, tc.component)
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != tc.code || inputs != nil {
-				t.Fatalf("expected %v, got %+v, %v", tc.code, inputs, err)
+		t.Run(tc.output, func(t *testing.T) {
+			for _, out := range record.Outputs {
+				if out.Name != tc.output {
+					continue
+				}
+				if len(out.Producers) != 1 {
+					t.Fatalf("unexpected producers: %+v", out.Producers)
+				}
+				p := out.Producers[0]
+				if p.Component != tc.component || out.Format != tc.format || out.Platform != "linux/amd64" || out.BuildDigest == "" ||
+					p.Source == nil || len(p.Source.Commit) != 40 || p.Source.Repository == "" || p.VersionStamps[tc.stamp] == "" ||
+					p.ExecutableMember != tc.member || (p.ToolchainImage != "") != tc.toolchain || p.ToolchainLocal != tc.toolchain {
+					t.Fatalf("unexpected producer: %+v %+v", out, p)
+				}
+				return
 			}
+			t.Fatalf("no %s output in %+v", tc.output, record.Outputs)
 		})
 	}
 }

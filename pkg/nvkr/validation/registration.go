@@ -84,11 +84,14 @@ type Parameter struct {
 // maxParameters bounds the parameters one suite declares, and so the values it records.
 const maxParameters = 64
 
-// RegistrationInput names the exact Run output, producer component and format of one input role.
+// RegistrationInput names the exact Run output, producer component and format
+// of one input role. VersionStamp optionally names the component's build stamp
+// whose value is the role's version; a role whose version is referenced needs it.
 type RegistrationInput struct {
-	Output    string `json:"output" yaml:"output"`
-	Component string `json:"component" yaml:"component"`
-	Format    string `json:"format" yaml:"format"`
+	Output       string `json:"output" yaml:"output"`
+	Component    string `json:"component" yaml:"component"`
+	Format       string `json:"format" yaml:"format"`
+	VersionStamp string `json:"versionStamp,omitempty" yaml:"versionStamp,omitempty"`
 }
 
 // FromInput derives a value from the named input role's producer.
@@ -130,9 +133,15 @@ func (r *Registration) validate(id string) error {
 	if len(r.Inputs) == 0 || len(r.Inputs) > 64 {
 		return usage("registration requires 1..64 input roles")
 	}
-	for role, input := range r.Inputs {
+	// Roles, parameters and bindings are checked in name order, so a catalog
+	// names the same refusal on every load.
+	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
+		input := r.Inputs[role]
 		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || !validText(input.Component) || !validText(input.Format) {
 			return usage("invalid registration input role")
+		}
+		if input.VersionStamp != "" && !environmentName.MatchString(input.VersionStamp) {
+			return e.New(e.CodeUsage, "input role %q versionStamp must name a build stamp", role)
 		}
 	}
 	if _, ok := r.Inputs[r.TestOrigin.FromInput]; !ok {
@@ -162,7 +171,7 @@ func (r *Registration) validate(id string) error {
 		return usage("acquisition command requires 1..256 safe, non-empty arguments with declared input and parameter references")
 	}
 	// Acquisition runs without inputs, so no staged input path exists for it.
-	if r.Acquisition != nil && slices.ContainsFunc(r.Acquisition.Command, referencesPath) {
+	if r.Acquisition != nil && slices.ContainsFunc(r.Acquisition.Command, func(value string) bool { return len(inputReferences(value, "path")) > 0 }) {
 		return usage("acquisition command cannot reference an input path; acquisition runs without inputs")
 	}
 	if len(r.Environment) > 256 {
@@ -172,6 +181,23 @@ func (r *Registration) validate(id string) error {
 		value := r.Environment[name]
 		if !environmentName.MatchString(name) || !safetext.Valid(value, 4096, true) || !r.validReferences(value) {
 			return e.New(e.CodeUsage, "invalid environment binding %q", name)
+		}
+	}
+	// A version is the value of the build stamp the role names; without one it
+	// has no meaning. Values are visited in command, environment-name and
+	// acquisition order.
+	values := slices.Clone(r.Command)
+	for _, name := range slices.Sorted(maps.Keys(r.Environment)) {
+		values = append(values, r.Environment[name])
+	}
+	if r.Acquisition != nil {
+		values = append(values, r.Acquisition.Command...)
+	}
+	for _, value := range values {
+		for _, role := range inputReferences(value, "version") {
+			if r.Inputs[role].VersionStamp == "" {
+				return e.New(e.CodeUsage, "input role %q version is referenced, so the role must name its versionStamp", role)
+			}
 		}
 	}
 	if !validList(r.Requires.Platforms, false, func(p string) bool {
@@ -252,20 +278,21 @@ func (r *Registration) validReferences(value string) bool {
 	}
 }
 
-// referencesPath reports whether an already validated value contains an
-// ${inputs.<role>.path} reference.
-func referencesPath(value string) bool {
+// inputReferences returns the roles an already validated value references
+// with ${inputs.<role>.<attribute>}, in order.
+func inputReferences(value, attribute string) []string {
+	var roles []string
 	for {
 		start := strings.Index(value, "${")
 		if start < 0 {
-			return false
+			return roles
 		}
 		end := strings.IndexByte(value[start:], '}')
 		if end < 0 {
-			return false
+			return roles
 		}
-		if match := inputReference.FindStringSubmatch(value[start+2 : start+end]); match != nil && match[2] == "path" {
-			return true
+		if match := inputReference.FindStringSubmatch(value[start+2 : start+end]); match != nil && match[2] == attribute {
+			roles = append(roles, match[1])
 		}
 		value = value[start+end+1:]
 	}

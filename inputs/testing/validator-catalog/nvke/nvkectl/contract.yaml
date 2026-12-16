@@ -10,6 +10,7 @@ inputs:
     output: nvkectl
     component: nvkectl
     format: executable
+    versionStamp: NVKECTL_VERSION
 testOrigin:
   fromInput: executable
 image:

@@ -28,7 +28,6 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -43,29 +42,36 @@ func payloadDigest(raw []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func (r *fakeRun) WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error {
+func (r *fakeRun) Hold(ctx context.Context, use func(context.Context) error) error {
 	if r.closes > 0 {
-		return e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed")
+		return e.New(e.CodeGateUnmet, "local test inputs are closed")
 	}
 	r.operations++
-	if err := observe(ctx, r.description); err != nil {
+	if err := use(ctx); err != nil {
 		return err
 	}
 	// Lifecycle rechecks the held Run after the callback.
 	return r.afterOperation
 }
 
-func (r *fakeRun) WriteExecutableMember(_ context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error) {
-	r.members = append(r.members, output+" "+member+" "+platform)
+func (r *fakeRun) WriteExecutable(_ context.Context, output, component string, maxBytes int64, destination io.Writer) (string, error) {
+	r.members = append(r.members, output+" "+component+" "+r.output(output).Platform)
 	if r.memberErr != nil {
-		return lifecycle.ExecutableMemberDescription{}, r.memberErr
+		return "", r.memberErr
 	}
-	if maxBytes < int64(len(r.payload)) {
-		return lifecycle.ExecutableMemberDescription{}, e.New(e.CodeEngineCapability, "selected executable member exceeds its byte limit")
+	payload, ok := r.payloads[component]
+	if !ok {
+		payload = r.payload
 	}
-	size, err := destination.Write(r.payload)
-	return lifecycle.ExecutableMemberDescription{Output: output, Member: member, Platform: platform,
-		PayloadDigest: payloadDigest(r.payload), Size: int64(size)}, err
+	if maxBytes < int64(len(payload)) {
+		return "", e.New(e.CodeEngineCapability, "selected executable member exceeds its byte limit")
+	}
+	_, err := destination.Write(payload)
+	return payloadDigest(payload), err
+}
+
+func (r *fakeRun) WriteImageArchive(context.Context, string, string, string) (string, string, error) {
+	return "", "", e.New(e.CodeEngineCapability, "image archive staging is not supported for local test inputs")
 }
 
 // fakeExecutor stands in for source import and container execution, which
@@ -160,7 +166,7 @@ func boundFixture(t *testing.T, prepared *PreparedValidation) (*BoundValidation,
 	t.Helper()
 	run, opened := fixtureRun(), []string{}
 	run.payload = fixturePayload
-	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.producer("nvkectl", "nvkectl").SubjectDigest = payloadDigest(fixturePayload)
 	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	if err != nil {
 		t.Fatal(err)

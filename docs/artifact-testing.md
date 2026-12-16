@@ -38,6 +38,7 @@ inputs:
     output: nvkectl      # exact Run output
     component: nvkectl   # producer component
     format: executable
+    versionStamp: NVKECTL_VERSION  # build stamp read by ${inputs.executable.version}
 testOrigin:
   fromInput: executable  # test source is the role's recorded producer source
 image:
@@ -63,9 +64,16 @@ timeout: 30m
 Arguments of `command` and `acquisition.command`, like `environment` values, may contain
 `${inputs.<declared role>.path|version}` and `${parameters.<declared name>}` anywhere in the text,
 any number of times. `path` stands for the staged input's path inside the test container,
-`version` for its expected version from the Run's build metadata, and a parameter for the value
-the invocation gave it. Each reference is replaced as plain text in one pass before the container
-starts, so substituted text is never expanded again; `command` is an argument vector with no shell
+`version` for the value of the build stamp the input's `versionStamp` names, as rendered for the
+bound build, and a parameter for the value the invocation gave it. A registration that references a
+role's `version` must name its `versionStamp`; binding refuses a component without that stamp as
+`verify-failed`, and one whose stamp renders blank or unprintable as `invalid-catalog`. A role reads
+exactly the stamp it names: the shipped nvkectl suites name
+`NVKECTL_VERSION`, so a Run whose nvkectl carries only the legacy `NKECTL_VERSION` must be
+rebuilt, or tested with a replacement catalog that names that stamp. A replacement catalog written
+before `versionStamp` existed, whose registrations read a version, fails to load until each such
+role names its stamp, such as `versionStamp: NVKECTL_VERSION` for nvkectl. Each reference is replaced as plain text in one pass before the container starts,
+so substituted text is never expanded again; `command` is an argument vector with no shell
 evaluation, so a substituted value stays inside its argument. Any other `${` text, including a
 literal `${`, fails loading. `acquisition.command` may
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
@@ -200,13 +208,18 @@ It is printed only; no record is retained.
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
-one named output of a completed local Run. All inputs of one suite must be built for the same
-platform. The binding records the Run's content subject and each output's digest and build
+one named output of a completed local Run. Inputs may be executables of any component, as long as
+the output's bundle packages that component as one executable member: runtime assets, release
+companions and other files it packages without an execute mode are refused as `engine-capability`. The
+`testOrigin` role's component must be built from source and the `image` role's built in a pinned
+container toolchain that the Run's `toolchainAccess` admits for local use, and a refusal names the
+image and the access rule's reason; other roles' toolchains are never launched and not checked. All inputs of one suite must be built for the same platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
 root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, and must not come from a composite Definition, whose
+declared component, all on one declared platform, with the role requirements and named version
+stamps above, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 
@@ -384,7 +397,8 @@ The canonical JSON has `schemaVersion: nvkr.dev/test-inputs/v1` and these fields
 - `outputs`, sorted by `name`: `format`, `platform` when applicable, `multiPlatform` for an index,
   `buildDigest`, observed `digest` and `producers`. An index has no single platform.
 - `producers`, sorted by `component`: `source` (`repository`, `commit`, `tree`) for source builds,
-  `toolchainImage`, `toolchainLocal` for an image admitted locally, `versionStamps` by name,
+  `toolchainImage`, `toolchainLocal` for an image admitted locally or else `toolchainRefusal`, the
+  access rule's reason, `versionStamps` by name,
   `executableMember` for one executable of that name and its observed `subjectDigest`.
   Index producers report only facts shared by their native builds.
 

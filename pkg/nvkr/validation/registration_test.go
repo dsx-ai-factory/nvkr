@@ -58,7 +58,7 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v", list)
 	}
 	contract := list[1]
-	if contract.Inputs["executable"] != (RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: "executable"}) ||
+	if contract.Inputs["executable"] != (RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: "executable", VersionStamp: "NVKECTL_VERSION"}) ||
 		contract.TestOrigin.FromInput != "executable" || contract.Image.FromInput != "executable" ||
 		contract.WorkingDirectory != "cli" || contract.Timeout != "30m" ||
 		strings.Join(contract.Requires.Platforms, ",") != "linux/amd64,linux/arm64" ||
@@ -181,12 +181,17 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"id-invalid", "id: nvke/nvkectl/contract", "id: NVKE/nvkectl/contract"},
 		{"description-missing", "description: Run upstream process contracts against a built nvkectl executable\n", ""},
 		{"description-unsafe", "description: Run upstream process contracts against a built nvkectl executable\n", "description: \"Run\\u0007upstream\"\n"},
-		{"inputs-missing", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n", ""},
-		{"inputs-empty", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n", "inputs: {}\n"},
+		{"inputs-missing", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n    versionStamp: NVKECTL_VERSION\n", ""},
+		{"inputs-empty", "inputs:\n  executable:\n    output: nvkectl\n    component: nvkectl\n    format: executable\n    versionStamp: NVKECTL_VERSION\n", "inputs: {}\n"},
 		{"role-name", "  executable:\n    output", "  Executable:\n    output"},
 		{"output-missing", "    output: nvkectl\n", ""},
 		{"component-missing", "    component: nvkectl\n", ""},
 		{"format-missing", "    format: executable\n", ""},
+		// A referenced version is the value of the stamp the role names.
+		{"version-without-stamp", "    versionStamp: NVKECTL_VERSION\n", ""},
+		{"version-stamp-empty", "versionStamp: NVKECTL_VERSION", "versionStamp: ''"},
+		{"version-stamp-form", "versionStamp: NVKECTL_VERSION", "versionStamp: NVKECTL-VERSION"},
+		{"version-stamp-digit", "versionStamp: NVKECTL_VERSION", "versionStamp: 1VERSION"},
 		{"test-origin-role", "testOrigin:\n  fromInput: executable", "testOrigin:\n  fromInput: other"},
 		{"test-origin-missing", "testOrigin:\n  fromInput: executable\n", ""},
 		{"image-role", "image:\n  fromInput: executable", "image:\n  fromInput: other"},
@@ -309,6 +314,14 @@ func TestRegistrationFieldValidation(t *testing.T) {
 			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1))
 			_, err := LoadRegistrations(t.Context(), root)
 			catalogCode(t, err, e.CodeUsage)
+			// Each case must reach a registration rule: a replacement that no longer
+			// fits the fixture would otherwise pass on a YAML syntax error.
+			if strings.Contains(err.Error(), "decoding validation document") {
+				t.Fatalf("refused as invalid YAML, not by a rule: %v", err)
+			}
+			if rule, ok := refusalRules[tc.name]; ok && !strings.Contains(err.Error(), rule) {
+				t.Fatalf("expected refusal for %q, got %v", rule, err)
+			}
 		})
 	}
 }
@@ -332,6 +345,12 @@ func TestRegistrationDocumentRefusalsNameTheirPlace(t *testing.T) {
 			catalogMessage(t, err, e.CodeUsage, tc.place)
 		})
 	}
+}
+
+// refusalRules pins the rule for refusal cases another rule could also catch.
+var refusalRules = map[string]string{
+	"inputs-missing": "registration requires 1..64 input roles",
+	"inputs-empty":   "registration requires 1..64 input roles",
 }
 
 func TestRegistrationOptionalFields(t *testing.T) {
@@ -498,6 +517,46 @@ func literalBindings(n, size int) string {
 	return text.String()
 }
 
+// A role whose version is referenced anywhere names its stamp; a role whose
+// version is not referenced need not.
+func TestRegistrationVersionStampRequirement(t *testing.T) {
+	const envVersion = "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n"
+	const stamp = "    versionStamp: NVKECTL_VERSION\n"
+	for _, tc := range []struct {
+		name, old, replacement string
+		stamped, valid         bool
+	}{
+		{"no-reference-no-stamp", "", "", false, true},
+		{"no-reference-with-stamp", "", "", true, true},
+		{"command", "  - --no-print-directory\n", "  - v=${inputs.executable.version}\n", false, false},
+		{"command-stamped", "  - --no-print-directory\n", "  - v=${inputs.executable.version}\n", true, true},
+		{"acquisition", "command: [go, mod, download]", "command: [go, mod, '${inputs.executable.version}']", false, false},
+		{"environment", "  HOME: /tmp\n", "  HOME: /tmp\n  V: x${inputs.executable.version}\n", false, false},
+		// A path reference needs no stamp.
+		{"path-only", "  HOME: /tmp\n", "  HOME: /tmp\n  P: ${inputs.executable.path}\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := string(shippedContract(t))
+			if !strings.Contains(raw, envVersion) || !strings.Contains(raw, stamp) || !strings.Contains(raw, tc.old) {
+				t.Fatalf("fixture no longer contains %q", tc.old)
+			}
+			raw = strings.Replace(strings.Replace(raw, envVersion, "", 1), tc.old, tc.replacement, 1)
+			if !tc.stamped {
+				raw = strings.Replace(raw, stamp, "", 1)
+			}
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(raw))
+			_, err := LoadRegistrations(t.Context(), root)
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid {
+				catalogMessage(t, err, e.CodeUsage, "versionStamp")
+			}
+		})
+	}
+}
+
 // declaredParameters declares n parameters without defaults.
 func declaredParameters(n int) string {
 	var text strings.Builder
@@ -597,6 +656,30 @@ func TestRegistrationEnvironmentRefusalDeterministic(t *testing.T) {
 	for range 20 {
 		_, err := LoadRegistrations(t.Context(), root)
 		catalogMessage(t, err, e.CodeUsage, `binding "A"`)
+	}
+}
+
+// Refusals about input roles name the same role on every load: roles in name
+// order, and version references in command, environment-name and acquisition
+// order.
+func TestRegistrationRoleRefusalsDeterministic(t *testing.T) {
+	roles := "inputs:\n" +
+		"  zeta: {output: z, component: z, format: executable%s}\n" +
+		"  alpha: {output: a, component: a, format: executable%s}\n"
+	for _, tc := range []struct{ name, roles, environment, rule string }{
+		{"invalid-stamp", fmt.Sprintf(roles, ", versionStamp: bad-stamp", ", versionStamp: bad-stamp"), "", `input role "alpha" versionStamp`},
+		{"version-without-stamp", fmt.Sprintf(roles, "", ""), "  A: ${inputs.zeta.version}\n  B: ${inputs.alpha.version}\n", `input role "zeta" version`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := bytes.Replace(shippedContract(t), []byte("inputs:\n"), []byte(tc.roles), 1)
+			raw = bytes.Replace(raw, []byte("environment:\n"), []byte("environment:\n"+tc.environment), 1)
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			for range 20 {
+				_, err := LoadRegistrations(t.Context(), root)
+				catalogMessage(t, err, e.CodeUsage, tc.rule)
+			}
+		})
 	}
 }
 

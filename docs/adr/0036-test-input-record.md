@@ -1,7 +1,7 @@
 # ADR-36 — Test input record
 
 - **Decision status:** Proposed (2026-12-15), pending named-decider ratification. Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
-- **Implementation maturity:** Local Run publisher and provider. Catalog binding still uses the existing factory and lifecycle interfaces.
+- **Implementation maturity:** Local Run publisher and provider. Catalog binding and build-first admission read the record.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
@@ -38,7 +38,8 @@ The source names the kind, attempt, Plan digest and content subject. Outputs, so
 platform or a multi-platform marker, Build Digest, observed digest and producers sorted by component. Each
 producer identifies its component, whether it supplies one executable member and that member's observed
 subject digest, its source revision when built from source, the pinned container toolchain, whether the Run's
-Environment admits that image locally, and rendered version stamps by name.
+Environment admits that image locally and, when it does not, the access rule's reason, and rendered version
+stamps by name.
 
 The publisher describes all outputs. It does not require a particular toolchain, source or stamp on behalf
 of a suite. An index reports only facts common to its native builds. It does not select a native executable.
@@ -62,9 +63,8 @@ binary to reproduce the original Plan. An uncaptured Run does not become replaya
 
 ### 4. A test consumes the record and the verified bytes
 
-In the consumer migration, the validator catalog will bind, admit and stage inputs through `testinput`,
-without importing `factory` or `lifecycle` for those operations or reading a Plan, catalog snapshot or
-publication description. The provider changes with the source, not the binding rules. The local provider
+The validator catalog binds, admits and stages inputs through `testinput`, without importing `factory` or
+reading a Plan, catalog snapshot or publication description; it reaches `lifecycle` only for the local provider. The provider changes with the source, not the binding rules. The local provider
 currently streams executables; image archive staging remains unsupported.
 
 Release planning keeps reading SBOMs until a Release publishes a record under the deferred decision.
@@ -84,6 +84,12 @@ family or receipt. Local binding is by recomputation, not by trusting a file dig
 
 A reader dispatches on the exact schema version and refuses unknown fields. Until a Release contains `v1`,
 changes to it must be recorded here. After that, a new field or changed meaning requires a new version.
+
+Changes to `v1`:
+
+- `toolchainRefusal`: the reason the Environment does not admit a producer's toolchain locally. The validator
+  catalog names it when it refuses the toolchain of a suite's image role. A local Run recorded without it
+  and with a refused toolchain fails replay as `pipeline-drift`, and is rebuilt.
 
 ## Boundaries
 
@@ -112,8 +118,7 @@ schema, a second approval on contract changes and, later, a publication change.
 ## Acceptance and follow-ups
 
 1. **Local Runs.** Contract tests cover projection, the checked join, drift refusal, legacy absence and golden
-   records. The consumer follow-up must bind both shipped `nvke/nvkectl` suites through the record for existing
-   Runs and build-first.
+   records. Both shipped `nvke/nvkectl` suites bind through the record, for existing Runs and build-first.
 2. **Hosted Runs.** Decide the handoff with ADR-24 acceptance stage 3.
 3. **Published Releases.** Decide the publication member and artifact-check reader before the planner and a
    `validators` executor can share the record (ADR-32 follow-ups 3 and 4).

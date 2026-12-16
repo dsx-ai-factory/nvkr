@@ -6,52 +6,28 @@ package validation
 import (
 	"context"
 	"errors"
-	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
-// completedRun is what binding and execution need from one captured, completed
-// Run. Execution holds the Run for a whole suite and streams checked inputs.
-type completedRun interface {
-	Description() (lifecycle.LocalDiagnosticDescription, error)
-	Producer(output, component string) (*factory.CLIArtifactTestInputs, error)
-	WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error
-	WriteExecutableMember(ctx context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error)
-	Close() error
-}
-
-// localRun adapts the lifecycle owner, which requires a complete local Run and
-// checks every output's bytes before issuing it.
-type localRun struct {
-	*lifecycle.LocalDiagnosticArtifacts
-}
-
-func openLocalRun(ctx context.Context, attempt string) (completedRun, error) {
-	owner, err := lifecycle.CaptureLocalDiagnosticArtifacts(ctx, attempt)
-	if err != nil {
-		return nil, err
-	}
-	return localRun{owner}, nil
-}
-
-func (r localRun) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	plan, err := r.Plan()
-	if err != nil {
-		return nil, err
-	}
-	return factory.SelectCLIArtifactTestInputs(plan, output, component)
+// openLocalRun opens a captured, completed local Run's test inputs. Lifecycle
+// checks every output's bytes and the stored record before issuing them, and
+// binding reads only that record, never the Run's Plan.
+func openLocalRun(ctx context.Context, attempt string) (testinput.Inputs, error) {
+	return lifecycle.LocalTestInputProvider{}.Open(ctx, attempt)
 }
 
 // BoundValidation holds the completed Run open and records each suite's exact
 // input bindings, test origin and image. Close releases the Run.
 type BoundValidation struct {
-	run      completedRun
+	run      testinput.Inputs
 	identity RunIdentity
 	suites   []BoundSuite
 	once     sync.Once
@@ -101,7 +77,7 @@ func (p *PreparedValidation) Bind(ctx context.Context, attempt string) (*BoundVa
 	return p.bind(ctx, attempt, openLocalRun)
 }
 
-func (p *PreparedValidation) bind(ctx context.Context, attempt string, open func(context.Context, string) (completedRun, error)) (*BoundValidation, error) {
+func (p *PreparedValidation) bind(ctx context.Context, attempt string, open func(context.Context, string) (testinput.Inputs, error)) (*BoundValidation, error) {
 	if p == nil || len(p.suites) == 0 {
 		return nil, usage("binding requires a prepared validation")
 	}
@@ -125,19 +101,25 @@ func (p *PreparedValidation) bind(ctx context.Context, attempt string, open func
 	return bound, nil
 }
 
-func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) {
-	description, err := run.Description()
+func bindRun(p *PreparedValidation, run testinput.Inputs) (*BoundValidation, error) {
+	record, err := run.Record()
 	if err != nil {
 		return nil, err
 	}
-	producers := map[string]*factory.CLIArtifactTestInputs{}
-	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest,
-		ContentSubject: description.ContentSubject}}
+	// Only a completed Run's record names the checked bytes.
+	if record.Source.ContentSubject == "" {
+		return nil, e.New(e.CodeVerifyFailed, "test inputs do not describe a completed Run")
+	}
+	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: record.Source.Attempt, PlanDigest: record.Source.PlanDigest,
+		ContentSubject: record.Source.ContentSubject}}
 	for _, suite := range p.suites {
 		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(description, suite.Requires.Platforms, suite.Inputs[role], run, producers)
+			input, producer, err := bindInput(record, suite.Requires.Platforms, suite.Inputs[role])
 			if err != nil {
+				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
+			}
+			if input.Version, err = admitProducer(suite.Registration, role, input.Format, producer); err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
 			if result.Platform != "" && result.Platform != input.Platform {
@@ -146,7 +128,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 			result.Platform = input.Platform
 			result.Inputs[role] = input
 			if role == suite.TestOrigin.FromInput {
-				result.TestOrigin = TestOrigin{Repository: producer.Repo, Commit: producer.Commit, Tree: producer.TreeHash}
+				result.TestOrigin = TestOrigin{Repository: producer.Source.Repository, Commit: producer.Source.Commit, Tree: producer.Source.Tree}
 			}
 			if role == suite.Image.FromInput {
 				result.Image = producer.ToolchainImage
@@ -160,60 +142,100 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	return bound, nil
 }
 
-// bindInput requires exactly one named output of the declared format and
-// platform, built from exactly one subject of the declared component, and a
-// producer description that agrees with it.
-func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []string, input RegistrationInput, run completedRun,
-	producers map[string]*factory.CLIArtifactTestInputs) (BoundInput, *factory.CLIArtifactTestInputs, error) {
+// selectOutput requires the record to describe exactly one output named by the
+// input, of its declared format.
+func selectOutput(record testinput.Record, input RegistrationInput) (testinput.Output, error) {
 	matches := 0
-	var output int
-	for i := range description.Outputs {
-		if description.Outputs[i].Name == input.Output {
+	var selected testinput.Output
+	for _, output := range record.Outputs {
+		if output.Name == input.Output {
 			matches++
-			output = i
+			selected = output
 		}
 	}
 	if matches != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
+		return testinput.Output{}, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
 	}
-	selected := description.Outputs[output]
-	platform := selected.OS + "/" + selected.Arch
-	if selected.Kind != input.Format {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
+	if selected.Format != input.Format {
+		return testinput.Output{}, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Format, input.Format)
 	}
-	if !slices.Contains(platforms, platform) {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
-	}
-	var digest string
-	subjects := 0
-	for _, subject := range selected.BuildSubjects {
-		if subject.Component == input.Component {
-			subjects++
-			digest = subject.Digest
+	return selected, nil
+}
+
+// selectProducer returns the record's one producer of the input's component.
+func selectProducer(output testinput.Output, input RegistrationInput) (testinput.Producer, error) {
+	matches := 0
+	var producer testinput.Producer
+	for _, candidate := range output.Producers {
+		if candidate.Component == input.Component {
+			matches++
+			producer = candidate
 		}
 	}
-	if subjects != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
+	if matches != 1 {
+		return testinput.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q producer", input.Output, input.Component)
 	}
-	key := input.Output + "\x00" + input.Component
-	producer, ok := producers[key]
+	return producer, nil
+}
+
+// bindInput binds an input to the one named output of the declared format and
+// platform, and to its declared component's checked subject.
+func bindInput(record testinput.Record, platforms []string, input RegistrationInput) (BoundInput, testinput.Producer, error) {
+	selected, err := selectOutput(record, input)
+	if err != nil {
+		return BoundInput{}, testinput.Producer{}, err
+	}
+	if !slices.Contains(platforms, selected.Platform) {
+		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, selected.Platform)
+	}
+	producer, err := selectProducer(selected, input)
+	if err != nil {
+		return BoundInput{}, testinput.Producer{}, err
+	}
+	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: selected.Platform,
+		Digest: producer.SubjectDigest, OutputDigest: selected.Digest, BuildDigest: selected.BuildDigest}, producer, nil
+}
+
+// admitProducer requires what a registration derives from one input role's
+// producer, the same before a build and at binding, and returns the role's
+// version: the value of the build stamp its versionStamp names, or empty.
+// format is the format of the output the producer was found in.
+func admitProducer(r Registration, role, format string, producer testinput.Producer) (string, error) {
+	input := r.Inputs[role]
+	if producer.Component != input.Component {
+		return "", e.New(e.CodeVerifyFailed, "producer differs from output %q component %q", input.Output, input.Component)
+	}
+	if format != input.Format {
+		return "", e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, format, input.Format)
+	}
+	// The member is staged as a program; staging still checks the captured bytes.
+	if input.Format == lifecycle.OutputExecutable && !producer.ExecutableMember {
+		return "", e.New(e.CodeEngineCapability, "output %q packages no executable member %q", input.Output, input.Component)
+	}
+	if role == r.TestOrigin.FromInput && producer.Source == nil {
+		return "", e.New(e.CodeEngineCapability, "component %q is not built from source, so it cannot give the test origin", input.Component)
+	}
+	// Only the image role's toolchain is launched, so only it must be admitted.
+	if role == r.Image.FromInput && producer.ToolchainImage == "" {
+		return "", e.New(e.CodeEngineCapability, "component %q has no pinned container toolchain to run the suite in", input.Component)
+	}
+	if role == r.Image.FromInput && !producer.ToolchainLocal {
+		return "", e.New(e.CodeEngineCapability, "component %q toolchain %q is not admitted for local use: %s", input.Component, producer.ToolchainImage, producer.ToolchainRefusal)
+	}
+	if input.VersionStamp == "" {
+		return "", nil
+	}
+	// A Run that lacks the named stamp does not match the registration; one
+	// that renders it blank or unprintable has a catalog defect. Its length is
+	// the launch-size check's, which names the limit a launch imposes.
+	version, ok := producer.VersionStamps[input.VersionStamp]
 	if !ok {
-		var err error
-		if producer, err = run.Producer(input.Output, input.Component); err != nil {
-			// The Run has the output, so a missing producer is a Run mismatch, not misuse.
-			if coded := (*e.Error)(nil); errors.As(err, &coded) && coded.Code == e.CodeUsage {
-				return BoundInput{}, nil, e.Wrap(e.CodeVerifyFailed, err, "output %q has no matching Plan producer", input.Output)
-			}
-			return BoundInput{}, nil, err
-		}
-		producers[key] = producer
+		return "", e.New(e.CodeVerifyFailed, "component %q has no %s version stamp", input.Component, input.VersionStamp)
 	}
-	if producer.Output != input.Output || producer.BuildDigest != selected.BuildDigest || producer.Platform != platform {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q differs from its Plan producer", input.Output)
+	if strings.TrimSpace(version) == "" || !safetext.Valid(version, len(version), false) {
+		return "", e.New(e.CodeInvalidCatalog, "component %q %s version stamp is blank or not printable text", input.Component, input.VersionStamp)
 	}
-	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
-		Digest: digest, OutputDigest: selected.Digest,
-		BuildDigest: selected.BuildDigest, Version: producer.ExpectedVersion}, producer, nil
+	return version, nil
 }
 
 // versions returns each bound input role's version.

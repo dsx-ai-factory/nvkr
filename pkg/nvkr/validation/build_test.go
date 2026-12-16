@@ -9,51 +9,83 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
-// fakeBuild stands in for a compiled, not yet executed local Run.
-type fakeBuild struct {
-	producers  map[string]*factory.CLIArtifactTestInputs
-	components map[string]string // output -> producer component; default nvkectl
+// fakeProvider stands in for lifecycle's local test input provider: it
+// admits the planned record before building, then returns the completed Run.
+type fakeProvider struct {
+	planned    testinput.Record
+	run        *fakeRun
+	compileErr error
 	captureErr error
 	executeErr error
-	built      builtRun
+	requests   []testinput.BuildRequest
 	executed   int
 }
 
-func (b *fakeBuild) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	inputs, ok := b.producers[output]
-	if !ok {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
-	}
-	if built, ok := b.components[output]; ok && built != component {
-		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, built, component)
-	}
-	copied := *inputs
-	return &copied, nil
+func (b *fakeProvider) Open(context.Context, string) (testinput.Inputs, error) {
+	return nil, e.New(e.CodeUsage, "build-first opens only the Run it builds")
 }
 
-func (b *fakeBuild) AdmitCapture() error { return b.captureErr }
-
-func (b *fakeBuild) Execute(context.Context) (builtRun, error) {
+func (b *fakeProvider) Build(_ context.Context, request testinput.BuildRequest, admit func(testinput.Record) error) (testinput.Inputs, error) {
+	b.requests = append(b.requests, request)
+	if b.compileErr != nil {
+		return nil, b.compileErr
+	}
+	if b.captureErr != nil {
+		return nil, b.captureErr
+	}
+	if err := admit(b.planned); err != nil {
+		return nil, err
+	}
 	b.executed++
 	if b.executeErr != nil {
-		return builtRun{}, b.executeErr
+		return nil, b.executeErr
 	}
-	return b.built, nil
+	return b.run, nil
 }
 
-func fixtureBuild() *fakeBuild {
-	description := fixtureRun().description
-	return &fakeBuild{producers: fixtureRun().producers, built: builtRun{directory: ".nvkr/runs/build-001",
-		identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest, ContentSubject: description.ContentSubject}}}
+// output returns the planned record's named output for a test to change.
+func (b *fakeProvider) output(name string) *testinput.Output {
+	planned := &fakeRun{record: b.planned}
+	out := planned.output(name)
+	return out
+}
+
+// producer returns the planned record's producer for a test to change.
+func (b *fakeProvider) producer(output, component string) *testinput.Producer {
+	planned := &fakeRun{record: b.planned}
+	return planned.producer(output, component)
+}
+
+// plannedRecord is run's record before it was built: no observations.
+func plannedRecord(run *fakeRun) testinput.Record {
+	record := run.record
+	record.Source.ContentSubject = ""
+	record.Outputs = nil
+	for _, out := range run.record.Outputs {
+		out.Digest = ""
+		out.Producers = append([]testinput.Producer(nil), out.Producers...)
+		for i := range out.Producers {
+			out.Producers[i].SubjectDigest = ""
+			out.Producers[i].VersionStamps = maps.Clone(out.Producers[i].VersionStamps)
+		}
+		record.Outputs = append(record.Outputs, out)
+	}
+	return record
+}
+
+func fixtureBuild() *fakeProvider {
+	run := fixtureRun()
+	return &fakeProvider{planned: plannedRecord(run), run: run}
 }
 
 func fixtureBuildRequest() BuildRequest {
@@ -61,28 +93,19 @@ func fixtureBuildRequest() BuildRequest {
 		Attempt: "build-001", GeneratorVersion: "test"}
 }
 
-func planner(build *fakeBuild, planned *[]BuildRequest) func(context.Context, BuildRequest) (plannedBuild, error) {
-	return func(_ context.Context, request BuildRequest) (plannedBuild, error) {
-		*planned = append(*planned, request)
-		return build, nil
-	}
-}
-
 func TestBuildThenBindNewRun(t *testing.T) {
-	build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
+	build := fixtureBuild()
 	request := fixtureBuildRequest()
-	bound, err := preparedFixture(t).build(t.Context(), request, planner(build, &planned), opener(run, &opened))
+	bound, err := preparedFixture(t).build(t.Context(), request, build)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bound.Close() })
-	if len(planned) != 1 || planned[0] != request || build.executed != 1 {
-		t.Fatalf("planned %v, executed %d", planned, build.executed)
+	if len(build.requests) != 1 || build.executed != 1 || build.requests[0] != (testinput.BuildRequest{Definition: request.Definition,
+		Environment: request.Environment, Attempt: request.Attempt, GeneratorVersion: request.GeneratorVersion}) {
+		t.Fatalf("requested %+v, executed %d", build.requests, build.executed)
 	}
 	// The new attempt is bound through the same path as an existing Run.
-	if len(opened) != 1 || opened[0] != ".nvkr/runs/build-001" {
-		t.Fatal(opened)
-	}
 	suites := bound.Suites()
 	if len(suites) != 2 || suites[0].Inputs["executable"].Digest != fixtureSubject || suites[1].Image != fixtureImage {
 		t.Fatalf("unexpected binding: %+v", suites)
@@ -92,48 +115,59 @@ func TestBuildThenBindNewRun(t *testing.T) {
 func TestBuildRefusedBeforeBuilding(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		mutate func(*fakeBuild)
+		mutate func(*fakeProvider)
 		code   e.Code
 	}{
-		{"output-not-in-plan", func(b *fakeBuild) { delete(b.producers, "nvkectl") }, e.CodeUsage},
-		{"platform-not-declared", func(b *fakeBuild) { b.producers["nvkectl"].Platform = "linux/riscv64" }, e.CodeEngineCapability},
-		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
-		// Selection admits CLI recipe variants; the declared component must still match.
-		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
+		{"output-not-in-plan", func(b *fakeProvider) { b.planned.Outputs[0].Name = "other" }, e.CodeUsage},
+		{"platform-not-declared", func(b *fakeProvider) { b.output("nvkectl").Platform = "linux/riscv64" }, e.CodeEngineCapability},
+		// The planned output must be built from the declared component, not a variant of it.
+		{"producer-component-differs", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").Component = "other" }, e.CodeEngineCapability},
+		{"producer-component-variant", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").Component = "nvkectl-local-site" }, e.CodeEngineCapability},
+		// Role requirements and the named version stamp are checked from the planned record before building.
+		{"test-origin-not-from-source", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").Source = nil }, e.CodeEngineCapability},
+		{"image-without-toolchain", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").ToolchainImage = "" }, e.CodeEngineCapability},
+		{"image-toolchain-not-admitted", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").ToolchainLocal = false }, e.CodeEngineCapability},
+		{"producer-format-differs", func(b *fakeProvider) { b.output("nvkectl").Format = "oci" }, e.CodeEngineCapability},
+		{"version-stamp-missing", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").VersionStamps = nil }, e.CodeVerifyFailed},
+		{"version-stamp-blank", func(b *fakeProvider) {
+			b.producer("nvkectl", "nvkectl").VersionStamps = map[string]string{"NVKECTL_VERSION": "  "}
+		}, e.CodeInvalidCatalog},
+		// An executable output can package non-executable members, such as runtime assets.
+		{"member-not-executable", func(b *fakeProvider) { b.producer("nvkectl", "nvkectl").ExecutableMember = false }, e.CodeEngineCapability},
 		// The planned version is the bound one, so a launch it cannot fit is refused before building.
-		{"version-too-long", func(b *fakeBuild) { b.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
+		{"version-too-long", func(b *fakeProvider) {
+			b.producer("nvkectl", "nvkectl").VersionStamps = map[string]string{"NVKECTL_VERSION": strings.Repeat("v", maxLaunchStringBytes)}
+		}, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
-		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
+		{"capture-refused", func(b *fakeProvider) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
+			build := fixtureBuild()
 			tc.mutate(build)
-			bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
+			bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), build)
 			catalogCode(t, err, tc.code)
-			if bound != nil || build.executed != 0 || len(opened) != 0 {
-				t.Fatalf("refusal built or bound: executed=%d opened=%v", build.executed, opened)
+			if bound != nil || build.executed != 0 || build.run.closes != 0 {
+				t.Fatalf("refusal built or bound: executed=%d closes=%d", build.executed, build.run.closes)
 			}
 		})
 	}
 	// A compilation failure is returned unchanged; nothing is built.
-	failed := func(context.Context, BuildRequest) (plannedBuild, error) {
-		return nil, e.New(e.CodeInvalidCatalog, "invalid Definition")
-	}
-	run, opened := fixtureRun(), []string{}
-	_, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), failed, opener(run, &opened))
+	build := fixtureBuild()
+	build.compileErr = e.New(e.CodeInvalidCatalog, "invalid Definition")
+	_, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), build)
 	catalogCode(t, err, e.CodeInvalidCatalog)
-	if len(opened) != 0 {
-		t.Fatal("compilation failure opened a Run")
+	if build.executed != 0 {
+		t.Fatal("compilation failure built a Run")
 	}
 }
 
 func TestBuildFailureStartsNoBinding(t *testing.T) {
-	build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
+	build := fixtureBuild()
 	build.executeErr = e.New(e.CodeBuildFailed, "producer failed")
-	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
+	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), build)
 	catalogCode(t, err, e.CodeBuildFailed)
-	if bound != nil || build.executed != 1 || len(opened) != 0 {
-		t.Fatalf("failed build was bound: executed=%d opened=%v", build.executed, opened)
+	if bound != nil || build.executed != 1 || build.run.closes != 0 {
+		t.Fatalf("failed build was bound: executed=%d", build.executed)
 	}
 }
 
@@ -162,10 +196,10 @@ func TestBuildAdmissionBeforeCompiling(t *testing.T) {
 		{"unsafe-attempts-root", preparedFixture(t), t.Context(), with(func(r *BuildRequest) { r.AttemptsRoot = " .nvkr/runs" }), e.CodeUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
-			bound, err := tc.prepared.build(tc.ctx, tc.request, planner(build, &planned), opener(run, &opened))
+			build := fixtureBuild()
+			bound, err := tc.prepared.build(tc.ctx, tc.request, build)
 			catalogCode(t, err, tc.code)
-			if bound != nil || len(planned) != 0 || build.executed != 0 || len(opened) != 0 {
+			if bound != nil || len(build.requests) != 0 || build.executed != 0 {
 				t.Fatal("admission refusal compiled, built or bound")
 			}
 		})
@@ -210,35 +244,35 @@ func TestBuildRealPlanCheckRefusesBeforeBuilding(t *testing.T) {
 
 // A completed build is kept when binding refuses it, and the error names it.
 func TestBuildKeepsUnboundAttempt(t *testing.T) {
-	build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
-	run.description.Outputs[0].Name = "other"
-	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
+	build := fixtureBuild()
+	build.run.record.Outputs[0].Name = "other"
+	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), build)
 	catalogCode(t, err, e.CodeVerifyFailed)
-	if bound != nil || build.executed != 1 || !strings.Contains(err.Error(), ".nvkr/runs/build-001") {
-		t.Fatalf("unbound attempt was not named: %v", err)
+	if bound != nil || build.executed != 1 || build.run.closes != 1 || !strings.Contains(err.Error(), ".nvkr/runs/build-001") {
+		t.Fatalf("unbound attempt was not named or kept open: closes=%d %v", build.run.closes, err)
 	}
 }
 
 // Build binds only the Run it completed.
 func TestBuildRefusesADifferentRun(t *testing.T) {
-	build, run, planned, opened := fixtureBuild(), fixtureRun(), []BuildRequest{}, []string{}
-	build.built.identity.PlanDigest = fixtureBuildDigest
-	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
+	build := fixtureBuild()
+	build.run.record.Source.Attempt = "build-002"
+	bound, err := preparedFixture(t).build(t.Context(), fixtureBuildRequest(), build)
 	catalogCode(t, err, e.CodeVerifyFailed)
-	if bound != nil || run.closes != 1 {
-		t.Fatalf("different Run was bound or kept open: closes=%d", run.closes)
+	if bound != nil || build.run.closes != 1 {
+		t.Fatalf("different Run was bound or kept open: closes=%d", build.run.closes)
 	}
 }
 
 // Inputs of one suite must be planned for one platform, as binding requires,
 // so a mixed-platform suite is refused before anything is built.
 func TestBuildRefusesMixedPlatformsBeforeBuilding(t *testing.T) {
-	build, run, planned, opened := fixtureBuild(), multiRoleRun(), []BuildRequest{}, []string{}
-	build.producers = run.producers
-	build.producers["nvkectl-source"].Platform = "linux/amd64"
-	bound, err := multiRolePrepared(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
+	run := multiRoleRun()
+	build := &fakeProvider{planned: plannedRecord(run), run: run}
+	build.output("nvkectl-source").Platform = "linux/amd64"
+	bound, err := multiRolePrepared(t).build(t.Context(), fixtureBuildRequest(), build)
 	catalogCode(t, err, e.CodeEngineCapability)
-	if bound != nil || build.executed != 0 || len(opened) != 0 {
-		t.Fatalf("mixed-platform suite was built: executed=%d opened=%v", build.executed, opened)
+	if bound != nil || build.executed != 0 {
+		t.Fatalf("mixed-platform suite was built: executed=%d", build.executed)
 	}
 }
