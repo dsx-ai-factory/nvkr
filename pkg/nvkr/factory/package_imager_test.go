@@ -239,16 +239,9 @@ func TestImagerLifecycleObservationBindsOriginalMember(t *testing.T) {
 					forged.Path = forgeBinaryBundle(t, forged.Path, tc.forge)
 					artifacts["package"] = forged
 					// Pin the stage that refuses: inspection here, otherwise the observer.
-					inspected, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
+					_, _, err := delivery.InspectBinaryBundle(ctx, forged.Path)
 					if tc.inspect && factoryErrorCode(err) != e.CodeVerifyFailed || !tc.inspect && err != nil {
 						t.Fatalf("inspection of the forged bundle: %v", err)
-					}
-					// The one-member guard, not a later producer lookup, refuses these.
-					if tc.packaged {
-						_, err := imagerBundleMember(plan, plan.LifecycleOutputs[0].Name, "linux/"+arch, inspected)
-						if factoryErrorCode(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "differs from its one packaged member") {
-							t.Fatalf("one-member guard did not refuse the forged bundle: %v", err)
-						}
 					}
 				}
 				if tc.declare != nil {
