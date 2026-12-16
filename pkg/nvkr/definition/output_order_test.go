@@ -22,8 +22,10 @@ func TestDefinitionOutputNameRefusalsNameTheRule(t *testing.T) {
 		rule  string
 	}{
 		{"sorted", []string{"a-cli", "b-cli"}, ""},
-		{"unsorted", []string{"nvkectl", "nvke-controller"}, `definition outputs must be sorted by name: "nvke-controller" comes after "nvkectl"`},
+		{"unsorted", []string{"nvkectl", "nvke-controller"}, `definition outputs must be sorted by name: "nvke-controller" must come before "nvkectl"`},
 		{"repeated", []string{"cli", "cli"}, `definition output "cli" is repeated`},
+		// Both repeated and out of order: the repetition is named.
+		{"repeated and unsorted", []string{"a", "b", "a"}, `definition output "a" is repeated`},
 		{"empty", []string{""}, `definition output name "" must be lowercase`},
 		{"uppercase", []string{"CLI"}, `definition output name "CLI" must be lowercase`},
 	} {

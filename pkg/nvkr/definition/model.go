@@ -310,12 +310,12 @@ func (definition Definition) Validate() error {
 		}
 		// Outputs are listed once each, in name order, so equal Definitions have equal bytes.
 		switch {
-		case !namePattern.MatchString(output.Name):
+		case !ValidName(output.Name):
 			return e.New(e.CodeInvalidCatalog, "definition output name %q must be lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit", output.Name)
 		case outputs[output.Name]:
 			return e.New(e.CodeInvalidCatalog, "definition output %q is repeated", output.Name)
 		case output.Name < previous:
-			return e.New(e.CodeInvalidCatalog, "definition outputs must be sorted by name: %q comes after %q", output.Name, previous)
+			return e.New(e.CodeInvalidCatalog, "definition outputs must be sorted by name: %q must come before %q", output.Name, previous)
 		}
 		if err := output.validatePlatforms(); err != nil {
 			return err

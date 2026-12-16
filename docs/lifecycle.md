@@ -24,7 +24,8 @@ existing terms and identities. The domain vocabulary owns these distinctions.
 
 ## Declare outputs
 
-A Definition declares named outputs, listed once each in name order. Each output selects exact catalog
+A Definition declares named outputs. List each name once, in ascending byte order of the name;
+validation rejects a repeated or out-of-order name. Each output selects exact catalog
 components and a concrete target platform. Catalog components own reusable build or acquisition
 instructions. The compiler derives a closed, pinned build graph for each output and derives its packaging,
 publication route, and evidence requirements from the output and selected Environment.
