@@ -214,7 +214,7 @@ func (b *bindings) sizeGrowth(expr ast.Expr, seen map[types.Object]bool) bool {
 }
 
 // Look for the start of a quoted operand, not an apostrophe in prose.
-// Doubled apostrophes are part of the operand. Numeric verbs are safe.
+// Doubled apostrophes are part of the operand. Numeric verbs other than %c are safe.
 var (
 	actionOperand = regexp.MustCompile(`(?:^|\$\{\{|\bif:|==|!=|[<>]=?|&&|\|\||[\[(,])\s*'(?:[^']|'')*\x00`)
 	stringVerb    = regexp.MustCompile(`%%|%[-+# 0-9.*\[\]]*[cqsv]`)
@@ -231,11 +231,7 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		expr = x
 	case *ast.AssignStmt:
 		if x.Tok == token.ASSIGN || x.Tok == token.DEFINE {
-			for _, lhs := range x.Lhs {
-				if id, ok := ast.Unparen(lhs).(*ast.Ident); ok {
-					delete(b.prefixes, b.ObjectOf(id)) // A replaced string no longer ends with the appended prefix.
-				}
-			}
+			b.replacePrefixes(x)
 		}
 		if x.Tok != token.ADD_ASSIGN {
 			return nil
@@ -265,6 +261,23 @@ func (b *bindings) quotedOperand(node ast.Node) ast.Expr {
 		b.prefixes[appendTo] = text
 	}
 	return nil
+}
+
+// A replaced string no longer ends with an appended prefix. Track the new value,
+// evaluated against the old one, so later appends see what precedes them.
+func (b *bindings) replacePrefixes(assign *ast.AssignStmt) {
+	for i, lhs := range assign.Lhs {
+		id, ok := ast.Unparen(lhs).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := b.ObjectOf(id)
+		if len(assign.Lhs) != len(assign.Rhs) {
+			delete(b.prefixes, obj)
+			continue
+		}
+		b.prefixes[obj] = b.template(assign.Rhs[i], map[types.Object]bool{})
+	}
 }
 
 func formatArgument(call *ast.CallExpr) ast.Expr {
@@ -335,6 +348,9 @@ func TestConstructionGuardSelfTests(t *testing.T) {
 		{"append", `s := "needs['"; s += id; s += "']"; return s`, (*bindings).quotedOperand, 1},
 		{"split append", `s := "needs"; s += "['"; s += id; return s`, (*bindings).quotedOperand, 1},
 		{"replaced append", `s := "needs"; s += "['"; s = "label: "; return s + id`, (*bindings).quotedOperand, 0},
+		{"self append", `s := "needs"; s += "['"; s = s + "a"; s += id; return s`, (*bindings).quotedOperand, 1},
+		{"branch replace", `s := "needs"; s += "['"; if n > 0 { s = "other['" }; s += id; return s`, (*bindings).quotedOperand, 1},
+		{"replaced prefix", `s := "x"; s += "y"; s = "needs['"; s += id; return s`, (*bindings).quotedOperand, 1},
 		{"repeated local", `part := "release"; return "${{ x == '" + part + part + "' }}"`, (*bindings).quotedOperand, 0},
 		{"format", `return fmt.Sprintf("needs['%s']", id)`, (*bindings).quotedOperand, 1},
 		{"named format", `const f = "${{ vars['%[1]v'] }}"; return fmt.Sprintf(f, id)`, (*bindings).quotedOperand, 1},
