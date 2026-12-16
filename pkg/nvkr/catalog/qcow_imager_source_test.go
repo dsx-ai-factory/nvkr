@@ -165,7 +165,8 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 }
 
 // testImagerProfileEdit runs the script's profile edit, from the conf assignment
-// through the SSH server removal, on profiles with and without that server.
+// through the SSH server removal, under the recipe's sh -eu on profiles with and
+// without that server.
 func testImagerProfileEdit(t *testing.T, script string) {
 	t.Helper()
 	edit := regexp.MustCompile(`(?s)\n\s*(conf=mkosi\.profiles/.*?sed -i '/\^ \*openssh-server\$/d' "\$conf")\n`).FindStringSubmatch(script)
@@ -191,7 +192,7 @@ func testImagerProfileEdit(t *testing.T, script string) {
 			if err := os.WriteFile(conf, []byte(tc.profile), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.CommandContext(t.Context(), "bash", "-ec", "profile=test\n"+edit[1])
+			cmd := exec.CommandContext(t.Context(), "sh", "-euc", "profile=test\n"+edit[1])
 			cmd.Dir = dir
 			output, err := cmd.CombinedOutput()
 			got, readErr := os.ReadFile(conf)
