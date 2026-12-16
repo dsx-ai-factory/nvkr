@@ -85,7 +85,7 @@ Apply the repository's live labels. These are the relevant conventions:
 | `question` | May identify an unresolved design decision on actionable work; the label alone is not a reason to move an issue to Discussions. |
 | `size/XS` … `size/XL` | PR-only, set automatically from changed lines; never apply to issues. |
 | `do-not-merge` | PR-only hold; the label guard check fails while it is present. |
-| `needs-triage` | Pending maintainer review. Remove only after maintainer acceptance of the classification and a recorded next action. |
+| `needs-triage` | On open issues, remove only after a maintainer accepts the classification and records the next action. Automatic removal on closure by the [triage workflow](../../../.github/workflows/triage.yaml) does not establish review. |
 | `duplicate`, `invalid`, `wontfix` | Require evidence and an explicit proposed disposition, not just a label. |
 | `help wanted`, `good first issue` | Use only for scoped work with enough guidance for contributors. |
 | `roadmap/exploring`, `roadmap/working-on-it`, `roadmap/coming-soon` | Reflect a documented maintainer decision; do not infer a delivery commitment. |
@@ -119,8 +119,9 @@ on retarget edits. See the management guide for validation and retry behavior.
 
 Never create, rename, or delete repository labels. List any unavailable label
 under **Labels this needs** and leave the dependent operation unapplied. Do not
-add priority labels. The reporter's impact choice informs
-triage but does not assign priority.
+add priority labels. For priority requests, follow [weekly triage](../../../docs/github-issue-pr-management.md#weekly-triage).
+The issue's Priority field is separate from Projects. Leave priority decisions
+to maintainers; a reporter's impact choice does not authorize a field edit or comment.
 
 Give every candidate one verdict:
 

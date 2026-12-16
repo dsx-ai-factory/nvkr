@@ -5,6 +5,7 @@ package catalogmaintenance
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -54,24 +55,27 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 	}
 	// Consolidated source identities include their diagnostic and local consumers.
 	// Separately pinned local Helm and management NKTP sources remain outside this family.
+	const localHelm = "inputs/catalogs/nvke:nvke-controller-helm"
 	selected := map[string]bool{}
-	count := 0
 	for _, member := range config.Family.Catalogs {
 		sources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir(filepath.Join("../../..", member.Catalog)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, source := range member.Sources {
-			declaration, ok := sources[source]
-			if !ok || declaration.PinnedBy != "" || declaration.Constraint == "" {
-				t.Fatalf("family source %s/%s requires an existing independent root and release constraint", member.Catalog, source)
+			if _, ok := sources[source]; !ok {
+				t.Fatalf("unknown family source %s:%s", member.Catalog, source)
 			}
 			selected[member.Catalog+":"+source] = true
-			count++
 		}
-	}
-	if count != 21 {
-		t.Fatalf("source roles=%d, want 21", count)
+		for source, declaration := range sources {
+			role := member.Catalog + ":" + source
+			want := strings.TrimSuffix(declaration.Repo, ".git") == "https://github.com/dsx-ai-factory/nvke" &&
+				declaration.PinnedBy == "" && declaration.Constraint != "" && role != localHelm
+			if selected[role] != want {
+				t.Errorf("family membership for %s = %v, want %v", role, selected[role], want)
+			}
+		}
 	}
 	for _, tc := range []struct {
 		source   string
@@ -83,7 +87,7 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 		{"inputs/catalogs/nvke:nvke-controller", true},
 		{"inputs/catalogs/node-images:nvke-os", true},
 		{"inputs/catalogs/node-images:nvke-node-sysconfig-source", true},
-		{"inputs/catalogs/nvke:nvke-controller-helm", false},
+		{localHelm, false},
 		{"inputs/catalogs/nvke:management-nktp", false},
 		{"inputs/catalogs/nvke:nvke-controller-helm-nightly-site", false},
 	} {

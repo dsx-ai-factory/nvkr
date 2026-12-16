@@ -117,7 +117,7 @@ func validateBootPreparation(prepared PreparedBootDescription, expected delivery
 	if err := factory.ValidatePublicationInvocation(prepared.Invocation, expected.Invocation); err != nil {
 		return err
 	}
-	names := selectedBootNames(expected.Selection)
+	names := expected.Selection.OutputNames()
 	if len(names) != len(prepared.Assets) {
 		return e.New(e.CodeVerifyFailed, "preliminary boot description changes the selected set")
 	}
