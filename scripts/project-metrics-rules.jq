@@ -30,10 +30,10 @@ def states($m; $in_progress):
       | (if $m.ratchet != null then compare($m.ratchet; $p.value) else false end) as $worse
       | (if $p.week_start == $in_progress then null
          elif $p.value == null then
-           if $m.empty_is_healthy and $p.n == 0 and ($p.open | not) then "healthy" else null end
+           if $m.empty_is_healthy and $p.n == 0 and ($p.open or $p.spanned | not) then "healthy" else null end
          elif $p.n < $m.min_n then null
          elif $breach then "breach"
-         elif $p.provisional or $p.open then null
+         elif $p.provisional or $p.open or $p.spanned then null
          elif $healthy then "healthy"
          else "between" end) as $level
       | if $level != null then

@@ -137,8 +137,10 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   of any attempt of the newest failed push or of a later push, ordered by completion time.
   A failure of a push older than a green one does not reopen main. Verdicts
   after the report time are ignored. A failure spanning two weeks
-  belongs to the week it started. An open incident keeps every week since it
-  began from being judged healthy, and the summary lists it once.
+  belongs to the week it started; one that began before the reported weeks
+  and ended inside them belongs to the first reported week. An incident keeps
+  every later week it covered from being judged healthy, and the summary lists
+  an open one once.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a push with a green attempt by the report time but no sample, the summary

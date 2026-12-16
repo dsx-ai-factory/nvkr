@@ -153,7 +153,7 @@ daily_samples() {
   local start end id artifact name
   start=$(metrics '$now | weeks[0]' -nr --argjson now "$now")
   end=$(jq -nr --argjson t "$now" '$t|todateiso8601')
-  # Scope artifact lookups to successful producers on main. The same
+  # Scope artifact lookups to scheduled or dispatched producers on main. The same
   # workflow also runs weekly, so not every producer has a daily artifact.
   # Include producers whose latest attempt failed or is running: an earlier
   # attempt's artifact can still hold a valid sample.

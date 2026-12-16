@@ -347,7 +347,7 @@ esac
 		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
 		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 		// A main push that failed in the lookback week is listed only by the main-push lookback request.
-		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | healthy | healthy |"},
+		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | warning | — | 2026-11-30 |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)

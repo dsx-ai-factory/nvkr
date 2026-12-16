@@ -48,6 +48,8 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"regression", `[[0.4,7],[0.2,7]] | levels($debt)`, `["debt","regressed"]`},
 		{"no episodes", `[[null,0],[200,1]] | levels($restore)`, `["healthy","warning"]`},
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
+		{"empty week inside a closed outage not healthy", `[[null,0,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"fast restore inside a closed outage not healthy", `[[10,1,{spanned:true}]] | levels($restore)`, `[null]`},
 		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
 		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
 		{"empty skipped", `[[null,0]] | levels($two)`, `[null]`},
@@ -108,7 +110,11 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | map(.reason)`, "[null]", false},
 		{"non-string removal reason", `{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:5}],
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)`, "invalid queue event", true},
-		{"closed across Monday", `$weeks | gate_series($t+7200;[$green,$red];[];60) | map(.main_mttr_minutes.value)`, "[20,null]", false},
+		{"closed across Monday", `$weeks | gate_series($t+7200;[$green,$red];[];60) | map(.main_mttr_minutes | [.value,.spanned])`, "[[20,false],[null,true]]", false},
+		{"pre-window outage credited to the first week", `$weeks | gate_series($t+7200;[$red+{first_done:($t-86400*8)},$green];[];60)
+			| map(.main_mttr_minutes | [.n,.value,.spanned])`, "[[1,11540,false],[0,null,true]]", false},
+		{"outage closed before the window", `$weeks | gate_series($t+7200;[$red+{first_done:($t-86400*9)},$green+{restored:($t-86400*8)}];[];60)
+			| map(.main_mttr_minutes.n)`, "[0,0]", false},
 		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},

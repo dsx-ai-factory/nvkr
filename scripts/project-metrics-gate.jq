@@ -108,7 +108,7 @@ def episodes($now):
       else
         .green = ([.green, $e.order] | max)
         | if .open != null and $e.order >= .red then
-            .closed += [{start:.open, minutes:($e.t - .open | minutes)}] | .open = null | .red = null
+            .closed += [{start:.open, end:$e.t, minutes:($e.t - .open | minutes)}] | .open = null | .red = null
           else . end
       end)
   | {closed, open};
@@ -117,6 +117,11 @@ def gate_series($now; $gate; $queue; $open_limit):
   | ($main | episodes($now)) as $eps
   # A gate that finished after the report time was not yet a verdict.
   | ($gate | map(select((.gate_seconds != null and .gate_done <= $now) or .untimed))) as $verdicts
+  # A closed outage counts in the week it started, or in the first reported
+  # week if it began earlier and ended inside the reported weeks.
+  | .[0].week_start as $first
+  | ($eps.closed | map(select((.end | week_start) >= $first)
+      | .week = ([(.start | week_start), $first] | max))) as $closed
   | map(.week_start as $w
       | ($verdicts | map(select((.created_at | timestamp | week_start) == $w))) as $prs
       | ($prs | map(select(.untimed | not))) as $timed
@@ -124,16 +129,18 @@ def gate_series($now; $gate; $queue; $open_limit):
       | ($main | map(select((.created_at | timestamp | week_start) == $w))) as $runs
       | ($runs | map(select((.first_conclusion | IN("success","failure","timed_out")) and .first_done <= $now))) as $pushes
       | ($pushes | map(select(.first_conclusion != "success")) | length) as $red
-      | ($eps.closed | map(select((.start | week_start) == $w))) as $restored
+      | ($closed | map(select(.week == $w))) as $restored
       # An unresolved outage keeps every week since it began from looking healthy.
       | ($eps.open != null and ($eps.open | week_start) <= $w) as $open
+      # So does a closed one, for the later weeks it covered.
+      | any($closed[]; .week < $w and (.end | week_start) >= $w) as $spanned
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
       | .merge_queue_pr_ejection_rate = ($queue | queue_point($w))
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
           canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
-      | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open,
+      | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open, spanned:$spanned,
           value:($restored | map(.minutes) | percentile(90))}
       | if $open then
           ($now - $eps.open) as $elapsed
