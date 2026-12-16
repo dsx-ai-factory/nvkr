@@ -72,6 +72,10 @@ func TestLocalTestInputsOrdinaryRecordFailure(t *testing.T) {
 			raw, readErr := os.ReadFile(filepath.Join(dir, "lifecycle.json"))
 			if mode == "rollback" {
 				assertCode(t, err, e.CodeImmutableViolation)
+				var removeErr *os.PathError
+				if !errors.As(err, &removeErr) || removeErr.Path != filepath.Join(dir, testInputsFile) {
+					t.Fatalf("rollback error does not carry the sibling removal failure: %v", err)
+				}
 				if run != nil || !errors.Is(readErr, os.ErrNotExist) || statErr != nil {
 					t.Fatalf("rollback failure recorded an attempt: run=%v record=%v inputs=%v err=%v", run, readErr, statErr, err)
 				}
