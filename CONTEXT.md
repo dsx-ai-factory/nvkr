@@ -725,7 +725,10 @@ registry.gitlab.com. Other routes default off and refuse an explicit enabled pus
 files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
-Plan. Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
+Plan. The spec and template stay YAML; output selects YAML or JSON. JSON preserves template key order and
+schema-validated scalar types, with two-space indentation, one trailing newline, no HTML escaping and no YAML
+comments. Signed filenames, retained paths and OCI media types follow that selection.
+Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
 canonical statements, hosted signing and push jobs, and local/OCI signature verification with bounded
 referrer discovery are implemented and contract-tested. Only the platform-token profile has a separate push
 job. Its push-only retry uses the successful signer's exact artifact ID and retains its signing attempt.

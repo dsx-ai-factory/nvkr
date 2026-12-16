@@ -16,7 +16,6 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/exportprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/google/go-containerregistry/pkg/name"
 )
@@ -111,6 +110,18 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 	if dir == "" {
 		return "", "", e.New(e.CodeUsage, "release export push requires an input directory")
 	}
+	var selected ExportPlan
+	for _, candidate := range plan.Exports {
+		if candidate.Name == export {
+			selected = candidate
+			break
+		}
+	}
+	spec, err := selected.decodedSpec()
+	if err != nil {
+		return "", "", err
+	}
+	filename := export + spec.FileExtension()
 	read := func(path string, limit int64) ([]byte, error) {
 		held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "release-export-push", MaxBytes: limit})
 		if err != nil {
@@ -129,11 +140,11 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 		}
 		return raw, nil
 	}
-	file, err := read(filepath.Join(dir, export+".yaml"), 16<<20)
+	file, err := read(filepath.Join(dir, filename), 16<<20)
 	if err != nil {
 		return "", "", err
 	}
-	bundle, err := read(filepath.Join(dir, export+".yaml.sigstore.json"), exportprofile.MaxBundleBytes)
+	bundle, err := read(filepath.Join(dir, filename+".sigstore.json"), exportprofile.MaxBundleBytes)
 	if err != nil {
 		return "", "", err
 	}
@@ -154,11 +165,11 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 		return "", "", err
 	}
 
-	subject, err := delivery.DescribeDocumentArtifact(file, releaseexport.FileMediaType)
+	subject, err := delivery.DescribeDocumentArtifact(file, spec.MediaType())
 	if err != nil {
 		return "", "", err
 	}
-	fileRef, err := delivery.PushDocumentArtifact(ctx, target.Ref, releaseexport.FileMediaType, file, options)
+	fileRef, err := delivery.PushDocumentArtifact(ctx, target.Ref, spec.MediaType(), file, options)
 	if err != nil {
 		return "", "", err
 	}
