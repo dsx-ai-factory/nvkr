@@ -232,6 +232,9 @@ func TestNVKEDefinitionSplitPreservesCompleteMembership(t *testing.T) {
 			t.Fatalf("%q no longer delivers the selection of combined-only %q", replacement, name)
 		}
 	}
+	if t.Failed() {
+		return // A failed family may have recorded only part of its outputs.
+	}
 	for name := range original {
 		if _, combinedOnly := nvkeCombinedOnlyOutputs[name]; !combinedOnly && seen[name] == "" {
 			t.Errorf("no family selects combined output %q", name)

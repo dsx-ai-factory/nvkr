@@ -129,6 +129,16 @@ func TestRealMatrix(t *testing.T) {
 			t.Fatalf("missing baseline TestExact for %s", pkg)
 		}
 	}
+	for _, name := range []string{"TestExactSuffix", "Example", "FuzzDecode0"} {
+		if expected[[3]string{module + "pkg/nvkr/factory", name, "pass"}] != 1 {
+			t.Fatalf("missing baseline %s", name)
+		}
+	}
+	for _, g := range groups {
+		if g.path != "" && g.name != "factory" && expected[[3]string{module + g.path, "TestParallel", "pass"}] != 1 {
+			t.Fatalf("missing baseline TestParallel for %s", g.path)
+		}
+	}
 	for key, n := range expected {
 		if key[2] != "pass" || n != 1 {
 			t.Fatal(expected)
