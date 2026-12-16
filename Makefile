@@ -301,6 +301,10 @@ license-header-check: ## Fail when a source file has no license header.
 		done); \
 	 [ -z "$$missing" ] || { echo "ERROR: no license line in the first 20 lines of:"; echo "$$missing" | sed 's/^/    /'; echo "Run 'make license'; add the header by hand to a Makefile or *.jq." >&2; exit 1; }
 
+.PHONY: prepush-check
+prepush-check: ## Check for missing upstream main commits that affect generation.
+	bash scripts/merge-main.sh --check
+
 .PHONY: merge-main
 merge-main: ## Merge current upstream main, regenerate, check, and create a signed DCO merge (ARGS=--continue to resume).
 	bash scripts/merge-main.sh $(ARGS)
