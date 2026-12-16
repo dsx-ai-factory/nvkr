@@ -211,6 +211,12 @@ notices: ## Regenerate THIRD_PARTY_NOTICES.md from the linked module set.
 notices-check: ## Verify THIRD_PARTY_NOTICES.md matches the linked module set (drift gate).
 	./scripts/gen-notices.sh --check
 
+.PHONY: changelog
+changelog: ## Regenerate CHANGELOG.md from release tags; RELEASE_TAG=<tag> requires a heading for that tag (full history, Node.js and npm).
+	@test "$$(git rev-parse --is-shallow-repository)" = false || { echo "changelog requires full Git history" >&2; exit 1; }
+	npm ci --prefix tools/git-cliff --include=optional --ignore-scripts --no-audit --no-fund
+	bash scripts/generate-changelog.sh
+
 # Only the pages listed in docs/index.yml are published to the Fern site; contributor,
 # ADR and evidence documents stay on GitHub and are not checked here.
 #
