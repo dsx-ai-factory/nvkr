@@ -34,6 +34,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Trace workflow jobs to frozen scripts or understand the adapter boundary | [Generated Plan tree](generated-plan-tree.md) |
 | Browse public command results | [Command result browser](lifecycle.md#browse-public-command-results) |
 | Watch a local Run or inspect its recorded outcome | [Lifecycle dashboard and read-only inspection](lifecycle.md#choose-local-run-presentation) |
+| Check this Linux host's part of a multi-platform Definition | [Native-only local Run and partial status](lifecycle.md#run-this-hosts-native-operations) |
 | Choose components, pin inputs, and scope replacements | [Catalogs and components](catalogs-and-components.md) |
 | Start a small executable Definition from catalog components | [Definition init](lifecycle.md#start-a-small-executable-definition) |
 | Visualize dependencies and generate GitHub Actions, Tekton or the native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
@@ -49,7 +50,8 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and recover the local NVKE CLI publication | [Local NVKE walkthrough](../demos/m1-local.md) |
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
-[nine-output deploy example](examples/nvke-deploy/README.md), [59-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
+[nine-output deploy example](examples/nvke-deploy/README.md),
+[NVKE release composite with 62 payloads plus its release inventory](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
@@ -121,10 +123,14 @@ Units T1–T7 are implemented and contract-tested.
 
 [ADR-28: Multi-platform executables](adr/0028-multi-platform-executable-indexes.md) designs one tool
 source for every platform of a release, where the platforms share a format, companions and admitted URL
-spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
-index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22. Executable aggregate identity and held packaging are implemented; public platform-set admission,
-lifecycle integration, publication and the output retrofits remain deferred.
+spellings, and executable outputs published as standard OCI image indexes. Maintained NVKE CLI and
+operator-tool outputs use indexes; the AICR CLI migration remains separate. Multi-platform tool declarations,
+complete locks and exact native selection are implemented under ADR-22. Executable platform-set admission,
+native compilation, packaging, publication, consumption and hosted qualification are implemented and
+contract-tested. Local diagnostic and validation consumers that select and consume a native payload from a
+published executable index remain deferred
+([ADR-20](adr/0020-artifact-publication-and-target-configuration.md#executable-image-indexes)), as do other
+output retrofits, local qualification rehearsal and Tekton index execution. Hosted acceptance is unexercised.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts
@@ -141,7 +147,9 @@ and separate publisher helper are implemented and contract-tested only; the gene
 implemented, and nothing has been published.
 
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
-as a list of targets in lane none. It is proposed and not implemented.
+as a list of targets in lane none. The decision remains proposed; the release reader, plan, planner registry,
+`nvke-qualify` planner and its child-process isolation are implemented and contract-tested. No executor or
+workflow consumes a plan, and no hosted acceptance is recorded.
 
 [ADR-33: Release export](adr/0033-release-export.md) defines filling a consumer-owned file from a verified
 Release, validating its schema, signing it in CI and optionally pushing it to OCI. Rendering, JSON/YAML schema
@@ -158,6 +166,14 @@ designed file-capture and directory-staging contract, publication-bound inventor
 toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
 are implemented, along with runtime binding and acquired image indexes.
 The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
+
+[ADR-35: Validation results index](adr/0035-validation-results-index.md) proposes the contract that checks the result
+of a validation plan target, run by `validators` or `nvke-e2e-gotest`, from a validation plan, a target id and a
+ValidationResult before it is published, and a route that publishes it to the internal TestGrid index. Nothing in it is
+implemented.
+
+[ADR-36: Test input record](adr/0036-test-input-record.md) proposes what tests can read about each output
+and its producers. Local Runs write and check the record. Validator binding still uses the Plan.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

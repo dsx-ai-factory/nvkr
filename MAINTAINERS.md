@@ -10,11 +10,17 @@ team grants repository access and is referenced by
 with a far broader membership than this roster; it does not define who the
 maintainers are.
 
-| GitHub | Name |
-|---|---|
-| [@bmcadams1](https://github.com/bmcadams1) | Byron McAdams |
-| [@njhensley](https://github.com/njhensley) | Nathan Hensley — **lead maintainer** |
-| [@xdu31](https://github.com/xdu31) | Jayson Du |
+| GitHub | Name | Areas of ownership |
+|---|---|---|
+| [@bmcadams1](https://github.com/bmcadams1) | Byron McAdams | All project areas; shared review of management cluster scripts |
+| [@njhensley](https://github.com/njhensley) | Nathan Hensley — **lead maintainer** | All project areas; shared review of management cluster scripts |
+| [@xdu31](https://github.com/xdu31) | Jayson Du | All project areas; shared review of management cluster scripts |
+
+All three maintainers share responsibility for the [six project areas](GOVERNANCE.md#areas-of-ownership):
+definitions, catalog and evidence; the core engine; the CLI; toolchains; supply chain and CI;
+and documentation and design records. [CODEOWNERS](.github/CODEOWNERS) names all three
+as reviewers for the management cluster checks, image values scripts and render
+contract filter.
 
 Service accounts (for example `svcsectool`) are not maintainers. See
 [GOVERNANCE.md](GOVERNANCE.md#maintainer-roster).

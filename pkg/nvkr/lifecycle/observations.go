@@ -26,7 +26,7 @@ func observeOutputs(ctx context.Context, workspace string, slots []requiredOutpu
 			}
 		}
 	}
-	return observeOutputsWithDiskStaging(ctx, workspace, slots, artifacts, plan, execution, nil)
+	return observeOutputsWithDiskStaging(ctx, workspace, slots, artifacts, plan, execution, nil, nil, nil)
 }
 
 type heldDiskStager func(context.Context, requiredOutput, *factory.Plan, diskPayloadExporter) (Artifact, error)
@@ -38,12 +38,8 @@ type diskPayloadObserver interface {
 
 func observeOutputsWithDiskStaging(ctx context.Context, workspace string, slots []requiredOutput,
 	artifacts map[string]factory.Artifact, plan *factory.Plan, execution diskPayloadObserver,
-	stage heldDiskStager, monitors ...*progress.Monitor,
+	stage heldDiskStager, monitor *progress.Monitor, subjects map[string][]delivery.BuildSubject,
 ) ([]Artifact, error) {
-	var monitor *progress.Monitor
-	if len(monitors) != 0 {
-		monitor = monitors[0]
-	}
 	var localized map[string]factory.Artifact
 	observed := make([]Artifact, 0, len(slots))
 	for _, slot := range slots {
@@ -70,7 +66,7 @@ func observeOutputsWithDiskStaging(ctx context.Context, workspace string, slots 
 		if (slot.Kind == OutputDiskImage || slot.Kind == OutputDebianPackage) && stage != nil {
 			artifact, err = stage(ctx, slot, plan, execution)
 		} else {
-			artifact, err = observeOutput(ctx, slot, localized, plan, execution, workspace)
+			artifact, err = observeOutputWithSubjects(ctx, slot, localized, plan, execution, workspace, subjects)
 		}
 		if err != nil {
 			monitor.SetOutput(slot.Name, "failed", "observation")
@@ -84,6 +80,12 @@ func observeOutputsWithDiskStaging(ctx context.Context, workspace string, slots 
 
 func observeOutput(ctx context.Context, slot requiredOutput, artifacts map[string]factory.Artifact,
 	plan *factory.Plan, execution diskPayloadObserver, workspace string,
+) (Artifact, error) {
+	return observeOutputWithSubjects(ctx, slot, artifacts, plan, execution, workspace, nil)
+}
+
+func observeOutputWithSubjects(ctx context.Context, slot requiredOutput, artifacts map[string]factory.Artifact,
+	plan *factory.Plan, execution diskPayloadObserver, workspace string, subjects map[string][]delivery.BuildSubject,
 ) (Artifact, error) {
 	if slot.Kind == OutputDebianPackage {
 		return Artifact{}, e.New(e.CodeEngineCapability, "raw Debian output requires durable local staging")
@@ -101,8 +103,9 @@ func observeOutput(ctx context.Context, slot requiredOutput, artifacts map[strin
 	}
 
 	expected := factory.LifecycleOutputPlan{Name: slot.Name, Kind: slot.Kind, ArtifactID: slot.MemberArtifactID,
-		Derived:     slot.Derived.Clone(),
-		BuildDigest: slot.BuildDigest, Components: append([]string(nil), slot.Components...), ImageIndex: slot.ImageIndex.Clone()}
+		ExecutableIndex: slot.ExecutableIndex.Clone(),
+		Derived:         slot.Derived.Clone(),
+		BuildDigest:     slot.BuildDigest, Components: append([]string(nil), slot.Components...), ImageIndex: slot.ImageIndex.Clone()}
 	observation, err := factory.ObserveWorkspaceLifecyclePayload(ctx, plan, expected, workspace, artifacts)
 	if err != nil {
 		return Artifact{}, err
@@ -114,9 +117,13 @@ func observeOutput(ctx context.Context, slot requiredOutput, artifacts map[strin
 	if err := checkOutputPublicationMember(ctx, slot, member, artifacts, digest, semantic); err != nil {
 		return Artifact{}, err
 	}
+	if subjects != nil && len(observation.BuildSubjects) != 0 {
+		subjects[slot.Name] = observation.BuildSubjects
+	}
 	return Artifact{Name: slot.Name, Kind: slot.Kind, Digest: digest, BuildDigest: slot.BuildDigest,
-		Derived:    slot.Derived.Clone(),
-		Components: components, ImageIndex: observation.ImageIndex.Clone()}, nil
+		ExecutableIndex: observation.ExecutableIndex.Clone(),
+		Derived:         slot.Derived.Clone(),
+		Components:      components, ImageIndex: observation.ImageIndex.Clone()}, nil
 }
 
 // ordinaryOutputMember checks lifecycle's frozen member and producer-result
@@ -164,8 +171,12 @@ func checkOutputPublicationMember(ctx context.Context, slot requiredOutput, memb
 			return inspectErr
 		}
 		matches := 0
+		kind := member.Kind
+		if slot.ExecutableIndex != nil {
+			kind = "executable-index"
+		}
 		for _, object := range inspection.Root.Objects {
-			if object.Name == member.Name && object.Kind == member.Kind {
+			if object.Name == member.Name && object.Kind == kind {
 				matches++
 				exact := object.DescriptorDigest == digest
 				if member.Kind == factory.PackageAPT {

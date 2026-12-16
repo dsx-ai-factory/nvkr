@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"sigs.k8s.io/yaml"
 )
@@ -260,7 +261,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		finalizer.Steps = finalizer.Steps[:len(finalizer.Steps)-1]
 		document.Jobs["nvkr-lifecycle-run"] = finalizer
 	}
-	expectedTimeouts := make(map[string]int, len(stages)+len(bootstrap)+1)
+	expectedTimeouts := make(map[string]int, prealloc.Hint(len(stages), len(bootstrap), 1))
 	for _, stage := range stages {
 		timeoutMinutes, err := githubStageTimeoutMinutes(stage)
 		if err != nil {

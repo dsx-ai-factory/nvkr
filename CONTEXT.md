@@ -41,8 +41,13 @@ substitute for it. An explicit OCI representation selects construction before pa
 it changes Environment and Plan identity, not logical Build identity or existing publication bytes.
 The GitHub platform-token publication profile admits private/internal packages by default; an explicit
 public-visibility opt-in changes Environment and Plan identity. Private/internal publishing repositories
-may initialize missing packages with fixed metadata alone, then authenticate private/internal visibility
-and exact repository linkage before payload access, retaining the publishing repository's initial ID
+may initialize missing packages with fixed metadata alone, then authenticate package identity,
+private/internal visibility, and link policy with the job token before payload access
+(for `private` packages, a successful job-token read is treated as grant evidence under the assumed
+`GITHUB_TOKEN` isolation, proving "granted to this repository", not "owned by it"; `internal` packages remain
+admitted on ADR-20's enterprise-wide-read basis with no grant claim; absent or `null` links stay admitted
+across seeding and later runs, while present non-private links fail closed),
+retaining the publishing repository's initial ID
 through confirmation and final admission. ADR-20 proposes accepting inherited access and package-admin
 workflow authority for those repositories; NVKR does not verify Actions roles or inheritance.
 Image access separately declares private and anonymous image roots and
@@ -76,6 +81,10 @@ _Avoid_: Delivery profile, component catalog, build identity
 
 **Run**:
 One execution attempt against frozen inputs and required outputs, recording progress, observed artifacts, evidence, and failures.
+An opt-in host-native local Run records `partial` when its selected operations succeed. It retains the full
+Plan identity and required outputs, records skipped operations, and has no content subject. It is never
+`complete`, even if all outputs are observed, and cannot satisfy complete-Run consumers or be joined with
+another host's partial Run. A native-only preview stays `pending` and creates no attempt.
 Live progress and file-recorded inspection are descriptive views. Producer completion,
 activity and terminal presentation do not establish retained output membership,
 release verification or runtime health; the owning result and error remain separate.
@@ -324,6 +333,18 @@ unavailable or invalid, without changing producer identities or Build Digests.
 Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
+Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
+360-minute execution-class ceiling (ADR-18 §3). Boot, identity, sysconfig, image inputs and the AMD64
+patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched
+execution class; the local Run owner enforces the same declared limit. The AMD64 helper requires
+1,349 minutes and the development job 1,410 minutes, including all 61 minutes of staging and other
+reserves. ARM64 retains the patched-installer hour: its helper/job totals are 1,379/1,440 minutes.
+In the AMD64 FDE disk job of [main pipeline run 49368701676](https://github.com/dsx-ai-factory/nvkr/actions/runs/49368701676) (2026-12-14), builds and acquires took about 11 minutes,
+and source fetches plus the internal runtime about 8 more: 19 minutes total, with no non-VM step over 189 seconds.
+The VM producer took 1,474 seconds. The run predates boot and identity, so measured only sysconfig (33 seconds),
+image inputs (78 seconds) and the patched installer (90 seconds) of the five declared producers. This supports the
+allowance choice (ADR-18 §3); beyond the run cited above, it does not establish hosted completion or capacity. The one-minute VM deadline
+reduction also affects local selections of those recipes.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
@@ -370,8 +391,11 @@ generated files do not supply scheduling state.
 Until the [accepted destination-staging migration](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) replaces these edges,
 the implemented payload-carrier and credential rules below apply.
 Payload carriers default to an unlinked private/internal GHCR package with separate storage credentials.
-The opt-in `githubCarrier: platform-token-v1` uses the job token and a private/internal
-carrier linked to the exact private/internal publishing repository. Uploads may initialize a missing
+The opt-in `githubCarrier: platform-token-v1` uses the job token with a private/internal
+publishing repository and a private/internal carrier readable by that job token (for `private` packages, the
+read is treated as grant evidence under the assumed `GITHUB_TOKEN` isolation, proving "granted to this
+repository", not "owned by it"; `internal` packages remain admitted on ADR-20's
+enterprise-wide-read basis with no grant claim, and present non-private links fail closed). Uploads may initialize a missing
 carrier with fixed metadata and confirm that policy before payload access; downloads never seed.
 It grants job-level package permissions
 to every job that uploads or downloads carriers, including bootstrap and producer jobs, retains all identity
@@ -413,13 +437,14 @@ _Avoid_: Release, arbitrary archive
 An Artifact format for an executable output that declares a `platforms` set: a standard OCI image index over
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
-[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-its pure aggregate identity and held packaging are implemented, while public admission and lifecycle
-integration remain deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
-one executable also names its layer path; a multi-executable child names none. The signed file record lists
-every file. The deferred publication contract binds each child's sorted selected executable names separately
-in signed output metadata. Consumers must use that authenticated selection as their expected description;
-they cannot infer it from file modes or the OCI bytes.
+[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
+Platform-set admission, compilation, held packaging, publication, consumption and hosted qualification are
+implemented and contract-tested; local diagnostic and validation consumers that select a native executable
+remain deferred. Hosted acceptance remains unexercised. That contract includes descriptive
+OCI identity and binary-type annotations. A child with one executable also names its layer path; a
+multi-executable child names none. The signed file record lists every file. Publication binds each child's
+sorted selected executable names separately in signed output metadata. Consumers must use that authenticated
+selection as their expected description; they cannot infer it from file modes or the OCI bytes.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
@@ -481,6 +506,12 @@ _Avoid_: Adapter, strategy, validator
 **Executor**:
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
+
+**Test input record**:
+A generated description of one Run's named outputs and their producers. The planned form omits observations.
+Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
+access to those bytes and carries no qualification authority ([ADR-36](docs/adr/0036-test-input-record.md)).
+_Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
@@ -636,7 +667,8 @@ issuance, or errored, with the source and qualifier Runs, attempt times, per-out
 text. It points at the qualification evidence and release manifest by digest and grants no qualification,
 manifest, release or publication authority. An errored outcome's source Run comes from the unauthenticated
 triggering event and says so. `run qualify --issue-manifest --out` writes one for each attempt it qualifies.
-The qualification results index (ADR-31) publishes outcomes for TestGrid; no generated job runs it yet.
+The qualification results index (ADR-31) publishes outcomes for TestGrid from a generated job of the
+release qualify workflow.
 _Avoid_: Qualification record, qualification evidence, test result
 
 **Inventory**:

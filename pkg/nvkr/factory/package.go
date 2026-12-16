@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -35,6 +36,9 @@ func executePackage(ctx context.Context, plan *Plan, node Node, artifacts map[st
 		}
 		return executeImagePackage(ctx, plan, node, output, inputs, artifacts, stdout)
 	case PackageBinaryBundle:
+		if node.ExecutableIndex != nil {
+			return executeExecutableIndexPackage(ctx, plan, node, output, artifacts)
+		}
 		return executeBinaryPackage(ctx, plan, output, inputs)
 	case PackageAPT:
 		return executeAPTPackage(ctx, plan, node, output, inputs)
@@ -47,6 +51,17 @@ func executePackage(ctx context.Context, plan *Plan, node Node, artifacts map[st
 	default:
 		return e.New(e.CodeEngineCapability, "factory package kind %q has no adapter", node.PackageKind)
 	}
+}
+
+// binaryBundleMemberMode is the file mode a binary bundle gives a member of
+// the planned artifact kind. The compiled producer type owns applicability;
+// filesystem mode and filename suffixes must not promote runtime assets,
+// release companions or a pinned-tool file result to executable tools.
+func binaryBundleMemberMode(kind string) uint32 {
+	if kind == "tarball" || kind == ArtifactReleaseCompanion || kind == ir.OutputFile {
+		return 0o644
+	}
+	return 0o755
 }
 
 func packageInputs(plan *Plan, node Node, artifacts map[string]Artifact) ([]Artifact, error) {
@@ -84,17 +99,26 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 		return err
 	}
 	osName, arch, _ := strings.Cut(platform, "/")
+	for _, declared := range plan.Definition.Outputs {
+		if declared.Name != output.Name || declared.Imager == nil {
+			continue
+		}
+		if declared.Format != definition.OutputExecutable || declared.Platform != platform || len(declared.Components) != 1 ||
+			len(inputs) != 1 || inputs[0].Kind != "host-package" || inputs[0].BuildTarget != declared.Name || inputs[0].Component != declared.Components[0] {
+			return e.New(e.CodePipelineDrift, "imager package %q differs from its one declared executable producer", output.Name)
+		}
+		_, err := delivery.BuildImagerBundle(ctx, output.Path, delivery.BinaryBundleRequest{
+			OCIRepresentation: publicationOCIRepresentation(plan), OS: osName, Arch: arch, Purpose: output.Name,
+			Boot: &delivery.BinaryBootBinding{Member: declared.Imager.Member, Profile: declared.Imager.Profile},
+			Files: []delivery.BinaryFileInput{{Name: declared.Imager.Member, Path: inputs[0].Path,
+				InstallPath: "/efi/" + declared.Imager.Member, Mode: 0o644}},
+		})
+		return err
+	}
 	files := make([]delivery.BinaryFileInput, 0, len(inputs))
 	for _, input := range inputs {
-		mode := uint32(0o755)
-		if input.Kind == "tarball" || input.Kind == ArtifactReleaseCompanion || input.Kind == ir.OutputFile {
-			// The compiled producer type owns applicability; filesystem mode and
-			// filename suffixes must not promote runtime assets, release companions
-			// or a pinned-tool file result to executable tools.
-			mode = 0o644
-		}
 		files = append(files, delivery.BinaryFileInput{Name: input.Name, Path: input.Path,
-			InstallPath: "/usr/local/bin/" + input.Name, Mode: mode})
+			InstallPath: "/usr/local/bin/" + input.Name, Mode: binaryBundleMemberMode(input.Kind)})
 	}
 	_, err = delivery.BuildBinaryBundle(ctx, output.Path, delivery.BinaryBundleRequest{
 		OCIRepresentation: publicationOCIRepresentation(plan),

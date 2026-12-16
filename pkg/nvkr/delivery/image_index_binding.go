@@ -4,6 +4,7 @@
 package delivery
 
 import (
+	"reflect"
 	"slices"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -59,6 +60,9 @@ func (binding *ImageIndexBinding) Validate() error {
 }
 
 func validateImageIndexObject(object PublishedObject) error {
+	if object.Output != nil && object.Output.ExecutableIndex != nil {
+		return validateExecutableIndexObject(object)
+	}
 	if err := validateImageIndexMetadata(object.Kind, object.ArtifactType, object.OS, object.Arch, object.Output); err != nil {
 		return err
 	}
@@ -97,6 +101,12 @@ func admitImageIndexInput(input ObjectInput) error {
 func validatePublishedImageIndex(object PublishedObject, description ImageIndexDescription) error {
 	if err := validateImageIndexObject(object); err != nil {
 		return err
+	}
+	if object.Output.ExecutableIndex != nil {
+		if !reflect.DeepEqual(description, executableTransportDescription(object.Output.ExecutableIndex.Description)) {
+			return e.New(e.CodeVerifyFailed, "executable index differs from exact transport membership")
+		}
+		return nil
 	}
 	binding := object.Output.ImageIndex
 	if description.Digest != object.DescriptorDigest || description.Size != object.Size ||

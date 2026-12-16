@@ -31,7 +31,7 @@ This ADR fixes maintenance.
 manifests. Every owned file regenerates byte-for-byte from exact Definition, Environment, catalog pins, generator version and
 engine. Drift checks repeat the recorded Definition and Environment inputs without substituting a different
 catalog, path or engine. Definition v5 outputs select exact producers directly, with either a native `platform`
-or an OCI aggregate `platforms` set. The v5 Plan/artifact graph embeds one producer graph per native build target: a native
+or an OCI aggregate or executable index `platforms` set. The v5 Plan/artifact graph embeds one producer graph per native build target: a native
 output has one target keyed by output name, while an aggregate derives a target for each required platform
 and one image-index packaging node that joins every member's exact result and evidence. Run/Release v4
 records retain the required aggregate output and its native membership. Separate per-build graph files are retired through

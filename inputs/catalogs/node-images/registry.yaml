@@ -185,6 +185,9 @@ components:
       calico: nvke-cni-calico-diagnostic
       doca-ovs: nvke-doca-ovs
       kubeadm-distro: nvke-kubeadm-distro-diagnostic
+      nvke-node-boot: nvke-node-boot
+      nvke-node-identity: nvke-node-identity
+      nvke-node-sysconfig: nvke-node-sysconfig
       ovn: nvke-cni-ovn-diagnostic
       spire-agent: nvke-spire-agent
     outputType: tarball
@@ -232,7 +235,7 @@ components:
         cpuMillis: 8000
         ephemeralStorageMiB: 65536
         memoryMiB: 10240
-      timeoutSeconds: 21600
+      timeoutSeconds: 21540
     builderType: vm-image
     disk:
       encryption: luks2
@@ -291,7 +294,7 @@ components:
         cpuMillis: 8000
         ephemeralStorageMiB: 65536
         memoryMiB: 10240
-      timeoutSeconds: 21600
+      timeoutSeconds: 21540
     builderType: vm-image
     disk:
       encryption: luks2
@@ -351,7 +354,7 @@ components:
         cpuMillis: 8000
         ephemeralStorageMiB: 65536
         memoryMiB: 10240
-      timeoutSeconds: 21600
+      timeoutSeconds: 21540
     builderType: vm-image
     disk:
       encryption: none
@@ -410,7 +413,7 @@ components:
         cpuMillis: 8000
         ephemeralStorageMiB: 65536
         memoryMiB: 10240
-      timeoutSeconds: 21600
+      timeoutSeconds: 21540
     builderType: vm-image
     disk:
       encryption: none
@@ -720,17 +723,21 @@ imports:
 - components:
     nvke-doca-ovs: nvke-doca-ovs
     nvke-image-inputs: nvke-image-inputs
+    nvke-node-boot: nvke-node-boot
+    nvke-node-identity: nvke-node-identity
+    nvke-node-sysconfig: nvke-node-sysconfig
     nvke-patched-installer-iso: nvke-patched-installer-iso
     nvke-patched-installer-iso-amd64: nvke-patched-installer-iso-amd64
     nvke-spire-agent: nvke-spire-agent
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 898a4023b3aff5f65f206f3e3ca5618362ddfc8f3776ebd99d9e98e12bb35148
+  sha256: ceb44489e3aba7b28ca2b7d3f8140ba3d9a2608f5218cdbc17715ce020664595
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
     nvke-kubeadm-distro-source: nvke-kubeadm-distro-source
+    nvke-node-sysconfig-source: nvke-node-sysconfig-source
     nvke-os: nvke-os
     nvke-spire-agent-source: nvke-spire-agent-source
 - path: ../shared/syft.yaml

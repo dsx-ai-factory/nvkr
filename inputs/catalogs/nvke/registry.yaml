@@ -144,6 +144,12 @@ components:
     platforms: [linux/amd64, linux/arm64]
     outputType: tarball
     writeDir: charts
+    helm:
+      chart: .
+      images:
+        manager:
+          values:
+            digest: manager.image.digest
     sourceRecipe:
       commitVersion: 0.1.0
       artifactPath: charts/cluster-api-provider-provisioned-{{.ReleaseVersion}}.tgz
@@ -246,7 +252,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: otel/opentelemetry-collector-k8s:0.164.0
+      image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.166.0
     source: management-nktp
   management-nktp-kube-state-metrics-image:
     outputType: oci-image
@@ -256,7 +262,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
+      image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
     source: management-nktp
   management-nktp-kubectl-image:
     outputType: oci-image
@@ -266,7 +272,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: registry.k8s.io/kubectl:v1.35.10
+      image: registry.k8s.io/kubectl:v1.35.11
     source: management-nktp
   management-nktp-lgtm-image:
     outputType: oci-image
@@ -276,7 +282,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: grafana/otel-lgtm:0.41.0
+      image: grafana/otel-lgtm:0.42.0
     source: management-nktp
   management-nktp-metrics-server-image:
     outputType: oci-image
@@ -286,7 +292,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: registry.k8s.io/metrics-server/metrics-server:v0.9.0
+      image: registry.k8s.io/metrics-server/metrics-server:v0.9.1
     source: management-nktp
   management-nktp-node-exporter-image:
     outputType: oci-image
@@ -296,7 +302,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: quay.io/prometheus/node-exporter:v1.12.1
+      image: quay.io/prometheus/node-exporter:v1.13.1
     source: management-nktp
   management-nktp-operator-image:
     outputType: oci-image
@@ -743,17 +749,18 @@ components:
         none: true
 imports:
 - path: ../shared/build-actions.yaml
-  sha256: 89919dde5a129554223e63b23d9ac4f610e9c9a0e369fe8ab188b3f13575723b
+  sha256: 9b03582303c0ee5f475c61f8e8fd2c755e1c1e70bba3434160bc412b832fbd51
   sources:
     checkout: checkout
     download-artifact: download-artifact
+    google-auth: google-auth
     setup-go: setup-go
     upload-artifact: upload-artifact
 - components:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
@@ -763,7 +770,7 @@ imports:
   sources:
     syft: syft-native
 - path: ../shared/controller-profiles.yaml
-  sha256: 5f61508ab75352cf6d21860d13e42812521e11decaae95ed7505a4cf0b5c34ed
+  sha256: e3e9c23ac4b343c4c17b5b1532fdc5e68b077d8a4799c2712a31193828c45d7e
   sources:
     nvke-profiles: nvke-profiles
 - path: ../shared/capnico.yaml
@@ -773,13 +780,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: c8a6546d1de02c6abd304fa432c746376c67b03f1c11a9532b0dd1ab558cb73b
+  sha256: 9a6294729c2fe11c3a03372006a9a823ef60090b0f4d0e6afe64a22258eb774f
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry
@@ -808,12 +815,12 @@ sources:
     constraint: 3.1.x
     repo: https://github.com/sigstore/cosign
     tool:
-      executablePath: cosign-linux-amd64
+      executablePath: cosign-linux-{{.Arch}}
       format: raw
-      platform: linux/amd64
-      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-amd64
+      platforms: [linux/amd64, linux/arm64]
+      url: https://github.com/sigstore/cosign/releases/download/{{.Tag}}/cosign-linux-{{.Arch}}
   nvke:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     pinSet:
       accounted:
         capnico:
@@ -846,11 +853,11 @@ sources:
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-content:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-controller-helm:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       arm64: sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0
@@ -860,7 +867,7 @@ sources:
     - build
     - controller/deploy/charts/controller
   nvke-controller-helm-native-site:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       amd64: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
@@ -904,11 +911,11 @@ sources:
       mkdir -p .nvkr-tools
       cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
   nvke-controller-module-tags:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
   nvke-deploy:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     pinSet:
       accounted:
         capnico:
@@ -941,16 +948,16 @@ sources:
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImage: alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
   nvke-helm:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke
     toolchainImage: alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
     vendorCommand:
     - dependency
     - build
     - controller/deploy/charts/controller
-  # Management selects NKTP 0.3.0 independently of the NKTP 0.2.0 that NVKE installs from NGC.
+  # Management selects NKTP 0.4.0 independently of the NKTP 0.2.0 that NVKE installs from NGC.
   management-nktp:
-    constraint: 0.3.0
+    constraint: 0.4.0
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline
     tagPrefix: nktp/v
     toolchainImage: golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
@@ -980,8 +987,8 @@ sources:
         printf '%s\n' "$pins" | sha256sum -c -
         printf '%s\n' \
           'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
-          '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
-          'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
+          '71ae665fbe907ba24cbae439a1115ac1815dc0e1fb736b416250ee6c12958d3a  nktp/charts/opentelemetry-kube-stack-0.28.0.tgz' \
+          'da85320ab95cb1253c1cef087920c88de7219df1241602c319a5038f629af42d  nktp/charts/prometheus-blackbox-exporter-11.21.2.tgz' \
           '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
           > /tmp/nktp-dependency-checksums.txt
         # Chart.lock is the pinned Helm-generated name/repository/version list.

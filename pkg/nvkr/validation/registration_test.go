@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -376,8 +377,7 @@ func TestRegistrationsRefuseMissingRootAndCancellation(t *testing.T) {
 	catalogCode(t, err, e.CodeUsage)
 	_, err = LoadRegistrations(t.Context(), "")
 	catalogCode(t, err, e.CodeUsage)
-	//nolint:staticcheck // the nil-context refusal is part of the contract.
-	_, err = LoadRegistrations(nil, shippedRegistrations)
+	_, err = LoadRegistrations(testutil.NilContext(), shippedRegistrations)
 	catalogCode(t, err, e.CodeUsage)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()

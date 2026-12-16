@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -552,7 +553,8 @@ func runPacker(ctx context.Context, toolchain *PackerToolchain, source *material
 		PackerVariable{Name: request.ArchitectureVariable, Value: request.Architecture},
 		PackerVariable{Name: request.AcceleratorVariable, Value: request.Accelerator})
 	sort.Slice(bindings, func(i, j int) bool { return bindings[i].Name < bindings[j].Name })
-	variableArgs := make([]string, 0, len(bindings)*2)
+	bindingCount := len(bindings)
+	variableArgs := make([]string, 0, prealloc.Hint(bindingCount, bindingCount))
 	for _, binding := range bindings {
 		variableArgs = append(variableArgs, "-var", binding.Name+"="+binding.Value)
 	}

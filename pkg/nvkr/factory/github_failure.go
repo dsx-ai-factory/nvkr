@@ -16,7 +16,7 @@ import (
 func githubProviderClosureStatus(jobs []string, results map[string]string, needs map[string][]string) string {
 	ordered := slices.Clone(jobs)
 	slices.Sort(ordered)
-	for _, outcome := range []string{"failure", "cancelled", "skipped"} { //nolint:misspell // GitHub enum.
+	for _, outcome := range []string{"failure", "cancelled", "skipped"} {
 		// Walk through successful intermediates too: completion-scheduled jobs
 		// can succeed despite an unsuccessful ancestor. The DAG is validated.
 		ancestors := map[string]bool{}
@@ -58,7 +58,7 @@ func githubProviderFailureMessage(plan *Plan, status string) string {
 		return ""
 	}
 	outcome, job, ok := strings.Cut(detail, ":")
-	if !ok || (outcome != "failure" && outcome != "cancelled" && outcome != "skipped") { //nolint:misspell // GitHub enum.
+	if !ok || (outcome != "failure" && outcome != "cancelled" && outcome != "skipped") {
 		return ""
 	}
 	stages, nodeJobs, err := githubStages(plan)

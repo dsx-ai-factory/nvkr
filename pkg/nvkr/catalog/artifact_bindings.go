@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"go.yaml.in/yaml/v3"
 )
@@ -152,7 +153,7 @@ func (bindings *artifactBindings) validateInventoryNames(formats map[string]stri
 	if bindings == nil {
 		return e.New(e.CodeInvalidCatalog, "artifact bindings are missing")
 	}
-	names := make([]string, 0, len(formats)+len(bindings.names))
+	names := make([]string, 0, prealloc.Hint(len(formats), len(bindings.names)))
 	for name := range formats {
 		names = append(names, name)
 	}

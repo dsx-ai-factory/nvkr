@@ -39,6 +39,10 @@ third-party notices drift, generated-workflow drift, the Fern docs check and the
 to the public NVKE source, and the docs check needs Node and the Fern CLI. CodeQL and the DCO App run only on
 GitHub. A test in `internal/cicontract` fails when the Makefile's `CI_CHECKS` list and the make targets the
 merge gate runs differ, so add a new hosted check to both.
+On Linux the [nightly preflight](docs/nvke-nightly.md#reproduce-build-preparation)
+also needs a container-backed Docker Buildx builder and network access to Ubuntu
+snapshots and release hosts. It leaves a local image and attempt directory.
+`make ci-check` skips this step on macOS.
 
 On a pull request the merge gate runs only the checks whose inputs changed; `make ci-check` runs all of
 them. Run `make ci-check` before opening a PR; without NVKE access, run `make check` and `make build` and say
@@ -127,6 +131,17 @@ To test your PR's full build/site/tenant flow before merging, follow
 PR branch in your own fork using public GitHub-hosted runners, then include the
 run URL and tested commit in your PR.
 
+### AI-assisted contributions
+
+You may use AI tools, but you are responsible for every change you submit.
+Review the full diff, test the result and make sure you have the right to
+contribute it under Apache-2.0 before you sign off.
+
+No AI disclosure is required. Do not add `Co-Authored-By` trailers or
+agent attribution to commits or pull requests.
+AI-assisted changes require the same human code-owner review and CI checks
+as any other change. An automated review cannot replace that approval.
+
 ### Review
 
 - **Who reviews.** GitHub requests review from the code owners of the paths you touch.
@@ -137,8 +152,9 @@ run URL and tested commit in your PR.
   green `gate` check before a merge.
 - **Merge queue.** Once an administrator enables the queue for `main`, a maintainer
   explicitly adds an approved PR to it. The queue runs `gate` on the combined commit
-  with every check category enabled, as on a push to `main`. PR feedback keeps its
-  path filters. Do not enable auto-merge by default; queue entry remains deliberate.
+  with every check category enabled except nightly preflight. That check runs
+  on PRs that change its inputs and on manual gate dispatches. Do not enable
+  auto-merge by default; queue entry remains deliberate.
 - **What to expect.** A non-trivial change stays open for at least five business days so that any maintainer can
   raise a blocking objection (lazy consensus, [GOVERNANCE.md](GOVERNANCE.md#decision-making)). A draft pull request
   is not reviewed until you mark it ready. The repository does not publish a response-time target for pull requests;
@@ -173,8 +189,8 @@ These values serialize queue builds and merge one PR at a time; the timeout allo
 runner scheduling plus the full gate. This is an administrator follow-up, not a
 setting applied by the workflow. Verify the first queued PR by checking that its
 workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
-and that the queued entry merges. Independently confirm that the real jobs for all
-six check categories succeed and their skip companions are skipped. Retain the
+and that the queued entry merges. Confirm that each selected job succeeds and its
+skip companion is skipped, with the reverse for nightly preflight. Retain the
 Run URL and group SHA; a green PR or push run alone does not verify the queue path.
 See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
 
@@ -305,3 +321,17 @@ Open a GitHub issue with repro steps and the coded error/exit status where relev
 issues, follow **[SECURITY.md](SECURITY.md)** instead of filing a public issue.
 See the [GitHub issue and PR management procedure](docs/github-issue-pr-management.md)
 for triage, priority ownership, and Discussions routing.
+
+### Issue priority
+
+During [weekly triage](docs/github-issue-pr-management.md#weekly-triage),
+maintainers use the issue's **Priority** field, not custom labels, to
+communicate priority: **Urgent**, **High**, **Medium** or **Low**. When they
+set or change the priority, they also state it in an issue comment. The
+impact you select on the issue form informs that decision but does not set
+priority.
+
+Maintainers weigh how many users are affected, how often the problem occurs,
+whether a workaround exists and whether it blocks a release. To request a
+priority change, comment on the issue with new evidence, such as the number
+of affected users or a workaround that no longer works.

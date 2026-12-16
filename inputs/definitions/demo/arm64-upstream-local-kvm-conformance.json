@@ -3,7 +3,7 @@
   "kind": "Definition",
   "metadata": {
     "name": "nvke-local-dev-arm64-upstream-ovn-kvm-conformance",
-    "description": "Native Linux ARM64 KVM build of the local demo; retains the selected source pins, materials and network artifacts. Adds version-matched Kubernetes conformance tools in the same fresh Run."
+    "description": "Native Linux ARM64 KVM build of the local demo; retains the selected source pins, materials and network artifacts. Adds version-matched Kubernetes 1.37.4 conformance tools in the same fresh Run."
   },
   "catalog": {
     "base": "../../catalogs/nvke"
@@ -71,7 +71,7 @@
         "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
-        "conformance-image-1-36"
+        "conformance-image-1-37"
       ],
       "format": "oci"
     },

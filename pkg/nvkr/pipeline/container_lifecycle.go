@@ -26,18 +26,25 @@ func runContainerRuntime(opts RunOptions, args ...string) error {
 			return err
 		}
 	}
-	if opts.preparedImage != nil && len(args) > 0 && (args[0] == "run" || args[0] == "create") {
-		image := opts.preparedImage
-		if err := image.RequireFor(opts.ctx(), opts.Runtime, image.subject, image.platform); err != nil {
-			return err
-		}
-		args = append([]string{args[0], "--pull=never"}, args[1:]...)
+	args, err := preparedImageArgs(opts.ctx(), opts.Runtime, opts.preparedImage, args)
+	if err != nil {
+		return err
 	}
 
 	cmd := execCmd(opts, opts.Runtime, args...)
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
 	return runOwnedCommand(opts.ctx(), cmd)
+}
+
+func preparedImageArgs(ctx context.Context, runtime string, image *PreparedImage, args []string) ([]string, error) {
+	if image == nil || len(args) == 0 || (args[0] != "run" && args[0] != "create") {
+		return args, nil
+	}
+	if err := image.RequireFor(ctx, runtime, image.subject, image.platform); err != nil {
+		return nil, err
+	}
+	return append([]string{args[0], "--pull=never"}, args[1:]...), nil
 }
 
 // reaper is the container cleanup registry (ADR-17 §2): every started container is

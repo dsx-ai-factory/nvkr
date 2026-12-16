@@ -7,6 +7,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -65,7 +66,7 @@ func prepareReconciledEvidence(ctx context.Context, plan *Plan, expected Lifecyc
 	if set.Kind != "sbom-set" || set.BuildTarget != expected.Name || set.Path == "" {
 		return reconciledEvidenceFiles{}, e.New(e.CodePipelineDrift, "disk output has no compiler-issued evidence set")
 	}
-	result := reconciledEvidenceFiles{directory: set.Path, files: make(map[string][]byte, len(documents)+1)}
+	result := reconciledEvidenceFiles{directory: set.Path, files: make(map[string][]byte, prealloc.Hint(len(documents), 1))}
 	index := &sbom.Index{SchemaVersion: sbom.IndexSchemaVersion, BuildDigest: expected.BuildDigest}
 	for _, component := range expected.Components {
 		bom := documents[component]

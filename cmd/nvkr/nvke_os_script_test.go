@@ -155,7 +155,7 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "third differing source", "candidate-declared exception"} {
+			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception"} {
 				t.Run(scenario, func(t *testing.T) {
 					_, plan := nvkeOSScriptPlan(t, arch)
 					pins := nvkeOSQueryPins(t)
@@ -184,56 +184,13 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 					case "retired SPIRE exception":
 						source.Commit = "726f76944404e1106626b8333d3576bdf67b575b"
 						source.TreeHash = "3d6ea77f85d5da2648038425f805a598e23464ba"
-					case "third differing source", "candidate-declared exception":
-						// Remove the [nvke-os, nvke-spire-agent-source] exception
-						// once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2419.
-						// A third source cannot borrow even the approved IMDS identity.
-						for _, node := range graph.Nodes {
-							if node.Kind == ir.KindBuild && node.Component == "nvke-cni-calico-diagnostic" {
-								destination = node.SourceDest
-							}
-						}
-						changed := false
-						for i := range graph.Nodes {
-							if node := &graph.Nodes[i]; node.Kind == ir.KindFetch && node.Dest == destination {
-								node.Commit, node.TreeHash = source.Commit, source.TreeHash
-								changed = true
-							}
-						}
-						if !changed {
-							t.Fatal("missing third NVKE source")
-						}
-						if scenario == "candidate-declared exception" {
-							// SourceComponents' loaded-catalog control covers rebinding
-							// this producer. The gate intentionally consumes that candidate
-							// membership instead of a trusted fixed component allowlist.
-							var projection struct {
-								Release    json.RawMessage `json:"release"`
-								Exceptions map[string]struct {
-									Commit     string   `json:"commit"`
-									TreeHash   string   `json:"treeHash"`
-									Components []string `json:"components"`
-								} `json:"exceptions"`
-							}
-							if err := json.Unmarshal([]byte(pins), &projection); err != nil {
-								t.Fatal(err)
-							}
-							binding := projection.Exceptions["nvke-os"]
-							binding.Components = append(binding.Components, "nvke-cni-calico-diagnostic")
-							projection.Exceptions["nvke-os"] = binding
-							raw, err := json.Marshal(projection)
-							if err != nil {
-								t.Fatal(err)
-							}
-							pins = string(raw)
-						}
 					}
 					changed, err := json.Marshal(plan)
 					if err != nil {
 						t.Fatal(err)
 					}
 					output, err := runOSPlanQuery(t, changed, "nvke_source_closure($pins)", "--argjson", "pins", pins)
-					if scenario == "release" || scenario == "candidate-declared exception" {
+					if scenario == "release" {
 						if err != nil || strings.TrimSpace(string(output)) != "true" {
 							t.Fatalf("release source rejected: %v: %s", err, output)
 						}
@@ -249,6 +206,128 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 }
 
+func TestOSPlanOSConfigRequiresReleaseSource(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("OS validation requires jq")
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, component := range []string{"nvke-node-sysconfig", "nvke-node-boot", "nvke-node-identity"} {
+			for _, scenario := range []string{"exact", "changed commit", "changed tree", "release pin", "OS config pin", "split exception", "split exception tree", "retired OS config group", "missing exception", "extra exception", "missing membership", "ambiguous membership", "other consumer"} {
+				t.Run(arch+"/"+component+"/"+scenario, func(t *testing.T) {
+					_, plan := nvkeOSScriptPlan(t, arch)
+					type sourcePin struct {
+						Commit     string   `json:"commit"`
+						TreeHash   string   `json:"treeHash"`
+						Components []string `json:"components"`
+					}
+					var pins struct {
+						Release    sourcePin            `json:"release"`
+						Exceptions map[string]sourcePin `json:"exceptions"`
+					}
+					if err := json.Unmarshal([]byte(nvkeOSQueryPins(t)), &pins); err != nil {
+						t.Fatal(err)
+					}
+					const sourceName = "nvke-node-sysconfig-source"
+					graph := plan.Builds[0].Graph
+					var destination string
+					for i := range graph.Nodes {
+						node := &graph.Nodes[i]
+						if node.Kind == ir.KindBuild && node.Component == component {
+							destination = node.SourceDest
+							if scenario == "other consumer" {
+								node.Component = "nvke-cni-calico-diagnostic"
+							}
+						}
+					}
+					var source *ir.Node
+					for i := range graph.Nodes {
+						node := &graph.Nodes[i]
+						if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
+							source = node
+						}
+					}
+					if source == nil {
+						t.Fatal("fixture omits the sysconfig source edge")
+					}
+					switch scenario {
+					case "changed commit":
+						source.Commit = strings.Repeat("a", 40)
+					case "changed tree":
+						source.TreeHash = strings.Repeat("a", 40)
+					case "release pin":
+						source.Commit, source.TreeHash = pins.Release.Commit, pins.Release.TreeHash
+					case "OS config pin":
+						pin := pins.Exceptions["nvke-os"]
+						source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
+					case "split exception", "split exception tree":
+						// Keep the exception and its fetch consumers internally consistent.
+						// Only the equality with nvke-os must reject this split group.
+						pin := pins.Exceptions[sourceName]
+						if scenario == "split exception" {
+							pin.Commit = strings.Repeat("a", 40)
+						} else {
+							pin.TreeHash = strings.Repeat("a", 40)
+						}
+						pins.Exceptions[sourceName] = pin
+						source.Commit, source.TreeHash = pin.Commit, pin.TreeHash
+					case "retired OS config group":
+						// A self-consistent role group still must not diverge from the release.
+						for name, pin := range pins.Exceptions {
+							pin.Commit = strings.Repeat("a", 40)
+							pins.Exceptions[name] = pin
+							for _, consumer := range graph.Nodes {
+								if consumer.Kind != ir.KindBuild || !slices.Contains(pin.Components, consumer.Component) {
+									continue
+								}
+								for i := range graph.Nodes {
+									fetch := &graph.Nodes[i]
+									if fetch.Kind == ir.KindFetch && fetch.Dest == consumer.SourceDest {
+										fetch.Commit = pin.Commit
+									}
+								}
+							}
+						}
+					case "other consumer":
+						source.Commit = strings.Repeat("a", 40)
+					case "missing exception":
+						delete(pins.Exceptions, sourceName)
+					case "extra exception":
+						pins.Exceptions["foreign"] = pins.Exceptions[sourceName]
+					case "missing membership":
+						pin := pins.Exceptions[sourceName]
+						pin.Components = nil
+						pins.Exceptions[sourceName] = pin
+					case "ambiguous membership":
+						pin := pins.Exceptions["nvke-os"]
+						pin.Components = append(pin.Components, component)
+						pins.Exceptions["nvke-os"] = pin
+					}
+					raw, err := json.Marshal(plan)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pinJSON, err := json.Marshal(pins)
+					if err != nil {
+						t.Fatal(err)
+					}
+					output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", string(pinJSON))
+					// Every OS-config producer shares the reviewed release pin.
+					if scenario == "exact" || scenario == "OS config pin" || scenario == "release pin" {
+						if err != nil || strings.TrimSpace(string(output)) != "true" {
+							t.Fatalf("sysconfig source rejected: %v: %s", err, output)
+						}
+						return
+					}
+					var exit *exec.ExitError
+					if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
+						t.Fatalf("sysconfig source mismatch not rejected: %v: %s", err, output)
+					}
+				})
+			}
+		}
+	}
+}
+
 func nvkeOSQueryPins(t *testing.T) string {
 	t.Helper()
 	read := func(name string) json.RawMessage {
@@ -259,10 +338,9 @@ func nvkeOSQueryPins(t *testing.T) string {
 		}
 		return raw
 	}
-	// Remove this exact source-name exception once an NVKE rc includes
-	// https://github.com/dsx-ai-factory/nvke/pull/2419.
+	// The handoff retains source-role membership; every role must match the release.
 	exceptions := map[string]json.RawMessage{}
-	for _, name := range []string{"nvke-os", "nvke-spire-agent-source"} {
+	for _, name := range []string{"nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"} {
 		exceptions[name] = read(name)
 	}
 	raw, err := json.Marshal(map[string]any{"release": read("nvke-cni-calico-source"), "exceptions": exceptions})

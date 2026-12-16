@@ -37,22 +37,14 @@ type contextRootException struct {
 }
 
 const (
-	processRoot    = "process root: signal-bound context for the command's whole lifetime"
 	boundedCleanup = "bounded cleanup: must outlive the canceled caller and owns its own deadline"
 	// The conformance producer recovers results, cleans up and observes the
 	// environment after its canceled suite is joined.
 	boundedRecovery = "bounded recovery and cleanup: runs after the canceled suite is joined, each step with its own deadline"
 )
 
-// contextRootExceptions is the exact inventory of allowed root contexts. Entries
-// must match the tree exactly: a new site, a changed count, or a stale entry fails.
+// Outside process entry points, each root needs an exact count and reason.
 var contextRootExceptions = map[contextRoot]contextRootException{
-	{"cmd/nvkr-results-publish/main.go", "main", "Background"}:                                                        {1, processRoot},
-	{"cmd/nvkr/main.go", "main", "Background"}:                                                                        {1, processRoot},
-	{"internal/checkdocs/main.go", "main", "Background"}:                                                              {1, processRoot},
-	{"internal/citestshard/main.go", "main", "Background"}:                                                            {1, processRoot},
-	{"internal/gennotices/main.go", "main", "Background"}:                                                             {1, processRoot},
-	{"internal/quicke2e/main.go", "main", "Background"}:                                                               {1, processRoot},
 	{"internal/quicke2e/runner.go", "(*runner).cleanupContainer", "Background"}:                                       {1, boundedCleanup},
 	{"pkg/nvkr/conformance/run.go", "(*Producer).produce", "Background"}:                                              {3, boundedRecovery},
 	{"pkg/nvkr/factory/utility_runner.go", "executeUtilityNode", "Background"}:                                        {1, boundedCleanup},
@@ -79,7 +71,7 @@ var contextRootBuildConfigs = []struct {
 	{"linux", "amd64", false, []string{"nvkrbootmock"}},
 }
 
-func TestContextRootsMatchExactInventory(t *testing.T) {
+func TestContextRoots(t *testing.T) {
 	found, err := findModuleContextRoots(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +84,7 @@ func TestContextRootsMatchExactInventory(t *testing.T) {
 func TestContextRootViolations(t *testing.T) {
 	site := contextRoot{"pkg/p/p.go", "Run", "Background"}
 	other := contextRoot{"pkg/p/q.go", "Wait", "TODO"}
+	entry := contextRoot{"cmd/example/entry.go", "main", "Background"}
 	for _, test := range []struct {
 		name       string
 		found      map[contextRoot][]string
@@ -115,6 +108,12 @@ func TestContextRootViolations(t *testing.T) {
 			want:       []string{"context-root: pkg/p/p.go:3:9, pkg/p/p.go:7:9: Run calls context.Background 2 time(s); inventory allows exactly 1"},
 		},
 		{
+			name:       "explicit count overrides process rule",
+			found:      map[contextRoot][]string{entry: {"cmd/example/entry.go:3:9"}},
+			exceptions: map[contextRoot]contextRootException{entry: {2, "two independent roots"}},
+			want:       []string{"context-root: cmd/example/entry.go:3:9: main calls context.Background 1 time(s); inventory allows exactly 2"},
+		},
+		{
 			name:       "stale exception",
 			exceptions: map[contextRoot]contextRootException{site: {1, boundedCleanup}},
 			want:       []string{"context-root: pkg/p/p.go: Run context.Background exception is stale"},
@@ -135,7 +134,8 @@ func TestContextRootViolations(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := contextRootViolations(test.found, test.exceptions)
+			scan := &contextRootFindings{sites: test.found, processRoots: map[contextRoot]bool{entry: true}}
+			got := contextRootViolations(scan, test.exceptions)
 			if len(got) != len(test.want) {
 				t.Fatalf("violations = %q; want prefixes %q", got, test.want)
 			}
@@ -148,9 +148,14 @@ func TestContextRootViolations(t *testing.T) {
 	}
 }
 
-// contextRootViolations compares found root contexts with the exception inventory
-// and returns one sorted message per difference.
-func contextRootViolations(found map[contextRoot][]string, exceptions map[contextRoot]contextRootException) []string {
+type contextRootFindings struct {
+	sites        map[contextRoot][]string
+	processRoots map[contextRoot]bool
+}
+
+// An explicit exception takes precedence over the process entry point rule.
+func contextRootViolations(scan *contextRootFindings, exceptions map[contextRoot]contextRootException) []string {
+	found := scan.sites
 	sites := make([]contextRoot, 0, len(found)+len(exceptions))
 	for site := range found {
 		sites = append(sites, site)
@@ -181,9 +186,15 @@ func contextRootViolations(found map[contextRoot][]string, exceptions map[contex
 		case !present:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s context.%s exception is stale; remove it from contextRootExceptions",
 				contextRootRule, site.File, site.Function, site.Symbol))
+		// One direct Background call in func main's own body needs no entry. Binding
+		// it to signal.NotifyContext is not checked here; the entry points do so by convention.
+		case !listed && scan.processRoots[site]:
+			if len(positions) > 1 {
+				violations = append(violations, fmt.Sprintf("%s: %s: func main in package main may use context.Background only once", contextRootRule, where))
+			}
 		case !listed:
 			violations = append(violations, fmt.Sprintf("%s: %s: %s calls context.%s %d time(s); pass the caller's context instead, "+
-				"or add an exact process-root or bounded-cleanup entry with its reason to contextRootExceptions",
+				"or add an exact cleanup or recovery entry with its reason to contextRootExceptions",
 				contextRootRule, where, site.Function, site.Symbol, len(positions)))
 		case allowed.Count != len(positions):
 			violations = append(violations, fmt.Sprintf("%s: %s: %s calls context.%s %d time(s); inventory allows exactly %d (%s)",
@@ -228,13 +239,51 @@ func TestFindModuleContextRootsScansWhatGoBuilds(t *testing.T) {
 		{"p/linux.go", "Linux", "TODO"}:         {"p/linux.go:5:28"},
 		{"p/p.go", "Leak", "Background"}:        {"p/p.go:3:27"},
 	}
-	if fmt.Sprint(found) != fmt.Sprint(want) {
-		t.Fatalf("found = %v; want %v", found, want)
+	if fmt.Sprint(found.sites) != fmt.Sprint(want) {
+		t.Fatalf("found = %v; want %v", found.sites, want)
 	}
 
 	write("p/never.go", "//go:build nvkr_never\n\npackage p\n")
 	if _, err := findModuleContextRoots(root); err == nil || !strings.Contains(err.Error(), "context-root: p/never.go matches no build configuration") {
 		t.Fatalf("unselected file error = %v", err)
+	}
+}
+
+func TestProcessContextRoots(t *testing.T) {
+	for _, test := range []struct {
+		name, pkg, body, want string
+	}{
+		{"entry point", "main", "func main() { _ = context.Background() }", ""},
+		{"library", "p", "func main() { _ = context.Background() }", "main calls context.Background"},
+		{"method", "main", "type T struct{}; func (T) main() { _ = context.Background() }", "T.main calls context.Background"},
+		{"placeholder", "main", "func main() { _ = context.TODO() }", "main calls context.TODO"},
+		{"helper", "main", "func run() { _ = context.Background() }", "run calls context.Background"},
+		{"extra root", "main", "func main() { _, _ = context.Background(), context.Background() }", "main may use context.Background only once"},
+		{"goroutine", "main", "func main() { go func() { _ = context.Background() }() }", "main calls context.Background"},
+		{"deferred closure", "main", "func main() { defer func() { _ = context.Background() }() }", "main calls context.Background"},
+		{"closure beside root", "main", "func main() { _ = context.Background(); go func() { _ = context.Background() }() }", "main calls context.Background 2 time(s)"},
+		{"function value", "main", "func main() { f := context.Background; _, _ = f(), f() }", "main calls context.Background"},
+		{"function argument", "main", "func main() { run(context.Background) }; func run(f func() context.Context) { _ = f() }", "main calls context.Background"},
+		{"parenthesized call", "main", "func main() { _ = (context.Background)() }", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := "package " + test.pkg + "\nimport \"context\"\n" + test.body
+			if err := os.WriteFile(filepath.Join(root, "entry.go"), []byte(source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			found, err := findModuleContextRoots(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := contextRootViolations(found, nil)
+			if test.want == "" && len(got) == 0 {
+				return
+			}
+			if test.want == "" || len(got) != 1 || !strings.Contains(got[0], test.want) {
+				t.Fatalf("violations = %q; want %q", got, test.want)
+			}
+		})
 	}
 }
 
@@ -366,12 +415,14 @@ func Use() { _ = context.Background() }`,
 type contextRootSite struct {
 	pos              token.Position
 	function, symbol string
+	pkg              string
+	direct           bool // A call in the function's own body, not a closure or a function value.
 }
 
 // findModuleContextRoots scans every non-test Go file that the go command would
 // build in the module at root, under each build configuration, and returns the
 // distinct root-context positions per function.
-func findModuleContextRoots(root string) (map[contextRoot][]string, error) {
+func findModuleContextRoots(root string) (*contextRootFindings, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -468,15 +519,19 @@ func findModuleContextRoots(root string) (map[contextRoot][]string, error) {
 		}
 	}
 	found := map[contextRoot][]string{}
+	processRoots := map[contextRoot]bool{}
 	for _, site := range seen {
 		file := relative(site.pos.Filename)
 		key := contextRoot{file, site.function, site.symbol}
+		// Every site of the key must be a direct call in main for the exemption.
+		direct, listed := processRoots[key]
+		processRoots[key] = (direct || !listed) && site.direct && site.pkg == "main" && site.function == "main" && site.symbol == "Background"
 		found[key] = append(found[key], fmt.Sprintf("%s:%d:%d", file, site.pos.Line, site.pos.Column))
 	}
 	for key := range found {
 		sort.Strings(found[key])
 	}
-	return found, nil
+	return &contextRootFindings{sites: found, processRoots: processRoots}, nil
 }
 
 // packageContextRoots type-checks one package's files so that scoping, aliases and
@@ -499,10 +554,20 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 	for _, file := range files {
 		qualifiers, dotImported := contextImportNames(file)
 		selectorBase := map[*ast.Ident]ast.Expr{}
+		parent := map[ast.Node]ast.Node{}
+		var stack []ast.Node
 		ast.Inspect(file, func(node ast.Node) bool {
+			if node == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
 			if selector, ok := node.(*ast.SelectorExpr); ok {
 				selectorBase[selector.Sel] = selector.X
 			}
+			if len(stack) > 0 {
+				parent[node] = stack[len(stack)-1]
+			}
+			stack = append(stack, node)
 			return true
 		})
 		for _, declaration := range file.Decls {
@@ -521,7 +586,7 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 					object = info.Defs[identifier]
 				}
 				if symbol, ok := roots[object]; ok {
-					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol})
+					sites = append(sites, contextRootSite{fset.Position(identifier.Pos()), function, symbol, file.Name.Name, directCall(parent, identifier)})
 					return true
 				}
 				if object != nil || !mayNameContextRoot(info, contextPackage, selectorBase[identifier], qualifiers, dotImported) {
@@ -538,6 +603,31 @@ func packageContextRoots(fset *token.FileSet, files []*ast.File) ([]contextRootS
 	}
 	sort.Slice(sites, func(i, j int) bool { return sites[i].pos.Offset < sites[j].pos.Offset })
 	return sites, nil
+}
+
+// Report whether the identifier is the callee of a call outside any function literal.
+func directCall(parent map[ast.Node]ast.Node, identifier *ast.Ident) bool {
+	var callee ast.Node = identifier
+	if selector, ok := parent[identifier].(*ast.SelectorExpr); ok && selector.Sel == identifier {
+		callee = selector
+	}
+	for {
+		paren, ok := parent[callee].(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		callee = paren // (context.Background)() is still a direct call.
+	}
+	call, ok := parent[callee].(*ast.CallExpr)
+	if !ok || call.Fun != callee {
+		return false
+	}
+	for node := parent[call]; node != nil; node = parent[node] {
+		if _, ok := node.(*ast.FuncLit); ok {
+			return false
+		}
+	}
+	return true
 }
 
 // contextImportNames returns the file's qualifiers for the context package and

@@ -11,7 +11,7 @@
 - **Deciders:** njhensley
 - **Relates to:** ADR-03 (coded errors), ADR-16 (diagnostic and conformance boundaries), ADR-17 (package
   ownership), ADR-21 (generated workflows), ADR-23 (upstream artifact-test interfaces), ADR-26 (composite
-  Definitions).
+  Definitions), ADR-35 (validation results index).
 - **Scope:** Discovery, selection, Run binding, test-environment admission, execution and result recording for
   imported validation suites. It does not define hardware provider integrations, CI scheduling, authenticated
   publication membership or release qualification. [ADR-32](0032-validation-plan.md) describes what to validate for
@@ -256,6 +256,16 @@ held throughout; otherwise it is an execution error. Neither rule proves exhaust
 establishes that testing was
 complete.
 
+ADR-35 (proposed) moves the ValidationResult to `nvkr.dev/validation-result/v2`. It adds an optional `metadata` map of
+string keys and values, set with a repeatable `validators run --metadata <key>=<value>`, and an optional `testReport`
+on a suite's `results`: a format, a path relative to the reports directory, the digest of the report's exact bytes as
+`sha256:<hex>` and its byte length, omitted when a suite wrote no report. For a suite under `junit-xml/v1` (proposed
+in #826), `path` is the file name its registration declares, and `validators run --out` retains the report beside the
+result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
+`cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
+binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
+requires. The `v1` record above is unchanged.
+
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
 
@@ -288,6 +298,7 @@ acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
+| Test input record | [ADR-36](0036-test-input-record.md) (proposed) | Factory projects the Plan. Lifecycle checks the local record on diagnostic capture. Catalog binding still uses the existing producer selector. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |

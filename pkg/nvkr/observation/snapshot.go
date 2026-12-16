@@ -227,7 +227,7 @@ func readBounded(ctx context.Context, path string) ([]byte, error) {
 	}
 	// O_NONBLOCK keeps a FIFO swapped in after the Lstat from blocking the
 	// open; O_NOFOLLOW refuses a symlink swapped in after it.
-	f, err := os.OpenFile(clean, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: the path was admitted above and is the operator's own input.
+	f, err := os.OpenFile(clean, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUsage, err, "observation: open snapshot file")
 	}

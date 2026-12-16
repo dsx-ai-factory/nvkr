@@ -390,8 +390,7 @@ func TestSBOMVerificationRefusesANilContext(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls = 0
-			//nolint:staticcheck // The nil context is the input under test.
-			err = signer.VerifySBOM(nil, ociTestDigest, []byte("{}"))
+			err = signer.VerifySBOM(testutil.NilContext(), ociTestDigest, []byte("{}"))
 			requireSignCode(t, err, e.CodeUsage)
 			if calls != 0 {
 				t.Fatal("nil-context verification reached cosign")

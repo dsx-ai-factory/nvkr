@@ -99,7 +99,7 @@ Other execution or registry routes default off and refuse an explicit `push: tru
 The platform-token profile applies
 [destination package admission](generate-pipeline.md#platform-token-destination-setup) to
 `<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
-publishing repositories and exact repository linkage. A publishing Definition cannot
+publishing repositories and job-token private/internal admission (with exact repository linkage verified for public-visibility destinations and public publishing repositories). A publishing Definition cannot
 name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
 path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
 can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
@@ -213,9 +213,9 @@ the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
 and `tools`. Two explicit `nvkectl` overrides retain the
-module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
-and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
-index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
+module-tag producer selection within the consolidated `nvke` catalog.
+The fixture uses both single-platform image outputs and platform sets. Acquired index packaging
+authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
 uses an internal runtime producer from its own catalog. Disk outputs remain native, and executable-index
 migration belongs to issues #297, #296 and #376 with their
 qualification prerequisites. Catalog-list selection alone does not rename outputs or change consumer mappings.
@@ -553,7 +553,7 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.24.1`,
+These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/httptrust"
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/readbudget"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -172,7 +173,7 @@ func PushWithOptions(ctx context.Context, layoutPath, reference string, request 
 		if !ok {
 			continue
 		}
-		if object.Output != nil && object.Output.ImageIndex != nil {
+		if hasIndexOutput(object.Output) {
 			if err := pushRegistryImageIndex(ctx, layoutPath, object, child, remoteOptions); err != nil {
 				return "", err
 			}
@@ -289,11 +290,8 @@ func pullToStage(ctx context.Context, ref name.Digest, stage string, options Reg
 			if !ok {
 				continue
 			}
-			if object.Output != nil && object.Output.ImageIndex != nil {
-				if err := validateImageIndexObject(object); err != nil {
-					return err
-				}
-				index, err := fetchRegistryImageIndex(ctx, child, object.Size, object.Output.ImageIndex.RequiredPlatforms, remoteOptions)
+			if hasIndexOutput(object.Output) {
+				index, err := fetchRegistryIndexForObject(ctx, child, object, remoteOptions)
 				if err != nil {
 					return err
 				}
@@ -565,7 +563,8 @@ func newHTTPSRegistryTransport(base http.RoundTripper, authority *RegistryAuthor
 	if copy.TokenEndpoint != "" {
 		scoped.tokenEndpoint = endpoint
 	}
-	scoped.allowedScopes = make(map[string]bool, 2*len(copy.Repositories))
+	repos := len(copy.Repositories)
+	scoped.allowedScopes = make(map[string]bool, prealloc.Hint(repos, repos))
 	for _, selected := range copy.Repositories {
 		repo, err := name.NewRepository(selected, name.StrictValidation)
 		if err != nil || repo.RegistryStr() != copy.RegistryHost {

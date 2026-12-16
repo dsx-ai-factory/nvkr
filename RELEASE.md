@@ -128,6 +128,34 @@ commit, then push only that tag to the canonical NVKR repository. Before
 pushing, inspect the tag/release triggers in `.github/workflows/`; source
 release documentation is not a switch that disables existing automation.
 
+After pushing the tag, refresh the [changelog](CHANGELOG.md) on a branch
+from `main`. For releases cut from `main`, the branch must contain the
+release commit. Use a full clone of the canonical repository with Node.js, npm
+and no local-only release tags. Set `RELEASE_TAG` to the tag just pushed.
+Check its signer and commit against the approved release record before
+running `make`:
+
+```sh
+RELEASE_TAG=vMAJOR.MINOR.PATCH
+git fetch origin --tags &&
+git verify-tag "$RELEASE_TAG" &&
+git rev-parse "refs/tags/$RELEASE_TAG^{commit}"
+```
+
+```sh
+make changelog RELEASE_TAG="$RELEASE_TAG"
+git diff -- CHANGELOG.md
+```
+
+`make changelog` installs the locked git-cliff CLI and groups Conventional
+Commits by release using [cliff.toml](cliff.toml). The refresh fails if the
+requested tag, any matching release tag or a previously listed version has
+no heading. If two release tags share a commit, git-cliff can render only one.
+The refresh names both tags and leaves the file unchanged. This also blocks
+later refreshes until the generator supports both tags. Preserve the tags
+and notify the release owner of the conflict. Review the generated changes against
+the tag and submit `CHANGELOG.md` in a follow-up pull request to `main`.
+
 Publish release notes with the tag and full commit, links to the tagged build
 instructions, SBOM and validation report, their authenticated digests, required
 check/test results, coverage limitations and recorded approval. Document how
@@ -140,12 +168,45 @@ and report digests against the authenticated record. Record post-publication
 verification. Missing evidence leaves the release incomplete; the absence of
 a binary asset is expected for source-only delivery.
 
+## Backport policy
+
+Before 1.0, bug fixes and security patches target `main`. The only backports
+are [maintainer-approved hotfixes](#hotfixes-and-recovery) for the latest
+final source release. A release candidate does not change that: after
+`v0.9.0-rc.1`, `v0.8.0` remains hotfix-eligible until `v0.9.0` ships. Once a
+new final release ships, earlier releases reach end of life and receive no
+backports. NVKR maintains no long-term support branches.
+
 ## Hotfixes and recovery
 
-For a hotfix, branch from the affected tag, review the fix, increment the patch
-version and backport to `main` when applicable. Repeat the candidate checks and
-SBOM validation on the new commit. Follow [SECURITY.md](SECURITY.md) for
-security-sensitive reports.
+If maintainers approve a hotfix for the latest final release, branch from its
+tag, backport the reviewed fix from `main` and increment the patch version.
+Repeat the candidate checks and SBOM validation on the new commit. The
+[merge gate](.github/workflows/merge-gate.yaml) runs automatically only for
+`main`; for candidate step 3, push the hotfix branch and dispatch the gate on
+it. The run applies every gating check that branch's copy of the workflow
+defines. Record that run with the commit it checked. Follow
+[SECURITY.md](SECURITY.md) for security-sensitive reports.
+
+If `main` never had a fix to backport because the defective code was already
+replaced there, cut the next release from `main` instead. Version it by the
+rules above and run the same candidate checks and SBOM validation. Before
+choosing this path, record a passing targeted regression check or an
+assessment that the affected path is gone. For an embargoed defect, PSIRT still sets the
+release timing and disclosure.
+
+An embargoed security fix cannot land on `main` first, because `main` is
+public. Develop and review it privately, as PSIRT directs, under the embargo
+rules in the [CVE procedure](docs/cve-management.md). When PSIRT authorizes
+publication, merge it to `main`, cut the hotfix branch from the release tag and
+backport the fix. Run the candidate checks and SBOM validation on that exact
+hotfix commit, record the merge gate run with the commit it checked, then push
+the hotfix tag.
+
+Run the same refresh from a branch off `main` with `RELEASE_TAG` set to the
+hotfix tag. If the tagged commit is outside `main`'s history, the target
+renders its history separately and adds only the hotfix section at the end of the file. Submit
+the generated file to `main` even when the fix itself needs no backport.
 
 For a partial release, preserve its tag, commit and evidence, identify the
 failed step and mark the release incomplete. Retry only with the same approved

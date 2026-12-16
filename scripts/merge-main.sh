@@ -57,14 +57,59 @@ protect_ignored() {
   done
 }
 
+check_pipeline() {
+  # Keep these globs identical to the merge gate's pipeline filter.
+  local -a pipeline=(
+    'inputs/**'
+    '.github/workflows/nvkr-run-*.yml'
+    '.github/nvkr-run-*/**'
+    '.github/nvkr-plan-store/**'
+    '.github/workflows/nvkr-qualify-*.yml'
+    '.github/workflows/nvkr-smoke-*.yml'
+    '.github/nvkr-qualification-*/**'
+    '.github/workflows/nvkr-dev.yml'
+    '.github/nvkr-dev/**'
+    '.github/workflows/nvkr-dev-qualify.yml'
+    '.github/workflows/nvkr-dev-smoke.yml'
+    '.github/nvkr-dev-qualification/**'
+    '.github/workflows/catalog-refresh.yaml'
+    'cmd/**' 'client/**' 'internal/**' 'pkg/**'
+    'go.mod' 'go.sum' '.go-version' 'toolchains/**' 'Makefile'
+    'scripts/gate-plan-identities.sh' 'scripts/check-plan-index.sh'
+    'scripts/ci-download-modules.sh'
+    '.github/workflows/merge-gate.yaml'
+  )
+  local missing merge merges status
+  # List every non-merge commit, including side-branch edits and reverts. A merge
+  # counts only when it changes these paths against its first parent: a docs branch
+  # forked before a pipeline commit differs from its second parent without changing main.
+  missing=$(git --glob-pathspecs log --no-merges --full-history --format='%h %s' "$1..$2" -- "${pipeline[@]}") ||
+    fail 'cannot inspect upstream main history'
+  merges=$(git rev-list --merges "$1..$2") || fail 'cannot inspect upstream main history'
+  for merge in $merges; do
+    if git --glob-pathspecs diff --quiet "$merge^1" "$merge" -- "${pipeline[@]}"; then continue; else status=$?; fi
+    [ "$status" -eq 1 ] || fail 'cannot inspect upstream main history'
+    missing+=$'\n'$(git log -1 --format='%h %s' "$merge") || fail 'cannot inspect upstream main history'
+  done
+  missing=${missing#$'\n'}
+  if [ -n "$missing" ]; then
+    printf 'Missing upstream main commits that affect generation:\n%s\n' "$missing" >&2
+    fail 'run make merge-main before pushing'
+  fi
+  printf 'No missing generation changes on upstream main at %s.\n' "$2"
+}
+
 main() {
-  local resume=0 root branch branch_ref head base merge_head merge_message marker path pattern status git_status
+  local resume=0 check=0 root branch branch_ref head base merge_head merge_message marker path pattern status git_status
   local -a generated=() reset_paths=() conflicts=() paths=()
+  local usage='usage: merge-main.sh [--check|--continue]'
+  [ "$#" -le 1 ] || fail "$usage"
   case "${1:-}" in
     '') [ "$#" -eq 0 ] || fail 'unexpected empty argument' ;;
-    --continue) [ "$#" -eq 1 ] || fail 'usage: merge-main.sh [--continue]'; resume=1 ;;
-    --help|-h) printf 'Usage: merge-main.sh [--continue]\n'; return ;;
-    *) fail 'usage: merge-main.sh [--continue]' ;;
+    --check) check=1 ;;
+    --continue) resume=1 ;;
+    --help|-h) printf '%s\n' "$usage"; return ;;
+    *) fail "$usage" ;;
   esac
   root=$(git rev-parse --show-toplevel)
   cd "$root"
@@ -72,7 +117,7 @@ main() {
   [ "$branch_ref" != refs/heads/main ] || fail 'refusing to merge into main; check out a feature branch'
   case "$branch_ref" in refs/heads/*) branch=${branch_ref#refs/heads/} ;; *) fail 'check out a named feature branch first' ;; esac
   head=$(git rev-parse --verify 'HEAD^{commit}')
-  command -v jq >/dev/null || fail 'jq is required'
+  [ "$check" -eq 1 ] || command -v jq >/dev/null || fail 'jq is required'
   local timer
   if command -v timeout >/dev/null; then timer=timeout
   elif command -v gtimeout >/dev/null; then timer=gtimeout
@@ -82,17 +127,35 @@ main() {
   merge_message=$(git rev-parse --git-path MERGE_MSG)
   if [ "$resume" -eq 0 ]; then
     [ ! -f "$merge_head" ] || fail 'merge already in progress; resolve and use --continue, or follow abort recovery in DEVELOPMENT.md'
-    inspect_status
-    [ -z "$git_status" ] || fail 'commit or set aside all tracked and untracked changes first'
+    if [ "$check" -eq 0 ]; then
+      inspect_status
+      [ -z "$git_status" ] || fail 'commit or set aside all tracked and untracked changes first'
+    fi
     for path in rebase-merge rebase-apply CHERRY_PICK_HEAD REVERT_HEAD; do
       [ ! -e "$(git rev-parse --git-path "$path")" ] || fail 'finish the existing Git operation first'
     done
+    # A shallow boundary makes inherited upstream commits look missing; a plain fetch keeps it.
+    [ "$(git rev-parse --is-shallow-repository)" = false ] ||
+      fail 'shallow clone; run git fetch --unshallow, then rerun'
+    if [ "$check" -eq 1 ]; then
+      # Reserve a private ref without replacing a saved merge base. EXIT runs after main returns.
+      check_ref=refs/worktree/nvkr-prepush-$$
+      git update-ref "$check_ref" "$head" '' || fail 'cannot reserve pre-push ref'
+      trap 'git update-ref -d "$check_ref" || fail "cannot remove $check_ref"' EXIT
+      base_ref=$check_ref
+    fi
     # This ref and MERGE_HEAD belong to this worktree; shared FETCH_HEAD is not a snapshot.
     GIT_TERMINAL_PROMPT=0 "$timer" --kill-after=5s 120 git fetch --no-tags --no-recurse-submodules --no-write-fetch-head \
       https://github.com/dsx-ai-factory/nvkr.git "+refs/heads/main:$base_ref" || fail 'upstream fetch failed; no merge started'
     base=$(git rev-parse --verify "$base_ref^{commit}")
-    if git merge-base --is-ancestor "$base" HEAD; then
+    if git merge-base --is-ancestor "$base" "$head"; then
       printf 'Already contains upstream main at %s; no merge needed.\n' "$base"
+      return
+    elif [ "$?" -ne 1 ]; then
+      fail 'cannot determine upstream main ancestry'
+    fi
+    if [ "$check" -eq 1 ]; then
+      check_pipeline "$head" "$base"
       return
     fi
     # Git's overwrite-ignore option is not sufficient for every merge strategy.

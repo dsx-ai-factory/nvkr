@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -422,6 +423,28 @@ func TestLocalToolchainPreparationReplacesRuntimeSelection(t *testing.T) {
 			if err := preparation.Verify(t.Context(), selected, image); err != nil {
 				t.Fatal(err)
 			}
+			// The CLI verifies a serialized Plan, where omitempty removes the
+			// emptied runtime maps and internal-tool membership slice.
+			raw, err := json.Marshal(selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var restored Plan
+			if err := json.Unmarshal(raw, &restored); err != nil {
+				t.Fatal(err)
+			}
+			if err := preparation.Verify(t.Context(), &restored, image); err != nil {
+				t.Fatal(err)
+			}
+			restored.Definition.Metadata.Description += " changed contract"
+			restored.DefinitionDigest, err = restored.Definition.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.Validate(); err != nil {
+				t.Fatalf("changed contract must otherwise validate: %v", err)
+			}
+			assertFactoryErrorCode(t, preparation.Verify(t.Context(), &restored, image), e.CodeVerifyFailed)
 			scopes[0].Overlay.Components["image"].Component.ToolchainImage = "sha256:" + strings.Repeat("f", 64)
 			if err := preparation.Verify(t.Context(), selected, image); err != nil {
 				t.Fatalf("returned scope mutated retained preparation: %v", err)

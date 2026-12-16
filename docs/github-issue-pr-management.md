@@ -29,9 +29,10 @@ at least weekly. At each review they:
    reproduction or problem statement, and the affected component. Security
    reports are redirected privately without repeating sensitive details.
 2. Assign an owner and apply labels. Collaborators with Triage or higher access
-   can apply labels; the issue forms apply type labels, not priority. A
-   reporter's impact selection is evidence for triage, **not** an assigned
-   priority.
+   can apply labels. The forms set type labels, not priority. Maintainers use
+   the [priority criteria](../CONTRIBUTING.md#issue-priority) to set or revise
+   the issue's **Priority** field and state the decision in an issue comment.
+   The reporter's impact selection informs triage but does not assign priority.
 3. Record the next action and link any related pull request or discussion.
    Blocked and unassigned items are revisited at the next review. Duplicates and
    invalid requests are closed with a reason.
@@ -40,11 +41,36 @@ Maintainers also review the latest [vulnerability scan](cve-management.md) at
 this cadence. A report forwarded by NVIDIA PSIRT is triaged promptly when received.
 
 The [triage workflow](../.github/workflows/triage.yaml) adds `needs-triage` to new
-open issues and infers one `area/*` label using the precedence below. It never
+and reopened issues and infers one `area/*` label using the precedence below. It never
 infers an area from free text and never creates labels: a missing label fails the
 job before any label is applied. Type labels and inferred labels do not complete
 triage; maintainers correct the area if needed and remove `needs-triage` after
 review and recording the next action.
+
+Closing an issue ends triage; reopening it restarts triage. GitHub may cancel
+a pending run when another run queues for the same issue. The surviving run
+checks the current issue state. If the issue is closed, it removes only
+`needs-triage`. Removal does not count as maintainer review. The workflow
+does not scan previously closed issues.
+
+If the issue is now open, rerunning any triage job, even one triggered by
+a close event, runs intake again. This can restore `needs-triage` after a
+maintainer has completed review.
+
+Opening, closing or reopening an issue with the repository's `GITHUB_TOKEN`
+does not trigger the workflow. A reopen with that token does not restore `needs-triage`.
+The [stale workflow](../.github/workflows/stale-issues.yaml) uses that token,
+and the pinned `actions/stale` action closes issues without removing
+`needs-triage`. A previously queued triage run can still remove the label after closure.
+
+Before switching from `Triage-issues-<number>` to `triage-state-<number>`,
+let pending and active runs in the old queue finish. Do not rerun those jobs.
+The queues are independent, so an old intake run can add `needs-triage` after
+a new run removes it. If runs overlap, wait for both to finish, then check
+each affected issue. Remove `needs-triage` from closed issues. For open
+issues, restore the label unless a maintainer completed review and recorded
+the next action since the most recent opening or reopening.
+In that case, remove `needs-triage` if either run restored it.
 
 Intake preserves an existing area, then prefers the exact Component, an explicit
 mapped title scope, and finally the `documentation` label as a docs fallback.

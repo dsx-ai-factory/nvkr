@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-tools-go-1-27-4",
-  "requiresCatalogDigest": "sha256:6110ef5722272aa3c807ef59cc2fd990424d0939da620c1b57845efafe2c9017",
+  "requiresCatalogDigest": "sha256:ee8434df3bdc8524492d4687ab4da0a9da66caefca4962d4a2bd061c1aaa41e2",
   "components": {
     "nvke-installer-sources": {
       "component": {
@@ -14,9 +14,9 @@
         "fromSource": true,
         "builderType": "oci-hermetic",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "v0.24.1",
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "tag": "v0.25.0-rc.5",
+        "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
         "outputType": "tarball",
         "buildCommand": [
@@ -26,7 +26,7 @@
         ],
         "artifactPath": "bin/nvke-installer-sources.tar.gz",
         "writeDir": "bin",
-        "sourceDateEpoch": 1796408111,
+        "sourceDateEpoch": 1797293434,
         "versionStamp": {
           "NKECTL_COMMIT": "{{.Commit}}"
         }
@@ -42,9 +42,9 @@
         "fromSource": true,
         "builderType": "oci-hermetic",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "v0.24.1",
-        "commit": "9261977adfa370f69f818b064e8071af3af3016e",
-        "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
+        "tag": "v0.25.0-rc.5",
+        "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+        "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
         "toolchainImage": "golang@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4",
         "outputType": "host-package",
         "buildCommand": [
@@ -57,9 +57,9 @@
         "vendorCommand": [
           "bash",
           "-euc",
-          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\npins=\"$(sha256sum go.mod go.sum ../controller/api/go.mod ../controller/api/go.sum ../controller/deploy/charts/go.mod ../management-engine/go.mod ../management-engine/go.sum)\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
+          "cd cli\nexport GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=\n# Follow the CLI's local replace lines; Go validates the module file during download.\nlocal_modules=\"$(awk '{ for (i = 1; i \u003c= NF; i++) { if ($i ~ /^\\/\\//) break; if ($i == \"=\u003e\") { if (i == NF || $(i+1) !~ /^\\.\\.\\/[A-Za-z0-9._\\/-]+$/) { print \"unsupported CLI replace target at \" FILENAME \":\" NR \u003e \"/dev/stderr\"; exit 1 } print $(i+1) } } }' go.mod)\"\ntest -n \"$local_modules\" || { echo 'CLI has no local replace targets' \u003e\u00262; exit 1; }\nset -- go.mod go.sum\nwhile IFS= read -r module; do\n  set -- \"$@\" \"$module/go.mod\"\n  if test -e \"$module/go.sum\"; then\n    set -- \"$@\" \"$module/go.sum\"\n  fi\ndone \u003c\u003cEOF\n$local_modules\nEOF\npins=\"$(sha256sum \"$@\")\"\ntimeout --kill-after=10s 540s go mod download\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\nGOPROXY=off timeout --kill-after=10s 60s go mod verify\nGOPROXY=off timeout --kill-after=10s 180s go mod vendor\nprintf '%s\\n' \"$pins\" | sha256sum --quiet -c -\n"
         ],
-        "sourceDateEpoch": 1796408111,
+        "sourceDateEpoch": 1797293434,
         "versionStamp": {
           "NKECTL_COMMIT": "{{.Commit}}",
           "NKECTL_DATE": "{{.Date}}"

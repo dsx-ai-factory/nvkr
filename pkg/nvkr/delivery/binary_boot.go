@@ -10,13 +10,18 @@ import (
 
 const BinaryBootSchemaVersion = "nvkr.dev/binary-bundle/v2"
 
+// ImagerInspectionVersion identifies the producer's bounded PE/UKI checks. It
+// does not assert boot, profile compatibility, firmware trust or reproduction.
+const ImagerInspectionVersion = "pe-uki-v1"
+
 // BinaryBootBinding is an original producer declaration about one regular
 // member. Its hash/size and platform come from the same signed bundle config.
 // The copier cannot add this claim to an existing artifact. The producer owns
 // PE/UKI inspection and profile acceptance; this record is not boot evidence.
 type BinaryBootBinding struct {
-	Member  string `json:"member"`
-	Profile string `json:"profile"`
+	Member     string `json:"member"`
+	Profile    string `json:"profile"`
+	Inspection string `json:"inspection,omitempty"`
 }
 
 func (binding *BinaryBootBinding) clone() *BinaryBootBinding {
@@ -30,6 +35,9 @@ func (binding *BinaryBootBinding) clone() *BinaryBootBinding {
 func validateBinaryBootBinding(binding *BinaryBootBinding, purpose, osName, arch string) error {
 	if binding == nil {
 		return e.New(e.CodeVerifyFailed, "boot binary bundle requires an original member/profile binding")
+	}
+	if binding.Inspection != "" && binding.Inspection != ImagerInspectionVersion {
+		return e.New(e.CodeVerifyFailed, "boot binary bundle has an unsupported imager inspection")
 	}
 	return (definition.BootImager{Output: purpose, Member: binding.Member, Profile: binding.Profile, Platform: osName + "/" + arch}).Validate()
 }
@@ -65,6 +73,9 @@ func (bundle BinaryBundle) BootMember(expected definition.BootImager) (BinaryEnt
 	}
 	if bundle.SchemaVersion != BinaryBootSchemaVersion || bundle.Boot == nil {
 		return BinaryEntry{}, e.New(e.CodeEngineCapability, "original binary bundle lacks a versioned imager binding")
+	}
+	if bundle.Boot.Inspection != ImagerInspectionVersion && !mockBootBinding {
+		return BinaryEntry{}, e.New(e.CodeEngineCapability, "original binary bundle lacks inspected PE/UKI metadata")
 	}
 	if bundle.Purpose != expected.Output || bundle.OS+"/"+bundle.Arch != expected.Platform ||
 		bundle.Boot.Member != expected.Member || bundle.Boot.Profile != expected.Profile {

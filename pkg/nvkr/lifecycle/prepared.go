@@ -105,6 +105,7 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 
 // CLIArtifactTestInputs derives one explicitly named CLI output's test inputs
 // from the compiled Plan before any build. The Plan itself stays owned here.
+// Remove this bridge when validation uses TestInputs (ADR-36 follow-up 1).
 func (prepared *PreparedRun) CLIArtifactTestInputs(output, component string) (*factory.CLIArtifactTestInputs, error) {
 	if prepared == nil || prepared.plan == nil {
 		return nil, e.New(e.CodeUsage, "CLI test inputs require a prepared Run")
@@ -129,6 +130,7 @@ func (prepared *PreparedRun) Description() Run {
 	copyRun.Expected = cloneRequired(prepared.run.Expected)
 	copyRun.Composition = prepared.run.Composition.Clone()
 	copyRun.Observed = cloneArtifacts(prepared.run.Observed)
+	copyRun.NativeSelection = prepared.run.NativeSelection.Clone()
 	if prepared.run.Failure != nil {
 		failure := *prepared.run.Failure
 		copyRun.Failure = &failure
@@ -148,6 +150,7 @@ func cloneArtifact(artifact Artifact) Artifact {
 	clone := artifact
 	clone.Derived = artifact.Derived.Clone()
 	clone.ImageIndex = artifact.ImageIndex.Clone()
+	clone.ExecutableIndex = artifact.ExecutableIndex.Clone()
 	clone.Components = append([]string(nil), artifact.Components...)
 	if artifact.Disk != nil {
 		disk := *artifact.Disk

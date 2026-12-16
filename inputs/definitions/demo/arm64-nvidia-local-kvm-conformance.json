@@ -3,7 +3,7 @@
   "kind": "Definition",
   "metadata": {
     "name": "nvke-local-dev-arm64-kvm-conformance",
-    "description": "Native ARM64 KVM demo with the renamed NVKE package, CLI and controller contracts; NVIDIA OVN 2.4.2. Includes version-matched Kubernetes conformance tools in the same fresh Run."
+    "description": "Native ARM64 KVM demo with the renamed NVKE package, CLI and controller contracts; NVIDIA OVN 2.4.2. Includes version-matched Kubernetes 1.37.4 conformance tools in the same fresh Run."
   },
   "catalog": {
     "base": "../../catalogs/nvke"
@@ -71,7 +71,7 @@
         "base": "../../catalogs/kubernetes-conformance"
       },
       "components": [
-        "conformance-image-1-36"
+        "conformance-image-1-37"
       ],
       "format": "oci"
     },

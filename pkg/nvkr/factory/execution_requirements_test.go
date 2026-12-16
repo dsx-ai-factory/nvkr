@@ -8,6 +8,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -63,8 +64,7 @@ func bindTestPlanExecution(t *testing.T, plan *Plan, buildIndex, irIndex, nodeIn
 
 	irNode := &plan.Builds[buildIndex].Graph.Nodes[irIndex]
 	irNode.Requirements = execution.Clone(requirements)
-	binding, err := execution.Match(
-		irNode.Requirements, plan.Environment.ExecutionClasses, matchOptionsForBuildNode(*irNode))
+	binding, err := matchBuildExecution(*irNode, plan.Environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,10 +538,10 @@ func TestCurrentFactoryAdaptersRejectExecutionRequirementsBeforeOutput(t *testin
 		t.Fatal(err)
 	}
 	assertFactoryErrorCode(t,
-		ValidateHostedRestores(nil, t.TempDir(), plan), //nolint:staticcheck // Intentional nil-context admission test.
+		ValidateHostedRestores(testutil.NilContext(), t.TempDir(), plan),
 		e.CodeUsage)
 	assertFactoryErrorCode(t,
-		ValidateHostedOutcomes(nil, t.TempDir(), plan), //nolint:staticcheck // Intentional nil-context admission test.
+		ValidateHostedOutcomes(testutil.NilContext(), t.TempDir(), plan),
 		e.CodeUsage)
 
 	if bundle, err := RenderGitHub(context.Background(), plan); bundle != nil {

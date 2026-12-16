@@ -7,8 +7,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/build"
 	"io"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,7 +32,7 @@ func TestPartition(t *testing.T) {
 	for i := 0; i < 1000; i++ {
 		names = append(names, fmt.Sprintf("TestCase%d", i))
 	}
-	for _, count := range []int{1, 2, 4, 5, 8, 15} {
+	for _, count := range []int{1, 2, 4, 5, 8, 12, 15} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			seen := map[string]int{}
 			for index := 0; index < count; index++ {
@@ -77,33 +80,54 @@ func TestPartition(t *testing.T) {
 	}
 }
 func TestPackages(t *testing.T) {
-	packages := []string{"m/pkg/nvkr/factory", "m/pkg/nvkr/lifecycle", "m/pkg/nvkr/qualification", "m/cmd/nvkr"}
-	for i := 0; i < 100; i++ {
-		packages = append(packages, fmt.Sprintf("m/new/package%d", i))
+	// Bindings are stated here independently of groups; only shard counts come from it.
+	bindings := map[string]string{"factory": "pkg/nvkr/factory", "lifecycle": "pkg/nvkr/lifecycle",
+		"qualification": "pkg/nvkr/qualification", "cli": "cmd/nvkr", "packages": ""}
+	if len(groups) != len(bindings) {
+		t.Fatalf("shard groups = %+v, want exactly %v", groups, bindings)
 	}
-	counts := map[string]int{}
+	var packages []string
+	names, paths := map[string]bool{}, map[string]bool{}
+	for _, g := range groups {
+		if g.name == "" || names[g.name] || paths[g.path] {
+			t.Fatalf("invalid or duplicate shard group: %+v", g)
+		}
+		if want, ok := bindings[g.name]; !ok || g.path != want {
+			t.Fatalf("shard group %s is bound to %q, want %q", g.name, g.path, want)
+		}
+		names[g.name], paths[g.path] = true, true
+		if g.path != "" {
+			pkg, err := build.ImportDir(filepath.Join("../..", g.path), 0)
+			if err != nil || len(pkg.TestGoFiles)+len(pkg.XTestGoFiles) == 0 {
+				t.Fatalf("shard group %s requires a real test package at %s: %v", g.name, g.path, err)
+			}
+			packages = append(packages, "m/"+g.path)
+		}
+	}
+	var ordinary, assigned []string
+	for i := 0; i < 100; i++ {
+		ordinary = append(ordinary, fmt.Sprintf("m/new/package%d", i))
+	}
+	packages = append(packages, ordinary...)
 	for _, g := range groups {
 		for i := 0; i < g.count; i++ {
 			got, err := packagesForGroup(packages, "m", g.name, i)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, p := range got {
-				counts[p]++
+			if g.path != "" {
+				if !slices.Equal(got, []string{"m/" + g.path}) {
+					t.Fatalf("%s shard %d selected %v, want only %s", g.name, i, got, g.path)
+				}
+				continue
 			}
+			assigned = append(assigned, got...)
 		}
 	}
-	for _, p := range packages {
-		want := 1
-		if strings.HasSuffix(p, "/factory") {
-			want = 8
-		}
-		if p == "m/pkg/nvkr/lifecycle" || p == "m/pkg/nvkr/qualification" || p == "m/cmd/nvkr" {
-			want = 2
-		}
-		if counts[p] != want {
-			t.Fatalf("%s count %d want %d", p, counts[p], want)
-		}
+	slices.Sort(ordinary)
+	slices.Sort(assigned)
+	if !slices.Equal(assigned, ordinary) {
+		t.Fatalf("package shards must cover each ordinary package exactly once: %v", assigned)
 	}
 }
 func TestInvalidSelections(t *testing.T) {
@@ -206,22 +230,31 @@ func TestMatrix(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &matrix); err != nil {
 		t.Fatal(err)
 	}
-	if len(matrix.Include) != 19 {
-		t.Fatalf("matrix %s", out.String())
-	}
 	n := 0
-	for _, g := range []struct {
-		name  string
-		count int
-	}{{"factory", 8}, {"lifecycle", 2}, {"qualification", 2}, {"cli", 2}, {"packages", 5}} {
+	for _, g := range groups {
+		if g.count <= 0 {
+			t.Fatalf("empty group %s", g.name)
+		}
 		for i := 0; i < g.count; i++ {
-			if matrix.Include[n].Group != g.name || matrix.Include[n].Index != i {
-				t.Fatal("matrix mismatch")
+			if n >= len(matrix.Include) || matrix.Include[n].Group != g.name || matrix.Include[n].Index != i {
+				t.Fatalf("expected %s shard %d at matrix entry %d", g.name, i, n)
 			}
 			n++
 		}
+		args := []string{"--group", g.name, "--index", strconv.Itoa(g.count)}
+		if err := run(t.Context(), args, io.Discard, io.Discard); nerrors.ExitCode(err) != 2 {
+			t.Fatalf("expected coded usage error for %v, got %v", args, err)
+		}
 	}
-	for _, args := range [][]string{nil, {"--group", "factory", "--index", "-1"}, {"--group", "packages", "--index", "5"}, {"--group", "qualification", "--index", "2"}, {"--group", "cli", "--index", "2"}, {"--group", "unknown", "--index", "0"}, {"--matrix", "unexpected"}} {
+	if n == 0 || n != len(matrix.Include) {
+		t.Fatalf("matrix %s", out.String())
+	}
+	for _, args := range [][]string{
+		nil,
+		{"--group", "factory", "--index", "-1"},
+		{"--group", "unknown", "--index", "0"},
+		{"--matrix", "unexpected"},
+	} {
 		if err := run(t.Context(), args, io.Discard, io.Discard); nerrors.ExitCode(err) != 2 {
 			t.Fatalf("expected coded usage error for %v, got %v", args, err)
 		}

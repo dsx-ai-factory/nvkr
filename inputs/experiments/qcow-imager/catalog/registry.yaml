@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: qcow-imager-candidate
+  description: Pinned upstream EFI source and the amd64 nested-build producer; arm64 execution remains excluded.
+sources:
+  qcow-imager:
+    repo: https://github.com/NVIDIA/infra-controller.git
+    patches:
+    - name: patches/release-stale-disk-state.patch
+      sha256: sha256:8bc8c6eb1c8fc2c09acb46cf939bb33723203abbf05d86183f428d51a096c52e
+    submodules:
+      helm-prereqs/doca-platform: qcow-imager-doca-platform
+      helm-prereqs/nv-rms: qcow-imager-nv-rms
+      pxe/ipxe/upstream: qcow-imager-ipxe
+      pxe/mkosi: qcow-imager-mkosi
+  qcow-imager-doca-platform:
+    repo: https://github.com/NVIDIA/doca-platform.git
+    submodules:
+      third_party/forked/nvidia-external-attacher/external-attacher: qcow-imager-external-attacher
+  qcow-imager-external-attacher:
+    repo: https://github.com/kubernetes-csi/external-attacher.git
+  qcow-imager-ipxe:
+    repo: https://github.com/ipxe/ipxe.git
+  qcow-imager-mkosi:
+    repo: https://github.com/systemd/mkosi.git
+    patches:
+    - name: patches/mkosi-grub-architecture.patch
+      sha256: sha256:55d99a276d96720becbeb3bfd6e2acb48a37f659098c61d1fb79f1279c895b56
+  qcow-imager-nv-rms:
+    repo: https://github.com/dsx-ai-factory/nv-rms.git
+components:
+  qcow-imager-amd64:
+    artifactPath: nvkr-output/qcow-imager.efi
+    buildCommand:
+    - sh
+    - -ec
+    - file: scripts/build-imager.sh
+    - qcow-imager
+    - amd64
+    - file: imager/Dockerfile
+    - file: imager/imager.sh
+    - file: imager/amd64.lock
+    buildKitProfile: rootless-nested-build-v1
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: host-package
+    platforms: [linux/amd64]
+    source: qcow-imager
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: nvkr-output
+  qcow-imager-arm64:
+    fromSource: false
+    platforms: [linux/arm64]
+    exclusionReason: The arm64 package inventory and recipe are not yet admitted.

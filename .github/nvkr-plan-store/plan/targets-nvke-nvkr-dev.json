@@ -211,20 +211,10 @@
       "kind": "oci",
       "repositorySuffix": "releases-nvkectl"
     },
-    "output-nvkectl-linux-arm64": {
-      "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nvkectl-linux-arm64"
-    },
     "output-operator-tools": {
       "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-operator-tools"
-    },
-    "output-operator-tools-linux-arm64": {
-      "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-operator-tools-linux-arm64"
     },
     "output-postgresql": {
       "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
@@ -235,6 +225,11 @@
       "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-postgresql-image"
+    },
+    "output-provisioned-provider-chart": {
+      "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-provisioned-provider-chart"
     },
     "output-spiffe-csi-image": {
       "credentialRef": "github:NVKR_DEV_REGISTRY_WRITE",

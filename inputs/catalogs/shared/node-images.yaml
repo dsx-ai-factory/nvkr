@@ -3,6 +3,40 @@
 
 apiVersion: nvkr.dev/catalog-fragment/v1
 components:
+  nvke-node-sysconfig:
+    buildRequirements:
+      timeoutSeconds: 1800
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-sysconfig-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      mkdir -p /src/nvkr-output/work/os-image/packages /src/nvkr-output/sysconfig
+      cp -a os-image/packages/nvke-node-sysconfig /src/nvkr-output/work/os-image/packages/
+      cp -a os-image/files /src/nvkr-output/work/os-image/
+      DEB_VERSION=0.1.0 NFPM_BIN=/usr/local/bin/nfpm \
+        /src/nvkr-output/work/os-image/packages/nvke-node-sysconfig/packaging/build-deb.sh \
+        /src/nvkr-output/sysconfig
+      packages=(/src/nvkr-output/sysconfig/*.deb)
+      test "${#packages[@]}" -eq 1
+      package=/src/nvkr-output/sysconfig/nvke-node-sysconfig_0.1.0_all.deb
+      test -f "$package"
+      test ! -L "$package"
+      test "$(dpkg-deb --field "$package" Package)" = nvke-node-sysconfig
+      test "$(dpkg-deb --field "$package" Architecture)" = all
+      test "$(dpkg-deb --field "$package" Version)" = 0.1.0
+      # Only .debs enter the composer; exclude indexes and staging directories.
+      cd /src/nvkr-output/sysconfig
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner \
+        -cf /src/nvkr-output/nvke-node-sysconfig.tar -- *.deb
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-sysconfig.tar
   nvke-doca-ovs:
     artifactPath: nvkr-output/nvke-doca-ovs.tar
     buildCommand:
@@ -32,6 +66,8 @@ components:
     source: nvke-doca-ovs-source
     writeDir: nvkr-output
   nvke-image-inputs:
+    buildRequirements:
+      timeoutSeconds: 1800
     artifactPath: nvkr-output/image-inputs.tar
     buildCommand:
     - bash
@@ -50,6 +86,9 @@ components:
       calico: nvke-cni-calico
       doca-ovs: nvke-doca-ovs
       kubeadm-distro: nvke-kubeadm-distro
+      nvke-node-boot: nvke-node-boot
+      nvke-node-identity: nvke-node-identity
+      nvke-node-sysconfig: nvke-node-sysconfig
       ovn: nvke-cni-ovn
       spire-agent: nvke-spire-agent
     outputType: tarball
@@ -58,6 +97,66 @@ components:
     - linux/arm64
     source: nvke-os
     writeDir: nvkr-output
+  nvke-node-boot:
+    buildRequirements:
+      timeoutSeconds: 1800
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-sysconfig-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      # The package is Architecture: all. Its Makefile owns the version and
+      # also writes a flat apt index, which the composer rejects, so archive
+      # only the deb.
+      mkdir -p /src/nvkr-output/nvke-node-boot
+      make -C /src/os-image/packages/nvke-node-boot debs \
+        NFPM_BIN=/usr/local/bin/nfpm OUT_DIR=/src/nvkr-output/nvke-node-boot
+      packages=(/src/nvkr-output/nvke-node-boot/nvke-node-boot_*_all.deb)
+      test "${#packages[@]}" -eq 1
+      test -f "${packages[0]}"
+      test "$(dpkg-deb --field "${packages[0]}" Package)" = nvke-node-boot
+      test "$(dpkg-deb --field "${packages[0]}" Architecture)" = all
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner --mode=0644 \
+        -C /src/nvkr-output/nvke-node-boot \
+        -cf /src/nvkr-output/nvke-node-boot.tar -- "$(basename "${packages[0]}")"
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-boot.tar
+  nvke-node-identity:
+    buildRequirements:
+      timeoutSeconds: 1800
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-sysconfig-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      # The package is Architecture: all. Its Makefile owns the version and
+      # also writes a flat apt index, which the composer rejects, so archive
+      # only the deb.
+      mkdir -p /src/nvkr-output/nvke-node-identity
+      make -C /src/os-image/packages/nvke-node-identity debs \
+        NFPM_BIN=/usr/local/bin/nfpm OUT_DIR=/src/nvkr-output/nvke-node-identity
+      packages=(/src/nvkr-output/nvke-node-identity/nvke-node-identity_*_all.deb)
+      test "${#packages[@]}" -eq 1
+      test -f "${packages[0]}"
+      test "$(dpkg-deb --field "${packages[0]}" Package)" = nvke-node-identity
+      test "$(dpkg-deb --field "${packages[0]}" Architecture)" = all
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner --mode=0644 \
+        -C /src/nvkr-output/nvke-node-identity \
+        -cf /src/nvkr-output/nvke-node-identity.tar -- "$(basename "${packages[0]}")"
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-identity.tar
   nvke-patched-installer-iso:
     artifactPath: nvkr-output/installer.iso
     buildCommand:
@@ -75,6 +174,8 @@ components:
     source: nvke-os
     writeDir: nvkr-output
   nvke-patched-installer-iso-amd64:
+    buildRequirements:
+      timeoutSeconds: 1800
     artifactPath: nvkr-output/installer.iso
     buildCommand:
     - bash
@@ -163,8 +264,12 @@ components:
     source: nvke-os
 kind: CatalogFragment
 sources:
+  nvke-node-sysconfig-source:
+    constraint: v0.25.0-rc.5
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    toolchainFromRun: true
   nvke-cni-calico-source:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -174,7 +279,7 @@ sources:
       CNI_DOCKERHUB_MIRROR=mirror.gcr.io make -C os-image/packages/cni-calico bundle nfpm \
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
   nvke-doca-ovs-source:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -194,7 +299,7 @@ sources:
       mkdir os-image/packages/doca-ovs/nvkr-debs
       cp "$bundle_root/debs/"*.deb os-image/packages/doca-ovs/nvkr-debs/
   nvke-kubeadm-distro-source:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -211,7 +316,7 @@ sources:
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
       cp -a "$bundle_root/dist" os-image/packages/kubeadm-distro/dist
   nvke-os:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -257,7 +362,7 @@ sources:
         echo 'agent module pins changed during vendoring' >&2; exit 1;
       }
   nvke-spire-agent-source:
-    constraint: v0.24.1
+    constraint: v0.25.0-rc.5
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:

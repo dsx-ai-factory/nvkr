@@ -48,7 +48,14 @@ func TestDiagnosticImageAccessRefusesUnclassifiedOrPrivate(t *testing.T) {
 					in.catalog.Components["nvkectl"] = component
 				}
 			})
-			inputs, err := LoadCLIArtifactTestInputs(t.Context(), writeCLIPlan(t, plan), "")
+			record, err := TestInputs(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" {
+				t.Fatalf("projection lost the toolchain or admitted local use: %+v", p)
+			}
+			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 			if inputs != nil {
 				t.Fatal("refused diagnostic emitted executable inputs")
@@ -95,7 +102,7 @@ func TestImageUsesLocalHelperKeepsLocalIDsAndRequiresRegistryRoutes(t *testing.T
 			if !declared {
 				plan = recompileGitHubStabilityPlan(t, base, func(in *githubStabilityInputs) { in.environment.ToolchainAccess = nil })
 			}
-			_, err := admitOperation(t.Context(), plan, "renamed-cli/build-nvkectl")
+			_, err := admitOperation(t.Context(), plan, "renamed-cli/build-nvkectl", false)
 			if !declared {
 				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 			} else if err != nil {

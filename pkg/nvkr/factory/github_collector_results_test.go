@@ -25,10 +25,10 @@ func TestGitHubCollectedProviderResultsPreserveExactLeaves(t *testing.T) {
 				"collector-a": map[string]any{"result": "success", "outputs": map[string]string{
 					"results": `{"a":{"result":"failure","outputs":{"ignored":"MUST-NOT-BE-LOGGED"}},"b":{"result":"success"}}`, "statuses": statuses}},
 				"collector-b": map[string]any{"result": "success", "outputs": map[string]string{
-					"results": `{"c":{"result":"cancelled"},"d":{"result":"skipped","outputs":{"results":"opaque, not a nested report"}}}`, "statuses": "skipped cancelled"}}, //nolint:misspell // GitHub result enum spelling.
+					"results": `{"c":{"result":"cancelled"},"d":{"result":"skipped","outputs":{"results":"opaque, not a nested report"}}}`, "statuses": "skipped cancelled"}},
 			})
 			got, err := parseGitHubCollectedProviderResults(t.Context(), raw, []string{"a", "b", "c", "d"}, collectors)
-			want := map[string]string{"a": "failure", "b": "success", "c": "cancelled", "d": "skipped"} //nolint:misspell // GitHub result enum spelling.
+			want := map[string]string{"a": "failure", "b": "success", "c": "cancelled", "d": "skipped"}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("results=%v want=%v error=%v", got, want, err)
 			}
@@ -49,7 +49,7 @@ func TestGitHubCollectedProviderResultsRejectInexactReports(t *testing.T) {
 		{"duplicate collector", strings.TrimSuffix(valid, "}") + `,"collector":{"result":"success"}}`},
 		{"failed collector", strings.Replace(valid, `"result":"success"`, `"result":"failure"`, 1)},
 		{"skipped collector", strings.Replace(valid, `"result":"success"`, `"result":"skipped"`, 1)},
-		{"cancelled collector", strings.Replace(valid, `"result":"success"`, `"result":"cancelled"`, 1)}, //nolint:misspell // GitHub result enum spelling.
+		{"cancelled collector", strings.Replace(valid, `"result":"success"`, `"result":"cancelled"`, 1)},
 		{"collector unknown field", strings.Replace(valid, `"outputs":`, `"unsafe":"MUST-NOT-BE-LOGGED","outputs":`, 1)},
 		{"collector duplicate result", strings.Replace(valid, `"result":"success"`, `"result":"success","result":"failure"`, 1)},
 		{"missing outputs", `{"collector":{"result":"success"}}`},
@@ -94,26 +94,14 @@ func TestGitHubCollectedProviderResultsRejectInexactReports(t *testing.T) {
 	}
 }
 
-func TestGitHubCollectedProviderMembershipRequiresExactPartition(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		leaves     []string
-		collectors map[string][]string
-	}{
-		{"duplicate leaf", []string{"a", "a"}, map[string][]string{"collector": {"a"}}},
-		{"empty leaf", []string{""}, map[string][]string{"collector": {""}}},
-		{"unknown member", []string{"a"}, map[string][]string{"collector": {"other"}}},
-		{"duplicate member", []string{"a"}, map[string][]string{"collector": {"a", "a"}}},
-		{"shared member", []string{"a"}, map[string][]string{"collector-a": {"a"}, "collector-b": {"a"}}},
-		{"empty collector", []string{"a"}, map[string][]string{"collector": {}}},
-		{"empty name", []string{"a"}, map[string][]string{"": {"a"}}},
-		{"collector leaf collision", []string{"a", "b"}, map[string][]string{"a": {"b"}}},
-		{"uncollected member", []string{"a", "b"}, map[string][]string{"collector": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := parseGitHubCollectedProviderResults(t.Context(), "{}", test.leaves, test.collectors)
-			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-		})
+func TestGitHubCollectedProviderResultsRejectIncompletePartition(t *testing.T) {
+	// The report matches its collector, but the collector omits a planned job.
+	collectors := map[string][]string{"collector": {"a"}}
+	raw := carrierTestJSON(t, collectorTestReports(t, collectors, nil))
+	got, err := parseGitHubCollectedProviderResults(t.Context(), raw, []string{"a", "b"}, collectors)
+	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+	if got != nil {
+		t.Fatalf("incomplete partition returned partial results: %v", got)
 	}
 }
 
@@ -276,7 +264,7 @@ func TestGitHubCollectedRecoveryRejectsCollectorFailureWithoutPublication(t *tes
 	if err != nil || len(projection.Collectors) == 0 || PerOutputPublication(plan) {
 		t.Fatalf("fixture requires build-only result collectors: %v", err)
 	}
-	for _, status := range []string{"failure", "skipped", "cancelled"} { //nolint:misspell // GitHub result enum spelling.
+	for _, status := range []string{"failure", "skipped", "cancelled"} {
 		t.Run(status, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			reports := collectorTestReports(t, projection.Collectors, nil)

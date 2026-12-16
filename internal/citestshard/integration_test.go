@@ -19,10 +19,6 @@ const factoryFixture = `package fixture
 import("fmt";"os";"testing")
 func TestExact(t *testing.T){t.Parallel();t.Run("child",func(t *testing.T){t.Parallel();if os.Getenv("NVKR_SHARD_FIXTURE_FAIL")=="1"{t.Fatal("injected shard failure")}})}
 func TestExactSuffix(t *testing.T){}
-func TestMatrix1(t *testing.T){}
-func TestMatrix2(t *testing.T){}
-func TestMatrix3(t *testing.T){}
-func TestMatrix7(t *testing.T){}
 func Example(){fmt.Println("example ran")
 // Output: example ran
 }
@@ -49,7 +45,25 @@ func terminalTests(t *testing.T, log string) map[[3]string]int {
 	return counts
 }
 
-// All nineteen real shards must produce exactly the same top-level results as
+// Seed every shard without tying fixture names to a particular matrix size.
+// The independent unsharded run below supplies the expected results.
+func fixtureNames(t *testing.T, prefix string, count int) []string {
+	t.Helper()
+	var candidates, names []string
+	for i := range 100 * count {
+		candidates = append(candidates, prefix+strconv.Itoa(i))
+	}
+	for i := range count {
+		matches, err := partition(candidates, i, count)
+		if err != nil || len(matches) == 0 {
+			t.Fatalf("no fixture for shard %d of %d: %v", i, count, err)
+		}
+		names = append(names, matches[0])
+	}
+	return names
+}
+
+// All real shards must produce exactly the same top-level results as
 // ordinary go test, including examples, fuzz seeds, parallel tests and subtests.
 func TestRealMatrix(t *testing.T) {
 	root := t.TempDir()
@@ -68,14 +82,23 @@ func TestRealMatrix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/shardfixture\n\ngo "+strings.TrimSpace(string(version))+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fixtures := map[string]string{
-		"pkg/nvkr/factory":       factoryFixture,
-		"pkg/nvkr/lifecycle":     lifecycleFixture,
-		"pkg/nvkr/qualification": lifecycleFixture,
-		"cmd/nvkr":               lifecycleFixture,
-	}
-	for _, index := range []int{0, 1, 2, 3, 23} {
-		fixtures["ordinary/package"+strconv.Itoa(index)] = "package fixture\nimport \"testing\"\nfunc TestExact(t *testing.T){}\n"
+	const module = "example.com/shardfixture/"
+	fixtures := map[string]string{}
+	for _, g := range groups {
+		if g.path == "" {
+			for _, pkg := range fixtureNames(t, module+"ordinary/package", g.count) {
+				fixtures[strings.TrimPrefix(pkg, module)] = "package fixture\nimport \"testing\"\nfunc TestExact(t *testing.T){}\n"
+			}
+			continue
+		}
+		source := lifecycleFixture
+		if g.name == "factory" {
+			source = factoryFixture
+		}
+		for _, name := range fixtureNames(t, "TestMatrix", g.count) {
+			source += "func " + name + "(t *testing.T){}\n"
+		}
+		fixtures[g.path] = source
 	}
 	for pkg, source := range fixtures {
 		dir := filepath.Join(root, pkg)
@@ -101,8 +124,20 @@ func TestRealMatrix(t *testing.T) {
 		t.Fatalf("baseline %s %v", diagnostics.String(), err)
 	}
 	expected := terminalTests(t, baseline)
-	if len(expected) != 19 {
-		t.Fatalf("expected 19 targets: %v", expected)
+	for pkg := range fixtures {
+		if expected[[3]string{module + pkg, "TestExact", "pass"}] != 1 {
+			t.Fatalf("missing baseline TestExact for %s", pkg)
+		}
+	}
+	for _, name := range []string{"TestExactSuffix", "Example", "FuzzDecode0"} {
+		if expected[[3]string{module + "pkg/nvkr/factory", name, "pass"}] != 1 {
+			t.Fatalf("missing baseline %s", name)
+		}
+	}
+	for _, g := range groups {
+		if g.path != "" && g.name != "factory" && expected[[3]string{module + g.path, "TestParallel", "pass"}] != 1 {
+			t.Fatalf("missing baseline TestParallel for %s", g.path)
+		}
 	}
 	for key, n := range expected {
 		if key[2] != "pass" || n != 1 {
@@ -116,6 +151,8 @@ func TestRealMatrix(t *testing.T) {
 	}
 	actual := map[[3]string]int{}
 	var failureCommand []string
+	var want map[[3]string]int
+	exact := [3]string{module + "pkg/nvkr/factory", "TestExact", "pass"}
 	for _, g := range groups {
 		for index := 0; index < g.count; index++ {
 			argv := []string{binary, "--group", g.name, "--index", strconv.Itoa(index), "--timeout=10s"}
@@ -130,22 +167,24 @@ func TestRealMatrix(t *testing.T) {
 			for key, n := range completed {
 				actual[key] += n
 			}
-			if completed[[3]string{"example.com/shardfixture/pkg/nvkr/factory", "TestExact", "pass"}] > 0 {
+			if completed[exact] > 0 {
 				failureCommand = argv
+				want = completed
 			}
 		}
 	}
 	if !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("sharded %v differs from unsharded %v", actual, expected)
 	}
-	if failureCommand == nil {
-		t.Fatal("missing failure shard")
+	if len(want) < 2 {
+		t.Fatal("injected failure must exercise a multi-name shard")
 	}
 	failed, err := execute(failureCommand, append(env, "NVKR_SHARD_FIXTURE_FAIL=1"))
 	if err == nil {
 		t.Fatal("injected failure passed")
 	}
-	want := map[[3]string]int{{"example.com/shardfixture/pkg/nvkr/factory", "TestExact", "fail"}: 1}
+	delete(want, exact)
+	want[[3]string{exact[0], exact[1], "fail"}] = 1
 	if !reflect.DeepEqual(terminalTests(t, failed), want) || !strings.Contains(failed, "injected shard failure") {
 		t.Fatalf("failure output: %s", failed)
 	}

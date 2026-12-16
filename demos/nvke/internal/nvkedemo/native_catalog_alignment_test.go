@@ -140,11 +140,11 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 		sources []string
 		want    catalog.Pin
 	}{
-		// Remove this exact source-name exception once an NVKE rc includes
-		// https://github.com/dsx-ai-factory/nvke/pull/2419.
+		// Remove this exact source-name exception; tracked in
+		// https://github.com/dsx-ai-factory/nvkr/issues/839.
 		{"node-images", []string{"nvke-os", "nvke-spire-agent-source"}, integration},
 		{"node-images", []string{"nvke-cni-calico-source", "nvke-kubeadm-distro-source"}, release},
-		// NKTP has its own repository; TestNVKEReleasePinsStayAligned pins its variants.
+		// NKTP has its own repository. TestNVKEReleasePinsStayAligned checks its tag against its constraint.
 		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}, release},
 		{"nvke", []string{"nvke-profiles"}, release},
 		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}, release},

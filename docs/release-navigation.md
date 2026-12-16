@@ -102,7 +102,7 @@ before inspection. See [command result navigation](lifecycle.md#browse-public-co
 ## Focus on one output
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl-linux-arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl
 ```
 
 Selection is an exact output name. Unknown names fail with a coded usage error. Selection changes the display
@@ -121,8 +121,9 @@ bin/nvkr release browse --reference "$RELEASE_REF" --output-format oci --platfor
 `--output-format` takes one exact output format (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
 `executable`, `helm-oci` or `oci`). `--platform` takes one exact supported `OS/ARCH`. Filters intersect with
 each other and with `--output`; an exact name that does not satisfy the filters fails instead of being dropped.
-A native output matches its recorded platform. An aggregate OCI image matches when it contains a child for the
-platform and is still shown whole, with every child. Outputs without platform metadata, such as most charts,
+A native output matches its recorded platform. An aggregate OCI image or executable index matches when it
+contains a child for the platform and is still shown whole, with every child. Pulling an executable index
+then writes every platform directory. Outputs without platform metadata, such as most charts,
 never match a platform filter. Like `--output`, filters apply only after the complete metadata closure has
 been checked, keep the original output total and the complete membership of shared evidence, and work with
 `--layout`. JSON records the filters in `selectedKind` and `selectedPlatform`. A filter that matches nothing
@@ -134,22 +135,25 @@ Choose an exact output name from `release browse` and an explicit new destinatio
 
 ```sh
 bin/nvkr release pull --reference "$RELEASE_REF" \
-  --output nvkectl-linux-arm64 --out ./nvkectl-linux-arm64
+  --output nvkectl --out ./nvkectl
 ```
 
 The selected output's format determines what appears directly beneath `--out`:
 
 | Output format | Destination contents |
 |---|---|
-| `executable` | The bundle's named files with recorded permission modes, such as `nvkectl` |
+| Native `executable` | The bundle's named files with recorded permission modes, such as `nvkectl` |
+| Indexed `executable` | Every native bundle under its platform directory, such as `linux-amd64/nvkectl-module-tags` and `linux-arm64/nvkectl-module-tags`, with recorded permission modes |
 | `disk-image` | `<output-name>.qcow2`, preserving the exact plain or declared LUKS2-encrypted disk payload bytes without decryption |
 | `helm-oci` | `<output-name>.tgz`, preserving the unchanged chart archive |
 | `bundle-oci` | `<output-name>.tar.gz`, preserving the validated generic bundle archive without extraction or execution |
 | `oci` | A standard OCI layout with `oci-layout`, `index.json`, and `blobs/`; native OCI and Docker schema-2 images retain their exact manifests, configs, and layers; aggregate OCI indexes include every declared platform |
 | `apt-repository` | The checked APT repository tree of regular files and directories, directly beneath the destination directory |
 
-For the example above, the executable is `./nvkectl-linux-arm64/nvkectl`. The destination's parent must exist;
-the destination itself must not already exist, and it is exposed only after successful integrity checks.
+For the indexed output above, the executables are `./nvkectl/linux-amd64/nvkectl-module-tags` and
+`./nvkectl/linux-arm64/nvkectl-module-tags`; the member name is the selected component, not the output name.
+The destination's parent must exist; the destination itself must not already exist, and it is exposed only
+after successful integrity checks.
 Bundle installation suggestions do not choose destination paths. Pulling neither installs nor executes a
 file and does not import images into a runtime. It does not infer a platform from the host or output name or
 reduce an aggregate image to the current host's platform. Inspect the declared platform before choosing an output.
@@ -159,8 +163,8 @@ the command reports failure even though the complete destination may already exi
 The operation validates the complete bounded release metadata and evidence closure before selecting the
 payload. It checks the selected output's exact payload closure and format-specific integrity, including
 descriptor digests and sizes, archive membership where applicable, and executable file digests and modes.
-An aggregate image's closure includes all its declared native children. Payloads belonging only to other
-outputs are not downloaded. An unknown output is a coded usage error. Malformed or unsupported format metadata
+An aggregate image or executable index's closure includes all its declared native children. Payloads belonging
+only to other outputs are not downloaded. An unknown output is a coded usage error. Malformed or unsupported format metadata
 fails with a coded error before payload or destination work. APT archives reject links and special files;
 directories must be readable and searchable by their owner. Every file, including repository indexes, is bound
 to the downloaded archive by its digest.
@@ -181,9 +185,13 @@ and is not written to disk. Its `schemaVersion` is `nvkr.dev/release-pull-result
 | `output.digest`, `output.buildDigest` | The same digests `release browse` reports for the output |
 | `output.os`, `output.arch` | Native platform, as in `release browse`; omitted when none is declared |
 | `output.imageIndex.requiredPlatforms` | Every platform an aggregate image declares, as in `release browse`; present only for such images |
+| `output.executableIndex.requiredPlatforms` | Every platform an executable index declares; all are returned in separate platform directories |
 | `payload` | `files` when `files` lists the returned files, or `directory` for an `oci` or `apt-repository` output |
 | `files[].path`, `files[].sha256`, `files[].size` | Each file actually returned, relative to `destination`, in the order the pull produced them; always a list, empty for a directory payload |
 | `inspectionDetails.checks` | The same six checks `release browse` reports: `metadataIntegrity` and `payloadIntegrity` are `checked`; `signatures`, `consumerPolicy`, `registryAvailability` and `installationCompatibility` are `not-checked` |
+
+The `output.executableIndex` pull-result field and `executableIndex` description field are additive;
+both schema versions remain v1. Readers that reject unknown JSON fields must accept them.
 
 Every `files[].sha256` is an OCI-style `sha256:<hex>` string, never bare hex; strip the prefix before comparing
 with `sha256sum` output. A directory output has an empty `files` list and no invented checksum. For a
@@ -287,9 +295,10 @@ These values report the work this operation performed; they do not downgrade or 
 declared qualification.
 
 Native artifact `os` and `arch` fields describe checked config metadata where available. An aggregate
-image's `imageIndex` retains its exact required platform set, child manifests and build subjects; the output
-digest remains the published index digest. Helm `chartVersion` comes from the exact chart config and is
-distinct from `appVersion`. A chart package's version or platform label does not establish the compatibility
+image's `imageIndex` retains its exact required platform set, child manifests and build subjects. An
+executable index's `executableIndex` also lists the selected executable members and native Build Digests.
+Both retain the published index digest as the output digest. Helm `chartVersion` comes from the exact chart
+config and is distinct from `appVersion`. A chart package's version or platform label does not establish the compatibility
 of its rendered workloads.
 
 Helm outputs also carry `helm.defaultDigest`, the SHA-256 of the final compressed `.tgz` archive,

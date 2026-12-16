@@ -284,6 +284,9 @@ type Component struct {
 	// BuilderType selects the from-source build substrate (ADR-10). It is a
 	// build-semantic input and flows into buildDigest.
 	BuilderType string `json:"builderType,omitempty"`
+	// BuildKitProfile requests a versioned rootless inner-build privilege profile.
+	// The Environment must independently allow it; this is not execution proof.
+	BuildKitProfile string `json:"buildKitProfile,omitempty"`
 	// BuildNetwork declares whether the producer needs network access while its
 	// build command runs. Omission means none. The selected Environment must
 	// independently admit any non-none request before compilation can succeed.

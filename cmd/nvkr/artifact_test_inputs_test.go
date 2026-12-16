@@ -11,53 +11,35 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
 func TestArtifactTestInputCommand(t *testing.T) {
 	lifecycleCommandRepo(t)
-	for _, output := range []string{"nvkectl", "nvkectl-linux-arm64", "missing", ""} {
-		t.Run(output, func(t *testing.T) {
-			args := []string{"run", "artifact-test-inputs", "--plan", ".github/nvkr-run-nvke/plan.json"}
-			if output != "" {
-				args = append(args, "--output", output)
-			}
-			raw, err := invokeLifecycleCLI(t, args...)
-			if output == "missing" || output == "" {
-				assertLifecycleCommandCode(t, err, e.CodeUsage)
-				if raw != "" {
-					t.Fatalf("invalid selection produced output: %q, %v", raw, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			var inputs factory.CLIArtifactTestInputs
-			if err := json.Unmarshal([]byte(raw), &inputs); err != nil {
-				t.Fatal(err)
-			}
-			plan, err := factory.LoadPlanContext(t.Context(), ".github/nvkr-run-nvke/plan.json")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var want factory.CLIArtifactTestInputs
-			for _, build := range plan.Builds {
-				if build.Name != output {
-					continue
-				}
-				component := build.CatalogSnapshot.Components["nvkectl-module-tags"]
-				want = factory.CLIArtifactTestInputs{Output: output, BuildDigest: build.BuildDigest, Platform: build.Platform, Repo: component.Repo, Commit: component.Commit, TreeHash: component.TreeHash, ExpectedVersion: component.VersionStamp["NVKECTL_VERSION"]}
-				for _, node := range build.Graph.Nodes {
-					if node.Kind == ir.KindBuild && node.Component == "nvkectl-module-tags" {
-						want.ToolchainImage = node.Toolchain
-					}
-				}
-			}
-			if inputs != want {
-				t.Fatalf("wire inputs: %+v, want %+v", inputs, want)
-			}
-		})
+	const path = ".github/nvkr-run-nvke/plan.json"
+	raw, err := invokeLifecycleCLI(t, "run", "artifact-test-inputs", "--plan", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := testinput.Decode([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := factory.LoadPlanContext(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := plan.Digest()
+	if err != nil || record.Source != (testinput.Source{Kind: testinput.SourceRun, PlanDigest: digest}) ||
+		len(record.Outputs) != len(plan.LifecycleOutputs) {
+		t.Fatalf("planned source or output count differs: %+v, %v", record.Source, err)
+	}
+	for i, out := range record.Outputs {
+		want := plan.LifecycleOutputs[i]
+		if out.Name != want.Name || out.BuildDigest != want.BuildDigest || out.Format != want.Kind ||
+			out.MultiPlatform != (want.ImageIndex != nil || want.ExecutableIndex != nil) || len(out.Producers) != len(want.Components) {
+			t.Fatalf("planned output differs: %+v", out)
+		}
 	}
 }
 
@@ -92,6 +74,7 @@ func TestArtifactTestInputCommandFlags(t *testing.T) {
 		{"run", "artifact-test-inputs"},
 		{"run", "artifact-test-inputs", "--unknown"},
 		{"run", "artifact-test-inputs", "--plan"},
+		{"run", "artifact-test-inputs", "--plan", ".github/nvkr-run-nvke/plan.json", "--output", "nvkectl"},
 	} {
 		raw, err := invokeLifecycleCLI(t, args...)
 		if err == nil || json.Valid([]byte(raw)) {

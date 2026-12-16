@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
@@ -79,7 +80,7 @@ func (index ociIndex) artifactType() string {
 }
 
 func artifactAnnotations(artifactType string, annotations map[string]string) map[string]string {
-	result := make(map[string]string, len(annotations)+1)
+	result := make(map[string]string, prealloc.Hint(len(annotations), 1))
 	for key, value := range annotations {
 		result[key] = value
 	}
@@ -219,6 +220,14 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 		}
 	}
 	for _, input := range objects {
+		if input.Output != nil && input.Output.ExecutableIndex != nil {
+			if root.Release == nil {
+				return Result{}, e.New(e.CodeEngineCapability, "executable index publication requires exact release membership")
+			}
+			if _, err := admitExecutableIndexInput(input); err != nil {
+				return Result{}, err
+			}
+		}
 		if input.Output != nil && input.Output.ImageIndex != nil {
 			if root.Release == nil {
 				return Result{}, e.New(e.CodeEngineCapability, "aggregate image publication requires exact release and evidence membership")
@@ -243,7 +252,7 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 	}
 	defer cleanupStage()
 	writer := layoutWriter{root: stage, plain: root.Release != nil, compatible: root.ociRepresentation == OCINVKRCompatibleV1}
-	descriptors := make([]Descriptor, 0, len(objects)+1)
+	descriptors := make([]Descriptor, 0, prealloc.Hint(len(objects), 1))
 	root.Objects = make([]PublishedObject, 0, len(objects))
 	previous := ""
 	for _, input := range objects {

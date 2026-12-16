@@ -29,7 +29,21 @@ func TestExplicitImagePlatformAdmission(t *testing.T) {
 		{"unordered", func(d *Definition) { d.Outputs[0].Platforms = []string{"linux/arm64", "linux/amd64"} }, false},
 		{"duplicate", func(d *Definition) { d.Outputs[0].Platforms = []string{"linux/amd64", "linux/amd64"} }, false},
 		{"unsupported", func(d *Definition) { d.Outputs[0].Platforms = []string{"linux/riscv64"} }, false},
-		{"executable aggregate", func(d *Definition) { d.Outputs[0].Format = OutputExecutable }, false},
+		{"executable aggregate", func(d *Definition) { d.Outputs[0].Format = OutputExecutable }, true},
+		{"executable singleton", func(d *Definition) {
+			d.Outputs[0].Format = OutputExecutable
+			d.Outputs[0].Platforms = []string{"linux/amd64"}
+		}, true},
+		{"executable bundle", func(d *Definition) {
+			d.Outputs[0].Format = OutputExecutable
+			d.Outputs[0].Components = []string{"a", "b"}
+		}, true},
+		{"executable unsupported", func(d *Definition) {
+			d.Outputs[0].Format = OutputExecutable
+			d.Outputs[0].Platforms = []string{"darwin/arm64"}
+		}, false},
+		{"executable mixed", func(d *Definition) { d.Outputs[0].Format = OutputExecutable; d.Outputs[0].Platform = "linux/amd64" }, false},
+		{"chart aggregate", func(d *Definition) { d.Outputs[0].Format = OutputHelm }, false},
 		{"multiple components", func(d *Definition) { d.Outputs[0].Components = []string{"a", "b"} }, false},
 		{"legacy schema", func(d *Definition) { d.APIVersion = "nvkr.dev/definition/v4" }, false},
 	} {

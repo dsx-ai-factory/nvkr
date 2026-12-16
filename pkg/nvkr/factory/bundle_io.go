@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -236,7 +237,7 @@ func writeGeneratedBundles(ctx context.Context, root string, bundles []*Generate
 	}
 	names := sortedFileNames(files)
 	var replaced []GeneratedMember
-	stagedFiles := make([]staged, 0, len(names)+len(bundles))
+	stagedFiles := make([]staged, 0, prealloc.Hint(len(names), len(bundles)))
 	cleanup := func() {
 		for _, file := range stagedFiles {
 			if file.temporary != "" {
