@@ -76,17 +76,18 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 	if len(command) != 3 || command[0] != "sh" || command[1] != "-euc" {
 		return "", errors.New("expected a management runtime shell recipe")
 	}
-	// Each invocation appends its argument count and NUL-terminated arguments to one file, so
-	// redirecting a call's output cannot hide it and argument bytes cannot frame a second call.
+	// Each invocation appends its argument count and NUL-terminated arguments to a file beside
+	// the stub, so redirecting a call's output or its environment cannot hide it and argument
+	// bytes cannot frame a second call.
 	capture := filepath.Join(dir, "capture")
-	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >> \"$CAPTURE\"\n")
+	stub := []byte("#!/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >> \"${0%/*}/capture\"\n")
 	if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), stub, 0o700); err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-euc", strings.ReplaceAll(command[2], "{{.Arch}}", arch))
-	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir, "CAPTURE=" + capture}
+	cmd.Dir, cmd.Env = dir, []string{"PATH=" + dir}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("run recipe: %w: %s", err, output)
 	}
@@ -102,17 +103,18 @@ func compilerBuild(ctx context.Context, dir string, command []string, arch strin
 		return "", fmt.Errorf("expected one BuildKit invocation, got %q", calls)
 	}
 	args := calls[0]
-	opts, locals := flagValues(args, "opt"), flagValues(args, "local")
+	dockerfiles, dockerfilesSeen := selected(args, "local", "dockerfile=")
+	platforms, platformsSeen := selected(args, "opt", "platform=")
+	filenames, filenamesSeen := selected(args, "opt", "filename=")
 	// The pin is checked against this directory's Dockerfile, so require that BuildKit
 	// reads exactly that file for exactly the requested platform.
-	if args[0] != "build" ||
-		!slices.Equal(keyed(locals, "dockerfile="), []string{"/src/toolchains/management-runtime"}) ||
-		!slices.Equal(keyed(opts, "platform="), []string{"linux/" + arch}) ||
-		len(keyed(opts, "filename=")) != 0 {
+	if args[0] != "build" || !dockerfilesSeen || !platformsSeen || !filenamesSeen ||
+		!slices.Equal(dockerfiles, []string{"/src/toolchains/management-runtime"}) ||
+		!slices.Equal(platforms, []string{"linux/" + arch}) || len(filenames) != 0 {
 		return "", fmt.Errorf("build must read toolchains/management-runtime/Dockerfile for linux/%s only: %q", arch, args)
 	}
-	pins := keyed(opts, "build-arg:GOLANG_IMAGE=")
-	if len(pins) != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
+	pins, pinsSeen := selected(args, "opt", "build-arg:GOLANG_IMAGE=")
+	if !pinsSeen || len(pins) != 1 || !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(pins[0]) {
 		return "", fmt.Errorf("expected one digest-pinned compiler, got %q in %q", pins, args)
 	}
 	return pins[0], nil
@@ -137,8 +139,9 @@ func invocations(raw []byte) ([][]string, error) {
 	return calls, nil
 }
 
-// flagValues returns the values of a BuildKit flag in every spelling Go's flag package
-// accepts: -name v, --name v, -name=v and --name=v.
+// flagValues returns the values of a BuildKit flag in the spellings Go's flag package accepts:
+// -name v, --name v, -name=v and --name=v. It does not know other flags' value slots or "--";
+// selected covers the first, and the second only adds values, which fails closed.
 func flagValues(args []string, name string) []string {
 	var values []string
 	for i := 0; i < len(args); i++ {
@@ -157,15 +160,30 @@ func flagValues(args []string, name string) []string {
 	return values
 }
 
-// keyed returns the values that start with key, with the key removed.
-func keyed(values []string, key string) []string {
-	var matched []string
-	for _, value := range values {
+// selected returns the values of flag that start with key, with the key removed. Another
+// flag's value slot can swallow a flag token (--progress --opt), so it also counts every
+// argument carrying the key, bare or joined to the flag, and reports false when an argument
+// the parser did not attribute to flag carries it.
+func selected(args []string, flag, key string) ([]string, bool) {
+	var values []string
+	for _, value := range flagValues(args, flag) {
 		if rest, ok := strings.CutPrefix(value, key); ok {
-			matched = append(matched, rest)
+			values = append(values, rest)
 		}
 	}
-	return matched
+	carried := 0
+	for _, arg := range args {
+		for _, prefix := range []string{"--" + flag + "=", "-" + flag + "="} {
+			if rest, ok := strings.CutPrefix(arg, prefix); ok {
+				arg = rest
+				break
+			}
+		}
+		if strings.HasPrefix(arg, key) {
+			carried++
+		}
+	}
+	return values, carried == len(values)
 }
 
 func TestCompilerBuildRejects(t *testing.T) {
@@ -190,6 +208,13 @@ func TestCompilerBuildRejects(t *testing.T) {
 		{"single-dash platform", "--output", "-opt=platform=linux/ppc64le --output", selector},
 		{"second dockerfile", "--output", "--local dockerfile=/src --output", selector},
 		{"filename selector", "--output", "--opt filename=Other.Dockerfile --output", selector},
+		{"pin hidden in a value slot", "--output", "--progress --opt --opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --progress plain --output", "expected one digest-pinned compiler"},
+		{"platform hidden in a value slot", "--output", "--frontend --opt --opt=platform=linux/ppc64le --frontend dockerfile.v0 --output", selector},
+		{"dockerfile hidden in a value slot", "--output", "--progress --local --local=dockerfile=/evil --progress plain --output", selector},
+		{"filename hidden in a value slot", "--output", "--progress --opt --opt=filename=Other --progress plain --output", selector},
+		{"tag pin", "@sha256:", ":latest #", "expected one digest-pinned compiler"},
+		{"no pin", pin, "--opt 'build-arg:OTHER=", "expected one digest-pinned compiler"},
+		{"capture redirected", "--output", "--output x\nCAPTURE=/dev/null buildctl-daemonless.sh build; : --output", calls},
 		{"joined second pin", "--output", "--opt=build-arg:GOLANG_IMAGE=docker.io/library/ubuntu@sha256:" + strings.Repeat("b", 64) + " --output", "expected one digest-pinned compiler"},
 		{"pin in a second call", pin, "\nbuildctl-daemonless.sh build " + pin, calls},
 		{"hidden second call", "--output", "--output x\nbuildctl-daemonless.sh build >/dev/null; : --output", calls},
