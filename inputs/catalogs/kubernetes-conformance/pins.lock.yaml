@@ -23,9 +23,9 @@ artifacts:
     tag: v1.36.3
   conformance-image-1-37:
     digests:
-      arm64: sha256:14f786d4ad0923ebb9e4fd523690190bb0623b6310ab2b09cb3ad7a81d773c00
-    imageParentDigest: sha256:d503a15722ea23662c482b72ce01ee6e9efec1e8b9c2d3834aa0c51bb2d0832a
-    tag: v1.37.2
+      arm64: sha256:b4d8c0171acfdad9fa1686c1298e4d6339c3059696e5a5f4f2f16e7c194f26a5
+    imageParentDigest: sha256:3ca82e54af4debd3cdfe34553932842bc7418f4c4a4e6a1415014005de5cbe31
+    tag: v1.37.4
 kind: PinLock
 pins:
   hydrophone:
@@ -39,11 +39,11 @@ pins:
     tag: 5fe47daaff5fe025215cb257118dc2a0e643e1d6
     treeHash: dd63e54638cdc37ab2d5480bce02fb098efa2691
   kubectl:
-    commit: 0f29094e5b73085e3802ecc1298ecae13866bfe6
-    goVersion: 1.26.5
-    sourceDateEpoch: 1784743658
-    tag: v1.36.3
-    treeHash: 3194a85fa3325c21657eb21aff2a34ede1478c3f
+    commit: f1f5c455cad34a306c94bf844cc68f5feb1ee861
+    goVersion: 1.26.11
+    sourceDateEpoch: 1796767715
+    tag: v1.37.4
+    treeHash: 9118316cc9fdc3e45b579cb7fb8de9e0b13e36f7
   kubectl-1-34:
     commit: 26c89157669bdc7e3657302bc1abde758507095b
     goVersion: 1.26.5
@@ -63,8 +63,8 @@ pins:
     tag: v1.36.3
     treeHash: 3194a85fa3325c21657eb21aff2a34ede1478c3f
   kubernetes-conformance-images-1.37:
-    commit: c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32
-    goVersion: 1.26.10
-    sourceDateEpoch: 1793102464
-    tag: v1.37.2
-    treeHash: 200c93b58f36f90798c7a107a18970432a76f83c
+    commit: f1f5c455cad34a306c94bf844cc68f5feb1ee861
+    goVersion: 1.26.11
+    sourceDateEpoch: 1796767715
+    tag: v1.37.4
+    treeHash: 9118316cc9fdc3e45b579cb7fb8de9e0b13e36f7

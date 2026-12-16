@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "spire-crds-chart",
-      "commit": "1dc843d2da6e18a6357922cbc2d354f5852a2837",
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -51,7 +51,7 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-crds-0.6.1/spire-crds-0.6.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796738096,
+      "sourceDateEpoch": 1797293434,
       "tag": "0.6.1"
     }
   ]
