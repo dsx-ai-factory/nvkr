@@ -15,7 +15,7 @@
         "native"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "b9ecb944c6310a5544758f33d38077559b36031a",
+      "commit": "8413bf2ee3d3f06a6cd6897accfd59122043cd96",
       "fromSource": true,
       "outputType": "oci-image",
       "patches": [
@@ -35,10 +35,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvkr.git",
-      "sourceDateEpoch": 1797460627,
-      "tag": "b9ecb944c6310a5544758f33d38077559b36031a",
+      "sourceDateEpoch": 1797472578,
+      "tag": "8413bf2ee3d3f06a6cd6897accfd59122043cd96",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "7b542752f5107a1b2053283bbf16497412fe2da1",
+      "treeHash": "8d37a8d86670ceeeb25203f3852af1c97692d106",
       "writeDir": "nvkr-output"
     },
     "nvkr-packer-runtime-nightly": {
@@ -54,7 +54,7 @@
         "nightly"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "b9ecb944c6310a5544758f33d38077559b36031a",
+      "commit": "8413bf2ee3d3f06a6cd6897accfd59122043cd96",
       "fromSource": true,
       "outputType": "oci-image",
       "patches": [
@@ -73,10 +73,10 @@
         "linux/amd64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvkr.git",
-      "sourceDateEpoch": 1797460627,
-      "tag": "b9ecb944c6310a5544758f33d38077559b36031a",
+      "sourceDateEpoch": 1797472578,
+      "tag": "8413bf2ee3d3f06a6cd6897accfd59122043cd96",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "7b542752f5107a1b2053283bbf16497412fe2da1",
+      "treeHash": "8d37a8d86670ceeeb25203f3852af1c97692d106",
       "writeDir": "nvkr-output"
     }
   },

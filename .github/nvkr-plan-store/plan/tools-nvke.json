@@ -13,7 +13,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-fde-amd64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:a592a385910b906cdb1e2a05edad1629a8c0303c24a68c980f49ad440140f13e",
+    "buildDigest": "sha256:119b8c8917307cf296e5f79cd94a2530b21f6b1e611edb073a02a744a6a10f3c",
     "buildTarget": "internal/nvke-node-fde-amd64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -25,7 +25,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-fde-arm64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:2cdf0b8fa3f73d8804966d24b9ec0b067ce88b93db590cd5f2406653f3eaefd6",
+    "buildDigest": "sha256:54c42810f41bfbf515e22ecc3d16344b69169e35702068352a58f49c5fe17368",
     "buildTarget": "internal/nvke-node-fde-arm64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -37,7 +37,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-fde-ubuntu24-amd64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:a592a385910b906cdb1e2a05edad1629a8c0303c24a68c980f49ad440140f13e",
+    "buildDigest": "sha256:119b8c8917307cf296e5f79cd94a2530b21f6b1e611edb073a02a744a6a10f3c",
     "buildTarget": "internal/nvke-node-fde-ubuntu24-amd64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -49,7 +49,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-fde-ubuntu24-arm64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:2cdf0b8fa3f73d8804966d24b9ec0b067ce88b93db590cd5f2406653f3eaefd6",
+    "buildDigest": "sha256:54c42810f41bfbf515e22ecc3d16344b69169e35702068352a58f49c5fe17368",
     "buildTarget": "internal/nvke-node-fde-ubuntu24-arm64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -61,7 +61,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-image-amd64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:a592a385910b906cdb1e2a05edad1629a8c0303c24a68c980f49ad440140f13e",
+    "buildDigest": "sha256:119b8c8917307cf296e5f79cd94a2530b21f6b1e611edb073a02a744a6a10f3c",
     "buildTarget": "internal/nvke-node-image-amd64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -73,7 +73,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-image-arm64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:2cdf0b8fa3f73d8804966d24b9ec0b067ce88b93db590cd5f2406653f3eaefd6",
+    "buildDigest": "sha256:54c42810f41bfbf515e22ecc3d16344b69169e35702068352a58f49c5fe17368",
     "buildTarget": "internal/nvke-node-image-arm64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -85,7 +85,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-image-ubuntu24-amd64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:a592a385910b906cdb1e2a05edad1629a8c0303c24a68c980f49ad440140f13e",
+    "buildDigest": "sha256:119b8c8917307cf296e5f79cd94a2530b21f6b1e611edb073a02a744a6a10f3c",
     "buildTarget": "internal/nvke-node-image-ubuntu24-amd64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
@@ -97,7 +97,7 @@
   },
   {
     "artifactId": "artifact/internal/nvke-node-image-ubuntu24-arm64-runtime/nvkr-packer-runtime",
-    "buildDigest": "sha256:2cdf0b8fa3f73d8804966d24b9ec0b067ce88b93db590cd5f2406653f3eaefd6",
+    "buildDigest": "sha256:54c42810f41bfbf515e22ecc3d16344b69169e35702068352a58f49c5fe17368",
     "buildTarget": "internal/nvke-node-image-ubuntu24-arm64-runtime",
     "component": "nvkr-packer-runtime",
     "format": "oci",
