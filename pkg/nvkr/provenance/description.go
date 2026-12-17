@@ -158,10 +158,14 @@ func (out Output) validate(complete bool) error {
 		return e.New(e.CodeVerifyFailed, "mixed native and index provenance for %q", out.Name)
 	}
 	previous := ""
-	for _, child := range out.Children {
+	for i, child := range out.Children {
 		if child.Platform <= previous || target.ValidatePlatform(child.Platform) != nil ||
 			!canonical.IsDigest(child.BuildDigest) || !observationDigest(child.Subject, complete) {
 			return e.New(e.CodeVerifyFailed, "invalid or unordered child for %q", out.Name)
+		}
+		// Each native child of an index has its own manifest.
+		if complete && slices.ContainsFunc(out.Children[:i], func(c Child) bool { return c.Subject == child.Subject }) {
+			return e.New(e.CodeVerifyFailed, "children of %q repeat subject %s", out.Name, child.Subject)
 		}
 		previous = child.Platform
 		if err := validateProducers(child.Producers, complete); err != nil {
@@ -179,7 +183,7 @@ var (
 	gitObjectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// A toolchain image is a digest-pinned reference or, for native Go and
 	// Darwin Packer, a bare local semantic digest (catalog.Component.ToolchainImage).
-	pinnedToolchainImage = regexp.MustCompile(`(?:@|^)sha256:[0-9a-f]{64}$`)
+	pinnedToolchainImage = regexp.MustCompile(`^(?:[^@\s]+@)?sha256:[0-9a-f]{64}$`)
 )
 
 func validateProducers(producers []Producer, complete bool) error {
@@ -215,8 +219,9 @@ func validateProducers(producers []Producer, complete bool) error {
 			name = m.Name
 		}
 		stage := ""
+		// The packaging stage describes the package, never one producer.
 		for _, doc := range p.SBOMs {
-			if doc.Stage <= stage || !canonical.IsDigest(doc.Digest) || !canonical.IsDigest(doc.Subject) {
+			if doc.Stage <= stage || doc.Stage == "packaging" || !canonical.IsDigest(doc.Digest) || !canonical.IsDigest(doc.Subject) {
 				return e.New(e.CodeVerifyFailed, "invalid or unordered SBOM reference for %q", p.Component)
 			}
 			stage = doc.Stage

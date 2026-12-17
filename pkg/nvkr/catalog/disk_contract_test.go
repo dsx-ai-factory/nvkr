@@ -186,7 +186,7 @@ func TestDiskImageSchemaValidation(t *testing.T) {
 		{"vm builder with version stamp", func(c *Component) {
 			c.BuilderType = BuilderVMImage
 			c.VersionStamp = map[string]string{"VERSION": "{{.Tag}}"}
-		}, "vm-image builder does not consume versionStamp"},
+		}, "does not consume versionStamp; remove it"},
 		{"excluded disk", func(c *Component) {
 			c.FromSource = false
 			c.ExclusionReason = "not built"

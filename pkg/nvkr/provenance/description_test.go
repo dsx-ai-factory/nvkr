@@ -92,6 +92,16 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 		{"mutable toolchain image", func(_ *Description, _ *Output, p *Producer) {
 			p.ToolchainImage = "registry.example.test/sdk:latest"
 		}},
+		{"toolchain digest without name", func(_ *Description, _ *Output, p *Producer) { p.ToolchainImage = "@" + provenanceDigest('7') }},
+		{"toolchain with two names", func(_ *Description, _ *Output, p *Producer) {
+			p.ToolchainImage = "sdk@extra@" + provenanceDigest('7')
+		}},
+		{"producer packaging SBOM", func(_ *Description, _ *Output, p *Producer) { p.SBOMs[0].Stage = "packaging" }},
+		{"children repeat subject", func(_ *Description, o *Output, _ *Producer) {
+			o.Children = indexChildren(o, "tool", "tool")
+			o.Children[1].Subject = o.Children[0].Subject
+			o.Producers, o.Platform = nil, ""
+		}},
 		{"children select different components", func(_ *Description, o *Output, _ *Producer) {
 			o.Children = indexChildren(o, "tool", "other")
 			o.Producers, o.Platform = nil, ""
@@ -134,11 +144,11 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 	}
 }
 
-// indexChildren gives each listed component its own child, on amd64 then arm64,
+// indexChildren gives the two components their own children, on amd64 then arm64,
 // with a revision and BUILD stamp that differ between children.
-func indexChildren(o *Output, components ...string) []Child {
-	children := make([]Child, 0, len(components))
-	for i, component := range components {
+func indexChildren(o *Output, first, second string) []Child {
+	children := make([]Child, 0, 2)
+	for i, component := range []string{first, second} {
 		p := o.Producers[0]
 		p.Component = component
 		p.Source = &Revision{Repository: p.Source.Repository, Commit: strings.Repeat(string(rune('a'+i)), 40), Tree: p.Source.Tree}

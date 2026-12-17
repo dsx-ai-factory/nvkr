@@ -326,7 +326,7 @@ func validateComponent(name string, c Component) error {
 	// A vm-image build gets no build environment; Packer sees only packer.variables.
 	// A stamp declared here would be reported as built in without reaching the build.
 	if c.BuilderType == BuilderVMImage && len(c.VersionStamp) != 0 {
-		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder does not consume versionStamp; pass values through packer.variables", name)
+		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder gets no build environment, so it does not consume versionStamp; remove it (a Packer producer may pass a resolved literal through packer.variables)", name)
 	}
 	// A component occupies exactly one lane: from-source XOR prebuilt XOR exclusion.
 	// Declaring more than one (e.g. a prebuilt block plus a leftover exclusionReason, or
