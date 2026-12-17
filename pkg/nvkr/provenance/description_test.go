@@ -96,6 +96,7 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 		{"toolchain with two names", func(_ *Description, _ *Output, p *Producer) {
 			p.ToolchainImage = "sdk@extra@" + provenanceDigest('7')
 		}},
+		{"toolchain with a space in the name", func(_ *Description, _ *Output, p *Producer) { p.ToolchainImage = "sdk name@" + provenanceDigest('7') }},
 		{"producer packaging SBOM", func(_ *Description, _ *Output, p *Producer) { p.SBOMs[0].Stage = "packaging" }},
 		{"children repeat subject", func(_ *Description, o *Output, _ *Producer) {
 			o.Children = indexChildren(o, "tool", "tool")
