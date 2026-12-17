@@ -114,6 +114,9 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"retry date", false, false, true},
 		{"retry obsolete dates", false, false, true},
 		{"invalid retry date", false, false, false},
+		{"invalid retry date with Date", false, false, false},
+		{"repeated retry", false, false, false},
+		{"retry date too late", false, false, false},
 		{"retry exhausted", false, false, false},
 		{"retry too late", false, false, false},
 		{"forbidden", false, false, false},
@@ -196,6 +199,8 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"corrupt runtime copy", false, true, false},
 		{"interrupted", false, false, false},
 		{"interrupted runtime", false, true, false},
+		{"concurrent runtime create", false, true, false},
+		{"concurrent directory", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := &Plan{}
@@ -358,6 +363,9 @@ if [[ "$1" == https://api.github.com/repos/* ]]; then
         2) printf 'HTTP/1.1 503\r\nDate: Sun Nov  6 08:49:37 1994\r\nRetry-After: Sun Nov  6 08:49:46 1994\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
       esac ;;
     "invalid retry date") printf 'HTTP/1.1 503\r\nRetry-After: soon\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+    "invalid retry date with Date") printf 'HTTP/1.1 503\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\nRetry-After: soon\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+    "repeated retry") printf 'HTTP/1.1 503\r\nRetry-After: 3\r\nRetry-After: 3\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+    "retry date too late") printf 'HTTP/1.1 503\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\nRetry-After: Sun, 06 Nov 1994 08:51:38 GMT\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
     "retry exhausted") echo 502; exit 22 ;;
     "retry too late") echo 'Retry-After: 121' > "$headers"; echo 429; exit 22 ;;
     forbidden) echo 403; exit 22 ;;
@@ -523,12 +531,17 @@ printf 200
 				}
 				write(filepath.Join(githubHelperDownloadPath(plan), "nvkr-exec"), "stale")
 			case "concurrent create":
-				pull = runnerFixtureField(t, pull, "ln -- ", "printf stale > nvkr-exec\nln -- ")
+				pull = runnerFixtureField(t, pull, "ln -n -- ", "printf stale > nvkr-exec\nln -n -- ")
 			// Stop at the last moment before publication, as a cancelled step would.
 			case "interrupted":
-				pull = runnerFixtureField(t, pull, "ln -- ", "kill -TERM $$\nln -- ")
+				pull = runnerFixtureField(t, pull, "ln -n -- ", "kill -TERM $$\nln -n -- ")
 			case "interrupted runtime":
 				pull = runnerFixtureField(t, pull, `mv -- "$stage"`, "kill -TERM $$\n"+`mv -- "$stage"`)
+			// A directory appearing after the existence check must not absorb the runner.
+			case "concurrent runtime create":
+				pull = runnerFixtureField(t, pull, `mv -- "$stage"`, "mkdir .nvkr/runtime-runner\n"+`mv -- "$stage"`)
+			case "concurrent directory":
+				pull = runnerFixtureField(t, pull, "ln -n -- ", "mkdir nvkr-exec\nln -n -- ")
 			}
 			out, err = run(pull, runID, attempt, name, pin)
 			stages, _ := filepath.Glob(filepath.Join(dir, ".nvkr-runner.*"))
@@ -537,8 +550,8 @@ printf 200
 				t.Fatalf("staged runner left behind: %v", stages)
 			}
 			if strings.HasPrefix(tc.name, "interrupted") {
-				if err == nil {
-					t.Fatalf("interrupted pull succeeded: %s", out)
+				if err == nil || !strings.Contains(err.Error(), "signal: terminated") {
+					t.Fatalf("want SIGTERM termination, got %v: %s", err, out)
 				}
 				assertRunnerAbsent(t, filepath.Join(dir, "nvkr-exec"))
 				assertRunnerAbsent(t, filepath.Join(dir, ".nvkr", "runtime-runner"))
@@ -562,7 +575,7 @@ printf 200
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-config"))
 			case "oversized layer", "bad config", "wrong config size":
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-layer"))
-			case "transient HTTP", "retry date", "retry obsolete dates", "invalid retry date", "retry exhausted", "retry too late", "forbidden", "timeout":
+			case "transient HTTP", "retry date", "retry obsolete dates", "invalid retry date", "invalid retry date with Date", "repeated retry", "retry date too late", "retry exhausted", "retry too late", "forbidden", "timeout":
 				code = e.CodeFetchFailed
 				want := map[string]string{"transient HTTP": "60\n7\n", "retry date": "10\n4\n", "retry obsolete dates": "5\n9\n",
 					"retry exhausted": "2\n4\n8\n"}[tc.name]
@@ -598,6 +611,13 @@ printf 200
 					t.Fatalf("existing runtime runner changed: %v, %v", entries, err)
 				}
 				return
+			case "concurrent runtime create":
+				assertRunnerAbsent(t, filepath.Join(dir, githubHelperDownloadPath(plan), "nvkr-exec"))
+				return
+			case "concurrent directory":
+				if info, err := os.Lstat(filepath.Join(dir, "nvkr-exec")); err != nil || !info.IsDir() {
+					t.Fatalf("expected only the concurrent directory at nvkr-exec: %v", err)
+				}
 			default:
 				assertRunnerAbsent(t, filepath.Join(dir, "nvkr-exec"))
 			}

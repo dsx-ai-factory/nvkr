@@ -83,18 +83,20 @@ for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
   [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]] || untrusted
 done
 # Read a header from the final response only; --location dumps every hop.
+# A repeated header yields a value that no caller accepts.
 header() {
-  awk -v name="$1:" '/^HTTP\// {value = ""}
-    tolower($1) == name {sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t\r]*$/, ""); value = $0}
-    END {print value}' "$tmp/headers"
+  awk -v name="$1:" '/^HTTP\// {value = ""; count = 0}
+    tolower($1) == name {sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t\r]*$/, ""); value = $0; count++}
+    END {print (count > 1 ? "repeated" : value)}' "$tmp/headers"
 }
 # RFC 9110 Retry-After is delay seconds or an HTTP-date. Measure a date
 # against the same response's Date header, falling back to the local clock.
+# Collect the parses: jq 1.6 lets a streamed try swallow a later error.
 retry_date() {
-  jq -nr --arg at "$1" --arg date "$(header date)" '
+  LC_ALL=C jq -nr --arg at "$1" --arg date "$(header date)" '
     def epoch: . as $value |
-      first(("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y") as $format |
-        try ($value | strptime($format) | mktime)) // error("invalid HTTP date");
+      [("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y") as $format |
+        try ($value | strptime($format) | mktime)] | if length == 0 then error("invalid HTTP date") else .[0] end;
     ($at | epoch) - (if $date == "" then now | floor else $date | epoch end) | if . < 0 then 0 else . end'
 }
 get() {
@@ -200,11 +202,16 @@ printf '%%s  %%s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
 printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
 `)
 	if runtime {
-		// mv moves the stage into an existing directory, so refuse one first.
-		fmt.Fprintf(&command, "[[ ! -e %[1]s && ! -L %[1]s ]] || fail\nmv -- \"$stage\" %[1]s", githubHelperDownloadPath(plan))
+		// mv moves the stage into an existing directory, so refuse one first and
+		// fail if one appeared before the rename.
+		fmt.Fprintf(&command, `[[ ! -e %[1]s && ! -L %[1]s ]] || fail
+mv -- "$stage" %[1]s
+[[ ! -e "%[1]s/${stage##*/}" ]] || fail`, githubHelperDownloadPath(plan))
 	} else {
-		// A hard link never replaces an existing path or follows a symlink there.
-		command.WriteString(`ln -- "$stage/nvkr-exec" nvkr-exec || fail`)
+		// ln never replaces an existing file, and -n never follows a symlink.
+		// It links inside a directory, so require the published regular file.
+		command.WriteString(`ln -n -- "$stage/nvkr-exec" nvkr-exec || fail
+[[ -f nvkr-exec && ! -L nvkr-exec ]] || fail`)
 	}
 	return command.String()
 }
