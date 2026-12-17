@@ -1450,15 +1450,17 @@ separate referrer.
 Before signing and on reading, require the description to match the config's Plan digest, content subject,
 exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition
 bindings. For per-output publication, each output-local root is also a v6 root. Its `provenance.json`
-layer describes only its own output and omits its own root reference and signing invocation, which do
-not exist before it is signed. In the aggregate description, each output's entry carries that output-local
-root's digest-pinned reference and its preparation and signing invocation IDs. Assembly derives them from
-the verified output receipt, and they must equal the output's `publication` binding in the aggregate
-metadata. Assembly takes an output's other facts only from the `provenance.json` of the root it
-authenticated for that output name, joins them in output order and checks them against the final evidence
-selection. Reject an entry whose root or attempt belongs to another output, even when the two outputs'
-payload digests match. Reference production attestations by their deliverable subjects. Never include
-the enclosing root digest or its later signatures in the document. The release-content projection is unchanged.
+layer describes only its own output and records its preparation invocation ID. It omits its own root
+reference, which depends on the finished document, and its signing invocation ID, because signing may run
+in a later attempt. In the aggregate description, each output's entry carries that output-local root's
+digest-pinned reference and its preparation and signing invocation IDs. Assembly derives them from the
+verified output receipt. They must equal the output's `publication` binding in the aggregate metadata, and
+the preparation ID must equal the one in the output-local `provenance.json`. Assembly takes an output's
+other facts only from the `provenance.json` of the root it authenticated for that output name, joins them
+in output order and checks them against the final evidence selection. Reject an entry whose root or
+attempt belongs to another output, even when the two outputs' payload digests match. Reference production
+attestations by their deliverable subjects. Never include the enclosing root digest or its later
+signatures in the document. The release-content projection is unchanged.
 
 Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
 check cannot fall back to a legacy reader. Existing v4 and composite v5 roots retain their original

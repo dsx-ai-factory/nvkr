@@ -39,7 +39,9 @@ output and native platform. The output's observation step records each attribute
 digest from that native child's checked bytes. Lifecycle keys both facts by output name, native platform
 and child subject. In per-output publication (ADR-20), each output-local root is itself a v6 root whose
 `provenance.json` describes only its own output. The output's route writes it inside the attempt that
-prepares that root, before signing. Release assembly copies each output's facts only from the output-local
+prepares that root, before signing, and records that attempt's preparation invocation ID. It omits the root's
+own reference and signing invocation ID: the reference depends on the finished document, and signing may
+run in a later attempt (ADR-20). Release assembly copies each output's facts only from the output-local
 root it authenticated for that output name and never recomputes them.
 
 Compare both representations wherever they coexist, including during migration. Reject disagreement
@@ -57,7 +59,7 @@ in lane **none (descriptive)**. It is neither a seventh public object nor an aut
 | Scope | Facts available to consumers |
 |---|---|
 | Run or Release | Producing attempt identities, content subject and Plan digest. The digest is an opaque audit link. |
-| Output | Name, format, native platform or index, Build Digest and observed output digest. On publication keep the pinned reference and manifest digest distinct from the release-content identity and any raw disk payload digest. In a per-output aggregate only, also the digest-pinned output-local root reference and its preparation and signing invocation IDs, taken from the verified output receipt. An output-local description omits them because they are unknown before its root is signed. |
+| Output | Name, format, native platform or index, Build Digest and observed output digest. On publication keep the pinned reference and manifest digest distinct from the release-content identity and any raw disk payload digest. In per-output publication, the preparation invocation ID. In the aggregate only, also the digest-pinned output-local root reference and signing invocation ID, taken from the verified output receipt (ADR-20). Reject an output-local document that carries either aggregate-only field and an aggregate entry that lacks any of the three. |
 | Native child | Platform and exact child subject. Preserve every child under its index, including its own producers and evidence. |
 | Producer | Component, source build or acquisition, revision when known, source tag as a label, rendered version stamps by name, and each attributed member's name and observed digest. |
 | Tools and materials | Selected pinned toolchain or Run-built tool and material identities, separate from observed runtime identities. |
@@ -67,8 +69,8 @@ Reference existing evidence rather than copying documents or signing a second se
 description replaces neither the ADR-09 SLSA predicate nor the reproduction provenance index. Suite IDs,
 test-origin roles, execution settings, current permissions, results and verdicts have no place in it.
 Sort collections by their identifying keys; a member's key within its producer is its name. Reject
-duplicates, unknown fields, unknown versions and noncanonical bytes. A changed field set or meaning
-requires a new version.
+duplicates, unknown fields, fields out of place for the document's scope, unknown versions and
+noncanonical bytes. A changed field set or meaning requires a new version.
 Limit each description to 20 MiB of canonical JSON, the current local test input read limit.
 Writers reject larger documents before publication. Readers check the declared size before allocation
 and bound the actual bytes read before decoding, for both local Runs and Releases.
@@ -166,6 +168,12 @@ Deliver the changes in this order:
    Test matching revisions with different source tags (ADR-32 §3).
    Publish two native children with different stamps and member digests and read both back unchanged.
    Swap two outputs' output-local roots or attempts, including outputs with equal payload digests, and
-   require rejection.
+   require rejection. Also assemble and read back two outputs whose invocation IDs differ between outputs
+   and, in at least one output, between preparation and signing: for example, output A prepared in attempt
+   1 and signed in attempt 2, and output B prepared in 2 and signed in 3, assembled in attempt 3. Require
+   success, with each aggregate entry keeping its own root reference, invocation IDs and local facts. A
+   reader that rejects every aggregate, or that transposes the preparation and signing IDs, fails this
+   case. Check that each output-local document carries its preparation ID and neither omitted field, and
+   reject a receipt whose preparation ID differs from that output's local document.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
