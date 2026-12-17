@@ -264,68 +264,65 @@ func TestCollectLiveHappy(t *testing.T) {
 	}
 }
 
-func TestCollectLiveMixedRowsRecordOneRuntimeGap(t *testing.T) {
-	api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-		if !strings.HasSuffix(r.URL.Path, "/pods") {
-			return false
-		}
-		pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}]},"status":{"containerStatuses":[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}],"initContainerStatuses":[]}}`
-		testJSON(w, 200, livePodList(pod, ""))
-		return true
-	})
-	snap, err := CollectLive(context.Background(), api.opts)
-	assertLiveCode(t, err, "")
-	if len(snap.Containers) != 2 || snap.Coverage != CoverageComplete {
-		t.Fatalf("bad snapshot: %+v", snap)
-	}
-	var gaps []Gap
-	for _, gap := range snap.Gaps {
-		if gap.Code == GapRuntimeIdentityAbsent {
-			gaps = append(gaps, gap)
-		}
-	}
-	if want := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}; !slices.Equal(gaps, want) {
-		t.Fatalf("runtime gaps = %+v, want %+v", gaps, want)
-	}
-}
-
 func TestCollectLiveRowsAndImportParity(t *testing.T) {
+	type row struct {
+		statuses string
+		status   RowStatus
+		imageID  string
+		digest   string
+	}
+	named := row{`[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}]`, RowObserved, "containerd://registry.example/app@" + digestA, digestA}
+	bare := row{`[{"name":"main","imageID":"` + digestA + `"}]`, RowObserved, digestA, ""}
+	schemeBare := row{`[{"name":"main","imageID":"containerd://` + digestA + `"}]`, RowObserved, "containerd://" + digestA, ""}
+	opaque := row{`[{"name":"main","imageID":"runtime-local-id"}]`, RowObserved, "runtime-local-id", ""}
+	invalidOpaque := row{`[{"name":"main","imageID":"runtime-local-id#42"}]`, RowObserved, "runtime-local-id#42", ""}
+	missing := row{`[]`, RowStatusMissing, "", ""}
+	ambiguous := row{`[{"name":"main","imageID":"one"},{"name":"main","imageID":"two"}]`, RowStatusAmbiguous, "", ""}
+	empty := row{`[{"name":"main","imageID":""}]`, RowImageIDMissing, "", ""}
+	identityGap := Gap{Code: "runtime-identity-unavailable", Detail: "container runtime identity was not observed"}
+	digestGap := Gap{Code: "runtime-digest-unavailable", Detail: "container runtime image ID yields no named digest"}
 	for _, tc := range []struct {
-		name, statuses string
-		want           RowStatus
-		imageID        string
+		name              string
+		main, init, debug row
+		wantGaps          []Gap
 	}{
-		{"observed", `[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}]`, RowObserved, "containerd://registry.example/app@" + digestA},
-		{"bare", `[{"name":"main","imageID":"` + digestA + `"}]`, RowObserved, digestA},
-		{"scheme-bare", `[{"name":"main","imageID":"containerd://` + digestA + `"}]`, RowObserved, "containerd://" + digestA},
-		{"missing", `[]`, RowStatusMissing, ""},
-		{"ambiguous", `[{"name":"main","imageID":"one"},{"name":"main","imageID":"two"}]`, RowStatusAmbiguous, ""},
-		{"empty", `[{"name":"main","imageID":""}]`, RowImageIDMissing, ""},
+		{"observed", named, named, named, nil},
+		{"bare", bare, bare, bare, []Gap{digestGap}},
+		{"scheme-bare", schemeBare, schemeBare, schemeBare, []Gap{digestGap}},
+		{"opaque", opaque, opaque, opaque, []Gap{digestGap}},
+		{"opaque-invalid", invalidOpaque, invalidOpaque, invalidOpaque, []Gap{digestGap}},
+		{"missing", missing, missing, missing, []Gap{identityGap}},
+		{"ambiguous", ambiguous, ambiguous, ambiguous, []Gap{identityGap}},
+		{"empty", empty, empty, empty, []Gap{identityGap}},
+		{"mixed", bare, missing, named, []Gap{digestGap, identityGap}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
 				if !strings.HasSuffix(r.URL.Path, "/pods") {
 					return false
 				}
-				initStatuses := strings.ReplaceAll(tc.statuses, `"main"`, `"init"`)
-				ephemeralStatuses := strings.ReplaceAll(tc.statuses, `"main"`, `"debug"`)
-				pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}],"ephemeralContainers":[{"name":"debug","image":"app:v1"}]},"status":{"containerStatuses":` + tc.statuses + `,"initContainerStatuses":` + initStatuses + `,"ephemeralContainerStatuses":` + ephemeralStatuses + `}}`
+				initStatuses := strings.ReplaceAll(tc.init.statuses, `"main"`, `"init"`)
+				ephemeralStatuses := strings.ReplaceAll(tc.debug.statuses, `"main"`, `"debug"`)
+				pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}],"ephemeralContainers":[{"name":"debug","image":"app:v1"}]},"status":{"containerStatuses":` + tc.main.statuses + `,"initContainerStatuses":` + initStatuses + `,"ephemeralContainerStatuses":` + ephemeralStatuses + `}}`
 				testJSON(w, 200, livePodList(pod, ""))
 				return true
 			})
 			snap, err := CollectLive(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
-			if len(snap.Containers) != 3 || snap.Coverage != CoverageComplete {
-				t.Fatalf("bad rows: %+v", snap)
-			}
 			var items []workloadImageItem
+			var wantRows []ContainerImage
 			for _, container := range []struct {
 				name string
 				kind ContainerType
-			}{{"main", ContainerRegular}, {"init", ContainerInit}, {"debug", ContainerEphemeral}} {
+				want row
+			}{{"debug", ContainerEphemeral, tc.debug}, {"init", ContainerInit, tc.init}, {"main", ContainerRegular, tc.main}} {
 				items = append(items, workloadImageItem{
 					Context: map[string]text{"namespace": "ns-a", "pod": "pod", "pod-uid": "puid", "container": text(container.name), "container-type": text(container.kind)},
-					Data:    map[string]text{"requested-image": "app:v1", "status": text(tc.want), "runtime-image-id": text(tc.imageID)},
+					Data:    map[string]text{"requested-image": "app:v1", "status": text(container.want.status), "runtime-image-id": text(container.want.imageID)},
+				})
+				wantRows = append(wantRows, ContainerImage{
+					Namespace: "ns-a", Pod: "pod", PodUID: "puid", Container: container.name, ContainerType: container.kind,
+					RequestedImage: "app:v1", Status: container.want.status, RuntimeImageID: container.want.imageID, Digest: container.want.digest,
 				})
 			}
 			raw, err := json.Marshal(map[string]any{
@@ -347,37 +344,56 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(snap.Containers, imported.Containers) {
-				t.Fatalf("live/import containers mismatch: %+v / %+v", snap.Containers, imported.Containers)
-			}
-			if imported.Coverage != snap.Coverage {
-				t.Fatalf("live/import coverage mismatch: %q / %q", snap.Coverage, imported.Coverage)
-			}
-			for _, row := range snap.Containers {
-				if row.Status != tc.want || row.RuntimeImageID != tc.imageID || row.Node != (Node{}) {
-					t.Fatalf("bad row: %+v", row)
-				}
-			}
-			var wantGaps []Gap
-			if tc.want != RowObserved {
-				wantGaps = []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
-			}
-			for name, result := range map[string]*Snapshot{"live": snap, "import": imported} {
-				wantDigestGap := tc.want == RowObserved && result.Containers[0].Digest == ""
-				if got := slices.Contains(result.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: "container runtime image ID yields no named digest"}); got != wantDigestGap {
-					t.Errorf("%s digest gap = %t, want %t", name, got, wantDigestGap)
-				}
-				var gaps []Gap
-				for _, gap := range result.Gaps {
-					if gap.Code == GapRuntimeIdentityAbsent {
-						gaps = append(gaps, gap)
+			// Import list coverage returns unknown before checking gaps, so only the live cases catch misclassification.
+			for _, source := range []struct {
+				name      string
+				snapshot  *Snapshot
+				wantLists string
+			}{{"live", snap, "complete"}, {"import", imported, "unknown"}} {
+				t.Run(source.name, func(t *testing.T) {
+					s := source.snapshot
+					if !slices.Equal(s.Containers, wantRows) {
+						t.Errorf("rows = %+v, want %+v", s.Containers, wantRows)
 					}
-				}
-				if !slices.Equal(gaps, wantGaps) {
-					t.Errorf("%s runtime identity gaps = %+v, want %+v", name, gaps, wantGaps)
-				}
+					if !slices.Equal(s.Gaps, tc.wantGaps) {
+						t.Errorf("gaps = %+v, want %+v", s.Gaps, tc.wantGaps)
+					}
+					if s.Coverage != CoverageComplete {
+						t.Errorf("capture coverage = %s, want complete", s.Coverage)
+					}
+					placement := ExpectedPlacement{Selector: WorkloadSelector{Namespace: "ns-a"}}
+					coverage := requirementCoverage(s, captureMetadata(s), placement)
+					if coverage.Status != source.wantLists || len(coverage.Gaps) != 0 {
+						t.Errorf("list coverage = %+v, want %s without gaps", coverage, source.wantLists)
+					}
+					assertRuntimeText(t, s, wantRows, tc.wantGaps)
+				})
 			}
 		})
+	}
+}
+
+func assertRuntimeText(t *testing.T, s *Snapshot, rows []ContainerImage, gaps []Gap) {
+	t.Helper()
+	var out bytes.Buffer
+	if err := FormatDiagnosticContext(t.Context(), &out, s, nil, "text"); err != nil {
+		t.Fatal(err)
+	}
+	var want strings.Builder
+	for _, row := range rows {
+		digest := "unavailable"
+		if row.Digest != "" {
+			digest = row.Digest + " (kind unknown)"
+		}
+		fmt.Fprintf(&want, "  ns-a/pod %s (%s): %s\n    Pod UID: puid\n    Requested: app:v1\n", row.Container, row.ContainerType, row.Status)
+		fmt.Fprintf(&want, "    Runtime imageID: %s\n    Observed digest: %s\n    Node:  (UID ) /\n", row.RuntimeImageID, digest)
+	}
+	for _, gap := range gaps {
+		fmt.Fprintf(&want, "Gap: %s: %s\n", gap.Code, gap.Detail)
+	}
+	want.WriteString("Unsigned diagnostic; no qualification or release authority.\n")
+	if _, got, ok := strings.Cut(out.String(), "Containers: 3\n"); !ok || got != want.String() {
+		t.Errorf("runtime text = %q, want %q", got, want.String())
 	}
 }
 

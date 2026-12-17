@@ -103,9 +103,6 @@ const (
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
-const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
-const runtimeDigestAbsentDetail = "container runtime image ID yields no named digest"
-
 // Gap states one visible collection gap.
 type Gap struct {
 	Code   string
@@ -429,6 +426,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	switch len(found) {
 	case 0:
 		out.Coverage = CoverageUnavailable
+		// This capture-level identity gap bypasses addRowGaps, but comparison still classifies it by code.
 		out.Gaps = append(out.Gaps,
 			Gap{Code: GapRuntimeIdentityAbsent, Detail: "per-container runtime image identity was not captured"},
 			Gap{Code: GapWorkloadImagesAbsent, Detail: "snapshot has no workload-images measurement"},
@@ -481,12 +479,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
 	}
-	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
-		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
-	}
-	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status == RowObserved && row.Digest == "" }) {
-		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail})
-	}
+	out.addRowGaps()
 	sortContainers(out.Containers)
 
 	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
