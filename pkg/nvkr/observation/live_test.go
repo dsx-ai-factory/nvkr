@@ -274,6 +274,7 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 	named := row{`[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}]`, RowObserved, "containerd://registry.example/app@" + digestA, digestA}
 	bare := row{`[{"name":"main","imageID":"` + digestA + `"}]`, RowObserved, digestA, ""}
 	schemeBare := row{`[{"name":"main","imageID":"containerd://` + digestA + `"}]`, RowObserved, "containerd://" + digestA, ""}
+	opaque := row{`[{"name":"main","imageID":"runtime-local-id"}]`, RowObserved, "runtime-local-id", ""}
 	missing := row{`[]`, RowStatusMissing, "", ""}
 	ambiguous := row{`[{"name":"main","imageID":"one"},{"name":"main","imageID":"two"}]`, RowStatusAmbiguous, "", ""}
 	empty := row{`[{"name":"main","imageID":""}]`, RowImageIDMissing, "", ""}
@@ -287,6 +288,7 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 		{"observed", named, named, named, nil},
 		{"bare", bare, bare, bare, []Gap{digestGap}},
 		{"scheme-bare", schemeBare, schemeBare, schemeBare, []Gap{digestGap}},
+		{"opaque", opaque, opaque, opaque, []Gap{digestGap}},
 		{"missing", missing, missing, missing, []Gap{identityGap}},
 		{"ambiguous", ambiguous, ambiguous, ambiguous, []Gap{identityGap}},
 		{"empty", empty, empty, empty, []Gap{identityGap}},
