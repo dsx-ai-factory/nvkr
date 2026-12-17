@@ -198,8 +198,12 @@ Deliver the changes in this order:
      stamp, and stages or streams no byte of A, so a re-check of only the selected output fails this
      case. The control is the success case above run through Release execution, with B carrying the
      same two named stamps in both records. Also run the differing-stamp variant through Release
-     planning for B's producer: it returns the aggregate's stamp without fetching B's output-local root
-     (§3). That assertion records the current limit and changes with issue 958.
+     planning for B's producer: it returns the aggregate's stamp, reading the signed aggregate and its
+     bound SBOMs (§3). Record every registry request (manifest, blob or signature lookup) and assert
+     that none addresses A's or B's output-local root reference. The same recorder, in the Release
+     execution variants above, must record a request for B's output-local root, so the planning
+     assertion cannot pass because the recorder is off the read path. Both planning expectations record
+     the current limit and change with issue 958.
 
    Test the writer's signing step separately, with no bypass. The signer is a recording double, and
    the publisher is a recording publisher. Prepare and pin a root in attempt 1. The fixture
