@@ -160,6 +160,7 @@ def gate_series($now; $gate; $queue; $open_limit):
           | .main_mttr_minutes.over_limit = ($elapsed > $open_limit * 60)
           # Opened at the first collected verdict: it may have started earlier.
           | .main_mttr_minutes.open_known = ($eps.open != $eps.first)
+          | .main_mttr_minutes.incomplete = (.main_mttr_minutes.incomplete or (.main_mttr_minutes.open_known | not))
         else . end);
 
 def compare($rule; $v):
@@ -472,6 +473,7 @@ def report($now; $gate; $harvests; $queue; $merged; $changes; $blame):
 def display: if . == null then "—" elif type == "number" then (. * 1000 | round) / 1000 | tostring else tostring end;
 def reading:
   (.value|display) + ([if .incomplete then "incomplete" else empty end, if .open then "open" else empty end,
+      # Restore marks an unknown week both incomplete and provisional; say it once.
       if .provisional and (.incomplete | not) then "provisional" else empty end]
     | if length > 0 then " (\(join(", ")))" else "" end);
 
