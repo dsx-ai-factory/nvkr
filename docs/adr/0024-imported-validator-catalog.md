@@ -121,7 +121,8 @@ before building, and a failed build binds nothing. Validation continues only fro
 
 Lifecycle opens the Run's test input record ([ADR-36](0036-test-input-record.md)) after checking every output's
 bytes and the record itself. Each input role binds to exactly one named output with the declared format, a declared
-platform and one producer of the declared component. Callers supply no artifact paths or digests. Binding derives
+platform and one producer of the declared component; a multi-platform index has no single platform and is refused,
+so a suite binds a Run that builds the output for one platform. Callers supply no artifact paths or digests. Binding derives
 facts only from the record, never the Run's Plan, for any component: an executable input's bundle must package the component as one member with an
 execute mode, by the packager's own rule; the test origin's role must be built from source; and the execution
 image's role must be built in a pinned container toolchain that the Run's `toolchainAccess` admits for local use.

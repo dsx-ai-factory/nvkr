@@ -219,9 +219,11 @@ func Reason(err error) string {
 		return strings.Join(causes, "\n")
 	case interface{ Unwrap() error }:
 		// A wrapper such as fmt.Errorf("...: %w") ends with its cause's text;
-		// only that suffix is rewritten.
+		// only that suffix is rewritten. When the cause's text also appears
+		// elsewhere, the suffix need not be the wrapped copy, so the wrapper is
+		// kept whole.
 		text, cause := err.Error(), typed.Unwrap()
-		if cause == nil || !strings.HasSuffix(text, cause.Error()) {
+		if cause == nil || !strings.HasSuffix(text, cause.Error()) || strings.Count(text, cause.Error()) != 1 {
 			return text
 		}
 		return strings.TrimSuffix(text, cause.Error()) + Reason(cause)

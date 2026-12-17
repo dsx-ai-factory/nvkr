@@ -64,7 +64,8 @@ binary to reproduce the original Plan. An uncaptured Run does not become replaya
 ### 4. A test consumes the record and the verified bytes
 
 The validator catalog binds, admits and stages inputs through `testinput`, without importing `factory` or
-reading a Plan, catalog snapshot or publication description; it reaches `lifecycle` only for the local provider. The provider changes with the source, not the binding rules. The local provider
+reading a Plan, catalog snapshot or publication description: selection, binding and admission read the record, and
+reach `lifecycle` only for the local provider and its output-kind and attempt-path names. The provider changes with the source, not the binding rules. The local provider
 currently streams executables; image archive staging remains unsupported.
 
 Release planning keeps reading SBOMs until a Release publishes a record under the deferred decision.

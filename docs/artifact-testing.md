@@ -218,7 +218,7 @@ subject. That Run is either an existing local attempt with captured compiler inp
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
 root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, with the role requirements and named version
+declared component, all on one declared platform (a multi-platform index is refused), with the role requirements and named version
 stamps above, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.

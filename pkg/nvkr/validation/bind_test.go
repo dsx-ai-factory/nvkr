@@ -215,6 +215,15 @@ func TestBindKeepsALongStampTheLaunchDoesNotUse(t *testing.T) {
 	}
 }
 
+// An index is refused for what it is, not as an undeclared platform.
+func TestBindNamesAMultiPlatformOutput(t *testing.T) {
+	p := preparedFixture(t)
+	run, opened := fixtureRun(), []string{}
+	run.output("nvkectl").Platform, run.output("nvkectl").MultiPlatform = "", true
+	_, err := p.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	catalogMessage(t, err, e.CodeEngineCapability, `output "nvkectl" is a multi-platform index`)
+}
+
 func TestBindRefusesIncompatibleRuns(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

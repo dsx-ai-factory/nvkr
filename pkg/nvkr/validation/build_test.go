@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
@@ -274,5 +275,48 @@ func TestBuildRefusesMixedPlatformsBeforeBuilding(t *testing.T) {
 	catalogCode(t, err, e.CodeEngineCapability)
 	if bound != nil || build.executed != 0 {
 		t.Fatalf("mixed-platform suite was built: executed=%d", build.executed)
+	}
+}
+
+// The shipped registrations, with their named version stamps, are admitted
+// against a record projected from a real Plan, and refused, naming the image
+// and the access rule's reason, when its Environment admits no toolchain.
+func TestShippedRegistrationsAdmitARealPlannedRecord(t *testing.T) {
+	repository, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Prepare(t.Context(), shippedRegistrations, []string{"nvke/nvkectl"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, environment string
+		admitted          bool
+	}{
+		{"admitted", "docs/examples/nvke-tutorial/environment-local-amd64.yaml", true},
+		// A maintained local Environment that declares no toolchainAccess.
+		{"no-toolchain-access", "docs/examples/nvke-deploy/environment-local.yaml", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, err := lifecycle.PrepareCapturedFiles(t.Context(), repository, "docs/examples/nvke-tutorial/definition-amd64.yaml",
+				tc.environment, "test", "shipped-suites")
+			if err != nil {
+				t.Fatal(err)
+			}
+			record, err := run.TestInputs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = prepared.admitPlanned(record)
+			if tc.admitted {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			catalogMessage(t, err, e.CodeEngineCapability, "has no declared toolchainAccess root")
+			catalogMessage(t, err, e.CodeEngineCapability, `toolchain "golang:`)
+		})
 	}
 }

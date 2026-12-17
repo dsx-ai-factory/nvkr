@@ -37,12 +37,19 @@ func TestUnresolvedImageSourceRefusesCompilation(t *testing.T) {
 }
 
 func TestDiagnosticImageAccessRefusesUnclassifiedOrPrivate(t *testing.T) {
-	for _, private := range []bool{false, true} {
-		t.Run(map[bool]string{false: "unclassified", true: "private"}[private], func(t *testing.T) {
+	// The private image has a declared reader and the hosted ARC, so only the
+	// local route refuses it: projecting for the hosted route would admit it.
+	for _, tc := range []struct {
+		private bool
+		reason  string
+	}{{false, "has no declared toolchainAccess root"}, {true, "private image for"}} {
+		t.Run(map[bool]string{false: "unclassified", true: "private"}[tc.private], func(t *testing.T) {
 			plan := recompileGitHubStabilityPlan(t, cliTestPlan(t, "amd64", "scalar", 1), func(in *githubStabilityInputs) {
 				in.environment.ToolchainAccess = nil
-				if private {
-					in.environment.ToolchainAccess = &authored.ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/cli"}}
+				if tc.private {
+					in.environment.ToolchainAccess = &authored.ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/cli"},
+						Reader: &authored.ToolchainReader{CredentialRef: "github:READER", UsernameRef: "github:ACCOUNT"}}
+					in.environment.GitHubARC = "native-kvm-v1"
 					component := in.catalog.Components["nvkectl"]
 					component.ToolchainImage = "ghcr.io/example/cli@sha256:" + strings.Repeat("a", 64)
 					in.catalog.Components["nvkectl"] = component
@@ -54,7 +61,7 @@ func TestDiagnosticImageAccessRefusesUnclassifiedOrPrivate(t *testing.T) {
 			}
 			// The record keeps the access rule's reason, without its code, so a
 			// suite that runs this toolchain can say which rule refused it.
-			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" || p.ToolchainRefusal == "" ||
+			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" || !strings.Contains(p.ToolchainRefusal, tc.reason) ||
 				strings.Contains(p.ToolchainRefusal, "["+string(e.CodeEngineCapability)+"]") {
 				t.Fatalf("projection lost the toolchain or its refusal, or admitted local use: %+v", p)
 			}

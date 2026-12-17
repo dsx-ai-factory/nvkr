@@ -185,6 +185,11 @@ func bindInput(record testinput.Record, platforms []string, input RegistrationIn
 	if err != nil {
 		return BoundInput{}, testinput.Producer{}, err
 	}
+	// An index has no single platform, and the record does not select one of
+	// its native builds.
+	if selected.MultiPlatform {
+		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", input.Output)
+	}
 	if !slices.Contains(platforms, selected.Platform) {
 		return BoundInput{}, testinput.Producer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, selected.Platform)
 	}

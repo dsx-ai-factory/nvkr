@@ -184,6 +184,12 @@ func TestReason(t *testing.T) {
 		{"marker in a wrapper", fmt.Errorf("saw [NVKR-E-USAGE] token: %w", leaf),
 			`saw [NVKR-E-USAGE] token: execution image "x" has no declared toolchainAccess root`},
 		{"multi-cause wrapper with its own text", summaryError{"2 refusals", []error{leaf, New(CodeUsage, "second")}}, "2 refusals"},
+		// The cause's text twice: which copy is wrapped cannot be told, so
+		// nothing is rewritten, whichever order they come in.
+		{"cause text before its wrapped copy", fmt.Errorf("%s; again: %w", leaf.Error(), leaf),
+			`[NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root; again: [NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root`},
+		{"wrapped cause before its text", fmt.Errorf("%w; copy: %s", leaf, leaf.Error()),
+			`[NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root; copy: [NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root`},
 		{"wrapper not ending in its cause", fmt.Errorf("%w (retried)", leaf),
 			`[NVKR-E-ENGINE-CAPABILITY] execution image "x" has no declared toolchainAccess root (retried)`},
 	} {
