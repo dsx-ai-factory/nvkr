@@ -27,7 +27,7 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 	}
 }
 
-// jq 1.8 aborts compiling a helper that calls another helper across nested
+// jq 1.8.2 aborts compiling a helper that calls another helper across nested
 // includes, so only entry programs may include a module.
 func TestJQModulesDoNotInclude(t *testing.T) {
 	files, err := filepath.Glob("*.jq")

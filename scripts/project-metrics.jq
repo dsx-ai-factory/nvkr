@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# One module: every entry program includes only this file. jq 1.8 aborts
+# One module: every entry program includes only this file. jq 1.8.2 aborts
 # compiling a helper that calls another helper across nested includes.
 
 def timestamp: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
