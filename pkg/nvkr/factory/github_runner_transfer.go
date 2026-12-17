@@ -174,9 +174,9 @@ printf '%%s  %%s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
 		}
 	}
 	fmt.Fprintf(&command, `set -C
-exec 3> %[1]s/nvkr-exec || fail
+exec 3> "%[1]s/nvkr-exec" || fail
 if ! cat "$tmp/nvkr-exec" >&3 || ! printf '%%s  %[1]s/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null; then
-  rm -f -- %[1]s/nvkr-exec
+  rm -f -- "%[1]s/nvkr-exec"
   fail
 fi`, destination)
 	return command.String()

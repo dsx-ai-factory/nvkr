@@ -141,8 +141,8 @@ runs:
         printf '%s  %s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
         [[ ! -e nvkr-exec && ! -L nvkr-exec ]] || fail
         set -C
-        exec 3> ./nvkr-exec || fail
+        exec 3> "./nvkr-exec" || fail
         if ! cat "$tmp/nvkr-exec" >&3 || ! printf '%s  ./nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null; then
-          rm -f -- ./nvkr-exec
+          rm -f -- "./nvkr-exec"
           fail
         fi

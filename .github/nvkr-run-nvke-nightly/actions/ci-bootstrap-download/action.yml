@@ -149,8 +149,8 @@ runs:
         mv -- "$tmp/runtime-0" .nvkr/runtime-runner/.nvkr/runtime-export/plan.json
         mv -- "$tmp/runtime-1" .nvkr/runtime-runner/.nvkr/runtime-export/manifest.json
         set -C
-        exec 3> .nvkr/runtime-runner/nvkr-exec || fail
+        exec 3> ".nvkr/runtime-runner/nvkr-exec" || fail
         if ! cat "$tmp/nvkr-exec" >&3 || ! printf '%s  .nvkr/runtime-runner/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null; then
-          rm -f -- .nvkr/runtime-runner/nvkr-exec
+          rm -f -- ".nvkr/runtime-runner/nvkr-exec"
           fail
         fi
