@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -80,7 +81,7 @@ func (s *CosignOCISigner) keySigningArguments(ctx context.Context, args []string
 }
 
 func keyCosignEnvironment(base []string) []string {
-	result := make([]string, 0, len(base)+1)
+	result := make([]string, 0, prealloc.Hint(len(base), 1))
 	for _, entry := range base {
 		name, _, _ := strings.Cut(entry, "=")
 		upper := strings.ToUpper(name)

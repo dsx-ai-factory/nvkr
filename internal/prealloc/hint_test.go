@@ -8,6 +8,26 @@ import (
 	"testing"
 )
 
+func TestAddWithin(t *testing.T) {
+	for _, tc := range []struct {
+		a, b, limit, want int64
+		ok                bool
+	}{
+		{0, 0, 0, 0, true},
+		{8192, 8192, 1 << 20, 16384, true},
+		{math.MaxInt64 - 1, 1, math.MaxInt64, math.MaxInt64, true},
+		{math.MaxInt64, 1, math.MaxInt64, 0, false},
+		{256, 256, 511, 0, false},
+		{-1, 1, 1, 0, false},
+		{1, -1, 1, 0, false},
+		{1, 1, math.MinInt64, 0, false},
+	} {
+		if got, ok := AddWithin(tc.a, tc.b, tc.limit); got != tc.want || ok != tc.ok {
+			t.Errorf("AddWithin(%d, %d, %d) = %d, %t; want %d, %t", tc.a, tc.b, tc.limit, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 func TestHint(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

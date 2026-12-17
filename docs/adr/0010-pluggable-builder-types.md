@@ -471,7 +471,11 @@ The profile is admitted for native Linux Docker execution, locally or on an admi
 runner. Podman is refused at compilation. Before source fetching, the executor
 authenticates the pinned service on a same-architecture daemon, then probes user,
 mount and network namespaces with networking disabled. The service image may be
-materialized before that probe. The probe exercises the outer container, not a
+materialized before that probe. The probe starts rootlesskit from a shell inside the
+container. On the one Ubuntu 24.04 host exercised, which restricts unprivileged user
+namespaces, executing rootlesskit from the initial shell allowed the host profile to
+apply; launching rootlesskit directly was refused, despite the container's unconfined
+AppArmor setting. Hosted runners have not yet been exercised with this probe. The probe exercises the outer container, not a
 BuildKit build step; it runs before each fetch in the build and again at build admission.
 An opaque process-local receipt binds the exact instruction and observed image/runtime;
 launch reauthenticates the image without pulling. A passing probe does not guarantee
@@ -506,12 +510,16 @@ from the Environment's `offline-only` build-network policy. Tool construction in
 the Run, authentication of the complete pinned package closure, bounded acquisition
 retries and an offline final build are recipe obligations that this admission path
 does not enforce. The declared regular EFI file is inspected by the imager package
-owner before consumption. No producer recipe is enabled yet; namespace probes and
-contract tests do not demonstrate a cold EFI build or boot on either architecture.
-The first producer recipe using this profile requires its own security review before
-that recipe is pushed. That review must account for `ResolveBuild` and SBOM identity
-recomputation: both currently use standalone compilation and cannot reproduce a
-granted graph.
+owner before consumption. The qcow-imager experiment uses this profile for native
+Linux AMD64 and ARM64 builds. One local Run on each architecture completed and
+passed imager inspection. The AMD64 Run predates the current AMD64 producer:
+adding ARM64 support changed the shared scripts in its Build identity.
+These are diagnostic results, not hosted Run or boot evidence.
+This experiment is the first producer recipe using this profile, and its own security
+review is still open. No maintained Definition selects it, and none may select it until
+that review's outcome is recorded here. The review must account for `ResolveBuild` and
+SBOM identity recomputation: both currently use standalone compilation and cannot
+reproduce a granted graph.
 
 A wrapped build makes no NVKR hermeticity claim and requires neither builder-profile preflight nor bit-identity
 comparison in v1. Fuse build, re-hash, Run record, publish, sign, and verify into one job for large artifacts,
