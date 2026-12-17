@@ -58,8 +58,13 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			declaredDisks++
 		}
 	}
+	// Seed PostgreSQL is catalog-only until the management bundle is selected.
+	const seed = "seed-postgresql-image"
+	if declaredImages[seed] {
+		t.Fatal("seed PostgreSQL unexpectedly selected; drop its catalog-only exemption")
+	}
 	for component := range runtimeCatalog.Components {
-		if !declaredImages[component] {
+		if !declaredImages[component] && component != seed {
 			t.Fatalf("missing runtime image index for %s", component)
 		}
 	}
