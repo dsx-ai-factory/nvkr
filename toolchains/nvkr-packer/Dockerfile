@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# The base indexes and Ubuntu archive snapshot are exact inputs supplied from
-# toolchain.lock.json by build.sh. The final image intentionally inherits only
-# Ubuntu's PATH environment entry because NVKR rejects ambient image settings.
-ARG DOWNLOAD_IMAGE
-ARG BASE_IMAGE
+# Match the multi-platform indexes in toolchain.lock.json and the runtime catalog.
+# curlimages/curl:8.23.0
+ARG DOWNLOAD_IMAGE=curlimages/curl@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+# ubuntu:resolute-20261024.1 (26.04)
+ARG BASE_IMAGE=ubuntu@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 FROM scratch AS nvkr_archives
 FROM ${DOWNLOAD_IMAGE} AS download
 
@@ -197,6 +197,7 @@ RUN set -eux; \
     install -m 0644 "/out/helm/linux-${TARGETARCH}/LICENSE" /out/licenses/helm/LICENSE; \
     install -m 0644 /out/oras/LICENSE /out/licenses/oras/LICENSE
 
+# Inherit only Ubuntu's PATH because NVKR rejects ambient image settings.
 FROM ${BASE_IMAGE}
 
 ARG TARGETARCH
