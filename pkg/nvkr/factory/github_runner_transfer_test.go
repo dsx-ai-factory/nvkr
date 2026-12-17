@@ -117,6 +117,9 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"invalid retry date with Date", false, false, false},
 		{"repeated retry", false, false, false},
 		{"retry date too late", false, false, false},
+		{"unspaced retry", false, false, false},
+		{"retry leading zeros", false, false, true},
+		{"retry budget", false, false, false},
 		{"retry exhausted", false, false, false},
 		{"retry too late", false, false, false},
 		{"forbidden", false, false, false},
@@ -366,6 +369,12 @@ if [[ "$1" == https://api.github.com/repos/* ]]; then
     "invalid retry date with Date") printf 'HTTP/1.1 503\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\nRetry-After: soon\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
     "repeated retry") printf 'HTTP/1.1 503\r\nRetry-After: 3\r\nRetry-After: 3\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
     "retry date too late") printf 'HTTP/1.1 503\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\nRetry-After: Sun, 06 Nov 1994 08:51:38 GMT\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+    "unspaced retry") printf 'HTTP/1.1 503\r\nRetry-After:121\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+    "retry leading zeros")
+      case $(wc -l < attempts | tr -d ' ') in
+        1) printf 'HTTP/1.1 503\r\nRetry-After: 0007\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
+      esac ;;
+    "retry budget") printf 'HTTP/1.1 503\r\nRetry-After: 110\r\n\r\n' > "$headers"; echo 503; exit 22 ;;
     "retry exhausted") echo 502; exit 22 ;;
     "retry too late") echo 'Retry-After: 121' > "$headers"; echo 429; exit 22 ;;
     forbidden) echo 403; exit 22 ;;
@@ -575,10 +584,10 @@ printf 200
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-config"))
 			case "oversized layer", "bad config", "wrong config size":
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-layer"))
-			case "transient HTTP", "retry date", "retry obsolete dates", "invalid retry date", "invalid retry date with Date", "repeated retry", "retry date too late", "retry exhausted", "retry too late", "forbidden", "timeout":
+			case "transient HTTP", "retry date", "retry obsolete dates", "invalid retry date", "invalid retry date with Date", "repeated retry", "retry date too late", "unspaced retry", "retry leading zeros", "retry budget", "retry exhausted", "retry too late", "forbidden", "timeout":
 				code = e.CodeFetchFailed
 				want := map[string]string{"transient HTTP": "60\n7\n", "retry date": "10\n4\n", "retry obsolete dates": "5\n9\n",
-					"retry exhausted": "2\n4\n8\n"}[tc.name]
+					"retry exhausted": "2\n4\n8\n", "retry leading zeros": "7\n", "retry budget": "110\n110\n"}[tc.name]
 				delays, _ := os.ReadFile(filepath.Join(dir, "delays"))
 				attempts, _ := os.ReadFile(filepath.Join(dir, "attempts"))
 				if string(delays) != want || string(attempts) != strings.Repeat("attempt\n", strings.Count(want, "\n")+1) {
