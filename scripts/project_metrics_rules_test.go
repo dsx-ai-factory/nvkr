@@ -124,6 +124,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
+		{"untimed gate finished after the report", `$weeks | gate_series($t;[($pr | time($suite|.check=[]|.gate=[{completedAt:"2027-01-04T00:00:00Z"}];[])),
+			($pr | time($suite|.check=[];[])),($pr | time($suite|.gate=[];[]))];[];60) | .[0].pr_code_gate_minutes_p90.untimed`, "2", false},
 		{"null removal reason", `[{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:null}],
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | map(.reason)`, "[null]", false},
 		{"non-string removal reason", `{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:5}],

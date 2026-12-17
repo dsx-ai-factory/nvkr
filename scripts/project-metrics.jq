@@ -35,9 +35,10 @@ def timing:
       if $suite.check != [] and ($suite.check[0].conclusion | IN("SUCCESS","FAILURE","CANCELLED","TIMED_OUT",
              "SKIPPED","ACTION_REQUIRED","NEUTRAL","STALE","STARTUP_FAILURE") | not)
       then error("invalid check conclusion")
-      # A present gate job must still carry a valid completion time.
+      # A present gate job must still carry a valid completion time; keep it
+      # for the report cutoff. A run without one counts by creation time.
       elif $suite.gate == [] or $suite.check == [] then
-        ($suite.gate | map(.completedAt | timestamp)) as $_ | .untimed = true
+        .untimed = true | .gate_done = ($suite.gate | map(.completedAt | timestamp) | first)
       else .code = ($suite.check[0].conclusion != "SKIPPED")
         | .gate_done = ($suite.gate[0].completedAt | timestamp)
         | .gate_seconds = (.gate_done - (.created_at | timestamp))
@@ -118,7 +119,8 @@ def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes($now)) as $eps
   # A gate that finished after the report time was not yet a verdict.
-  | ($gate | map(select((.gate_seconds != null and .gate_done <= $now) or .untimed))) as $verdicts
+  | ($gate | map(select(if .untimed then .gate_done == null or .gate_done <= $now
+                         else .gate_seconds != null and .gate_done <= $now end))) as $verdicts
   # A closed outage counts in the week it started, or in the first reported
   # week if it began earlier and ended inside the reported weeks.
   | .[0].week_start as $first

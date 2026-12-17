@@ -132,7 +132,8 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs;
   a present `check` job with an unknown conclusion fails collection. A gate that
-  finished after the report time is excluded.
+  finished after the report time is excluded, whether timed or missing `check`;
+  a run missing `gate` counts by its creation time.
   Queue ejections divide the distinct pull requests that entered the queue in a
   week and were later removed for failed checks by that week's distinct
   entrants. Conflicts and manual removals appear separately; a removal with no
