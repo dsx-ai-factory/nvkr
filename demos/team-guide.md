@@ -133,9 +133,9 @@ bash demos/demo-team-release.sh --reference "$RELEASE_REF" \
   --output nvke-node-image-arm64 --mermaid
 ```
 
-Both browse commands require the release to contain the `nvke-node-image-arm64` output and stop
-with `output not found` otherwise. Omit `--output` to follow that ARM64 disk when present, or the
-first output if it is absent.
+This command and the offline `--layout` command below require the release to contain the
+`nvke-node-image-arm64` output; otherwise `nvkr release browse` stops with `release has no unique output`.
+Omit `--output` to follow that ARM64 disk when present, or the first output if it is absent.
 
 Live browsing needs existing registry credentials for this release. Preflight access before the session.
 For offline browsing of that new release, set its actual producing Run ID and
