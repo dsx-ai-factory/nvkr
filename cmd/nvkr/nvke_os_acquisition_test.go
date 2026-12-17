@@ -204,10 +204,16 @@ func TestOSAgentAcquisitionUsesGoTransportFallback(t *testing.T) {
 			}
 			pinned := fmt.Sprintf("%s %s %s\n%s %s/go.mod %s\n", module, version, sum, module, version, sums.GoModSum)
 			pinnedMod := "module example.com/agent\n\ngo 1.27.0\n\nrequire " + module + " " + version + "\n"
+			// rc.6 prepares the publisher after the agent. Model its local
+			// replacement and transitive dependency, reusing the acquired cache.
+			publisherMod := "module example.com/os-image\n\ngo 1.27.0\n\nrequire example.com/agent v0.0.0\n\nrequire " + module + " " + version + " // indirect\n\nreplace example.com/agent => ../agent\n"
 			for name, body := range map[string]string{
-				"agent/go.mod":  pinnedMod,
-				"agent/go.sum":  pinned,
-				"agent/main.go": "package agent\nimport \"" + module + "\"\nvar Value = material.Value\n",
+				"agent/go.mod":     pinnedMod,
+				"agent/go.sum":     pinned,
+				"agent/main.go":    "package agent\nimport \"" + module + "\"\nvar Value = material.Value\n",
+				"os-image/go.mod":  publisherMod,
+				"os-image/go.sum":  pinned,
+				"os-image/main.go": "package publisher\nimport \"example.com/agent\"\nvar Value = agent.Value\n",
 				// Empty process GOPRIVATE falls through to this file unless the
 				// authored GOENV=off prevents Go from bypassing the fixture proxy.
 				"go-env": "GOPRIVATE=github.com/nvkr-fixture\n",
@@ -282,16 +288,28 @@ if test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
 				want += "--kill-after=10s 180s go mod vendor\n"
 			}
 			if test.wantError == "" {
-				if _, err := os.Stat(filepath.Join(dir, "agent/vendor", module, "material.go")); err != nil {
-					t.Fatalf("offline vendoring did not produce fixture module: %v", err)
+				want += "--kill-after=10s 540s go mod download\n" +
+					"--kill-after=10s 60s go mod verify\n" +
+					"--kill-after=10s 180s go mod vendor\n"
+				for _, path := range []string{
+					"agent/vendor/" + module + "/material.go",
+					"os-image/vendor/" + module + "/material.go",
+					"os-image/vendor/example.com/agent/main.go",
+				} {
+					if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
+						t.Fatalf("offline vendoring did not produce %s: %v", path, err)
+					}
 				}
 			}
 			if string(calls) != want {
 				t.Fatalf("unexpected execution/retry boundaries: %s", calls)
 			}
-			for name, want := range map[string]string{"go.mod": pinnedMod, "go.sum": pinned} {
-				actual, err := os.ReadFile(filepath.Join(dir, "agent", name))
-				if err != nil || (name != test.driftTarget && string(actual) != want) {
+			for name, want := range map[string]string{
+				"agent/go.mod": pinnedMod, "agent/go.sum": pinned,
+				"os-image/go.mod": publisherMod, "os-image/go.sum": pinned,
+			} {
+				actual, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || (name != "agent/"+test.driftTarget && string(actual) != want) {
 					t.Fatalf("pinned %s changed: %v: %s", name, err, actual)
 				}
 			}
