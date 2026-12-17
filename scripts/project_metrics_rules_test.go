@@ -135,6 +135,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"malformed check beside a missing gate", `$pr | time($suite|.gate=[]|.check=[{conclusion:null}];[])`, "invalid check", true},
 		{"gate beside a missing check", `$pr | time($suite|.check=[];[]) | [.untimed,.gate_seconds]`, "[true,null]", false},
 		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
+		{"timed gate before run creation", `$pr | time($suite|.gate=[{completedAt:"2026-12-31T23:59:00Z"}];[])`, "gate ended before run creation", true},
 		{"untimed gate before run creation", `$pr | time($suite|.check=[]|.gate=[{completedAt:"2026-12-31T23:59:00Z"}];[])`, "gate ended before run creation", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
@@ -156,6 +157,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"unknown start until the first main verdict", `$weeks | gate_series($t+7200;[$green];[];60) | map(.main_mttr_minutes | .incomplete)`, "[true,true]", false},
 		{"known start after a verdict before the week", `$weeks | gate_series($t+7200;[$red,$green];[];60) | map(.main_mttr_minutes | [.incomplete,.n])`, "[[true,1],[false,0]]", false},
 		{"verdict after the report leaves the start unknown", `[{week_start:"2027-01-11"}] | gate_series($t;[$green];[];60) | map(.main_mttr_minutes | [.incomplete,.provisional])`, "[[true,true]]", false},
+		{"created before cutoff, verdict after", `[$red+{first_done:($t+1)}] | episodes($t) | .first`, "null", false},
 		{"preceding green establishes a known start", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red+{id:0,created_at:"2027-01-03T23:40:00Z",first_conclusion:"success",restored:($t-60)},$red,$green];[];60) | map(.main_mttr_minutes | [.n,.value,.incomplete])`, "[[1,20,false]]", false},
 		// Red 5 minutes before the first Monday, green 20 minutes later: main may have been red earlier.
 		{"outage opened at the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red,$green];[];60)
