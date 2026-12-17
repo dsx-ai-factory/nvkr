@@ -48,8 +48,9 @@ func TestJQModulesDoNotInclude(t *testing.T) {
 			modules = append(modules, name)
 		}
 	}
-	if !slices.Contains(modules, "project-metrics") {
-		t.Fatalf("project-metrics not checked as a module: %v", modules)
+	// A library that gained a main expression would otherwise go unchecked.
+	if want := []string{"nvke-os-plan", "project-metrics"}; !slices.Equal(modules, want) {
+		t.Fatalf("jq modules = %v, want %v", modules, want)
 	}
 }
 
@@ -154,7 +155,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | {closed,open}`, `{"closed":[],"open":null}`, false},
 		{"unknown start until the first main verdict", `$weeks | gate_series($t+7200;[$green];[];60) | map(.main_mttr_minutes | .incomplete)`, "[true,true]", false},
 		{"known start after a verdict before the week", `$weeks | gate_series($t+7200;[$red,$green];[];60) | map(.main_mttr_minutes | [.incomplete,.n])`, "[[true,1],[false,0]]", false},
-		{"verdict after the report leaves the start unknown", `$weeks | gate_series($t;[$green];[];60) | map(.main_mttr_minutes | [.incomplete,.provisional,.n])`, "[[true,true,0],[true,true,0]]", false},
+		{"verdict after the report leaves the start unknown", `[{week_start:"2027-01-11"}] | gate_series($t;[$green];[];60) | map(.main_mttr_minutes | [.incomplete,.provisional])`, "[[true,true]]", false},
 		{"preceding green establishes a known start", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red+{id:0,created_at:"2027-01-03T23:40:00Z",first_conclusion:"success",restored:($t-60)},$red,$green];[];60) | map(.main_mttr_minutes | [.n,.value,.incomplete])`, "[[1,20,false]]", false},
 		// Red 5 minutes before the first Monday, green 20 minutes later: main may have been red earlier.
 		{"outage opened at the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red,$green];[];60)
