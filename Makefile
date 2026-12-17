@@ -171,7 +171,7 @@ export METRICS_OUT
 metrics-harvest: ## Summarize yesterday's last green push test streams.
 	bash scripts/project-metrics.sh harvest "$$METRICS_OUT"
 
-metrics: ## Collect weekly Merge Gate metrics into a fresh METRICS_OUT directory.
+metrics: ## Collect weekly project metrics into a fresh METRICS_OUT directory.
 	bash scripts/project-metrics.sh collect "$$METRICS_OUT"
 
 # Optional diagnostic, not an admission gate. A failed collection returns nonzero.

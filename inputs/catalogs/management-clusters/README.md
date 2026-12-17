@@ -199,11 +199,12 @@ configure registry pull Secret references through `manager.imagePullSecrets`.
 The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
 
-NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
-review recipe values, bindings and role/provider content. NKTP values route to
-the repository write team until the upstream NKTP team has repository access.
-The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
-existing NVKR maintainer roster and NVKE's chart ownership policy.
+Ask NVKR maintainers about tool pins, producer layout and checks. Ask NVKE chart
+owners (listed in [`dsx-ai-factory/nvke` `CODEOWNERS`](https://github.com/dsx-ai-factory/nvke/blob/main/.github/CODEOWNERS) for `/controller/deploy/` and
+`/deploy/`) about recipe values, bindings and role/provider content. The repository
+write team reviews NKTP values until the upstream NKTP team has repository access.
+[CODEOWNERS](../../../.github/CODEOWNERS) requests review from
+`@dsx-ai-factory/nvke-write` for every path in this catalog.
 
 Never put credentials in recipes, fixture inventories or configs. Values may
 name an existing Kubernetes Secret. Operators supply Secret contents and

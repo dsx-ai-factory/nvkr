@@ -5,7 +5,7 @@
   description for preview and captured diagnostics. They still store `test-inputs.json`. Consumer
   migration, v7 Run records and Release publication remain proposed.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
-- **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
+- **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
   ADR-13 (evidence), ADR-16 (release gates), ADR-17 (lifecycle), ADR-20 (publication), ADR-24 (validator
@@ -138,7 +138,7 @@ handoff. Do not rewrite a Run or Release.
 Consumers share one lookup without depending on compiler internals. The new Run record and publication
 root versions change their respective identities and require readers for older versions. The description
 does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer
-contract; validation owners review the fixed consumer fixtures. Changes require both approvals.
+contract; the repository write team reviews the fixed consumer fixtures.
 
 ## Alternatives considered
 

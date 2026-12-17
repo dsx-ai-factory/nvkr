@@ -171,13 +171,27 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
 		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
 		{"simultaneous restore", `[$red,$green+{restored:$t}] | episodes($t) | .closed[0].minutes`, "0", false},
+		// GitHub times have one-second resolution; input order must not decide a tie.
+		{"simultaneous restore, reversed input", `[$green+{restored:$t},$red] | episodes($t) | [(.closed | map(.minutes)), .open]`, "[[0],null]", false},
+		// Conservative on purpose: a green in the same second as the failure does not prove main was green before it.
+		{"older green beside a newer failure in the same second", `[$green+{first_conclusion:"failure",first_done:$t,restored:null},$red+{first_conclusion:"success",restored:$t}]
+			| episodes($t) | [.closed, .open == $t, .open == .first]`, "[[],true,true]", false},
 		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
 		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
 			| time($suite;[{conclusion:"failure",updated_at:"2027-01-04T00:00:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:20:00Z"}])
 			| [.first_conclusion,.restored - .first_done]`, `["failure",1200]`, false},
 		{"open outage spans weeks", `$weeks | gate_series($t+8*86400;[$red];[];60) | map(.main_mttr_minutes.open)`, "[true,true]", false},
-		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$red,$green+{first_conclusion:` + canceled + `}];[];60)
+		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$red,$green+{first_conclusion:` + canceled + `,canceled:true}];[];60)
 			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
+		{"cancellation between attempts", `$weeks | gate_series($t+7200;[({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:50:00Z"}
+			| time({gate:[]};[{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"},{conclusion:` + canceled + `,updated_at:"2027-01-04T00:40:00Z"}]))];[];60)
+			| .[1].main_red_rate | [.red_runs,.canceled]`, "[1,1]", false},
+		{"open with no earlier green is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
+			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
+		{"open after a green has a known start", `$weeks | gate_series($t+7200;[$red+{id:0,created_at:"2026-12-20T00:00:00Z",first_conclusion:"success",restored:($t-86400*8)},$red];[];60)
+			| .[0].main_mttr_minutes | [.open_known,.incomplete]`, "[true,false]", false},
+		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
+		{"unknown metric field", `[] | states({min_n:1,empty_is_healty:true,warning:{}};"w")`, "unknown threshold field", true},
 		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
 			| .[0] | [.main_mttr_minutes.open,.main_red_rate.n]`, "[false,0]", false},
 		{"open excludes other branches", `$weeks | gate_series($t+7200;[$red,$green+{head_branch:"other"}];[];60)
@@ -196,6 +210,10 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"empty expected series", `[{rate:{n:0,value:null}}] | evaluate({rate:{}};{rate:"Rate"})`, "empty series", true},
 		{"wrong week", `[{week_start:"w",rate:{week_start:"x",n:1,value:0}}] | evaluate({rate:{}};{rate:"Rate"})`, "invalid week", true},
 		{"missing value", `[{n:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"missing zero value", `[{week_start:"a",n:0}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"string open", `[{week_start:"a",n:1,value:5,open:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"string provisional", `[{week_start:"a",n:1,value:5,provisional:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"string spanned", `[{week_start:"a",n:1,value:5,spanned:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"fractional sample count", `[{n:1.5,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"negative sample count", `[{n:-1,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"nonnumeric sample count", `[{n:"1",value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},

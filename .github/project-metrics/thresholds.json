@@ -2,7 +2,27 @@
   "alerting": {
     "burn_in_weeks": 4
   },
+  "parameters": {
+    "business_hours": {"days": [1, 2, 3, 4, 5], "start_hour_utc": 15, "hours": 12},
+    "repair_window_days": 14,
+    "repair_min_lines": 1
+  },
   "metrics": {
+    "pr_cycle_hours_p75": {
+      "direction": "band",
+      "healthy": {"op": "between", "low": 2, "high": 12},
+      "warning": {"op": ">", "value": 24, "consecutive_weeks": 2},
+      "min_n": 10,
+      "alerting": "transition"
+    },
+    "repair_rate_14d": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.35},
+      "warning": {"op": ">", "value": 0.5, "consecutive_weeks": 2},
+      "min_n": 10,
+      "alerting": "transition",
+      "calibration": "Provisional. Revisit after burn-in."
+    },
     "pr_code_gate_minutes_p90": {
       "direction": "lower_is_better",
       "healthy": {"op": "<=", "value": 10},
