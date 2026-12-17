@@ -437,13 +437,14 @@ _Avoid_: Release, arbitrary archive
 An Artifact format for an executable output that declares a `platforms` set: a standard OCI image index over
 minimal per-platform images. Defined in [ADR-28](docs/adr/0028-multi-platform-executable-indexes.md), which
 owns its [aggregate identity](docs/adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
-[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images);
-platform-set admission, compilation, held packaging, publication and consumption are implemented;
-qualification remains deferred. That contract includes descriptive OCI identity and binary-type annotations. A child with
-one executable also names its layer path; a multi-executable child names none. The signed file record lists
-every file. Publication binds each child's sorted selected executable names separately
-in signed output metadata. Consumers must use that authenticated selection as their expected description;
-they cannot infer it from file modes or the OCI bytes.
+[child image contents](docs/adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
+Platform-set admission, compilation, held packaging, publication, consumption and hosted qualification are
+implemented and contract-tested; local diagnostic and validation consumers that select a native executable
+remain deferred. Hosted acceptance remains unexercised. That contract includes descriptive
+OCI identity and binary-type annotations. A child with one executable also names its layer path; a
+multi-executable child names none. The signed file record lists every file. Publication binds each child's
+sorted selected executable names separately in signed output metadata. Consumers must use that authenticated
+selection as their expected description; they cannot infer it from file modes or the OCI bytes.
 Annotations change OCI bytes, not the logical Build Digest, and grant no authority before authentication.
 _Avoid_: Runnable OCI image index, binary bundle, upstream-published image
 
@@ -506,6 +507,12 @@ _Avoid_: Adapter, strategy, validator
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
 
+**Test input record**:
+A generated description of one Run's named outputs and their producers. The planned form omits observations.
+Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
+access to those bytes and carries no qualification authority ([ADR-36](docs/adr/0036-test-input-record.md)).
+_Avoid_: Validation plan, test result, artifact receipt
+
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
@@ -521,9 +528,9 @@ from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-im
 _Avoid_: Environment, runner, provider credentials
 
 **Suite parameter**:
-Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
-default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
-the value; the suite owns its meaning. Never a credential
+Implemented; acceptance pending: a run-scoped value a suite reads, declared by name in its own validator
+registration with an optional default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks
+the name, size and printable text and records the value; the suite owns its meaning. Never a credential
 ([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
 _Avoid_: Capability, property, environment variable
 
@@ -718,7 +725,10 @@ registry.gitlab.com. Other routes default off and refuse an explicit enabled pus
 files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
-Plan. Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
+Plan. The spec and template stay YAML; output selects YAML or JSON. JSON preserves template key order and
+schema-validated scalar types, with two-space indentation, one trailing newline, no HTML escaping and no YAML
+comments. Signed filenames, retained paths and OCI media types follow that selection.
+Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
 canonical statements, hosted signing and push jobs, and local/OCI signature verification with bounded
 referrer discovery are implemented and contract-tested. Only the platform-token profile has a separate push
 job. Its push-only retry uses the successful signer's exact artifact ID and retains its signing attempt.

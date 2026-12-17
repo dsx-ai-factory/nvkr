@@ -179,6 +179,11 @@ func TestCoveragePerRequirement(t *testing.T) {
 		outcome ComparisonOutcome
 	}{
 		{"complete", func(*Snapshot) {}, "complete", OutcomeMatched},
+		{"digest unavailable", func(s *Snapshot) {
+			s.Containers[0].Digest = ""
+			s.Containers[0].RuntimeImageID = digestA
+			s.Gaps = []Gap{{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}}
+		}, "complete", OutcomeUnverified},
 		{"wrong namespace", func(s *Snapshot) { s.Capture.Scope.Namespaces = []string{"other"} }, "not-covered", OutcomeUnverified},
 		{"unknown import scope", func(s *Snapshot) { s.Capture = nil }, "unknown", OutcomeUnverified},
 		{"empty capture scope", func(s *Snapshot) { s.Capture.Scope = LiveScope{} }, "unknown", OutcomeUnverified},

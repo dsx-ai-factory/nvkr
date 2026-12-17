@@ -44,6 +44,25 @@ func TestObservationTextEscapesClusterFields(t *testing.T) {
 	}
 }
 
+func TestObservationTextReportsObservedDigest(t *testing.T) {
+	for _, tc := range []struct{ name, digest, want string }{
+		{"observed", digestA, digestA + " (kind unknown)"},
+		{"unavailable", "", "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, snap := comparisonFixture(t)
+			snap.Containers[0].Digest = tc.digest
+			var out bytes.Buffer
+			if err := FormatDiagnosticContext(t.Context(), &out, snap, nil, "text"); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), "    Observed digest: "+tc.want+"\n") {
+				t.Fatalf("digest not reported: %s", out.String())
+			}
+		})
+	}
+}
+
 func TestDiagnosticFormatsAndExport(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		for _, comparison := range []bool{false, true} {

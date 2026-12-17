@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"golang.org/x/sys/unix"
 )
 
@@ -237,8 +238,8 @@ func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 }
 
 func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string, error) {
-	buffer := make([]byte, 256)
-	for len(buffer) <= 1<<20 {
+	for size, ok := int64(256), true; ok; size, ok = prealloc.AddWithin(size, size, 1<<20) {
+		buffer := make([]byte, size)
 		n, err := unix.Readlinkat(int(parent.Fd()), name, buffer)
 		if err != nil {
 			return "", err
@@ -253,7 +254,6 @@ func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string
 			}
 			return string(buffer[:n]), nil
 		}
-		buffer = make([]byte, len(buffer)*2)
 	}
 	return "", fmt.Errorf("source symlink target is too long")
 }

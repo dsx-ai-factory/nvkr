@@ -42,8 +42,7 @@ func release(t *testing.T) validationplan.Release {
 	outputs := []struct{ name, kind, platform, c string }{
 		{"nvke-controller", "oci", "", "a"},
 		{"cluster-api-provider-provisioned", "oci", "", "b"},
-		{"nvkectl", "executable", "linux/amd64", "c"},
-		{"nvkectl-linux-arm64", "executable", "linux/arm64", "d"},
+		{"nvkectl", "executable", "", "c"},
 		{"nvke-node-image-amd64", "disk-image", "linux/amd64", "e"},
 		{"nvke-node-image-arm64", "disk-image", "linux/arm64", "f"},
 	}
@@ -65,7 +64,8 @@ func release(t *testing.T) validationplan.Release {
 			r.Outputs[i].Components = []string{"nvke-controller"}
 		case "cluster-api-provider-provisioned":
 			r.Outputs[i].Components = []string{"capi-component"}
-		case "nvkectl", "nvkectl-linux-arm64":
+		case "nvkectl":
+			r.Outputs[i].Platforms = []string{"linux/amd64", "linux/arm64"}
 			r.Outputs[i].Components = []string{"nvkectl-module-tags"}
 		case "nvke-node-image-amd64":
 			r.Outputs[i].Version = ""
@@ -169,7 +169,7 @@ func TestPlanMakesOneTargetPerStream(t *testing.T) {
 		if target.Inputs.Suite != "nvke/e2e" || target.Inputs.TestEnv == "" {
 			t.Errorf("target %s inputs = %+v", target.ID, target.Inputs)
 		}
-		for name, c := range map[string]string{"controller": "a", "cli-arm64": "d"} {
+		for name, c := range map[string]string{"controller": "a", "cli-arm64": "c"} {
 			got := target.Inputs.Components[name]
 			if got.Origin != validationplan.OriginRelease || got.Version != "v0.23.0" || !strings.HasSuffix(got.Reference, "@"+digest(c)) {
 				t.Errorf("target %s component %s = %+v, want the release output %s", target.ID, name, got, digest(c))
@@ -197,7 +197,7 @@ func TestPlanResolvesReleaseComponentsToTheirSourceTagsAndReferences(t *testing.
 	if plan.Subject != "nvkr" || plan.Version != digest("1") {
 		t.Errorf("subject/version = %s/%s, want nvkr and the release digest", plan.Subject, plan.Version)
 	}
-	for name, c := range map[string]string{"controller": "a", "capi-provisioned": "b", "cli-amd64": "c", "cli-arm64": "d"} {
+	for name, c := range map[string]string{"controller": "a", "capi-provisioned": "b", "cli-amd64": "c", "cli-arm64": "c"} {
 		got := find(t, plan, name)
 		if got.Version != "v0.23.0" {
 			t.Errorf("%s version = %q, want the source tag", name, got.Version)
@@ -471,7 +471,7 @@ func TestAPrefixedSourceTagReachesTheSuiteAsItsModuleTag(t *testing.T) {
 	for i := range prefixed.Outputs {
 		o := &prefixed.Outputs[i]
 		switch o.Name {
-		case "nvke-controller", "cluster-api-provider-provisioned", "nvkectl", "nvkectl-linux-arm64":
+		case "nvke-controller", "cluster-api-provider-provisioned", "nvkectl":
 			o.Version = "controller/v0.23.0"
 		case "nvke-node-image-amd64":
 			o.ComponentVersions = map[string]string{"nvke-node-image-amd64": "images/v0.23.0", "nvke-cni-ovn": "v2.4.2"}
@@ -1442,7 +1442,7 @@ func TestAdmitChecksThePlannersOwnFilesBeforeAnyRelease(t *testing.T) {
 		}, e.CodeInvalidCatalog},
 		{"a misspelled key in a location strategy", func(t *testing.T) error {
 			config := plannersEdited(t, "registry.yaml", func(s string) string {
-				return strings.Replace(s, "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl}}", "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, vesion: x}}", 1)
+				return strings.Replace(s, "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, platform: linux/amd64}}", "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, vesion: x}}", 1)
 			})
 			return Planner{}.Admit(filepath.Dir(config), config, nil)
 		}, e.CodeInvalidCatalog},

@@ -160,7 +160,7 @@ func validateDiskSelection(components []catalog.NamedComponent) error {
 	if len(required) == len(selected) {
 		return nil
 	}
-	extras := make([]string, 0, len(selected)-len(required))
+	var extras []string
 	for name := range selected {
 		if !required[name] {
 			extras = append(extras, name)

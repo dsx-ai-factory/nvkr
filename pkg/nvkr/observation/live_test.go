@@ -40,6 +40,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
@@ -362,6 +363,10 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 				wantGaps = []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
 			}
 			for name, result := range map[string]*Snapshot{"live": snap, "import": imported} {
+				wantDigestGap := tc.want == RowObserved && result.Containers[0].Digest == ""
+				if got := slices.Contains(result.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}); got != wantDigestGap {
+					t.Errorf("%s digest gap = %t, want %t", name, got, wantDigestGap)
+				}
 				var gaps []Gap
 				for _, gap := range result.Gaps {
 					if gap.Code == GapRuntimeIdentityAbsent {
@@ -1036,6 +1041,36 @@ func TestCollectLiveCancellationAndTimeout(t *testing.T) {
 	}
 }
 
+func TestLiveClientInterruptedInvalidResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+		code      e.Code
+	}{
+		{"canceled", true, e.CodeTimeout},
+		{"active", false, e.CodeFetchFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", nil)
+			o, err := admitLiveOptions(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client.guard.base = liveTestRT(func(*http.Request) (*http.Response, error) {
+				if tc.interrupt {
+					cancel()
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})
+			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+			assertLiveCode(t, err, tc.code)
+		})
+	}
+}
+
 type liveTestRT func(*http.Request) (*http.Response, error)
 
 func (f liveTestRT) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -1324,8 +1359,7 @@ func TestCollectLiveBadOptions(t *testing.T) {
 			}
 		})
 	}
-	//nolint:staticcheck // SA1012: the nil context is the case under test.
-	snap, err := CollectLive(nil, LiveOptions{})
+	snap, err := CollectLive(testutil.NilContext(), LiveOptions{})
 	assertLiveCode(t, err, e.CodeUsage)
 	if snap != nil {
 		t.Fatal("nil context accepted")

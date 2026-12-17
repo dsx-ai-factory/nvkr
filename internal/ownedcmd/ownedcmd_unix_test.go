@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"golang.org/x/sys/unix"
 )
 
@@ -273,8 +274,7 @@ func awaitProcessGroupExit(t *testing.T, pgid int) {
 }
 
 func TestOutputRejectsNilContextBeforeStart(t *testing.T) {
-	//nolint:staticcheck // The exported boundary must reject a nil context before starting work.
-	if _, err := Output(nil, "must-not-run"); err == nil {
+	if _, err := Output(testutil.NilContext(), "must-not-run"); err == nil {
 		t.Fatal("nil context unexpectedly started a command")
 	}
 }

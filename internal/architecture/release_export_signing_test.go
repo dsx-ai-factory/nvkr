@@ -34,7 +34,7 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fset := token.NewFileSet()
-			files, err := releaseExportSources(filepath.Join("..", ".."), test.dir, fset)
+			files, err := architectureSources(filepath.Join("..", ".."), test.dir, fset)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,9 +45,9 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 	}
 }
 
-// releaseExportSources gives every parsed file a module-relative filename. The
+// architectureSources gives every parsed file a module-relative filename. The
 // import walk includes tests; the reference and package scans exclude them.
-func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, error) {
+func architectureSources(root, dir string, fset *token.FileSet) ([]*ast.File, error) {
 	var files []*ast.File
 	parse := func(name string, mode parser.Mode) error {
 		rel, err := filepath.Rel(root, name)

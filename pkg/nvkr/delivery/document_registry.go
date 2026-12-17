@@ -267,7 +267,8 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 
 // PullDocumentArtifactWithSubject requires the exact wrapper, including subject.
 func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
-	return pullDocumentArtifact(ctx, reference, mediaType, limit, subject, 0, options)
+	raw, _, err := pullDocumentArtifact(ctx, reference, []string{mediaType}, limit, subject, 0, options)
+	return raw, err
 }
 
 // PullDocumentReferrer checks the discovered manifest's size in addition to its
@@ -276,15 +277,29 @@ func PullDocumentReferrer(ctx context.Context, candidate DocumentReferrer, media
 	if candidate.ManifestSize <= 0 || candidate.ManifestSize > 1<<20 {
 		return nil, e.New(e.CodeVerifyFailed, "document referrer has an invalid manifest size")
 	}
-	return pullDocumentArtifact(ctx, candidate.Reference, mediaType, limit, subject, candidate.ManifestSize, options)
+	raw, _, err := pullDocumentArtifact(ctx, candidate.Reference, []string{mediaType}, limit, subject, candidate.ManifestSize, options)
+	return raw, err
 }
 
-func pullDocumentArtifact(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, manifestSize int64, options RegistryOptions) ([]byte, error) {
-	if err := admitDocumentTransport(ctx, mediaType, limit, options); err != nil {
-		return nil, err
+// PullDocumentArtifactMediaTypes admits only one of the caller's permitted
+// document media types, returning the selected type with the exact payload.
+// Every type retains the same pinned, bounded standard-wrapper validation as
+// PullDocumentArtifact. Returned bytes and type grant no signer authority.
+func PullDocumentArtifactMediaTypes(ctx context.Context, reference string, mediaTypes []string, limit int64, options RegistryOptions) ([]byte, string, error) {
+	return pullDocumentArtifact(ctx, reference, mediaTypes, limit, nil, 0, options)
+}
+
+func pullDocumentArtifact(ctx context.Context, reference string, mediaTypes []string, limit int64, subject *DocumentSubject, manifestSize int64, options RegistryOptions) ([]byte, string, error) {
+	if len(mediaTypes) == 0 {
+		return nil, "", e.New(e.CodeUsage, "document download requires at least one permitted media type")
+	}
+	for _, mediaType := range mediaTypes {
+		if err := admitDocumentTransport(ctx, mediaType, limit, options); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := validateDocumentSubject(subject); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	ctx = context.WithValue(ctx, documentReadKey{}, true)
 	if _, bounded := ctx.Deadline(); !bounded {
@@ -298,53 +313,54 @@ func pullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 	}
 	ref, err := name.NewDigest(reference, parse...)
 	if err != nil || ref.Name() != reference || !isDigest(ref.DigestStr()) {
-		return nil, e.New(e.CodeUnpinnedSource, "document download requires a canonical digest reference")
+		return nil, "", e.New(e.CodeUnpinnedSource, "document download requires a canonical digest reference")
 	}
 	descriptor, err := remote.Get(ref, registryOptions(ctx, options)...)
 	if err != nil {
-		return nil, classifyContext(ctx, documentFetchError(err, "fetching document manifest"))
+		return nil, "", classifyContext(ctx, documentFetchError(err, "fetching document manifest"))
 	}
 	if (manifestSize != 0 && int64(len(descriptor.Manifest)) != manifestSize) || len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
-		return nil, e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
+		return nil, "", e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
 	}
 	image, err := descriptor.Image()
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "opening document manifest")
+		return nil, "", e.Wrap(e.CodeVerifyFailed, err, "opening document manifest")
 	}
 	manifest, err := image.Manifest()
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding document manifest")
+		return nil, "", e.Wrap(e.CodeVerifyFailed, err, "decoding document manifest")
 	}
-	if manifest.Config.MediaType != types.MediaType(mediaType) || len(manifest.Layers) != 1 || manifest.Layers[0].MediaType != types.MediaType(mediaType) || len(manifest.Layers[0].URLs) != 0 || manifest.Layers[0].Size <= 0 || manifest.Layers[0].Size > limit {
-		return nil, e.New(e.CodeVerifyFailed, "document transport changes its type, membership or payload bound")
+	mediaType := string(manifest.Config.MediaType)
+	if !slices.Contains(mediaTypes, mediaType) || len(manifest.Layers) != 1 || manifest.Layers[0].MediaType != types.MediaType(mediaType) || len(manifest.Layers[0].URLs) != 0 || manifest.Layers[0].Size <= 0 || manifest.Layers[0].Size > limit {
+		return nil, "", e.New(e.CodeVerifyFailed, "document transport changes its type, membership or payload bound")
 	}
 	layer, err := remote.Layer(ref.Context().Digest(manifest.Layers[0].Digest.String()), registryOptions(ctx, options)...)
 	if err != nil {
-		return nil, classifyContext(ctx, documentFetchError(err, "fetching document payload"))
+		return nil, "", classifyContext(ctx, documentFetchError(err, "fetching document payload"))
 	}
 	stream, err := layer.Compressed()
 	if err != nil {
-		return nil, classifyContext(ctx, documentFetchError(err, "opening document payload"))
+		return nil, "", classifyContext(ctx, documentFetchError(err, "opening document payload"))
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(stream, manifest.Layers[0].Size+1))
 	if err := errors.Join(readErr, stream.Close()); err != nil {
-		return nil, classifyContext(ctx, documentFetchError(err, "reading document payload"))
+		return nil, "", classifyContext(ctx, documentFetchError(err, "reading document payload"))
 	}
 	if int64(len(raw)) != manifest.Layers[0].Size || digestBytes(raw) != manifest.Layers[0].Digest.String() {
-		return nil, e.New(e.CodeVerifyFailed, "document payload differs from descriptor")
+		return nil, "", e.New(e.CodeVerifyFailed, "document payload differs from descriptor")
 	}
 	expected, err := documentTransportImageWithSubject(raw, mediaType, subject)
 	if err != nil {
-		return nil, e.Wrap(e.CodeInternal, err, "reconstructing document transport")
+		return nil, "", e.Wrap(e.CodeInternal, err, "reconstructing document transport")
 	}
 	digest, err := expected.Digest()
 	if err != nil {
-		return nil, e.Wrap(e.CodeInternal, err, "digesting reconstructed document transport")
+		return nil, "", e.Wrap(e.CodeInternal, err, "digesting reconstructed document transport")
 	}
 	if digest.String() != ref.DigestStr() {
-		return nil, e.New(e.CodeVerifyFailed, "document wrapper differs from standard transport")
+		return nil, "", e.New(e.CodeVerifyFailed, "document wrapper differs from standard transport")
 	}
-	return raw, nil
+	return raw, mediaType, nil
 }
 
 func documentTransportImage(raw []byte, mediaType string) (v1.Image, error) {

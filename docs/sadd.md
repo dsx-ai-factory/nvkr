@@ -114,7 +114,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
+to the same 62 member payloads, for 63 outputs. Development retains the 62-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
@@ -137,8 +137,10 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Native tool selection, executable platform-set admission, compilation, publication and consumption are
-implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
+Native tool selection, executable platform-set admission, compilation, publication, consumption and hosted
+qualification are implemented. Local diagnostic and validation consumers that select a native executable
+remain deferred. Maintained NVKE CLI and operator-tool outputs use indexes; other migrations,
+local qualification rehearsal and Tekton index execution remain deferred. Hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -542,7 +544,11 @@ owns index assembly, child membership, publication and Helm binding. Contract te
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
 The separate executable-index contract implements platform-set admission, native compilation, held packaging,
-publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
+publication, consumption and hosted qualification (ADR-28). Local diagnostic and validation consumers that
+select a native executable remain deferred. Qualification authenticates the index and every
+child, then requires native smoke coverage for every selected tool on every platform. Hosted acceptance
+remains unexercised; local qualification rehearsal and Tekton index execution remain deferred. It specifies
+OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve
@@ -559,6 +565,7 @@ ADR-20's repository-linkage policy.
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
+| Test input record | `factory` → `lifecycle` | [ADR-36](adr/0036-test-input-record.md) (proposed): lifecycle joins the Plan projection to checked outputs and compares the canonical record on local diagnostic capture. The record is descriptive only. |
 | Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 
@@ -642,7 +649,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned templates produce schema-checked files from a verified Release. Offline previews read an unverified Release description and produce unverified output. Rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
+| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned YAML templates produce schema-checked YAML or JSON files from a verified Release. Offline previews read an unverified Release description and produce unverified output. YAML/JSON file rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. JSON preserves template key order and the schema-validated typed values, with two-space indentation, one trailing newline, no HTML escaping and no YAML comments. Signed filenames, retained paths and OCI media types follow the selected format. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
 
 ## Current support boundary
 
@@ -700,10 +707,11 @@ for real local publication, signing and verification against literal-loopback se
 generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
 Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
 full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
-There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
-deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
-proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
-selection, neither of which release builds contain (ADR-20 §6).
+The experimental amd64 and arm64 qcow-imager producers emit imager boot bindings
+([#516](https://github.com/dsx-ai-factory/nvkr/issues/516)). There is no ordinary local disk-to-boot path yet:
+release builds refuse local disk packaging, which needs the deferred grouped executor and a KVM host.
+The local boot proof still uses a test-only mock disk producer and an imager boot binding synthesized from
+the Environment's boot selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Guest inventory describes packages in the running guest before shutdown and binds

@@ -14,3 +14,6 @@ package releaseexport
 
 // FileMediaType identifies an unchanged rendered YAML export in OCI transport.
 const FileMediaType = "application/vnd.nvkr.release-export.v1+yaml"
+
+// JSONFileMediaType identifies an unchanged rendered JSON export in OCI transport.
+const JSONFileMediaType = "application/vnd.nvkr.release-export.v1+json"
