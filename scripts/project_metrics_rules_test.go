@@ -4,6 +4,7 @@
 package scripts_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -26,8 +27,24 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 	}
 }
 
+// jq 1.8 aborts compiling a helper that calls another helper across nested
+// includes, so only entry programs may include a module.
+func TestJQModulesDoNotInclude(t *testing.T) {
+	files, err := filepath.Glob("*.jq")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("list jq modules: %v", err)
+	}
+	for _, file := range files {
+		for _, line := range strings.Split(swapRead(t, file), "\n") {
+			if fields := strings.Fields(line); len(fields) > 0 && (fields[0] == "include" || fields[0] == "import") {
+				t.Errorf("%s: %s", file, line)
+			}
+		}
+	}
+}
+
 func TestProjectMetricsRules(t *testing.T) {
-	const setup = `include "project-metrics-rules";
+	const setup = `include "project-metrics";
 		def points: to_entries | map({week_start:("w"+(.key|tostring)), value:.value[0], n:.value[1]} + (.value[2] // {}));
 		def levels($m): points | states($m;"none") | map(.state);
 		{healthy:{op:"<=",value:1},warning:{op:">",value:2,consecutive_weeks:2},min_n:10} as $two
@@ -48,6 +65,9 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"regression", `[[0.4,7],[0.2,7]] | levels($debt)`, `["debt","regressed"]`},
 		{"no episodes", `[[null,0],[200,1]] | levels($restore)`, `["healthy","warning"]`},
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
+		{"empty week inside a closed outage not healthy", `[[null,0,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"fast restore inside a closed outage not healthy", `[[10,1,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"slow restore inside a closed outage still breaches", `[[200,1,{spanned:true}]] | levels($restore)`, `["warning"]`},
 		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
 		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
 		{"empty skipped", `[[null,0]] | levels($two)`, `[null]`},
@@ -67,17 +87,17 @@ func TestProjectMetricsRules(t *testing.T) {
 
 func TestProjectMetricsGateSeries(t *testing.T) {
 	const canceled = `"cancelled"` //nolint:misspell // GitHub conclusion enum spelling.
-	const setup = `include "project-metrics-gate"; include "project-metrics-rules";
+	const setup = `include "project-metrics";
 		("2027-01-03T23:55:00Z"|timestamp) as $t
 		| {id:1,created_at:"2027-01-03T23:50:00Z",event:"push",head_branch:"main",jobs:2,
-		   first_conclusion:"timed_out",conclusion:"failure",done:$t,attempts:[{conclusion:"failure",t:$t}]} as $red
-		| ($red+{id:0,created_at:"2026-12-21T00:00:00Z",first_conclusion:"success",conclusion:"success",attempts:[{conclusion:"success",t:$t}]}) as $base
-		| ($red+{id:2,created_at:"2027-01-04T00:01:00Z",first_conclusion:"success",conclusion:"success",done:($t+1200),attempts:[{conclusion:"success",t:($t+1200)}]}) as $green
+		   first_conclusion:"timed_out",conclusion:"failure",first_done:$t,done:$t} as $red
+		| ($red+{id:2,created_at:"2027-01-04T00:01:00Z",first_conclusion:"success",conclusion:"success",done:($t+1200),restored:($t+1200)}) as $green
 		| [{week_start:"2026-12-28"},{week_start:"2027-01-04"}] as $weeks
 		| {event:"pull_request",run_attempt:1,jobs:2,created_at:"2027-01-01T00:00:00Z",conclusion:"failure"} as $pr
 		| {gate:[{completedAt:"2027-01-01T00:12:00Z"}],check:[{conclusion:"FAILURE"}]} as $suite
-		| {pr:5,kind:"added"} as $add
-		| {pr:5,kind:"removed",reason:"failed_checks"} as $remove
+		| def time(s; e): . + {suite:s, earlier:e} | timing;
+		{pr:5,kind:"added",t:$t} as $add
+		| {pr:5,kind:"removed",reason:"failed_checks",t:($t+60)} as $remove
 		| `
 	for _, tc := range []struct {
 		name, filter, want string
@@ -89,62 +109,65 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"percentile", `[4,1,2,3] | percentile(75)`, "3", false},
 		{"rounded index", `[5,6,7,8,9,10,11,900] | percentile(90)`, "11", false},
 		{"empty ratio", `ratio(0;0)`, "null", false},
-		{"includes failed code gate", `$pr | timing($suite;[]) | [.code,.gate_seconds]`, `[true,720]`, false},
-		{"skipped code check", `$pr | timing($suite|.check[0].conclusion="SKIPPED";[]) | .code`, "false", false},
-		{"rerun excluded", `$pr + {run_attempt:2} | timing($suite;[]) | .gate_seconds`, "null", false},
-		{"unfinished excluded", `$pr + {conclusion:null} | timing($suite;[]) | .gate_seconds`, "null", false},
+		{"includes failed code gate", `$pr | time($suite;[]) | [.code,.gate_seconds]`, `[true,720]`, false},
+		{"skipped code check", `$pr | time($suite|.check[0].conclusion="SKIPPED";[]) | .code`, "false", false},
+		{"rerun excluded", `$pr + {run_attempt:2} | time($suite;[]) | .gate_seconds`, "null", false},
+		{"unfinished excluded", `$pr + {conclusion:null} | time($suite;[]) | .gate_seconds`, "null", false},
 		{"ambiguous job", `{databaseId:42,checkSuite:{checkRuns:{totalCount:3},gate:{nodes:[{},{}]},check:{nodes:[{}]}}}
 			| check_suite`, "ambiguous check suite", true},
 		{"code only and missing gate", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true},
-			$pr+{gate_seconds:120,code:false},($pr | timing($suite|.gate=[];[]))];[];60)
+			$pr+{gate_seconds:120,code:false},($pr | time($suite|.gate=[];[]))];[];60)
 			| .[0].pr_code_gate_minutes_p90 | [.n,.value,.p50,.all_paths_p90,.untimed]`, "[1,1,1,2,1]", false},
-		{"malformed conclusion", `$pr | timing($suite|.check=[{}];[])`, "invalid check", true},
-		{"closed across Monday", `$weeks | gate_series($t+7200;[$base,$green,$red];[];60) | map(.main_mttr_minutes.value)`, "[20,null]", false},
-		{"one outage", `[$base,$red,$red+{id:3,attempts:[{conclusion:"failure",t:($t+120)}]},$green] | episodes | .closed | map(.minutes)`, "[20]", false},
-		{"rerun restores", `$weeks | gate_series($t+7200;[$base,$red+{conclusion:"success",done:($t+600),attempts:[{conclusion:"failure",t:$t},{conclusion:"success",t:($t+600)}]}];[];60)
+		{"malformed conclusion", `$pr | time($suite|.check=[{}];[])`, "invalid check", true},
+		{"malformed check beside a missing gate", `$pr | time($suite|.gate=[]|.check=[{conclusion:null}];[])`, "invalid check", true},
+		{"gate beside a missing check", `$pr | time($suite|.check=[];[]) | [.untimed,.gate_seconds]`, "[true,null]", false},
+		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
+		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
+			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
+		{"null removal reason", `[{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:null}],
+			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | map(.reason)`, "[null]", false},
+		{"non-string removal reason", `{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:5}],
+			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)`, "invalid queue event", true},
+		{"closed across Monday", `$weeks | gate_series($t+7200;[$green,$red];[];60) | map(.main_mttr_minutes | [.value,.spanned])`, "[[20,false],[null,true]]", false},
+		{"pre-window outage credited to the first week", `$weeks | gate_series($t+7200;[$red+{first_done:($t-86400*8)},$green];[];60)
+			| map(.main_mttr_minutes | [.n,.value,.spanned])`, "[[1,11540,false],[0,null,true]]", false},
+		{"outage closed before the window", `$weeks | gate_series($t+7200;[$red+{first_done:($t-86400*9)},$green+{restored:($t-86400*8)}];[];60)
+			| map(.main_mttr_minutes.n)`, "[0,0]", false},
+		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
+		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		// A later push goes green before the older failed push is rerun green.
-		{"interleaved rerun and push", `[$base,$red+{conclusion:"success",attempts:[{conclusion:"failure",t:$t},{conclusion:"success",t:($t+3600)}]},
-			$green+{attempts:[{conclusion:"success",t:($t+600)}]}] | episodes | .closed | map(.minutes)`, "[10]", false},
-		// The fix lands green while the broken push is still running; its late failure is superseded.
-		{"superseded late failure", `[$base,$red+{attempts:[{conclusion:"failure",t:($t+900)}]},$green+{attempts:[{conclusion:"success",t:($t+600)}]}]
-			| episodes | [(.closed | map(.minutes)), .open]`, "[[],null]", false},
-		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$base,$red,$green+{first_conclusion:` + canceled + `,canceled:true}];[];60)
+		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200)`, `{"closed":[],"open":null}`, false},
+		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
+			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
+		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
+		{"simultaneous restore", `[$red,$green+{restored:$t}] | episodes($t) | .closed[0].minutes`, "0", false},
+		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
+		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
+			| time($suite;[{conclusion:"failure",updated_at:"2027-01-04T00:00:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:20:00Z"}])
+			| [.first_conclusion,.restored - .first_done]`, `["failure",1200]`, false},
+		{"open outage spans weeks", `$weeks | gate_series($t+8*86400;[$red];[];60) | map(.main_mttr_minutes.open)`, "[true,true]", false},
+		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$red,$green+{first_conclusion:` + canceled + `,canceled:true}];[];60)
 			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
-		{"failure after canceled first attempt", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:30:00Z"}
-			| timing({gate:[]};[{conclusion:` + canceled + `,updated_at:"2027-01-04T00:05:00Z"},{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"}])
-			| [(.first_conclusion | IN("failure","timed_out")), (.attempts | map(.conclusion)), (.attempts[1].t - .attempts[0].t) / 60]`, `[false,["failure","success"],20]`, false},
-		{"green rerun before canceled rerun", `[$base, ({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:3,conclusion:` + canceled + `,updated_at:"2027-01-04T00:40:00Z"}
-			| timing({gate:[]};[{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:30:00Z"}]))]
-			| episodes | [(.closed | map(.minutes)), .open]`, "[[20],null]", false},
-		{"failed rerun after green reopens", `[$base, ({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:2,conclusion:"failure",updated_at:"2027-01-04T00:30:00Z"}
-			| timing({gate:[]};[{conclusion:"success",updated_at:"2027-01-04T00:10:00Z"}]))]
-			| episodes | [(.closed | map(.minutes)), .open != null]`, "[[],true]", false},
-		{"unknown start excluded", `$weeks | gate_series($t+7200;[$red,$green];[];60)
-			| .[0].main_mttr_minutes | [.n,.value,.unknown_start,.incomplete]`, "[0,null,1,true]", false},
-		{"open with unknown start is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
-			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
-		{"cancellation between attempts", `$weeks | gate_series($t+7200;[$base, ({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:50:00Z"}
-			| timing({gate:[]};[{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"},{conclusion:` + canceled + `,updated_at:"2027-01-04T00:40:00Z"}]))];[];60)
+		{"cancellation between attempts", `$weeks | gate_series($t+7200;[({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:50:00Z"}
+			| time({gate:[]};[{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"},{conclusion:` + canceled + `,updated_at:"2027-01-04T00:40:00Z"}]))];[];60)
 			| .[1].main_red_rate | [.red_runs,.canceled]`, "[1,1]", false},
-		{"unknown start unjudged", `[{week_start:"a",n:0,value:null,open:false,unknown_start:1,incomplete:true}]
-			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
-			| .[0] | [.judged,.state]`, "[false,null]", false},
-		{"unknown start with known breach unjudged", `[{week_start:"a",n:1,value:500,open:false,unknown_start:1,incomplete:true}]
-			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
-			| .[0] | [.judged,.state]`, "[false,null]", false},
+		{"open with no earlier green is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
+			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
+		{"open after a green has a known start", `$weeks | gate_series($t+7200;[$red+{id:0,created_at:"2026-12-21T00:00:00Z",first_conclusion:"success",restored:($t-60)},$red];[];60)
+			| .[0].main_mttr_minutes | [.open_known,.incomplete]`, "[true,false]", false},
 		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
 		{"unknown metric field", `[] | states({min_n:1,empty_is_healty:true,warning:{}};"w")`, "unknown threshold field", true},
 		{"failure during collection", `$weeks | gate_series($t-120;[$red];[];60)
-			| .[0].main_mttr_minutes | [.open_minutes,.over_limit]`, "[0,false]", false},
+			| .[0] | [.main_mttr_minutes.open,.main_red_rate.n]`, "[false,0]", false},
 		{"open excludes other branches", `$weeks | gate_series($t+7200;[$red,$green+{head_branch:"other"}];[];60)
 			| .[0].main_mttr_minutes | [.open,.n,.value,.over_limit]`, "[true,0,null,true]", false},
 		{"distinct queue entrants", `[$add,$add,$add+{pr:6},$remove,$remove,$remove+{pr:6,reason:"manual"},$remove+{pr:6,reason:"merge_conflict"}]
-			| . as $e | queue_point("w"; $e | map(if .reason == "failed_checks" then .entry_week = "w" else . end))
-			| [.value,.n,.ejected_prs,.ejections,.removed_prs,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1,1]", false},
-		{"ejection counts in the entry week", `$weeks | gate_series($t+7200;[];[$add+{t:$t},$add+{pr:6,t:$t},$add+{pr:7,t:($t+600)},
-			$remove+{t:($t+600)},$remove+{pr:6,t:($t+600)}];60)
-			| map(.merge_queue_pr_ejection_rate | [.value,.n,.ejected_prs,.ejections,.removed_prs])`, "[[1,2,2,0,0],[0,1,0,2,2]]", false},
+			| queue_point("2026-12-28") | [.value,.n,.ejected_prs,.ejections,.manual_removals,.conflict_prs]`, "[0.5,2,1,2,1,1]", false},
+		{"re-entry owns a later ejection", `[$add+{pr:7},$remove+{pr:7,reason:"manual"},$add+{pr:7,t:($t+600)},$remove+{pr:7,t:($t+900)}]
+			| [queue_point("2026-12-28"),queue_point("2027-01-04")] | map([.value,.n,.ejections])`, "[[0,1,0],[1,1,1]]", false},
+		{"entry week owns the ejection", `[$add+{pr:7},$remove+{pr:7,t:($t+600)}] | [queue_point("2026-12-28"),queue_point("2027-01-04")]
+			| map([.value,.n,.ejections])`, "[[1,1,0],[null,0,1]]", false},
+		{"ratio keeps precision", `[ratio(21;1049) > 0.02, ratio(1;3) * 3]`, "[true,1]", false},
 		{"queue cutoff", `[{nodes:([$t-1,$t,$t+1] | map({createdAt:todateiso8601,__typename:"AddedToMergeQueueEvent"})),
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | length`, "1", false},
 		{"missing cursor", `{nodes:[{}],pageInfo:{hasNextPage:true}}|connection`, "invalid GraphQL", true},
@@ -155,7 +178,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"missing zero value", `[{week_start:"a",n:0}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"string open", `[{week_start:"a",n:1,value:5,open:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"string provisional", `[{week_start:"a",n:1,value:5,provisional:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
-		{"string unknown start", `[{week_start:"a",n:1,value:5,unknown_start:"1"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"string spanned", `[{week_start:"a",n:1,value:5,spanned:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"bad streak", `[] | states({min_n:1,warning:{consecutive_weeks:0}};"w")`, "invalid minimum", true},
 		{"invalid operator", `compare({op:"?",value:4};1)`, "unknown threshold", true},
 	} {

@@ -105,7 +105,7 @@ done
 }
 
 func TestProjectMetricsLaggedTransitions(t *testing.T) {
-	const render = `include "project-metrics"; include "project-metrics-rules";
+	const render = `include "project-metrics";
 		("2027-01-25" | midnight | weeks) as $weeks
 		| {healthy:{op:"<=",value:0.35},warning:{op:">",value:0.5,consecutive_weeks:2},min_n:10} as $rule
 		| to_entries | map({week_start:$weeks[.key], n:20, value:.value, provisional:(.key >= 3)})
@@ -128,7 +128,7 @@ func TestProjectMetricsLaggedTransitions(t *testing.T) {
 }
 
 func TestProjectMetricsFlow(t *testing.T) {
-	const setup = `include "project-metrics-flow";
+	const setup = `include "project-metrics";
 		def elapsed($a;$b): business_seconds($a|fromdateiso8601;$b|fromdateiso8601;.business_hours) / 3600;
 		{business_hours:{days:[1,2,3,4,5],start_hour_utc:15,hours:12},repair_window_days:14,repair_min_lines:1} as $p
 		| {createdAt:"2027-01-01T15:00:00Z",mergedAt:"2027-01-01T19:00:00Z",ready:{nodes:[]},author:{__typename:"User"}} as $pr

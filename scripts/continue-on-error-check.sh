@@ -39,7 +39,8 @@ count() {
     | explode(.) | [.. | select(kind == "map") | to_entries[] | .key |= downcase] as $entries
     | [([$entries[] | select(.key == "continue-on-error") | .value
           | select(tag == "!!bool") | select(to_string | downcase == "true")] | length),
-       $merges + ([$entries[] | select(.key == "continue-on-error") | .value | select(tag != "!!bool")] | length),
+       $merges + ([$entries[] | select(.key == "continue-on-error") | .value
+          | select(tag != "!!bool" or (to_string | downcase | test("^(true|false)$") | not))] | length),
        ([$entries[] | select(.key == "uses") | .value | select(tag != "!!str" or test("^\\s*\\./"))] | length)]
     | @tsv' -) || return 1
   # One line per YAML document; GitHub reads a workflow as one document.

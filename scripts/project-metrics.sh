@@ -17,7 +17,7 @@ trap 'echo "[NVKR-E-VERIFY-FAILED] project metrics failed at line $LINENO" >&2' 
 metrics() {
   local filter=$1
   shift
-  jq -L "$scripts" "$@" "include \"project-metrics-gate\"; include \"project-metrics-flow\"; include \"project-metrics\"; $filter"
+  jq -L "$scripts" "$@" "include \"project-metrics\"; $filter"
 }
 
 # Requests are serial and read-only. Retry a dropped connection once,
@@ -78,10 +78,12 @@ check_suites() {
 
 gate_runs() {
   local start end id attempt
-  metrics '$now | run_windows | @tsv' \
-    -nr --argjson now "$now" > "$tmp/windows"
-  while read -r start end; do
-    list_runs merge-gate.yaml "$start..$end" |
+  # The lookback week lists main pushes only; it seeds outage state and
+  # falls outside every reported week.
+  { metrics '$now | lookback_windows | @tsv "\(.)\t&event=push&branch=main"' -nr --argjson now "$now"
+    metrics '$now | run_windows | @tsv' -nr --argjson now "$now"; } > "$tmp/windows"
+  while IFS=$'\t' read -r start end filter; do
+    list_runs merge-gate.yaml "$start..$end${filter:-}" |
       metrics '.[] | select((.event != "workflow_dispatch" and (.conclusion | verdict))
         or (.event == "push" and .head_branch == "main" and
             ((.conclusion | IN("timed_out","cancelled")) or .run_attempt > 1)))' -c
@@ -231,10 +233,12 @@ daily_samples() {
   local start end id artifact name
   start=$(metrics '$now | weeks[0]' -nr --argjson now "$now")
   end=$(jq -nr --argjson t "$now" '$t|todateiso8601')
-  # Scope artifact lookups to successful producers on main. The same
+  # Scope artifact lookups to scheduled or dispatched producers on main. The same
   # workflow also runs weekly, so not every producer has a daily artifact.
-  list_runs project-metrics.yml "${start}T00:00:00Z..$end&branch=main&status=success" |
-    jq -er '.[] | select(.head_branch == "main" and .conclusion == "success"
+  # Include producers whose latest attempt failed or is running: an earlier
+  # attempt's artifact can still hold a valid sample.
+  list_runs project-metrics.yml "${start}T00:00:00Z..$end&branch=main" |
+    jq -r '.[] | select(.head_branch == "main"
       and (.event == "schedule" or .event == "workflow_dispatch")) | .id' > "$tmp/producers"
   while read -r id; do
     read_api --paginate "$api/runs/$id/artifacts?per_page=100" |
@@ -252,7 +256,7 @@ daily_samples() {
 collect() {
   local week thresholds="$scripts/../.github/project-metrics/thresholds.json"
   if [[ -e $out/public ]]; then
-    echo "[NVKR-E-USAGE] $out/public already exists; set METRICS_OUT to a new directory" >&2
+    echo "[NVKR-E-USAGE] $out already holds metrics; use a new METRICS_OUT directory" >&2
     exit 2
   fi
   mkdir "$out/public"
