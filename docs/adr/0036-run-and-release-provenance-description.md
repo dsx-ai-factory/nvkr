@@ -193,14 +193,17 @@ Deliver the changes in this order:
    metadata that ADR-20 has the release owner export, the digest-pinned root reference and the controls
    that signing admits. With the invocation-binding check, that step reads the `provenance.json` layer
    from the pinned root and compares its preparation ID with the preparation invocation in the signing
-   metadata, across the handoff and with no preparation-step state. Only the preparation ID differs, so no earlier pin or digest check can refuse first. Assert
-   that the comparison refuses with `verify-failed` and names the preparation ID field, that the
-   recording signer is never called, and that the recording publisher receives no signature or
-   signed-root write. Payloads, evidence and the unsigned root that ADR-20 prepares before signing are
+   metadata, across the handoff and with no preparation-step state. Only the preparation ID differs, so
+   no earlier pin or digest check can refuse first. Assert that the comparison refuses with
+   `verify-failed` and names the preparation ID field, that the recording signer is never called, and
+   that the recording publisher receives no signature or signed-root write. Payloads, evidence and the unsigned root that ADR-20 prepares before signing are
    outside this case. In the control, the layer carries the attempt-1 preparation ID. The recording
    signer is called once, on the unchanged attempt-1 root digest and the unchanged attempt-1 predicate
    under the attempt-2 signing invocation, and the publisher receives that signature for that root
-   digest. Compare the predicate bytes the recording signer receives with those prepared in attempt 1,
-   so a regenerated predicate fails the control.
+   digest. ADR-20 forbids rewriting the original predicate on retry, so the signing step must not
+   regenerate it at all. Use a recording predicate builder and assert that attempt 2 never calls it,
+   which catches a regeneration that happens to produce identical bytes. Also compare the predicate
+   bytes the recording signer receives with those prepared in attempt 1, so a changed predicate fails
+   the control.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
