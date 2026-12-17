@@ -261,6 +261,44 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		// Each interpreter carries only its own settings.
 		{"results-junit-xml-with-go-test-json-settings", goTestJSONResults, junitXMLResults("site.xml") + "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"},
 		{"results-go-test-json-with-junit-xml-settings", goTestJSONResults, goTestJSONResults + "  junitXML:\n    report: site.xml\n"},
+		// A name is a lowercase letter followed by at most 62 letters and digits.
+		{"parameter-name-uppercase", "timeout: 30m", "timeout: 30m\nparameters:\n  DryRun: {}"},
+		{"parameter-name-digit", "timeout: 30m", "timeout: 30m\nparameters:\n  1run: {}"},
+		{"parameter-name-dash", "timeout: 30m", "timeout: 30m\nparameters:\n  dry-run: {}"},
+		{"parameter-name-long", "timeout: 30m", "timeout: 30m\nparameters:\n  a" + strings.Repeat("b", 63) + ": {}"},
+		{"parameters-too-many", "timeout: 30m", "timeout: 30m\n" + declaredParameters(maxParameters+1)},
+		// Defaults are strings: YAML false or 1 is not the string a suite reads.
+		{"parameter-default-bool", "timeout: 30m", "timeout: 30m\nparameters:\n  dryRun: {default: false}"},
+		{"parameter-default-number", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: 1}"},
+		// A YAML timestamp would reach the suite rewritten, as 2026-12-15T00:00:00Z.
+		{"parameter-default-date", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: 2026-12-15}"},
+		{"parameter-default-timestamp", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: 2026-12-15T10:00:00Z}"},
+		{"parameter-default-binary", "timeout: 30m", "timeout: 30m\nparameters:\n  blob: {default: !!binary aGk=}"},
+		{"command-date-argument", "  - --no-print-directory\n", "  - 2026-12-15\n"},
+		{"environment-date-value", "${inputs.executable.path}", "2026-12-15"},
+		{"description-date", "description: Run upstream process contracts against a built nvkectl executable", "description: 2026-12-15"},
+		// Only tags with a JSON type are admitted; YAML reads an application tag's value as plain text.
+		{"parameter-default-application-tag", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: !custom text}"},
+		{"application-tagged-map", "timeout: 30m", "timeout: 30m\nparameters: !custom\n  kube: {}"},
+		{"application-tagged-list", "command: [go, mod, download]", "command: !custom [go, mod, download]"},
+		{"set-tagged-map", "timeout: 30m", "timeout: 30m\nparameters: !!set\n  kube: {}"},
+		// Values are printable text, as environment values are: no line break,
+		// escape, bidi control or zero-width character can reshape the record.
+		{"parameter-default-newline", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\nb\"}"},
+		{"parameter-default-escape", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\eb\"}"},
+		{"parameter-default-bidi", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\u202eb\"}"},
+		{"parameter-default-zero-width", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\u200bb\"}"},
+		{"parameter-default-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: null}"},
+		{"parameter-default-nul", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: \"a\\0b\"}"},
+		{"parameter-default-long", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4097) + "}"},
+		{"parameter-null", "timeout: 30m", "timeout: 30m\nparameters:\n  kube:"},
+		{"parameter-unknown-field", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {value: a}"},
+		{"parameters-list", "timeout: 30m", "timeout: 30m\nparameters: [kube]"},
+		// A reference names a declared parameter.
+		{"parameter-reference-undeclared", "  - --no-print-directory\n", "  - ${parameters.kube}\n"},
+		// Literal text alone over the launch budget: 70 bindings of 4000 bytes.
+		{"environment-over-launch-budget", "environment:\n", "environment:\n" + literalBindings(70, 4000)},
+		{"parameter-environment-undeclared", "${inputs.executable.path}", "${parameters.kube}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -271,6 +309,27 @@ func TestRegistrationFieldValidation(t *testing.T) {
 			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1))
 			_, err := LoadRegistrations(t.Context(), root)
 			catalogCode(t, err, e.CodeUsage)
+		})
+	}
+}
+
+// A refusal the document decoder makes names the line and column it found,
+// since it has no typed field to name; a type error names the field itself.
+func TestRegistrationDocumentRefusalsNameTheirPlace(t *testing.T) {
+	raw := shippedContract(t)
+	line := bytes.Count(raw, []byte("\n")) + 2
+	for _, tc := range []struct{ name, block, place string }{
+		{"date", "  since: {default: 2026-12-15}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"application-tag", "  since: {default: !custom x}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"null", "  since: {default: null}\n", fmt.Sprintf("line %d column 20:", line)},
+		{"duplicate-key", "  since: {}\n  since: {}\n", fmt.Sprintf("line %d column 3:", line+1)},
+		{"bool", "  since: {default: false}\n", "parameters.since.default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), append(bytes.Clone(raw), "parameters:\n"+tc.block...))
+			_, err := LoadRegistrations(t.Context(), root)
+			catalogMessage(t, err, e.CodeUsage, tc.place)
 		})
 	}
 }
@@ -297,6 +356,16 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"junit-xml", goTestJSONResults, junitXMLResults("site.junit.xml")},
 		{"junit-xml-longest-report", goTestJSONResults, junitXMLResults(strings.Repeat("a", 251) + ".xml")},
 		{"junit-xml-report-characters", goTestJSONResults, junitXMLResults("Site_2-a.b.XML")},
+		// Quoted, a date is text and keeps its exact spelling.
+		{"parameter-quoted-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: '2026-12-15'}"},
+		{"parameter-tagged-date-default", "timeout: 30m", "timeout: 30m\nparameters:\n  since: {default: !!str 2026-12-15}"},
+		{"parameter-printable-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: 'Grüße a=b,c ${...}'}"},
+		{"parameter-without-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {}"},
+		// The empty string is a value.
+		{"parameter-empty-default", "timeout: 30m", "timeout: 30m\nparameters:\n  gpu: {default: ''}"},
+		{"parameter-longest-default", "timeout: 30m", "timeout: 30m\nparameters:\n  kube: {default: " + strings.Repeat("a", 4096) + "}"},
+		{"parameter-longest-name", "timeout: 30m", "timeout: 30m\nparameters:\n  a" + strings.Repeat("B", 62) + ": {}"},
+		{"parameters-most", "timeout: 30m", "timeout: 30m\n" + declaredParameters(maxParameters)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -383,6 +452,60 @@ func TestRegistrationsRefuseMissingRootAndCancellation(t *testing.T) {
 	cancel()
 	_, err = LoadRegistrations(canceled, shippedRegistrations)
 	catalogCode(t, err, e.CodeTimeout)
+}
+
+// References name declared parameters, in command, acquisition and
+// environment values alike, and may sit inside a longer value.
+func TestRegistrationParameterReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, replacement string
+		valid                  bool
+	}{
+		{"command", "  - --no-print-directory\n", "  - -e2e.versions=cli=${inputs.executable.version},kube=${parameters.kube}\n", true},
+		{"environment", "${inputs.executable.path}", "${parameters.kube}", true},
+		{"acquisition", "command: [go, mod, download]", "command: [go, mod, '${parameters.kube}']", true},
+		{"repeated", "  - --no-print-directory\n", "  - ${parameters.kube}${parameters.kube}\n", true},
+		{"other", "  - --no-print-directory\n", "  - ${parameters.stage}\n", false},
+		{"form", "  - --no-print-directory\n", "  - ${parameters.kube.value}\n", false},
+		{"unclosed", "  - --no-print-directory\n", "  - ${parameters.kube\n", false},
+		{"scope", "  - --no-print-directory\n", "  - ${parameter.kube}\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := shippedContract(t)
+			if !bytes.Contains(raw, []byte(tc.old)) || !bytes.HasSuffix(raw, []byte("\n")) {
+				t.Fatalf("fixture no longer contains %q", tc.old)
+			}
+			raw = append(bytes.Replace(raw, []byte(tc.old), []byte(tc.replacement), 1), "parameters:\n  kube: {default: '1.36'}\n"...)
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			_, err := LoadRegistrations(t.Context(), root)
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid {
+				catalogCode(t, err, e.CodeUsage)
+			}
+		})
+	}
+}
+
+// literalBindings declares n environment bindings of size bytes each.
+func literalBindings(n, size int) string {
+	var text strings.Builder
+	for i := range n {
+		fmt.Fprintf(&text, "  LITERAL_%d: %s\n", i, strings.Repeat("v", size))
+	}
+	return text.String()
+}
+
+// declaredParameters declares n parameters without defaults.
+func declaredParameters(n int) string {
+	var text strings.Builder
+	text.WriteString("parameters:\n")
+	for i := range n {
+		fmt.Fprintf(&text, "  p%d: {}\n", i)
+	}
+	return text.String()
 }
 
 // registrationText returns the shipped contract rewritten for id.

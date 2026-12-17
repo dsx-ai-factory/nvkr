@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -87,9 +88,27 @@ func fixtureRun() *fakeRun {
 	}
 }
 
+// A bound suite keeps its parameter values, detached from callers.
+func TestBindKeepsDetachedParameterValues(t *testing.T) {
+	p, err := Prepare(t.Context(), parameterFixture(t), []string{"nvke/nvkectl/cli"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	bound, err := p.bind(t.Context(), "build-001", opener(fixtureRun(), &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	bound.Suites()[0].ParameterValues["stage"] = "changed"
+	if got := bound.Suites()[0].ParameterValues; !reflect.DeepEqual(got, map[string]string{"stage": "quick"}) {
+		t.Fatalf("bound parameter values %v", got)
+	}
+}
+
 func preparedFixture(t *testing.T) *PreparedValidation {
 	t.Helper()
-	p, err := Prepare(t.Context(), registrationFixture(t), []string{"nvke/nvkectl/contract", "nvke/nvkectl/cli"}, "local")
+	p, err := Prepare(t.Context(), registrationFixture(t), []string{"nvke/nvkectl/contract", "nvke/nvkectl/cli"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +181,8 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"producer-not-found", func(r *fakeRun) { delete(r.producers, "nvkectl") }, e.CodeVerifyFailed},
 		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
+		// The shipped suites pass the version in their environment; a launch cannot carry this one.
+		{"version-too-long", func(r *fakeRun) { r.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
 		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 	} {
@@ -234,7 +255,7 @@ func multiRolePrepared(t *testing.T) *PreparedValidation {
 		"  tools:\n    output: nvkectl-tools\n    component: nvkectl\n    format: executable\n"), 1)
 	raw = bytes.Replace(raw, []byte("testOrigin:\n  fromInput: executable"), []byte("testOrigin:\n  fromInput: source"), 1)
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
-	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	p, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,17 +30,30 @@ func decodeDocument(raw []byte, target any) error {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return usage("validation requires exactly one document")
 	}
+	// A refusal names the line and column it found, not the document's text,
+	// so an author can find any field it concerns.
+	at := func(n *yaml.Node, message string) error {
+		return e.New(e.CodeUsage, "line %d column %d: %s", n.Line, n.Column, message)
+	}
 	var walk func(*yaml.Node, int) error
 	walk = func(n *yaml.Node, depth int) error {
 		if depth > 64 || n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!null" {
-			return usage("aliases, anchors, nulls and excessive nesting are forbidden")
+			return at(n, "aliases, anchors, nulls and excessive nesting are forbidden")
+		}
+		// Documents are JSON-shaped: every node must resolve to a JSON type.
+		// Normalization would otherwise rewrite a value into different text, such
+		// as an unquoted date 2026-12-15 into 2026-12-15T00:00:00Z, or read an
+		// application tag such as !custom as plain text, which a string field
+		// then accepts.
+		if !jsonTags[n.Kind][n.Tag] {
+			return at(n, "values must be JSON strings, numbers, booleans, lists or maps; quote text such as dates, and use no other YAML tags")
 		}
 		if n.Kind == yaml.MappingNode {
 			keys := map[string]bool{}
 			for i := 0; i < len(n.Content); i += 2 {
 				k := n.Content[i]
 				if k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<" || keys[k.Value] {
-					return usage("duplicate or invalid document key")
+					return at(k, "duplicate or invalid document key")
 				}
 				keys[k.Value] = true
 			}
@@ -179,4 +192,13 @@ func exactDocumentFields(value any, schema reflect.Type) error {
 		}
 	}
 	return nil
+}
+
+// jsonTags lists, for each node kind, the resolved tags that have a JSON type.
+// A document node carries no tag; nulls are refused separately.
+var jsonTags = map[yaml.Kind]map[string]bool{
+	yaml.DocumentNode: {"": true},
+	yaml.MappingNode:  {"!!map": true},
+	yaml.SequenceNode: {"!!seq": true},
+	yaml.ScalarNode:   {"!!str": true, "!!int": true, "!!float": true, "!!bool": true},
 }
