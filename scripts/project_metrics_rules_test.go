@@ -124,6 +124,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"malformed check beside a missing gate", `$pr | time($suite|.gate=[]|.check=[{conclusion:null}];[])`, "invalid check", true},
 		{"gate beside a missing check", `$pr | time($suite|.check=[];[]) | [.untimed,.gate_seconds]`, "[true,null]", false},
 		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
+		{"untimed gate before run creation", `$pr | time($suite|.check=[]|.gate=[{completedAt:"2026-12-31T23:59:00Z"}];[])`, "gate ended before run creation", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
 		{"untimed gate finished after the report", `$weeks | gate_series($t;[($pr | time($suite|.check=[]|.gate=[{completedAt:"2027-01-04T00:00:00Z"}];[])),

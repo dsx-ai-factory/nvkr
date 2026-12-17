@@ -42,8 +42,10 @@ def timing:
       else .code = ($suite.check[0].conclusion != "SKIPPED")
         | .gate_done = ($suite.gate[0].completedAt | timestamp)
         | .gate_seconds = (.gate_done - (.created_at | timestamp))
-        | if .gate_seconds < 0 then error("gate ended before run creation") else . end
       end
+      # Timed or not, a gate cannot finish before its run was created.
+      | if .gate_done != null and .gate_done < (.created_at | timestamp)
+        then error("gate ended before run creation") else . end
     elif .event == "push" and .head_branch == "main" and .jobs > 0 then
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
       | .done = (if .run_attempt == 1 then ($suite.gate[0].completedAt // .updated_at)
