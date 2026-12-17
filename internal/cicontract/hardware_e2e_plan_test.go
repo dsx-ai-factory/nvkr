@@ -463,6 +463,9 @@ func TestHardwareE2EPlanIntakeRefusesPlans(t *testing.T) {
 		{"a run setting the lane does not read", func(p map[string]any) {
 			hardwareE2EInputs(p, 0)["testParams"].(map[string]any)["skipTeardown"] = "true"
 		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a kaps-bench recipe setting, which the lane does not run", func(p map[string]any) {
+			hardwareE2EInputs(p, 0)["testParams"].(map[string]any)["kapsBenchRecipes"] = "recipe-a"
+		}, 13, "NVKR-E-UNSUPPORTED"},
 		{"a run setting that is a number", func(p map[string]any) {
 			hardwareE2EInputs(p, 0)["testParams"].(map[string]any)["tenantWorkers"] = 2
 		}, 13, "NVKR-E-UNSUPPORTED"},

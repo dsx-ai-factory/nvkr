@@ -593,6 +593,39 @@ func TestHardwareE2EWorkflowSummaryRecordsTheNodeAccountTheLegsUsed(t *testing.T
 	}
 }
 
+// The pinned harness refuses to run when a setting it reads is unset, and empty is accepted. The lane
+// does not call the harness steps that would give these, so the leg sets each to the value that means
+// "none". Every name the run step reads and no step the lane calls gives is pinned here.
+func TestHardwareE2EWorkflowLegSetsWhatTheHarnessReadsAndTheLaneDoesNotUse(t *testing.T) {
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	leg := doc.Jobs["hardware-e2e"]
+	for name, want := range map[string]string{
+		"QUALIFY_E2E_SITE_CONTROLLER_VERSION": "",
+		"SITE_DEPLOY_PATH_REF":                "",
+		"NVKE_CONTROLLER_NAMESPACE":           "",
+		"NVKE_CONTROLLER_SERVICE":             "",
+		"TENANT_GPU_RUNTIME":                  "false",
+		"KEEP_TENANT":                         "false",
+		"NODE_KEY_DIR":                        "",
+		"NGC_API_KEY":                         "",
+		"E2E_KAPS_BENCH_DIR":                  "",
+		"E2E_KAPS_BENCH_RECIPES_ROOT":         "",
+	} {
+		got, ok := leg.Env[name]
+		if !ok {
+			t.Errorf("the leg must set %s: the harness refuses to run when it is unset", name)
+			continue
+		}
+		if got != want {
+			t.Errorf("%s = %q, want %q: the lane uses none of what it names", name, got, want)
+		}
+	}
+	// The recipes themselves come from the stream the harness resolves, which the plan intake keeps empty.
+	if _, ok := leg.Env["E2E_KAPS_BENCH_RECIPES"]; ok {
+		t.Error("E2E_KAPS_BENCH_RECIPES comes from the stream; the leg must not set it")
+	}
+}
+
 // The account pattern is the only thing between an input and the job's output file, so run it: a
 // newline must not slip past the anchors and start a second output line.
 func TestHardwareE2EWorkflowNodeAccountPatternRefusesWhatCouldForgeAnOutput(t *testing.T) {

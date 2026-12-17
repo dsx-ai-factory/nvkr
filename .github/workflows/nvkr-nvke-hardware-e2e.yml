@@ -503,6 +503,11 @@ jobs:
       KEEP_TENANT: 'false'
       NODE_KEY_DIR: ''
       NGC_API_KEY: ''
+      # Kaps-bench. The harness validates a stream's recipes in a step this lane does not run and reads
+      # where that step put the tool and the recipes. The plan intake refuses a recipe setting in a
+      # target's run settings, so no stream names one and both stay empty.
+      E2E_KAPS_BENCH_DIR: ''
+      E2E_KAPS_BENCH_RECIPES_ROOT: ''
       # ghcr, so the harness checks nothing against a registry this lane does not use. The staging
       # script replaces SITE_IMAGES with a localhost/ name no registry answers to.
       SITE_IMAGE_REGISTRY: ghcr
