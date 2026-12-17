@@ -107,8 +107,12 @@ nothing a caller assembled.
 
 Under [ADR-36](0036-run-and-release-provenance-description.md) (proposed), lifecycle checks the signed
 root's provenance and SBOM membership before returning producer claims. Planning selects the exact output,
-native platform and component through that lookup. Conflicting claims fail the read. Older roots keep
-the SBOM rules above. Refuse a target that requires an absent member or named stamp. Never substitute a
+native platform and component through that lookup. Conflicting claims fail the read. Planning still
+derives `version` from the source tag (§6), so the read also compares tags. The description's source tag
+for an output, native platform and component must equal the `nvkr:tag` of every root-bound SBOM stage
+for the same triple, and both must be present or both absent. A mismatch fails the read with
+`verify-failed` even when repository, commit and tree agree. The check needs no payload fetch, and a
+contract test covers matching revisions with different tags. Older roots keep the SBOM rules above. Refuse a target that requires an absent member or named stamp. Never substitute a
 source tag for a rendered stamp or fetch the build Plan from CI. Its digest is only an audit link.
 
 ### 4. Targets name an executor and carry everything it needs
@@ -208,6 +212,13 @@ component's source. The release describes what built its own bytes and says noth
 person supplied, so a planner also refuses to plan a target whose test-origin component carries the `override`
 origin (§6). A target has one origin, so tests from another
 repository are another target.
+
+Binding the origin to the selected component's own source is proposed with ADR-36 and not enforced
+today. The current check (follow-up 10) accepts any source recorded for the output that the named
+component's reference or payload digest names. When that output records sources for two components at
+different commits, it can accept the sibling's revision. Follow-ups 3 and 11 close that gap once ADR-36
+readers exist. Until then a plan's test origin identifies a source of the right output, not necessarily
+of the selected component.
 
 ### 9. Planning is a command of its own
 

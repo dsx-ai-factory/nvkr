@@ -1448,10 +1448,13 @@ bound and enforce ADR-36 §2's per-document limit before decoding. It is neither
 separate referrer.
 
 Before signing and on reading, require the description to match the config's Plan digest, content subject,
-exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition and
-per-output attempt bindings. For per-output publication, each signed output-local root covers its own output;
-assembly joins those authenticated facts in output order and checks them against the final evidence
-selection. Reference production attestations by their deliverable subjects. Never include the enclosing
+exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition
+bindings. For per-output publication, each signed output-local root covers its own output. Each output's
+description entry carries that root's digest-pinned reference and its preparation and signing invocation
+IDs, which must equal the output's `publication` binding in the aggregate metadata. Assembly takes an
+output's facts only from the root it authenticated for that output name, joins them in output order and
+checks them against the final evidence selection. Reject an entry whose root or attempt belongs to another
+output, even when the two outputs' payload digests match. Reference production attestations by their deliverable subjects. Never include the enclosing
 root digest or its later signatures in the document. The release-content projection is unchanged.
 
 Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
