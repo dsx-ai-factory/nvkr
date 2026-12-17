@@ -1060,6 +1060,32 @@
       "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
       "writeDir": "bin"
     },
+    "nvke-validate": {
+      "artifactPath": "bin/nvke-validate-{{.Arch}}.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-ec",
+        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller/test/e2e --opt platform=linux/{{.Arch}} --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --opt \"build-arg:VALIDATE_VERSION=$BUILD_VERSION\" --opt \"build-arg:VALIDATE_REVISION=$GIT_VERSION\" --output type=oci,dest=/src/bin/nvke-validate-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true"
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1797293434,
+      "tag": "v0.25.0-rc.5",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "f53622ff93ce8ebc632a7a60f955617273ac45fb",
+      "versionStamp": {
+        "BUILD_VERSION": "v0.25.0-rc.5",
+        "GIT_VERSION": "676e67942b206f4ab4fff02ca8f7a3a5d215850a"
+      },
+      "writeDir": "bin"
+    },
     "nvkectl": {
       "artifactPath": "cli/bin/nvkectl",
       "buildCommand": [

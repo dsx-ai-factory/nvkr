@@ -35,6 +35,14 @@ does not make their derived inventories into component outputs.
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
+| [Validation (optional)](validate.yaml) | 1 | Source-built `nvke-validate` OCI image index for AMD64 and ARM64; excluded from the maintained composites |
+
+The optional validation Definition selects its own NVKE catalog references and ordinary scanner/signing
+tools. Downstream composites may pin it as an additional complete member; it does not enlarge core or
+the maintained release and development selections. Its compile-pair entry reuses the core Environment
+as a comparison fixture, without enrolling a standalone workflow. See the
+[catalog guide](../../../docs/catalogs-and-components.md#nvke-validation-image) for its source contract
+and evidence limits.
 
 No member carries NKTP. NVKE `v0.25.0-rc.5` installs the NKTP `0.2.0` chart from NGC's public Helm repository,
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
