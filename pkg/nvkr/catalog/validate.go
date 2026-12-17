@@ -323,6 +323,11 @@ func validateComponent(name string, c Component) error {
 	if c.BuilderType == BuilderVMImage && !c.FromSource {
 		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder requires a from-source component", name)
 	}
+	// A vm-image build gets no build environment; Packer sees only packer.variables.
+	// A stamp declared here would be reported as built in without reaching the build.
+	if c.BuilderType == BuilderVMImage && len(c.VersionStamp) != 0 {
+		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder does not consume versionStamp; pass values through packer.variables", name)
+	}
 	// A component occupies exactly one lane: from-source XOR prebuilt XOR exclusion.
 	// Declaring more than one (e.g. a prebuilt block plus a leftover exclusionReason, or
 	// fromSource plus prebuilt) is contradictory and fails closed — the excluded/ambiguous

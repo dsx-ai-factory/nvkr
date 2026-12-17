@@ -28,7 +28,7 @@ distinction and make every Release consumer depend on a test interface.
 
 ### 1. Build finalization owns the producing revision
 
-For each component NVKR builds from source, `buildgraph` derives one revision (repository, commit and tree
+For each component NVKR builds from source, `provenance` derives one revision (repository, commit and tree
 hash) and its source tag from checked, resolved build inputs for the exact output name and native
 platform. The SBOM writer serializes them as `nvkr:repo`, `nvkr:commit`, `nvkr:treeHash` and `nvkr:tag`.
 The provenance description uses the same values. The tag is a label and pins nothing, but consumers that

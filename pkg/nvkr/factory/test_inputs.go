@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -60,33 +59,19 @@ func PlanProducers(plan *Plan) ([]provenance.Output, testinput.Record, error) {
 			}
 		}
 		selections := nativeOutputSelections(declared)
+		natives := make([]*BuildPlan, 0, len(selections))
 		facts := provenance.Output{Name: out.Name, Format: out.Format, BuildDigest: out.BuildDigest, Platform: out.Platform}
-		if out.MultiPlatform {
-			for _, selection := range selections {
-				build := builds[selection.Name]
+		for _, selection := range selections {
+			build := builds[selection.Name]
+			natives = append(natives, build)
+			if out.MultiPlatform {
 				facts.Children = append(facts.Children, provenance.Child{Platform: build.Platform, BuildDigest: build.BuildDigest})
 			}
 		}
 		for _, component := range slot.Components {
-			var producer testinput.Producer
-			for j, selection := range selections {
-				build := builds[selection.Name]
-				native, node, err := nativeProducer(build, component)
-				if err != nil {
-					return nil, testinput.Record{}, err
-				}
-				if out.MultiPlatform {
-					child := &facts.Children[j]
-					child.Producers = append(child.Producers, native)
-				} else {
-					facts.Producers = append(facts.Producers, native)
-				}
-				row := plan.legacyProducer(build.Name, native, node, classifier)
-				if j == 0 {
-					producer = row
-				} else {
-					retainCommonFacts(&producer, row)
-				}
+			producer, err := plan.projectProducer(&facts, natives, component, classifier)
+			if err != nil {
+				return nil, testinput.Record{}, err
 			}
 			producer.ExecutableMember = hasExecutableMember(members, component)
 			out.Producers = append(out.Producers, producer)
@@ -100,73 +85,76 @@ func PlanProducers(plan *Plan) ([]provenance.Output, testinput.Record, error) {
 	return outputs, record, nil
 }
 
+// projectProducer appends each native build's facts for one component to the
+// output, or to its children in order for an index, and returns the v1 row,
+// which keeps only the facts every native build shares.
+func (plan *Plan) projectProducer(facts *provenance.Output, natives []*BuildPlan, component string, classifier definition.ToolchainImageClassifier) (testinput.Producer, error) {
+	var producer testinput.Producer
+	for j, build := range natives {
+		native, node, err := nativeProducer(build, component)
+		if err != nil {
+			return testinput.Producer{}, err
+		}
+		if len(facts.Children) != 0 {
+			facts.Children[j].Producers = append(facts.Children[j].Producers, native)
+		} else {
+			facts.Producers = append(facts.Producers, native)
+		}
+		row := plan.legacyProducer(build.Name, native, node, classifier)
+		if j == 0 {
+			producer = row
+		} else {
+			retainCommonFacts(&producer, row)
+		}
+	}
+	return producer, nil
+}
+
 func nativeProducer(build *BuildPlan, component string) (provenance.Producer, *ir.Node, error) {
 	// Resolve and Plan validation keep these two lists in the same name order.
 	i, ok := slices.BinarySearch(build.Components, component)
 	if !ok || i >= len(build.ResolvedComponents) || build.ResolvedComponents[i].Name != component {
 		return provenance.Producer{}, nil, e.New(e.CodeInvalidCatalog, "output %q lacks producer %q", build.Name, component)
 	}
-	p := buildgraph.ProducerFacts(build.ResolvedComponents[i])
+	p := provenance.ProducerFacts(build.ResolvedComponents[i])
+	// Graph admission (ir.Graph.Validate) allows one build or pull node per
+	// component, so a second one here is an internal error, not a conflict.
 	var node *ir.Node
-	builds := 0
 	for i := range build.Graph.Nodes {
 		candidate := &build.Graph.Nodes[i]
-		if candidate.Component != component {
+		if candidate.Component != component || candidate.Kind != ir.KindBuild && candidate.Kind != ir.KindPull {
 			continue
 		}
-		switch candidate.Kind {
-		case ir.KindPull:
-			if !mergeIdentity(&p.AcquisitionDigest, candidate.Digest) {
-				return provenance.Producer{}, nil, e.New(e.CodeVerifyFailed, "conflicting acquisitions for %q", component)
-			}
-		case ir.KindBuild:
-			if err := collectBuildFacts(&p, candidate); err != nil {
-				return provenance.Producer{}, nil, err
-			}
-			builds++
-			node = candidate
+		if node != nil {
+			return provenance.Producer{}, nil, e.New(e.CodeInternal, "admitted graph %q has two producers for %q", build.Name, component)
 		}
+		node = candidate
 	}
-	if builds != 1 {
-		node = nil // v1 reported a toolchain only for a single build node.
-	}
-	return p, node, nil
-}
-
-func mergeIdentity(current *string, next string) bool {
-	if *current == "" {
-		*current = next
-	}
-	return next == "" || *current == next
-}
-
-func collectBuildFacts(p *provenance.Producer, node *ir.Node) error {
-	if len(node.Materials) != 0 && p.Materials == nil {
-		p.Materials = make(map[string]string, len(node.Materials))
+	switch {
+	case node == nil:
+		return p, nil, nil
+	case node.Kind == ir.KindPull:
+		p.AcquisitionDigest = node.Digest
+		return p, nil, nil // v1 reported a toolchain only for a build node.
 	}
 	for _, m := range node.Materials {
-		if prior, ok := p.Materials[m.Binding]; ok && prior != m.Component {
-			return e.New(e.CodeVerifyFailed, "conflicting material %q for %q", m.Binding, p.Component)
+		if p.Materials == nil {
+			p.Materials = make(map[string]string, len(node.Materials))
 		}
 		p.Materials[m.Binding] = m.Component
 	}
-	if node.BuilderType == ir.BuilderPinnedTool && !mergeIdentity(&p.ToolDigest, node.Digest) {
-		return e.New(e.CodeVerifyFailed, "conflicting tools for %q", p.Component)
+	if node.BuilderType == ir.BuilderPinnedTool {
+		p.ToolDigest = node.Digest
 	}
-	var image, build string
 	switch {
 	case node.ProducedToolchain != nil:
-		build = node.ProducedToolchain.BuildDigest
+		p.ToolchainBuild = node.ProducedToolchain.BuildDigest
 	case node.ToolchainProducer != nil:
-		build = node.ToolchainProducer.BuildDigest
+		p.ToolchainBuild = node.ToolchainProducer.BuildDigest
 	default:
-		image = node.Toolchain
+		p.ToolchainImage = node.Toolchain
 	}
-	if !mergeIdentity(&p.ToolchainImage, image) || !mergeIdentity(&p.ToolchainBuild, build) ||
-		p.ToolchainImage != "" && p.ToolchainBuild != "" {
-		return e.New(e.CodeVerifyFailed, "conflicting toolchains for %q", p.Component)
-	}
-	return nil
+	return p, node, nil
 }
 
 func (plan *Plan) legacyProducer(target string, p provenance.Producer, node *ir.Node, classifier definition.ToolchainImageClassifier) testinput.Producer {

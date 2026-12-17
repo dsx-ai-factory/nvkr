@@ -160,6 +160,21 @@ func TestLocalProvenanceSavedIndex(t *testing.T) {
 			owner := LocalDiagnosticArtifacts{state: &localDiagnosticArtifactState{
 				provenance: string(raw), capture: &localQualificationCapture{},
 			}}
+			// The held index alone binds each child's identities; every digest
+			// differs, so a swap or an index digest in place of a child fails.
+			d, err := owner.Provenance()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(d.Outputs) != 1 || len(d.Outputs[0].Children) != len(index.ImageIndex.Children) {
+				t.Fatalf("children: %+v", d.Outputs)
+			}
+			for i, want := range index.ImageIndex.Children {
+				got := d.Outputs[0].Children[i]
+				if got.Platform != want.Platform || got.BuildDigest != want.BuildDigest || got.Subject != want.ManifestDigest {
+					t.Fatalf("child %d: %+v, held %+v", i, got, want)
+				}
+			}
 			for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 				out, err := owner.Output("nvke-controller", platform)
 				if err != nil {

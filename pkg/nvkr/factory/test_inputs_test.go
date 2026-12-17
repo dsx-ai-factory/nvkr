@@ -14,6 +14,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
@@ -183,52 +184,62 @@ func TestPlanProducersToolAndMaterial(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 }
 
-func TestNativeProducerNodeOrder(t *testing.T) {
-	first := ir.Node{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool,
+// Graph admission allows one build or pull node per component, so the
+// projection reads that node alone and treats a second one as internal.
+func TestNativeProducerSingleNode(t *testing.T) {
+	tool := ir.Node{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool,
 		Digest: "sha256:" + strings.Repeat("a", 64), Materials: []ir.MaterialBinding{{Binding: "a", Component: "one"}}}
-	second := ir.Node{Component: "tool", Kind: ir.KindBuild, Toolchain: "runner@sha256:" + strings.Repeat("b", 64),
-		Materials: []ir.MaterialBinding{{Binding: "b", Component: "two"}}}
+	hermetic := ir.Node{Component: "tool", Kind: ir.KindBuild, Toolchain: "runner@sha256:" + strings.Repeat("b", 64)}
 	pull := ir.Node{Component: "tool", Kind: ir.KindPull, Digest: "sha256:" + strings.Repeat("c", 64)}
-	want := provenance.Producer{Component: "tool", AcquisitionDigest: pull.Digest, ToolDigest: first.Digest,
-		ToolchainImage: second.Toolchain, Materials: map[string]string{"a": "one", "b": "two"}}
+	other := ir.Node{Component: "other", Kind: ir.KindPull, Digest: "sha256:" + strings.Repeat("d", 64)}
 	for _, tc := range []struct {
-		name  string
-		nodes []ir.Node
+		name   string
+		node   ir.Node
+		want   provenance.Producer
+		legacy bool
 	}{
-		{"pull last", []ir.Node{first, second, pull}},
-		{"pull first", []ir.Node{pull, second, first}},
+		{"pinned tool", tool, provenance.Producer{Component: "tool", ToolDigest: tool.Digest, Materials: map[string]string{"a": "one"}}, true},
+		{"hermetic", hermetic, provenance.Producer{Component: "tool", ToolchainImage: hermetic.Toolchain}, true},
+		{"pull", pull, provenance.Producer{Component: "tool", AcquisitionDigest: pull.Digest}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
-				Graph: &ir.Graph{Nodes: tc.nodes}}
+				Graph: &ir.Graph{Nodes: []ir.Node{other, tc.node}}}
 			got, legacy, err := nativeProducer(build, "tool")
-			if err != nil || legacy != nil || !reflect.DeepEqual(got, want) {
+			if err != nil || (legacy != nil) != tc.legacy || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("producer %+v, legacy node %v, error %v", got, legacy, err)
 			}
 		})
 	}
-	for _, extra := range []ir.Node{
-		{Component: "tool", Kind: ir.KindPull, Digest: first.Digest},
-		{Component: "tool", Kind: ir.KindBuild, Toolchain: "other"},
-		{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool, Digest: pull.Digest},
-		{Component: "tool", Kind: ir.KindBuild, Materials: []ir.MaterialBinding{{Binding: "a", Component: "other"}}},
-	} {
-		build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
-			Graph: &ir.Graph{Nodes: []ir.Node{pull, first, second, extra}}}
-		_, _, err := nativeProducer(build, "tool")
-		assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
-	}
+	build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
+		Graph: &ir.Graph{Nodes: []ir.Node{pull, tool}}}
+	_, _, err := nativeProducer(build, "tool")
+	assertFactoryErrorCode(t, err, e.CodeInternal)
 }
 
-// Today's compiler applies the same catalog stack to both children. Exercise
-// the historical intersection directly with divergent native inputs.
+// Today's compiler applies the same catalog stack to both children. Feed the
+// projection divergent native builds: each child keeps its own revision and
+// stamps, and the v1 row keeps only the shared VERSION stamp. Lifecycle replays
+// the same saved bytes in TestLocalProvenanceSavedIndex.
 func TestTestInputsSavedIndex(t *testing.T) {
-	native := func(arch, commit string) testinput.Producer {
-		return testinput.Producer{Component: "controller", VersionStamps: map[string]string{"VERSION": "1", "BUILD": arch},
-			Source: &testinput.Revision{Repository: "https://example.test/controller", Commit: strings.Repeat(commit, 40), Tree: strings.Repeat(commit, 40)}}
+	native := func(arch, commit string) *BuildPlan {
+		return &BuildPlan{Name: "nvke-controller/linux/" + arch, Platform: "linux/" + arch, Components: []string{"controller"},
+			Graph: &ir.Graph{}, ResolvedComponents: []catalog.NamedComponent{{Name: "controller", Component: catalog.Component{
+				FromSource: true, Repo: "https://example.test/controller", Commit: strings.Repeat(commit, 40),
+				TreeHash: strings.Repeat(commit, 40), VersionStamp: map[string]string{"VERSION": "1", "BUILD": arch}}}}}
 	}
-	p := native("amd64", "a")
-	retainCommonFacts(&p, native("arm64", "b"))
+	facts := provenance.Output{Children: []provenance.Child{{Platform: "linux/amd64"}, {Platform: "linux/arm64"}}}
+	p, err := (&Plan{}).projectProducer(&facts, []*BuildPlan{native("amd64", "a"), native("arm64", "b")}, "controller", definition.ToolchainImageClassifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct{ commit, build string }{{"a", "amd64"}, {"b", "arm64"}} {
+		got := facts.Children[i].Producers
+		if len(got) != 1 || got[0].Source == nil || got[0].Source.Commit != strings.Repeat(want.commit, 40) ||
+			got[0].VersionStamps["BUILD"] != want.build {
+			t.Fatalf("child %d lost its own facts: %+v", i, got)
+		}
+	}
 	record := testinput.Record{SchemaVersion: testinput.SchemaVersion,
 		Source: testinput.Source{Kind: testinput.SourceRun, Attempt: "saved",
 			PlanDigest: "sha256:" + strings.Repeat("c", 64), ContentSubject: "sha256:" + strings.Repeat("b", 64)},
@@ -238,9 +249,11 @@ func TestTestInputsSavedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := os.ReadFile("testdata/shared-index.json")
-	if err != nil || !bytes.Equal(raw, bytes.TrimSuffix(saved, []byte("\n"))) {
-		t.Fatalf("saved index projection changed: %s, %v", raw, err)
+	for _, path := range []string{"testdata/shared-index.json", "../lifecycle/testdata/shared-index.json"} {
+		saved, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(raw, bytes.TrimSuffix(saved, []byte("\n"))) {
+			t.Fatalf("saved index projection differs from %s: %s, %v", path, raw, err)
+		}
 	}
 }
 

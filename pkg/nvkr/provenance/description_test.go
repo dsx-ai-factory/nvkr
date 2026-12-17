@@ -89,6 +89,13 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 		{"conflicting toolchain", func(_ *Description, _ *Output, p *Producer) {
 			p.ToolchainBuild, p.ToolchainImage = provenanceDigest('7'), "tool@"+provenanceDigest('8')
 		}},
+		{"mutable toolchain image", func(_ *Description, _ *Output, p *Producer) {
+			p.ToolchainImage = "registry.example.test/sdk:latest"
+		}},
+		{"children select different components", func(_ *Description, o *Output, _ *Producer) {
+			o.Children = indexChildren(o, "tool", "other")
+			o.Producers, o.Platform = nil, ""
+		}},
 		{"bad tool digest", func(_ *Description, _ *Output, p *Producer) { p.ToolDigest = "invalid" }},
 		{"empty stamp", func(_ *Description, _ *Output, p *Producer) { p.VersionStamps[""] = "1" }},
 		{"mixed index", func(_ *Description, o *Output, _ *Producer) {
@@ -123,6 +130,49 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 			}
 			_, err = DecodeDescription(raw)
 			requireCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+// indexChildren gives each listed component its own child, on amd64 then arm64,
+// with a revision and BUILD stamp that differ between children.
+func indexChildren(o *Output, components ...string) []Child {
+	children := make([]Child, 0, len(components))
+	for i, component := range components {
+		p := o.Producers[0]
+		p.Component = component
+		p.Source = &Revision{Repository: p.Source.Repository, Commit: strings.Repeat(string(rune('a'+i)), 40), Tree: p.Source.Tree}
+		p.VersionStamps = map[string]string{"VERSION": "1", "BUILD": fmt.Sprint(i)}
+		children = append(children, Child{Platform: []string{"linux/amd64", "linux/arm64"}[i],
+			BuildDigest: provenanceDigest(byte('a' + i)), Subject: provenanceDigest(byte('c' + i)), Producers: []Producer{p}})
+	}
+	return children
+}
+
+// The controls for the two rejections above: index children may differ in
+// facts but not in components, and a toolchain image is any digest pin.
+func TestDescriptionAcceptedVariants(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Output, *Producer)
+	}{
+		{"divergent index children", func(o *Output, _ *Producer) {
+			o.Children = indexChildren(o, "tool", "tool")
+			o.Producers, o.Platform = nil, ""
+		}},
+		{"pinned toolchain reference", func(_ *Output, p *Producer) { p.ToolchainImage = "registry.example.test/sdk@" + provenanceDigest('7') }},
+		{"local toolchain digest", func(_ *Output, p *Producer) { p.ToolchainImage = provenanceDigest('7') }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := descriptionFixture()
+			tc.edit(&d.Outputs[0], &d.Outputs[0].Producers[0])
+			raw, err := d.Marshal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := DecodeDescription(raw); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

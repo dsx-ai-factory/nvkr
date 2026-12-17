@@ -167,11 +167,20 @@ func (out Output) validate(complete bool) error {
 		if err := validateProducers(child.Producers, complete); err != nil {
 			return err
 		}
+		// Every index child builds the same components; only their facts may differ.
+		if !slices.EqualFunc(child.Producers, out.Children[0].Producers, func(a, b Producer) bool { return a.Component == b.Component }) {
+			return e.New(e.CodeVerifyFailed, "children of %q select different components", out.Name)
+		}
 	}
 	return nil
 }
 
-var gitObjectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var (
+	gitObjectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// A toolchain image is a digest-pinned reference or, for native Go and
+	// Darwin Packer, a bare local semantic digest (catalog.Component.ToolchainImage).
+	pinnedToolchainImage = regexp.MustCompile(`(?:@|^)sha256:[0-9a-f]{64}$`)
+)
 
 func validateProducers(producers []Producer, complete bool) error {
 	if len(producers) == 0 {
@@ -181,7 +190,8 @@ func validateProducers(producers []Producer, complete bool) error {
 	for _, p := range producers {
 		if p.Component <= previous || p.SourceTag != "" && p.Source == nil ||
 			p.AcquisitionDigest != "" && (p.Source != nil || !canonical.IsDigest(p.AcquisitionDigest)) ||
-			p.ToolchainBuild != "" && (p.ToolchainImage != "" || !canonical.IsDigest(p.ToolchainBuild)) {
+			p.ToolchainBuild != "" && (p.ToolchainImage != "" || !canonical.IsDigest(p.ToolchainBuild)) ||
+			p.ToolchainImage != "" && !pinnedToolchainImage.MatchString(p.ToolchainImage) {
 			return e.New(e.CodeVerifyFailed, "invalid or unordered producer %q", p.Component)
 		}
 		previous = p.Component

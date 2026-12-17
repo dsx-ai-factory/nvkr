@@ -19,6 +19,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -268,7 +269,7 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		}
 		return c
 	}
-	producer := buildgraph.ProducerFacts(nc)
+	producer := provenance.ProducerFacts(nc)
 	if producer.Source == nil {
 		// A declared Tier-4 exclusion is recorded, never claimed as from-source.
 		component := Component{
