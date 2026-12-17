@@ -170,13 +170,14 @@ def compare($rule; $v):
   elif $rule.op == ">" then $v > $rule.value
   else error("unknown threshold operator") end;
 
-def positive_integer: type == "number" and . > 0 and floor == .;
+def count_value: type == "number" and . >= 0 and floor == .;
+def positive: count_value and . > 0;
 
 # Evaluate oldest first. A skipped point preserves both the last judgment
 # and the streak. A provisional value can only increase as repairs arrive.
 def states($m; $in_progress):
   ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
-  | if ($m.min_n | positive_integer | not) or ($k | positive_integer | not)
+  | if ($m.min_n | positive | not) or ($k | positive | not)
        or ($m | has("empty_is_healthy") and (.empty_is_healthy | type != "boolean"))
     then error("invalid minimum sample or streak rule") else . end
   | reduce .[] as $p ({run:0, out:[]};
@@ -224,8 +225,6 @@ def midnight: . + "T00:00:00Z" | fromdateiso8601;
 def weeks:
   (week_start | midnight) as $monday
   | [range(-5; 1) | $monday + . * 604800 | day];
-def count_value: type == "number" and . >= 0 and floor == .;
-def positive: count_value and . > 0;
 def verdict: . == "success" or . == "failure";
 def conclusion:
   IN("success","failure","timed_out","action_required","cancelled","neutral",
@@ -361,8 +360,8 @@ def names: {
 
 def report($now; $gate; $harvests; $queue):
   . as $cfg
-  | if (.alerting.burn_in_weeks | positive_integer | not)
-       or (.rules.main_red_open_episode_minutes.value | positive_integer | not)
+  | if (.alerting.burn_in_weeks | positive | not)
+       or (.rules.main_red_open_episode_minutes.value | positive | not)
     then error("invalid reporting rules") else . end
   | weekly($now; $gate; $harvests; .rules.ci_top_level_tests_max_drop_pct.value)
   | gate_series($now; $gate; $queue; $cfg.rules.main_red_open_episode_minutes.value)
