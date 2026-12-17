@@ -37,23 +37,46 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		edit func(*Plan, *Artifact)
+		edit func(*Plan, *Artifact, *ir.Node)
 	}{
-		{"no binary scan fallback", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Imager = nil }},
-		{"wrong member", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Imager.Member = "other.efi" }},
-		{"wrong output format", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Format = "other" }},
-		{"wrong platform", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Platform = "linux/arm64" }},
-		{"extra component", func(p *Plan, _ *Artifact) { p.Definition.Outputs[0].Components = []string{name, "extra"} }},
-		{"wrong component", func(_ *Plan, a *Artifact) { a.Component = "sibling" }},
-		{"wrong artifact", func(_ *Plan, a *Artifact) { a.ID = "other" }},
-		{"wrong producer", func(_ *Plan, a *Artifact) { a.Producer = "other" }},
+		{"no binary scan fallback", func(p *Plan, _ *Artifact, _ *ir.Node) { p.Definition.Outputs[0].Imager = nil }},
+		{"wrong member", func(p *Plan, _ *Artifact, _ *ir.Node) { p.Definition.Outputs[0].Imager.Member = "other.efi" }},
+		{"wrong output format", func(p *Plan, _ *Artifact, _ *ir.Node) { p.Definition.Outputs[0].Format = "other" }},
+		{"wrong platform", func(p *Plan, _ *Artifact, _ *ir.Node) { p.Definition.Outputs[0].Platform = "linux/arm64" }},
+		{"extra component", func(p *Plan, _ *Artifact, _ *ir.Node) { p.Definition.Outputs[0].Components = []string{name, "extra"} }},
+		{"wrong component", func(_ *Plan, a *Artifact, _ *ir.Node) { a.Component = "sibling" }},
+		{"wrong artifact", func(_ *Plan, a *Artifact, _ *ir.Node) { a.ID = "other" }},
+		{"wrong producer", func(_ *Plan, a *Artifact, _ *ir.Node) { a.Producer = "other" }},
+		// Each nested-producer condition alone: the other two stay valid.
+		{"wrong builder", func(_ *Plan, _ *Artifact, n *ir.Node) { n.BuilderType = ir.BuilderPinnedTool }},
+		{"other profile", func(_ *Plan, _ *Artifact, n *ir.Node) { n.BuildKitProfile, n.BuildKitProfileGrant = "other", "other" }},
+		{"ungranted profile", func(_ *Plan, _ *Artifact, n *ir.Node) { n.BuildKitProfileGrant = "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			other, input := *plan, payload
 			other.Definition.Outputs = slices.Clone(plan.Definition.Outputs)
 			imager := *other.Definition.Outputs[0].Imager
 			other.Definition.Outputs[0].Imager = &imager
-			tc.edit(&other, &input)
+			// Builds and their graph nodes are shared with plan; edit copies.
+			other.Builds = slices.Clone(plan.Builds)
+			var instruction *ir.Node
+			for i, build := range other.Builds {
+				if build.Name != payload.BuildTarget || build.Graph == nil {
+					continue
+				}
+				graph := *build.Graph
+				graph.Nodes = slices.Clone(graph.Nodes)
+				other.Builds[i].Graph = &graph
+				for j := range graph.Nodes {
+					if graph.Nodes[j].ID == producer.IRNode {
+						instruction = &graph.Nodes[j]
+					}
+				}
+			}
+			if instruction == nil {
+				t.Fatal("missing producer instruction")
+			}
+			tc.edit(&other, &input, instruction)
 			_, err := other.sbomPayloadKind(input)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 		})

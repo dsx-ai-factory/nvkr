@@ -59,7 +59,7 @@ func TestImagerInventory(t *testing.T) {
 				{"foreign target", target.machine, "arm", e.CodeVerifyFailed},
 				{"unsupported version", `"manifest_version":1`, `"manifest_version":2`, e.CodeVerifyFailed},
 				{"duplicate key", `"name":"image"`, `"name":"a","name":"b"`, e.CodeVerifyFailed},
-				{"unknown key", `"name":"image"`, `"other":"image"`, e.CodeVerifyFailed},
+				{"unknown key", `"name":"image"`, `"name":"image","other":"image"`, e.CodeVerifyFailed},
 				{"no packages", all + "," + native, "", e.CodeProvenanceMissing},
 				{"duplicate package", native, all, e.CodeVerifyFailed},
 				{"foreign package arch", `"all"`, `"i386"`, e.CodeVerifyFailed},
@@ -75,6 +75,16 @@ func TestImagerInventory(t *testing.T) {
 						t.Fatalf("got %v, want %s and no document", err, tc.want)
 					}
 				})
+			}
+			// Pad inside the JSON object so only the whole report's size decides.
+			for _, tc := range []struct {
+				size int
+				want e.Code
+			}{{MaxImagerInventoryBytes, ""}, {MaxImagerInventoryBytes + 1, e.CodeVerifyFailed}} {
+				padded := report[:len(report)-1] + strings.Repeat(" ", tc.size-len(report)) + "}"
+				if _, err := project(padded); len(padded) != tc.size || sbomCode(err) != tc.want {
+					t.Fatalf("report of %d bytes: got %v, want %q", tc.size, err, tc.want)
+				}
 			}
 			for _, platform := range []string{"darwin/" + target.arch, "linux/unsupported"} {
 				_, err := WithImagerInventory(source, platform, report)

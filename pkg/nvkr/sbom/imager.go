@@ -19,6 +19,10 @@ import (
 // not a scan of the compressed UKI or an inventory of build inputs.
 const ImagerInventoryMethod = "mkosi-manifest/v1"
 
+// MaxImagerInventoryBytes bounds the whole report, checksum line included, for
+// its collector and every consumer of a producer result.
+const MaxImagerInventoryBytes = 128 << 10
+
 type mkosiManifest struct {
 	Version int `json:"manifest_version"`
 	Config  struct {
@@ -51,6 +55,9 @@ func WithImagerInventory(source *BOM, platform, report string) (*BOM, error) {
 	}
 	if report == "" {
 		return nil, e.New(e.CodeProvenanceMissing, "missing in-build imager inventory")
+	}
+	if len(report) > MaxImagerInventoryBytes {
+		return nil, e.New(e.CodeVerifyFailed, "mkosi inventory exceeds %d bytes", MaxImagerInventoryBytes)
 	}
 	root := source.Metadata.Component
 	checksum, document, ok := strings.Cut(report, "\n")

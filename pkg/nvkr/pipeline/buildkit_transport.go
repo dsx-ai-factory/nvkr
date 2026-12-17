@@ -21,6 +21,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 // Only package-produced tar bytes enter this offline stage. Neither a host bind
@@ -336,8 +337,10 @@ func (t *buildKitTransport) collect(ctx context.Context, opts RunOptions, n ir.N
 	}()
 	source := path.Join(n.Workdir, n.ArtifactPath)
 	if opts.CollectImagerInventory {
-		// Keep even a fully JSON-escaped inventory within the 1 MiB result.
-		const maxInventory = maxResultBytes / 8
+		// Keep even a fully JSON-escaped inventory within the 1 MiB result:
+		// the blank constant fails to compile if the shared limit outgrows it.
+		const maxInventory = sbom.MaxImagerInventoryBytes
+		const _ = uint(maxResultBytes/8 - maxInventory)
 		dir := filepath.Join(t.root, "inventory")
 		if err := t.unpackExport(ctx, container, source+".manifest", dir, "inventory.tar", maxInventory+(1<<20)); err != nil {
 			return err
