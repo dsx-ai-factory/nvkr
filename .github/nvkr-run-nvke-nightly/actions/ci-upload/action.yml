@@ -49,6 +49,9 @@ outputs:
   artifact-digest:
     description: Locator index artifact-digest
     value: ${{ steps.index.outputs.artifact-digest }}
+  runner-pin:
+    description: Private runner manifest and executable SHA-256
+    value: ${{ steps.pin.outputs.runner-pin }}
 runs:
   using: composite
   steps:
@@ -86,3 +89,21 @@ runs:
         include-hidden-files: "true"
         if-no-files-found: error
         retention-days: ${{ inputs.retention-days || '14' }}
+    - name: Record private runner digests
+      id: pin
+      if: ${{ success() && startsWith(inputs.name, 'nvkr-exec-') }}
+      env:
+        NVKR_CI_LOCATOR: ${{ steps.store.outputs.locator_path }}
+        NVKR_CI_NAME: ${{ inputs.name }}
+      shell: bash
+      run: |-
+        set -euo pipefail
+        test -f nvkr-exec && test ! -L nvkr-exec && test -s nvkr-exec || exit 1
+        reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
+          .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
+          .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
+        package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        digest=${reference##*@sha256:}
+        [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]]
+        binary=$(sha256sum nvkr-exec)
+        printf 'runner-pin=%s:%s\n' "$digest" "${binary%% *}" >> "$GITHUB_OUTPUT"

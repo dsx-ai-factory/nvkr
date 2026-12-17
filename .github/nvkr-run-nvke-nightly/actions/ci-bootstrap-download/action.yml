@@ -14,143 +14,99 @@ inputs:
   path:
     description: Original generated transport setting path
     required: false
-  pattern:
-    description: Original generated transport setting pattern
-    required: false
-  merge-multiple:
-    description: Original generated transport setting merge-multiple
-    required: false
-  if-no-files-found:
-    description: Original generated transport setting if-no-files-found
-    required: false
-  include-hidden-files:
-    description: Original generated transport setting include-hidden-files
-    required: false
-  retention-days:
-    description: Original generated transport setting retention-days
-    required: false
-  run-id:
-    description: Original generated transport setting run-id
-    required: false
-  attempt:
-    description: Original generated transport setting attempt
-    required: false
 outputs:
   download-path:
-    description: Requested private transfer destination
+    description: Verified runner destination
     value: ${{ inputs.path }}
 runs:
   using: composite
   steps:
-    - name: Provision the pinned Go bootstrap
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-      with:
-        go-version-file: .go-version
-        cache: "false"
-    - name: Build private transport helper
-      shell: bash
-      env:
-        GOTOOLCHAIN: local
-      run: |-
-        set +x +v
-        set -eu
-        if [[ "${RUNNER_TEMP:-}" != /* ]] || [ ! -d "$RUNNER_TEMP" ] || ! command -v go >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
-          printf 'NVKR-E-ENGINE-CAPABILITY: private bootstrap requires a runner temporary directory, Go and timeout\n' >&2
-          exit 29
-        fi
-        cache=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-bootstrap-XXXXXXXX") || {
-          printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2
-          exit 21
-        }
-        cleanup() { chmod -R u+w "$cache" && rm -rf -- "$cache"; }
-        trap 'cleanup || { printf "%s\n" "NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed" >&2; exit 21; }' EXIT
-        canceled=0 child=''
-        cancel() { canceled=1; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; }
-        trap cancel INT TERM
-        env -i PATH="$PATH" HOME="${HOME:-}" ${TMPDIR+TMPDIR="$TMPDIR"} ${GOROOT+GOROOT="$GOROOT"} \
-          CGO_ENABLED=0 GOTOOLCHAIN=local GOENV=off GOWORK=off GOCACHE="$cache/build" GOMODCACHE="$cache/modules" \
-          timeout --kill-after=5s 900s bash -eu -s -- "$cache" "$PWD/.nvkr/ci-bootstrap/nvkr-exec" '-X main.version=dev -X main.commit=unknown' <<'SH' &
-        cache=$1 output=$2 linker=$3
-        # Keep the group leader alive until timeout escalates, even if Go exits on TERM.
-        trap 'sleep 10' INT TERM
-        download() {
-          for attempt in 1 2 3; do
-            if go mod download "$@" </dev/null > "$cache/download.json"; then cat "$cache/download.json"; return 0; fi
-          done
-          return 1
-        }
-        regular_manifest() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(wc -c < "$1")" -le 4194304 ]; }
-        mkdir "$cache/inputs" "$cache/original"
-        for name in go.mod go.sum; do
-          regular_manifest "$name"
-          cp "$name" "$cache/original/$name"
-          chmod 400 "$cache/original/$name"
-          cp "$name" "$cache/inputs/$name"
-        done
-        check_manifests() {
-          for name in go.mod go.sum; do
-            regular_manifest "$name" && regular_manifest "$cache/inputs/$name" || return 1
-            cmp "$cache/original/$name" "$name" && cmp "$cache/original/$name" "$cache/inputs/$name" || return 1
-          done
-        }
-        modfile="-modfile=$cache/inputs/go.mod"
-        download "$modfile"
-        check_manifests
-        mkdir -p "${output%/*}"
-        GOPROXY=off GOSUMDB=off go build -mod=readonly "$modfile" -trimpath -ldflags "$linker" -o "$output" ./cmd/nvkr </dev/null || exit 1
-        check_manifests
-        SH
-        child=$!
-        if [ "$canceled" -eq 1 ]; then cancel; fi
-        result=0
-        while :; do
-          wait "$child" && { result=0; break; } || result=$?
-          # A trap interrupts wait; retain caches and wait again until timeout exits.
-          if [ "$canceled" -eq 0 ] || ! kill -0 "$child" 2>/dev/null; then break; fi
-        done
-        child=''
-        if ! cleanup && ! cleanup; then result=1; fi
-        trap - EXIT
-        if [ "$canceled" -eq 1 ]; then result=143; fi
-        case "$result" in
-          0) ;;
-          124|137|143|130) printf 'NVKR-E-TIMEOUT: private bootstrap acquisition or compilation canceled or timed out\n' >&2; exit 31 ;;
-          *) printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2; exit 21 ;;
-        esac
-    - name: Create a fresh locator directory
-      id: directory
-      shell: bash
-      run: |-
-        set -eu
-        directory=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-index.XXXXXX")
-        printf 'path=%s\n' "$directory" >> "$GITHUB_OUTPUT"
-    - name: Download metadata and private locators
-      shell: bash
-      env:
-        NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
-        NVKR_CI_INDEX: ${{ steps.directory.outputs.path }}
-        NVKR_CI_NAME: ${{ inputs.name }}
-        NVKR_CI_PATTERN: ${{ inputs.pattern }}
-        NVKR_CI_MERGE: ${{ inputs.merge-multiple || 'false' }}
-        NVKR_CI_RUN: ${{ inputs.run-id }}
-        NVKR_CI_ATTEMPT: ${{ inputs.attempt }}
-      run: |-
-        set -eu
-        allow_earlier=true
-        if [ -n "$NVKR_CI_RUN" ]; then allow_earlier=false; fi
-        exec ./.nvkr/ci-bootstrap/nvkr-exec factory github ci-fetch-locators --index-dir "$NVKR_CI_INDEX" --name "$NVKR_CI_NAME" --pattern "$NVKR_CI_PATTERN" --merge-multiple="$NVKR_CI_MERGE" --run-id "$NVKR_CI_RUN" --attempt "$NVKR_CI_ATTEMPT" --allow-earlier-attempts="$allow_earlier"
-    - name: Restore metadata and private payloads
+    - name: Pull and verify private NVKR runner
       shell: bash
       env:
         NVKR_CI_STORAGE_TOKEN: ${{ inputs.nvkr-ci-storage-read-token }}
         NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
         NVKR_CI_STORAGE_USER: ${{ env.NVKR_CI_STORAGE_READ_USER }}
-        NVKR_CI_INDEX: ${{ steps.directory.outputs.path }}
-        NVKR_CI_DESTINATION: ${{ inputs.path }}
-        NVKR_CI_RUN: ${{ inputs.run-id }}
-        NVKR_CI_ATTEMPT: ${{ inputs.attempt }}
+        NVKR_CI_NAME: ${{ inputs.name }}
       run: |-
-        set -eu
-        allow_earlier=true
-        if [ -n "$NVKR_CI_RUN" ]; then allow_earlier=false; fi
-        exec ./.nvkr/ci-bootstrap/nvkr-exec factory github ci-download --index-dir "$NVKR_CI_INDEX" --destination "${NVKR_CI_DESTINATION:-.}" --run-id "$NVKR_CI_RUN" --attempt "$NVKR_CI_ATTEMPT" --allow-earlier-attempts="$allow_earlier"
+        set +x +v
+        set -Eeuo pipefail
+        umask 077
+        trap 'printf "%s\n" "NVKR-E-VERIFY-FAILED: private runner verification failed" >&2; exit 22' ERR
+        [[ "$GITHUB_ACTIONS" == true && "$GITHUB_SERVER_URL" == https://github.com ]]
+        [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]]
+        manifest=sha256:${BASH_REMATCH[1]}
+        binary=${BASH_REMATCH[2]}
+        tmp=$(mktemp -d "$RUNNER_TEMP/nvkr-runner.XXXXXXXX")
+        trap 'rm -rf -- "$tmp"' EXIT
+        repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        package=${repo#*/}/ci-artifacts
+        owner=${GITHUB_REPOSITORY%/*}
+        user=$NVKR_CI_STORAGE_USER
+        token=$NVKR_CI_STORAGE_TOKEN
+        platform=false
+        [[ -n "$user" && ${#user} -le 256 && ! "$user" =~ [:[:space:][:cntrl:]] ]]
+        for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
+          [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]]
+        done
+        get() {
+          local auth=$1
+          shift
+          printf 'Authorization: %s\n' "$auth" | curl -q --fail --silent --show-error --proto '=https' \
+            --connect-timeout 10 --max-time 120 --header @- "$@"
+        }
+        get "Bearer $NVKR_CI_REPOSITORY_TOKEN" --max-filesize 1048576 "https://api.github.com/repos/$GITHUB_REPOSITORY" > "$tmp/source"
+        kind=$(jq -er --arg owner "$owner" --argjson platform "$platform" '
+          def private: .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal");
+          select((.id | tostring) == env.GITHUB_REPOSITORY_ID and .full_name == env.GITHUB_REPOSITORY and
+            .owner.login == $owner and ($platform == false or private)) |
+          if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source")
+        get "Bearer $token" --max-filesize 1048576 "https://api.github.com/$kind/$owner/packages/container/${package%/*}%2Fci-artifacts" > "$tmp/package"
+        jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" '
+          .name == $name and .package_type == "container" and (.owner.login | ascii_downcase) == ($owner | ascii_downcase) and
+          (.visibility == "private" or .visibility == "internal") and
+          (.repository == null or ($platform and (.repository |
+            (.id | type == "number" and . > 0 and . == floor) and (.full_name | test("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$")) and
+            .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal"))))' "$tmp/package" >/dev/null
+        basic=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
+        bearer=$(get "Basic $basic" --max-filesize 65536 "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo/ci-artifacts:pull" |
+          jq -er '.token | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))')
+        registry="https://ghcr.io/v2/$repo/ci-artifacts"
+        fetch() {
+          local digest=$1 output=$2 limit=$3 endpoint=$4
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          get "Bearer $bearer" --location --max-redirs 3 --max-filesize "$limit" \
+            --header 'Accept: application/vnd.oci.image.manifest.v1+json, application/octet-stream' \
+            "$registry/$endpoint/$digest" > "$tmp/$output"
+          printf '%s  %s\n' "${digest#sha256:}" "$tmp/$output" | sha256sum -c - >/dev/null
+        }
+        fetch "$manifest" manifest 1048576 manifests
+        layer=$(jq -er 'select(.schemaVersion == 2 and .mediaType == "application/vnd.oci.image.manifest.v1+json" and
+          .config.mediaType == "application/vnd.oci.image.config.v1+json" and (.layers | length) == 1 and
+          .layers[0].mediaType == "application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream") | .layers[0].digest' "$tmp/manifest")
+        config=$(jq -er '.config.digest' "$tmp/manifest")
+        fetch "$config" config 1048576 blobs
+        size=$(jq -er --argjson bytes "$(wc -c < "$tmp/config")" 'select(.config.size == $bytes) |
+          .layers[0].size | select(type == "number" and . > 0 and . <= 1073741824 and . == floor)' "$tmp/manifest")
+        jq -e --arg digest "$layer" --argjson size "$size" --args '
+          (.config.Labels["nvkr.dev/ci-carrier"] | fromjson) |
+          .schemaVersion == "nvkr.dev/ci-carrier/v2" and .archiveDigest == $digest and .archiveSize == $size and .paths == ($ARGS.positional | sort) and
+          .request.repository == env.GITHUB_REPOSITORY and .request.runId == env.GITHUB_RUN_ID and
+          .request.name == env.NVKR_CI_NAME and (.request.attempt | test("^[1-9][0-9]*$")) and
+          (.request.attempt | tonumber) <= (env.GITHUB_RUN_ATTEMPT | tonumber)' nvkr-exec .nvkr/runtime-export/plan.json .nvkr/runtime-export/manifest.json < "$tmp/config" >/dev/null
+        fetch "$layer" runner.tar "$size" blobs
+        test "$(wc -c < "$tmp/runner.tar")" -eq "$size"
+        tar -xOf "$tmp/runner.tar" nvkr-exec > "$tmp/nvkr-exec"
+        test -s "$tmp/nvkr-exec"
+        printf '%s  %s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
+        test ! -L .nvkr
+        mkdir -p .nvkr
+        mkdir -- .nvkr/runtime-runner
+        mkdir -p -- .nvkr/runtime-runner/.nvkr/runtime-export
+        tar -xOf "$tmp/runner.tar" .nvkr/runtime-export/plan.json > .nvkr/runtime-runner/.nvkr/runtime-export/plan.json
+        tar -xOf "$tmp/runner.tar" .nvkr/runtime-export/manifest.json > .nvkr/runtime-runner/.nvkr/runtime-export/manifest.json
+        test ! -e nvkr-exec
+        test ! -L nvkr-exec
+        set -C
+        cat "$tmp/nvkr-exec" > .nvkr/runtime-runner/nvkr-exec
+        printf '%s  .nvkr/runtime-runner/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null
