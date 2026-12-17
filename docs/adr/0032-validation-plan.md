@@ -107,7 +107,9 @@ nothing a caller assembled.
 
 Under [ADR-36](0036-run-and-release-provenance-description.md) (proposed), lifecycle checks the signed
 root's provenance and SBOM membership before returning producer claims. Planning selects the exact output,
-native platform and component through that lookup. Conflicting claims fail the read. Planning still
+native platform and component through that lookup. Conflicting claims fail the read. The read does not
+compare aggregate entries with output-local roots; ADR-36 §3 states that limit, and Release execution
+performs that re-check before staging. Planning still
 derives `version` from the source tag (§6), so the read also compares tags. The description's source tag
 for an output, native platform and component must equal the `nvkr:tag` of every root-bound SBOM stage
 for the same triple, and both must be present or both absent. A mismatch fails the read with
