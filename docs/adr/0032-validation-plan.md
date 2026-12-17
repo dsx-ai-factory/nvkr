@@ -12,7 +12,8 @@
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
   ADR-13 (supply-chain evidence), ADR-16 (release gates), ADR-17 (CLI, SDK and package topology), ADR-18 (pipeline IR
   and CI adapter emission), ADR-20 (artifact publication and target configuration), ADR-21 (generated pipeline maintenance), ADR-23 (upstream artifact
-  behavioral validation), ADR-24 (imported validator catalog), ADR-35 (validation results index).
+  behavioral validation), ADR-24 (imported validator catalog), ADR-35 (validation results index),
+  ADR-36 (Run and Release provenance description).
 - **Scope:** Describing what to validate for one authenticated published release, as a list of targets that
   independent workflow jobs can run. It does not run a target, schedule a job, authenticate release membership or
   decide that a release passes. Planning for a local Run is not part of this decision.
@@ -114,7 +115,7 @@ source tag for a rendered stamp or fetch the build Plan from CI. Its digest is o
 
 A target's inputs are the suite, the test environment and its capabilities, the test parameters, a test origin
 and the components. Every component is fully resolved. An executor need not repeat planning, but a future
-`validators` job must open the pinned release and verify the artifacts under policy before staging (§7).
+`validators` job must open the pinned release and verify the artifacts under policy before staging (ADR-36 §3).
 An executor is a workflow job. NVKR records only which executor names exist and which inputs each
 requires, and refuses a target that lacks one.
 
@@ -165,6 +166,11 @@ required to be digest-pinned, and is not vouched for:
 The origin is a claim made by the plan, which is unsigned. It is meaningful because the plan is used only in the
 run that generated it (§4).
 
+ADR-36 preserves the meaning of `version` for existing targets. For a source-built release component,
+`nvke-qualify` uses the source tag without its module prefix (`cli/v0.23.0` becomes `v0.23.0`).
+A target that needs a rendered stamp names it separately through its input registration (ADR-24 §1).
+It cannot use the plan's `version` as proof of that stamp.
+
 A url with no payload digest behind it is unauthenticated, and a url a person supplies for an output the
 release does not name by raw digest is recorded as an override. A url a person supplies for an output the release
 does name by raw digest keeps the `release` origin, because that digest authenticates the bytes from any location.
@@ -203,12 +209,12 @@ person supplied, so a planner also refuses to plan a target whose test-origin co
 origin (§6). A target has one origin, so tests from another
 repository are another target.
 
-### 9. Plan validation without running it
+### 9. Planning is a command of its own
 
-Today `nvkr release validation-plan` emits a plan and `validators run` runs imported suites against local
-Runs. The proposed validation workflow accepts a Run or Release and offers a plan-only mode for Release
-inputs. Planning stops at root-authenticated claims. Execution requires checked bytes. This proposal
-does not add a command, retire either spelling or change the separate diagnostic profile route.
+Planning runs nothing, so it is not a mode of validation. The command is `nvkr release validation-plan`, a
+subcommand of the `release` group beside `browse`, `diff`, `export`, `pull`, `inspect` and `verify`, because a plan
+describes a published release and takes that release's reference. It shares no flag with the generic `validate`,
+and `validators run` remains the one command that runs imported suites.
 
 ### 10. Output is deterministic and fails closed
 
@@ -288,7 +294,7 @@ caller supply resolvers, this choice is worth revisiting.
 |---|---|---|
 | Release authentication | ADR-16 (release gates) and ADR-20 (publication) | The fast route checks the root only and reads the SBOMs it binds, so a plan is no membership evidence |
 | Suite registration and execution | ADR-24 (validator catalog) | A plan names a suite and does not register or run it. The catalog cannot bind a release today. |
-| Test source derivation | ADR-24 §4 and ADR-36 (proposed) | Validation selects the input. Lifecycle supplies its producer's revision. |
+| Test source derivation | ADR-24 §4 and ADR-36 (proposed) | Today Release planning reads root-bound SBOMs through lifecycle and catalog binding reads the Plan through factory. ADR-36 proposes that both use lifecycle's producer lookup. |
 | Job scheduling and runners | ADR-18 (pipeline IR and CI adapter emission) and ADR-21 (generated pipeline maintenance) | No generated job consumes a plan |
 | Downstream NVKE E2E adapter | ADR-16 §6 (release gates) and ADR-18 §3 (pipeline IR and CI adapter emission) | Stays downstream CI, outside the product lifecycle, until a validator catalog executor replaces it. The hardware workflow that consumes a plan has runner and trust constraints that ADR-18 §3 does not record yet |
 | SBOM source properties | ADR-13 (supply-chain evidence) | The current reader requires `nvkr:tag` for each source. It identifies a label, not a rendered version stamp. |
@@ -311,7 +317,7 @@ the `none` authority are repeated at every surface that prints one.
 | Alternative | Decision |
 |---|---|
 | Add planning to ADR-24 (validator catalog) | Reject: ADR-24 scopes out CI scheduling and publication membership, and binds a completed local Run, not a published release |
-| Run suites while planning | Reject: plan-only mode requires no artifact execution |
+| Plan through `validators run` | Reject: that command runs suites, and planning runs nothing |
 | Hand-written job inputs | Reject: nothing authenticates them, and they drift from the release |
 | An open planner plugin mechanism | Reject: a planner reads files and runs `git`, so a plugin would widen the trust surface |
 | Verify every output's signature while planning | Reject: the full artifact check owns that. The root binds every output's digest, and the plan stays in the run that checked the root |
@@ -340,8 +346,9 @@ the `none` authority are repeated at every surface that prints one.
    `release` version.
 7. **Register the `nvkr.planner-plan` family** in ADR-01's family table, so the tag is reserved where the other
    digest families are.
-8. **ADR-17 and owning packages.** Settle the validation command and compatibility window before moving
-   the current command. Lifecycle owns Release authentication and producer lookup. `validationplan` owns planning.
+8. **ADR-17 and owning packages.** Add `release validation-plan` to ADR-17's `release` command list, and name
+   `lifecycle` (authenticating a release and reading its outputs and their sources) and `validationplan` (grouping sources and
+   planning) as the owning packages.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.
 10. **Release-origin values are checked against the release.** `Build` compares each component marked `release` with the

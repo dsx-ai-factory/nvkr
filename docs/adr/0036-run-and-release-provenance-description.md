@@ -58,6 +58,9 @@ description replaces neither the ADR-09 SLSA predicate nor the reproduction prov
 test-origin roles, execution settings, current permissions, results and verdicts have no place in it.
 Sort collections by their identifying keys. Reject duplicates, unknown fields, unknown versions and
 noncanonical bytes. A changed field set or meaning requires a new version.
+Limit each description to 20 MiB of canonical JSON, the current local test input read limit.
+Writers reject larger documents before publication. Readers check the declared size before allocation
+and bound the actual bytes read before decoding, for both local Runs and Releases.
 
 ### 3. Open the Run or Release through lifecycle
 
@@ -83,22 +86,24 @@ An import name is only a locator.
 and any required stamp by name. The execution provider admits the toolchain in the current environment.
 Validators and [planners](0032-validation-plan.md) never fetch or interpret a build Plan, read a producer
 catalog snapshot or accept a caller's provenance file. Before staging or execution, refuse unsupported
-formats or platforms (`engine-capability`), ambiguous selectors or mismatched subjects (`verify-failed`)
-and missing required provenance (`provenance-missing`) under ADR-03.
+formats or platforms (`engine-capability`), ambiguous selectors (`NVKR-E-AMBIGUOUS`), mismatched
+subjects (`verify-failed`) and missing required provenance (`provenance-missing`) under ADR-03.
 
 ### 4. Preserve saved records
 
-For a retained local Run, replay the original `nvkr.dev/test-inputs/v1` projection, including only
-shared facts for an index and the historical `toolchainLocal` flag. Check any stored `test-inputs.json` against
+Local Run records v4 (plain), v5 (composite) and v6 (selective boot, plain or composite) retain the
+original `nvkr.dev/test-inputs/v1` projection. Replay it with only shared facts for an index and the
+historical `toolchainLocal` flag. Check any stored `test-inputs.json` against
 those canonical bytes before adapting the result in memory. A difference is `pipeline-drift`. If the
 legacy sibling is absent, use the same checked recomputation without backfill. Do not compare old bytes
 with the new schema, infer missing child facts or treat historical admission as permission to run today.
 
-Once local consumers migrate, new complete Runs write only `provenance.json` as the descriptive sibling,
-before `lifecycle.json` commits the attempt. The Run record version determines which sibling to expect.
-For the new version, require the file and compare it with recomputed canonical bytes. Reject mixed
-formats and never retry a failed read as legacy. Neither sibling can make an uncaptured Run replayable
-or an incomplete attempt complete.
+Once local consumers migrate, all three variants use `nvkr.dev/run/v7` for new local Runs (ADR-01 §5).
+Preserve the composition record for composites and the pinned boot inventories for complete selective
+boot Runs only. A complete v7 Run writes only `provenance.json` as its descriptive sibling before
+`lifecycle.json` commits the attempt. Require the file and compare it with recomputed canonical bytes.
+Reject mixed formats and never retry a failed read as legacy. Neither sibling can make an uncaptured
+Run replayable or an incomplete attempt complete.
 
 For an admitted older Release, expose only what its signed root and bound SBOMs establish under their
 original rules. If a consumer needs an absent stamp, child revision or member binding, refuse that
@@ -107,23 +112,31 @@ handoff. Do not rewrite a Run or Release.
 
 ## Consequences
 
-Consumers share one lookup without depending on compiler internals. SBOMs alone lack rendered stamps and
-executable membership. A separate test publication would duplicate producer facts. The cost of the shared
-description is a legacy reader and a new publication layout. New roots change identity, but the description
-does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer contract;
-validation owners review the fixed consumer fixtures. Changes require both approvals.
+Consumers share one lookup without depending on compiler internals. The new Run record and publication
+root versions change their respective identities and require readers for older versions. The description
+does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer
+contract; validation owners review the fixed consumer fixtures. Changes require both approvals.
+
+## Alternatives considered
+
+| Alternative | Reason for rejection |
+|---|---|
+| Publish the test input record | It loses child-specific facts and ties Release consumers to a test interface. |
+| Extend only SBOMs | Named stamps and executable membership describe build outputs. A consumer would have to reconstruct them across inventory stages. |
+| Pass or publish the build Plan | Consumers would depend on compiler internals, and a Plan cannot establish which bytes the Run produced. |
 
 ## Acceptance and follow-ups
 
 Review and ratify the producer contract, compatibility rules and publication layout before implementation.
 Deliver the changes in this order:
 
-1. Share producer facts with the SBOM writer and add the local lifecycle handle and versioned adapter.
-   Test exact canonical fixtures, legacy replay with and without a sibling, drift and schema rejection.
-2. Move local validation binding and image staging to the handle. Exercise both `nvke/nvkectl` suites on
-   existing and build-first Runs. Test native child selection, cross-output substitution, staged-byte
-   identity, cancellation and close. This step is local only.
-3. Implement Release publication and readers together. Test root binding, conflicting sources, missing
+1. Local Runs only, in two separate changes:
+   - Share producer facts with the SBOM writer and add the lifecycle handle and versioned adapter.
+     Test canonical fixtures, legacy replay with and without a sibling, drift, size and schema rejection.
+   - Move validation binding and image staging to the handle and remove the temporary Plan adapters.
+     Exercise both `nvke/nvkectl` suites on existing and build-first Runs. Test native child selection,
+     cross-output substitution, staged-byte identity, cancellation and close.
+2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
-4. Move Release planners and validator Release inputs to the shared lookup. Record external Release
+3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.

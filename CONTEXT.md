@@ -514,9 +514,10 @@ root binds the producer's claims. Reading them does not verify the payload.
 _Avoid_: SLSA predicate, provenance index, artifact receipt
 
 **Test input record**:
-A generated description of one Run's named outputs and their producers. The planned form omits observations.
-Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
-access to those bytes and carries no qualification authority. ADR-36 preserves this format for older Runs.
+Today every complete local Run writes `test-inputs.json` describing its named outputs and their producers.
+The planned form omits observations. Lifecycle checks the completed form against the replayed Plan and
+verified bytes. The record grants no access to those bytes and carries no qualification authority.
+ADR-36 proposes to keep reading this format for older Runs.
 _Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:

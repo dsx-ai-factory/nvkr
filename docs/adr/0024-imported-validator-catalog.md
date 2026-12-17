@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
-  decider accepts them. The ADR-36 binding changes in §3 and §4 are proposed and not implemented.
+  decider accepts them. The ADR-36 changes in §1, §3, §4 and §9 are proposed and not implemented.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
@@ -13,7 +13,7 @@
 - **Deciders:** njhensley
 - **Relates to:** ADR-03 (coded errors), ADR-16 (diagnostic and conformance boundaries), ADR-17 (package
   ownership), ADR-21 (generated workflows), ADR-23 (upstream artifact-test interfaces), ADR-26 (composite
-  Definitions), ADR-35 (validation results index).
+  Definitions), ADR-35 (validation results index), ADR-36 (Run and Release provenance description).
 - **Scope:** Discovery, selection, Run binding, test-environment admission, execution and result recording for
   imported validation suites. It does not define hardware provider integrations, CI scheduling, authenticated
   publication membership or release qualification. [ADR-32](0032-validation-plan.md) describes what to validate for
@@ -68,6 +68,13 @@ Optional fields are added to `v1` once the executor can enforce or apply them: `
 interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
+
+Under the ADR-36 proposal, the next registration version requires `inputs.<role>.versionStamp`
+whenever a command or environment binding reads `${inputs.<role>.version}`. For example,
+if the `executable` role declares `versionStamp: NVKECTL_VERSION`, `${inputs.executable.version}`
+expands to that stamp's value alone, even if the producer rendered several stamps. A missing selector
+fails registration loading. A missing named value fails binding. The `v1` example below keeps its
+current meaning.
 
 ### 2. Discover registrations by repository, suite group and suite
 
@@ -124,9 +131,9 @@ composite Runs stay deferred under ADR-26.
 
 Under [ADR-36](0036-run-and-release-provenance-description.md) (proposed), build-first admission uses
 lifecycle's preview, then binds the completed Run just like an existing Run. Each role selects one output
-by name, format, native platform and component, including the exact member when required. The registration
-names any rendered stamp it needs. A source tag or another stamp cannot fill in for it. The execution
-provider must admit the selected toolchain now, regardless of the producing Run's `toolchainLocal` flag.
+by name, format, native platform and component, including the exact member when required. A source tag
+or another stamp cannot replace the selected stamp (§1). The execution provider must admit the
+selected toolchain now, regardless of the producing Run's `toolchainLocal` flag.
 
 In that design, validation reads neither the build Plan nor the producer catalog. It stages bytes through
 the lifecycle handle used for binding and holds it through the final byte check. A future Release input
@@ -317,12 +324,16 @@ declared the CLI result interpreter, the index, `nvkr.dev/validator/v1` entries,
 reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
-Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, including
+Current bindings use existing ADR-03 codes. Invalid configuration is `invalid-catalog` or `usage`, including
 the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
 formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
 ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
 acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
 `timeout`.
+
+Under ADR-36, an ambiguous lookup selector returns `NVKR-E-AMBIGUOUS`. A mismatch between the selected
+subject and the checked bytes remains `verify-failed`. Missing required provenance, including a named
+stamp the producer did not record, returns `provenance-missing`.
 
 ## Boundaries
 

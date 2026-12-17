@@ -1432,17 +1432,24 @@ the deferred qualification/manifest acceptance in ADR-16. Retention and recovery
 
 #### Proposed Release provenance member
 
-This layout is proposed for signed pipeline-attested Releases and is not implemented. Under
-`nvkr.dev/publication-root/v6`, the root index still names only the metadata manifest. That manifest
-carries exactly one layer, `provenance.json`, with media type
-`application/vnd.nvkr.provenance-description.v1+json`. Its OCI descriptor binds the title, media type,
-byte size and SHA-256 of the exact canonical [ADR-36](0036-run-and-release-provenance-description.md)
-document. The signed index binds the manifest by digest, so the same signature covers the root config
-and this layer. Count it against the metadata budget. It is neither a deliverable nor a separate referrer.
+This layout is proposed for signed pipeline-attested Releases and is not implemented. New plain and
+composite roots both use `nvkr.dev/publication-root/v6` (ADR-01 §5). Only composite roots carry the
+composition record. The logical root type remains `application/vnd.nvkr.publication-root.v4` and the
+config media type remains `application/vnd.nvkr.publication-root.config.v4+json`, subject to §4's
+representation rules. Readers dispatch on the config's `schemaVersion`.
+
+The root index still names only the metadata manifest. Its one layer is `provenance.json` with media
+type `application/vnd.nvkr.provenance-description.v1+json`. Only `helm-standard-v1` uses
+`application/octet-stream` for both config and layer. Readers require the exact types for the selected
+profile, the same layer title and the same canonical [ADR-36](0036-run-and-release-provenance-description.md)
+schema. The signed index binds the manifest by digest and thus the config and the layer descriptor
+(title, media type, byte size and SHA-256). Count the layer against the 512 MiB metadata acquisition
+bound and enforce ADR-36 §2's per-document limit before decoding. It is neither a deliverable nor a
+separate referrer.
 
 Before signing and on reading, require the description to match the config's Plan digest, content subject,
 exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition and
-per-output attempt bindings. For per-output publication, each signed handoff covers its own output;
+per-output attempt bindings. For per-output publication, each signed output-local root covers its own output;
 assembly joins those authenticated facts in output order and checks them against the final evidence
 selection. Reference production attestations by their deliverable subjects. Never include the enclosing
 root digest or its later signatures in the document. The release-content projection is unchanged.
