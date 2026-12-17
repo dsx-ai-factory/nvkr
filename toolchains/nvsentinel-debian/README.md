@@ -16,15 +16,18 @@ routes remain unexercised. `localImageID` retains historical native-platform con
 neither those IDs nor this one-daemon observation establish availability on another host or
 byte-for-byte SDK reproduction. No SDK rebuild or registry publication is implied.
 
-To build an SDK, select the route's exact input values and a matching native host. This ARM64
-Ubuntu 24.04 example creates an explicit local tag:
+To build an SDK, select the route's exact input values and a matching native host. Split each
+locked image into its repository and the 64 hex digits after `@sha256:`. This ARM64 Ubuntu 24.04
+example creates an explicit local tag:
 
 ```sh
+go=docker.io/library/golang@sha256:6c83d163c89d1dbe66f8fc466870d66fe6325d15bb5ad1730cdc0b482fab1eec
+ubuntu=docker.io/library/ubuntu@sha256:08571ca13e00ca07a2a84eab83a959b4242e22cceb16486a11bef1428c9e93a7
 docker buildx build --load --network=none --platform linux/arm64 \
   --tag localhost/nvkr-nvsentinel-ubuntu-24.04-arm64:local \
   --build-arg TARGETARCH=arm64 --build-arg UBUNTU_VERSION=24.04 \
-  --build-arg GO_IMAGE=docker.io/library/golang@sha256:6c83d163c89d1dbe66f8fc466870d66fe6325d15bb5ad1730cdc0b482fab1eec \
-  --build-arg UBUNTU_IMAGE=docker.io/library/ubuntu@sha256:08571ca13e00ca07a2a84eab83a959b4242e22cceb16486a11bef1428c9e93a7 \
+  --build-arg GO_REPOSITORY="${go%@*}" --build-arg GO_IMAGE_SHA256="${go#*@sha256:}" \
+  --build-arg UBUNTU_REPOSITORY="${ubuntu%@*}" --build-arg UBUNTU_IMAGE_SHA256="${ubuntu#*@sha256:}" \
   --iidfile /tmp/nvkr-nvsentinel-ubuntu-24.04-arm64.iid \
   toolchains/nvsentinel-debian
 ```

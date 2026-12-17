@@ -9,9 +9,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
 )
@@ -64,6 +66,22 @@ func TestQualificationPolicyValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQualificationPolicyChecksSuitesBeyondInitialCapacity(t *testing.T) {
+	const suiteCount = 5000
+	if prealloc.Hint(suiteCount) >= suiteCount {
+		t.Fatal("suite count must exceed the initial map hint")
+	}
+	policy := qualificationPolicyFixture()
+	for i := range suiteCount {
+		policy.OutsideMVPSuites = append(policy.OutsideMVPSuites, "suite-"+strconv.Itoa(i))
+	}
+	if err := policy.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	policy.RequiredSuites = []string{policy.OutsideMVPSuites[len(policy.OutsideMVPSuites)-1]}
+	assertCode(t, policy.Validate(), e.CodeTrustPolicyMissing)
 }
 
 func TestLoadQualificationPolicyStrictDocuments(t *testing.T) {

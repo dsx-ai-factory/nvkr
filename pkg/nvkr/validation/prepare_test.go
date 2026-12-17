@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -192,8 +193,7 @@ func TestPrepareFreezesSelectedDocuments(t *testing.T) {
 
 func TestPrepareContextAdmission(t *testing.T) {
 	root := selectionFixture(t)
-	//nolint:staticcheck // the nil-context refusal is part of the contract.
-	_, err := Prepare(nil, root, []string{"nvke"}, "local")
+	_, err := Prepare(testutil.NilContext(), root, []string{"nvke"}, "local")
 	catalogCode(t, err, e.CodeUsage)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()

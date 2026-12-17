@@ -9,7 +9,7 @@ The ordinary test gate (`go test ./...`, `make test`, and `make check`) also req
 Git 2.38 or later, `jq`, `sha256sum`, and `timeout` or `gtimeout` on `PATH`.
 The catalog maintenance tests also run the rendered workflow steps with `yq` v4. Those tests skip locally when
 one of these tools is missing; with `NVKR_REQUIRE_SHELL_TOOLS=1` or `CI` set they fail instead, and the merge gate
-sets the variable.
+sets the variable. `make continue-on-error-check` requires Mike Farah `yq` v4; its contract test skips locally without it, like the other shell-tool tests.
 Ordinary local source admission uses Git's bounded `ls-files --format` query to reject indexed gitlinks;
 an unsupported query fails with a coded diagnostic naming this Git version floor.
 The required [authoring lab regression](docs/examples/authoring-lab/README.md) uses these tools and fails
@@ -42,6 +42,14 @@ Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub i
 GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linux AMD64 or ARM64 and
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
+
+On native Linux AMD64 or ARM64, `make ci-check` also runs
+[`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation).
+Hosted runs took about 3 to 4.5 minutes, and over 40 when the Ubuntu snapshot mirror was
+slow. Use Docker with a container-backed Buildx builder and network access to the
+Ubuntu snapshot mirror and upstream release hosts. A failed check keeps its attempt
+directory and tagged toolchain image; a passing one tries to remove them and logs any leftover. On macOS, `make ci-check`
+reports a skip for this check.
 
 The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
@@ -109,6 +117,18 @@ Passing these checks proves contracts, not CI, signing-service or registry accep
 
 ## Merge upstream main into a feature branch
 
+Before pushing a feature branch, run `make prepush-check`. It fetches upstream `main` and
+lists any commits missing from your branch that touch the merge gate's
+[`pipeline` paths](.github/workflows/merge-gate.yaml). A merge commit on `main` counts when it
+changes those paths against its first parent.
+If it lists commits, run `make merge-main` and review the regenerated files before pushing.
+Upstream commits that touch only paths outside those filters do not fail the check. A failed
+fetch, shallow history or missing matching commits cause a nonzero exit.
+
+This is a manual check, not a Git hook. It compares committed history without merging or
+regenerating files, and removes its temporary worktree ref on exit. It requires network
+access and `timeout` or `gtimeout`.
+
 Start from a clean named feature branch, with commit signing configured as described in
 [Contributing](CONTRIBUTING.md#signing-your-commits), then run:
 
@@ -120,8 +140,10 @@ The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exac
 worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
 baseline from that commit, regenerates producer overlays, the catalog index and maintained
 workflows through their owners, runs `make workflows-check`, and creates a cryptographically
-signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
-above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+signed merge commit with your DCO sign-off. It requires full (non-shallow) Git history, the
+workflow-generation prerequisites above, `jq`, and `timeout` or `gtimeout`; fetching and
+regeneration require network access.
+In a shallow clone it stops before fetching; run `git fetch --unshallow`, then rerun.
 It never pushes. When the branch already contains current upstream main it exits without a commit.
 
 Hand-written conflicts stop before restoration or generation and list the files to resolve.
@@ -190,7 +212,7 @@ resume capabilities. The [demo index](demos/README.md) provides bounded generati
 journeys with their prerequisites.
 
 The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
-The maintained release selection is the 59-output [NVKE release composite](inputs/definitions/nvke/README.md), including
+The maintained release selection is the 63-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:
@@ -266,7 +288,7 @@ leg remains follow-up; selectable runtime support alone is not proof that a part
 
 ## Test pipeline changes on a feature branch
 
-The committed `nvkr-dev.yml` runs the **66-output NVKE GPU site composite**, the four NVKE family Definitions and the GB200 AICR bundle
+The committed `nvkr-dev.yml` runs the **62-output NVKE GPU site composite**, the four NVKE family Definitions and the GB200 AICR bundle
 together, including native AMD64/ARM64 plain and public-bootstrap FDE disks for Ubuntu 26.04 and 24.04, SBOM
 attestation, per-output publication, cosign signing, verification and finalization. Its generator and helper come from the dispatched branch. The separate
 `inputs/environments/github-development.yaml` selects development credentials, protected environments,
@@ -500,6 +522,17 @@ private-storage policy. Local build caching still works normally. Ten minutes is
 test shard; end-to-end hosted performance, including runner queues and cold compilation, must be
 measured in an actual Run.
 
+Merge Gate shares public Go downloads for the root module across test shards and other checks.
+The cache key covers `.go-version`, `go.mod` and `go.sum`. On a cache miss in a non-pull-request run
+or a pull request that changes code, `check-paths` fills the shared cache once and gives that download
+45 seconds. The participating root-module jobs (check, lint, tests, vulnerabilities, hello, boot-s3,
+file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
+so Go verifies them in the runner's own module cache. If the fill takes longer, the cache is
+unavailable or no fill ran, those jobs download and verify independently. Each cache step has a
+one-minute limit; a step that reaches it fails its job, so rerun that job.
+Nested modules, standalone tools, the docs job and the test-matrix build in `check-paths` do not use
+this cache; the docs job downloads its root-module dependencies without the retry helper.
+
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
 profiling commands.
 
@@ -616,6 +649,7 @@ Catalog resolution, pin maintenance, and producer admission have distinct files 
 | Complete compilation, output joins, scheduling, packaging and provider generation | `pkg/nvkr/factory` |
 | Catalog/pins, resolution and canonical identity | `catalog`, `buildgraph`, `target`, `ir`, `canonical` |
 | Producer execution and observations | `pipeline` |
+| Test input record and interfaces for reading verified bytes | `pkg/nvkr/testinput` — `factory` projects the Plan and `lifecycle` provides local Run inputs |
 | External test output descriptions, wrapper validation and deterministic serialization (no execution or authority) | `pkg/nvkr/testresults` |
 | Qualification outcome schema, triggering-event description, text scrubbing and publish selection (no authority) | `pkg/nvkr/qualificationoutcome` |
 | Release manifest issuance, outcome-input admission and outcome classification | `pkg/nvkr/releasemanifest` |

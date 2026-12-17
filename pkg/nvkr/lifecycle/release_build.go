@@ -37,6 +37,8 @@ type PublishedSource struct {
 // output's release-content identity. It equals the digest in Reference except
 // for semantic kinds such as apt-repository, whose Digest is not the manifest
 // digest, so a caller pulls by the digest in Reference and never by Digest.
+// Platform names a native output; Platforms lists the child platforms of an
+// executable or OCI image index in their declared order.
 // Components names what the output was built from, and Sources names the
 // source each of its from-source components resolved. Sources is sorted by
 // component and omits components that were not built from source. PublishedOutput keeps its JSON tags because it is the part of a
@@ -47,6 +49,7 @@ type PublishedOutput struct {
 	Reference  string            `json:"reference"`
 	Digest     string            `json:"digest"`
 	Platform   string            `json:"platform,omitempty"`
+	Platforms  []string          `json:"platforms,omitempty"`
 	Components []string          `json:"components,omitempty"`
 	Sources    []PublishedSource `json:"sources,omitempty"`
 
@@ -226,6 +229,13 @@ func rootOutputs(listed []delivery.PublicationOutput, evidence []delivery.Public
 		output := PublishedOutput{Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Components: slices.Clone(o.Components), Sources: sources[o.Name]}
 		if o.OS != "" && o.Arch != "" {
 			output.Platform = o.OS + "/" + o.Arch
+		}
+		if o.ExecutableIndex != nil {
+			output.Platforms = slices.Clone(o.ExecutableIndex.Description.RequiredPlatforms)
+		} else if o.ImageIndex != nil {
+			for _, child := range o.ImageIndex.Children {
+				output.Platforms = append(output.Platforms, child.Platform)
+			}
 		}
 		if o.Disk != nil {
 			output.PayloadDigest = o.Disk.PayloadDigest

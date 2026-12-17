@@ -301,7 +301,7 @@ var reviewedActions = func() map[string]uploadPolicy {
 }()
 
 func publicUploadAllowed(filename string, step storageWorkflowStep) bool {
-	if step.Uses == "" {
+	if step.Uses == "" || moduleProxyCache(filename, step) {
 		return true
 	}
 	uses := strings.TrimSpace(step.Uses)

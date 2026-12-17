@@ -130,6 +130,27 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 	if interpreter := suite["results"].(map[string]any)["interpreter"]; interpreter != GoTestJSONInterpreter {
 		t.Fatalf("results.interpreter must name %s: %s", GoTestJSONInterpreter, raw)
 	}
+	// Nothing skipped: the optional skip fields are omitted.
+	for _, key := range []string{"skipped", "skippedCount"} {
+		if _, ok := suite["results"].(map[string]any)[key]; ok {
+			t.Fatalf("results.%s recorded without skips: %s", key, raw)
+		}
+	}
+}
+
+// Skips an interpreter recorded reach the record with their total.
+func TestResultRecordsSkippedTests(t *testing.T) {
+	suite := preparedFixture(t).Suites()[0]
+	skipped := []SkippedTest{{Name: "TestA", Reason: "needs a GPU"}, {Name: "TestB"}}
+	record := resultSuite(BoundSuite{PreparedSuite: suite}, SuiteExecution{ID: suite.ID, State: ExecutionCompleted, Status: StatusPassed,
+		Interpreter: JUnitXMLInterpreter, Skipped: skipped, SkippedCount: 70})
+	raw, err := canonical.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"results":{"interpreter":"junit-xml/v1","skipped":[{"name":"TestA","reason":"needs a GPU"},{"name":"TestB"}],"skippedCount":70,"status":"passed"}`; !strings.Contains(string(raw), want) {
+		t.Fatalf("record %s, want %s", raw, want)
+	}
 }
 
 func TestRunBuildsFirst(t *testing.T) {

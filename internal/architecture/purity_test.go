@@ -45,6 +45,7 @@ const modulePath = "github.com/dsx-ai-factory/nvkr"
 // digest-addressed identity (buildDigest / builder-profile / trust objects). Every
 // package in those trees MUST be pure.
 var identityPackages = []string{
+	modulePath + "/internal/prealloc",
 	modulePath + "/pkg/nvkr/buildgraph",
 	modulePath + "/pkg/nvkr/canonical",
 	modulePath + "/pkg/nvkr/internal/inventoryidentity",
@@ -80,6 +81,7 @@ var allowedIdentityImports = map[string]bool{
 	"unicode/utf8":     true,
 	"sigs.k8s.io/yaml": true,
 	"github.com/google/go-containerregistry/pkg/name":   true,
+	modulePath + "/internal/prealloc":                   true,
 	modulePath + "/pkg/nvkr/canonical":                  true,
 	modulePath + "/pkg/nvkr/catalog":                    true,
 	modulePath + "/pkg/nvkr/definition":                 true,

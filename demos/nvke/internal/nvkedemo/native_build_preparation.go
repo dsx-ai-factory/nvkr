@@ -235,7 +235,9 @@ func admitBuildPrerequisites(ctx context.Context, runner Runner, repository, pla
 	return nil
 }
 
-func prepareDefaultNativeBuild(ctx context.Context, runner Runner, cfg *BuildConfig, platform string) error {
+// A zero planTimeout lets both plan compilations share the caller's deadline.
+// The full build reserves time for execution with a separate limit per plan.
+func prepareDefaultNativeBuild(ctx context.Context, runner Runner, cfg *BuildConfig, platform string, planTimeout time.Duration) error {
 	if err := admitNativeBuildHost(platform); err != nil {
 		return err
 	}
@@ -299,7 +301,7 @@ func prepareDefaultNativeBuild(ctx context.Context, runner Runner, cfg *BuildCon
 	// Linux builds the native toolchain; Darwin additionally binds its execution
 	// bundle. Both paths derive substitutions from the admitted Plan.
 	// The factory owns admission and final coverage for both local launchers.
-	baseline, err := runner.Capture(ctx, []string{cfg.NVKR, "run", "plan", "--definition", prepared.Definition, "--environment", prepared.Environment, "--format", "json"}, "native-build-baseline", 2*time.Minute)
+	baseline, err := runner.Capture(ctx, []string{cfg.NVKR, "run", "plan", "--definition", prepared.Definition, "--environment", prepared.Environment, "--format", "json"}, "native-build-baseline", planTimeout)
 	if err != nil {
 		return err
 	}
@@ -370,7 +372,7 @@ func prepareDefaultNativeBuild(ctx context.Context, runner Runner, cfg *BuildCon
 	if err := privateWrite(filepath.Join(cfg.Repository, final), definition); err != nil {
 		return err
 	}
-	selectedPlan, err := runner.Capture(ctx, []string{cfg.NVKR, "run", "plan", "--definition", final, "--environment", prepared.Environment, "--format", "json"}, "native-build-selected-plan", 2*time.Minute)
+	selectedPlan, err := runner.Capture(ctx, []string{cfg.NVKR, "run", "plan", "--definition", final, "--environment", prepared.Environment, "--format", "json"}, "native-build-selected-plan", planTimeout)
 	if err != nil {
 		return err
 	}

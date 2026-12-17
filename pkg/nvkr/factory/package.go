@@ -53,6 +53,17 @@ func executePackage(ctx context.Context, plan *Plan, node Node, artifacts map[st
 	}
 }
 
+// binaryBundleMemberMode is the file mode a binary bundle gives a member of
+// the planned artifact kind. The compiled producer type owns applicability;
+// filesystem mode and filename suffixes must not promote runtime assets,
+// release companions or a pinned-tool file result to executable tools.
+func binaryBundleMemberMode(kind string) uint32 {
+	if kind == "tarball" || kind == ArtifactReleaseCompanion || kind == ir.OutputFile {
+		return 0o644
+	}
+	return 0o755
+}
+
 func packageInputs(plan *Plan, node Node, artifacts map[string]Artifact) ([]Artifact, error) {
 	var inputs []Artifact
 	for _, id := range node.Inputs {
@@ -106,15 +117,8 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 	}
 	files := make([]delivery.BinaryFileInput, 0, len(inputs))
 	for _, input := range inputs {
-		mode := uint32(0o755)
-		if input.Kind == "tarball" || input.Kind == ArtifactReleaseCompanion || input.Kind == ir.OutputFile {
-			// The compiled producer type owns applicability; filesystem mode and
-			// filename suffixes must not promote runtime assets, release companions
-			// or a pinned-tool file result to executable tools.
-			mode = 0o644
-		}
 		files = append(files, delivery.BinaryFileInput{Name: input.Name, Path: input.Path,
-			InstallPath: "/usr/local/bin/" + input.Name, Mode: mode})
+			InstallPath: "/usr/local/bin/" + input.Name, Mode: binaryBundleMemberMode(input.Kind)})
 	}
 	_, err = delivery.BuildBinaryBundle(ctx, output.Path, delivery.BinaryBundleRequest{
 		OCIRepresentation: publicationOCIRepresentation(plan),

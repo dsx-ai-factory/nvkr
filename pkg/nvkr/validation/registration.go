@@ -52,17 +52,25 @@ type Results struct {
 	Interpreter string `json:"interpreter" yaml:"interpreter"`
 	// GoTestJSON configures go-test-json/v1.
 	GoTestJSON *GoTestJSONResults `json:"goTestJSON,omitempty" yaml:"goTestJSON,omitempty"`
+	// JUnitXML configures junit-xml/v1.
+	JUnitXML *JUnitXMLResults `json:"junitXML,omitempty" yaml:"junitXML,omitempty"`
 }
 
 // settings reports, for each interpreter's settings block, whether it is present.
 func (r Results) settings() map[string]bool {
-	return map[string]bool{GoTestJSONInterpreter: r.GoTestJSON != nil}
+	return map[string]bool{GoTestJSONInterpreter: r.GoTestJSON != nil, JUnitXMLInterpreter: r.JUnitXML != nil}
 }
 
 // GoTestJSONResults configures go-test-json/v1: each required package needs a
 // passing top-level test.
 type GoTestJSONResults struct {
 	RequiredPackages []string `json:"requiredPackages" yaml:"requiredPackages"`
+}
+
+// JUnitXMLResults configures junit-xml/v1: Report names the file, in the test
+// command's report directory, that the command writes its JUnit XML report to.
+type JUnitXMLResults struct {
+	Report string `json:"report" yaml:"report"`
 }
 
 // RegistrationInput names the exact Run output, producer component and format of one input role.
@@ -378,6 +386,10 @@ func (r Registration) detached() Registration {
 		results := Results{Interpreter: r.Results.Interpreter}
 		if r.Results.GoTestJSON != nil {
 			results.GoTestJSON = &GoTestJSONResults{RequiredPackages: slices.Clone(r.Results.GoTestJSON.RequiredPackages)}
+		}
+		if r.Results.JUnitXML != nil {
+			junit := *r.Results.JUnitXML
+			results.JUnitXML = &junit
 		}
 		r.Results = &results
 	}

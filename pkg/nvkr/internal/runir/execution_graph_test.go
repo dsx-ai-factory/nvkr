@@ -120,7 +120,8 @@ func TestReduceDependenciesRejectsInvalidGraphsAndContexts(t *testing.T) {
 			}
 		})
 	}
-	_, err := ReduceDependencies(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
+	var nilContext context.Context // A typed nil keeps SA1012 quiet; runir may not import internal/testutil.
+	_, err := ReduceDependencies(nilContext, nil)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

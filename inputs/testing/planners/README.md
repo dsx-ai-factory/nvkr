@@ -41,6 +41,12 @@ the https URL a copy is served at instead with `--planner-var nvke-qualify.overr
 the form of NVKE's `qualify plan --overrides`, comma-separated `name=value` pairs, so a value cannot contain a
 comma. The planner takes `overrides` and rejects any other variable.
 
+`cli-amd64` and `cli-arm64` both resolve to the `nvkectl` executable index. Each location rule declares
+`with.platform` as `linux/amd64` or `linux/arm64`; the planner checks that the authenticated release
+metadata contains that platform before returning the index reference. It rejects an older AMD64-only
+`nvkectl` output for an ARM64 request. The executor must select the requested OCI child when fetching
+the index. Historical releases with separate native outputs need their original registry mapping.
+
 Each target also carries a `testOrigin`, the repository, commit and tree hash its tests are checked out from. It is
 the source that built one of the target's components, as the SBOMs the release's signed root binds to its output record it, and never a
 branch or a path a person typed. `planner.json` names the component with `testOrigin: {fromInput: <component>}`,
