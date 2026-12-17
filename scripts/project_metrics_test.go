@@ -496,9 +496,9 @@ PATH=$ORIGINAL_PATH exec git "$@"
 			// Renames in each week pin which feature each fix repaired.
 			for week, want := range map[string]string{
 				"2026-11-30": "[1,1]", // "add f" alone: it wrote the line a later fix edits
-				"2026-12-07": "[2,0]", // pure move
-				"2026-12-14": "[4,1]", // "extend f" only appended an untouched line; "add old" wrote the file deleted under the later move's destination
-				"2026-12-21": "[2,0]", // move onto that deleted directory
+				"2026-12-07": "[1,1]", // "add old" alone: it wrote the file deleted under a later move's destination
+				"2026-12-14": "[3,0]", // edited move beside a pure move; "extend f" only appended an untouched line
+				"2026-12-21": "[4,0]", // pure move, and a move onto the deleted directory
 			} {
 				out, status := swapRun(t, "", "jq", "-c", "[.repair_rate_14d.n, .repair_rate_14d.repaired]", filepath.Join(dir, "public", week+".json"))
 				if status != 0 || strings.TrimSpace(out) != want {

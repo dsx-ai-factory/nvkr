@@ -14,8 +14,10 @@ import (
 // line repairs only the commit that wrote that line, even beside a second
 // rename in the same fix, and a move onto a deleted directory repairs only
 // the deleted file's feature. The feature that wrote the edited line is alone
-// in its week, apart from the later feature that only appended to that file,
-// so the week counts name the commit the fix repaired.
+// in its week; the later feature that only appended to that file is in another
+// week, so the week counts name the commit the fix repaired. The deleted
+// file's feature also has a week to itself, and the weeks with the fixes
+// expect no repairs, so a wrong credit cannot offset a missed one.
 func metricsHistory(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -37,23 +39,17 @@ f three
 END
 
 commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1796731200 +0000
+committer Fixture <fixture@example.invalid> 1796904000 +0000
 data <<END
-feat: add d
+feat: add old
 END
-M 100644 inline pkg/d.go
+M 100644 inline pkg/hb/old.go
 data <<END
-d one
-d two
-d three
+old one
+old two
+old three
+old four
 END
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1796817600 +0000
-data <<END
-fix: move d
-END
-R pkg/d.go pkg/e.go
 
 commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797332400 +0000
@@ -80,19 +76,6 @@ f four
 END
 
 commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1797339600 +0000
-data <<END
-feat: add old
-END
-M 100644 inline pkg/hb/old.go
-data <<END
-old one
-old two
-old three
-old four
-END
-
-commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797422400 +0000
 data <<END
 fix: move b, move f and edit one line
@@ -106,6 +89,25 @@ g two
 f three
 f four
 END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797854400 +0000
+data <<END
+feat: add d
+END
+M 100644 inline pkg/d.go
+data <<END
+d one
+d two
+d three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797930000 +0000
+data <<END
+fix: move d
+END
+R pkg/d.go pkg/e.go
 
 commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797937200 +0000
