@@ -101,9 +101,27 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 	}{
 		{"dedicated", false, false, true},
 		{"platform retry", true, true, true},
+		{"transient HTTP", false, false, true},
+		{"retry exhausted", false, false, false},
+		{"retry too late", false, false, false},
+		{"forbidden", false, false, false},
+		{"timeout", false, false, false},
+		{"record wrong registry", false, false, false},
+		{"record malformed digest", false, false, false},
+		{"record wrong attempt", false, false, false},
+		{"record empty binary", false, false, false},
+		{"missing token", false, false, false},
+		{"missing context", false, false, false},
+		{"token mismatch", true, false, false},
+		{"bad username", false, false, false},
+		{"bad credential", false, false, false},
 		{"missing pin", false, false, false},
 		{"bad binary hash", false, false, false},
 		{"missing binary", false, false, false},
+		{"missing runtime input", false, true, false},
+		{"wrong paths", false, true, false},
+		{"wrong config size", false, false, false},
+		{"invalid config digest", false, false, false},
 		{"bad manifest", false, false, false},
 		{"bad config", false, false, false},
 		{"bad layer", false, false, false},
@@ -137,16 +155,20 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 				members = append(members, githubRuntimeInputPaths()...)
 			}
 			slices.Sort(members)
+			payload := map[string]string{"nvkr-exec": binary}
 			var archive bytes.Buffer
 			tw := tar.NewWriter(&archive)
 			for _, member := range members {
-				if tc.name == "missing binary" {
+				if tc.name == "missing binary" || (tc.name == "missing runtime input" && strings.HasSuffix(member, "manifest.json")) {
 					continue
 				}
-				if err := tw.WriteHeader(&tar.Header{Name: member, Mode: 0755, Size: int64(len(binary))}); err != nil {
+				if member != "nvkr-exec" {
+					payload[member] = `{"member":"` + member + `"}`
+				}
+				if err := tw.WriteHeader(&tar.Header{Name: member, Mode: 0755, Size: int64(len(payload[member]))}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := tw.Write([]byte(binary)); err != nil {
+				if _, err := tw.Write([]byte(payload[member])); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -154,17 +176,68 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			layer := write("layer", archive.String())
-			const request = `{"repository":"Org/Repo","runId":"123","attempt":"1","name":"nvkr-exec-test"}`
-			binding := fmt.Sprintf(`{"schemaVersion":%q,"request":%s,"archiveDigest":"sha256:%s","archiveSize":%d,"paths":["%s"]}`, cistore.SchemaVersion, request, layer, archive.Len(), strings.Join(members, `","`))
+			runID, attempt, name := "123", "1", "nvkr-exec-test"
+			if tc.name == "future attempt" {
+				attempt = "2"
+			}
+			request := fmt.Sprintf(`{"repository":"Org/Repo","runId":"123","attempt":%q,"name":"nvkr-exec-test"}`, attempt)
+			paths := strings.Join(members, `","`)
+			if tc.name == "wrong paths" {
+				paths = "nvkr-exec"
+			}
+			binding := fmt.Sprintf(`{"schemaVersion":%q,"request":%s,"archiveDigest":"sha256:%s","archiveSize":%d,"paths":["%s"]}`, cistore.SchemaVersion, request, layer, archive.Len(), paths)
 			configJSON := fmt.Sprintf(`{"config":{"Labels":{%q:%q}}}`, cistore.BindingLabel, binding)
 			config := write("config", configJSON)
+			size := len(configJSON)
+			if tc.name == "wrong config size" {
+				size++
+			}
+			if tc.name == "invalid config digest" {
+				config = "invalid"
+			}
 			manifest := write("manifest", fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",
 				"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%s","size":%d},
-				"layers":[{"mediaType":"application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream","digest":"sha256:%s","size":%d}]}`, config, len(configJSON), layer, archive.Len()))
-			write("locator", fmt.Sprintf(`{"request":%s,"reference":"ghcr.io/org/repo/ci-artifacts@sha256:%s"}`, request, manifest))
+				"layers":[{"mediaType":"application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream","digest":"sha256:%s","size":%d}]}`, config, size, layer, archive.Len()))
+			ref := "ghcr.io/org/repo/ci-artifacts@sha256:" + manifest
+			switch tc.name {
+			case "record wrong registry":
+				ref = "elsewhere/" + ref
+			case "record malformed digest":
+				ref = strings.TrimSuffix(ref, manifest) + "invalid"
+			case "record empty binary":
+				write("nvkr-exec", "")
+			}
+			write("locator", fmt.Sprintf(`{"request":%s,"reference":%q}`, request, ref))
+			write("sleep", "#!/bin/sh\necho \"$1\" >> delays\n")
 			write("curl", `#!/usr/bin/env bash
 set -eu
 read -r auth
+case "${!#}" in
+  https://api.github.com/*)
+    [[ "$*" == *'Accept: application/vnd.github+json'* && "$*" == *'X-GitHub-Api-Version: 2022-11-28'* ]] || exit 2 ;;
+esac
+while (( $# > 1 )); do
+  case "$1" in
+    --output) output=$2 ;;
+    --dump-header) headers=$2 ;;
+  esac
+  shift
+done
+: > "$headers"
+if [[ "$1" == https://api.github.com/repos/* ]]; then
+  echo attempt >> attempts
+  case "$SCENARIO" in
+    "transient HTTP")
+      case $(wc -l < attempts | tr -d ' ') in
+        1) echo 429; exit 22 ;;
+        2) echo 'Retry-After: 7' > "$headers"; echo 503; exit 22 ;;
+      esac ;;
+    "retry exhausted") echo 502; exit 22 ;;
+    "retry too late") echo 'Retry-After: 121' > "$headers"; echo 429; exit 22 ;;
+    forbidden) echo 403; exit 22 ;;
+    timeout) echo 000; exit 28 ;;
+  esac
+fi
 case "${!#}" in
   https://api.github.com/repos/Org/Repo) cat source ;;
   https://api.github.com/orgs/Org/packages/container/repo%2Fci-artifacts) cat package ;;
@@ -173,7 +246,8 @@ case "${!#}" in
   "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$CONFIG") cat config ;;
   "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$LAYER") cat layer ;;
   *) exit 23 ;;
-esac
+esac > "$output"
+printf 200
 `)
 			write("source", fmt.Sprintf(`{"id":42,"full_name":"Org/Repo","owner":{"type":"Organization","login":"Org"},"private":%t}`, tc.name != "public source"))
 			link := "null"
@@ -190,7 +264,7 @@ esac
 			run := func(script, runID, attempt, name, pin string) ([]byte, error) {
 				cmd := exec.CommandContext(ctx, "bash", "-c", script)
 				cmd.Dir = dir
-				cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "RUNNER_TEMP=" + dir, "GITHUB_OUTPUT=output",
+				cmd.Env = []string{"SCENARIO=" + tc.name, "PATH=" + dir + ":" + os.Getenv("PATH"), "RUNNER_TEMP=" + dir, "GITHUB_OUTPUT=output",
 					"GITHUB_ACTIONS=true", "GITHUB_SERVER_URL=https://github.com",
 					"GITHUB_REPOSITORY=Org/Repo", "GITHUB_REPOSITORY_ID=42", "GITHUB_RUN_ID=" + runID, "GITHUB_RUN_ATTEMPT=" + attempt,
 					"NVKR_CI_LOCATOR=locator", "NVKR_CI_NAME=" + name, "NVKR_CI_REPOSITORY_TOKEN=fixture", "NVKR_RUNNER_PIN=" + pin,
@@ -198,8 +272,16 @@ esac
 					"MANIFEST=" + manifest, "CONFIG=" + config, "LAYER=" + layer}
 				return cmd.CombinedOutput()
 			}
-			runID, attempt, name := "123", "1", "nvkr-exec-test"
-			if out, err := run(githubRecordRunnerPin, runID, attempt, name, ""); err != nil {
+			if tc.name == "record wrong attempt" {
+				attempt = "2"
+			}
+			out, err := run(githubRecordRunnerPin, runID, attempt, name, "")
+			if strings.HasPrefix(tc.name, "record ") {
+				assertRunnerFailure(t, err, out, e.CodeVerifyFailed)
+				assertRunnerAbsent(t, filepath.Join(dir, "output"))
+				return
+			}
+			if err != nil {
 				t.Fatalf("record: %v: %s", err, out)
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "output"))
@@ -210,11 +292,22 @@ esac
 			if err := os.Rename(filepath.Join(dir, "nvkr-exec"), filepath.Join(dir, "original")); err != nil {
 				t.Fatal(err)
 			}
+			pull := githubPullRunnerCommand(plan)
 			switch tc.name {
+			case "missing token":
+				pull = "unset NVKR_CI_STORAGE_TOKEN\n" + pull
+			case "missing context":
+				pull = "unset GITHUB_ACTIONS\n" + pull
+			case "token mismatch":
+				pull = "NVKR_CI_CARRIER_TOKEN=other\n" + pull
+			case "bad username":
+				pull = "NVKR_CI_STORAGE_USER=user:reader\n" + pull
+			case "bad credential":
+				pull = "NVKR_CI_STORAGE_TOKEN=$'reader\\n'\n" + pull
 			case "platform retry":
 				attempt = "2"
 			case "future attempt":
-				attempt = "0"
+				attempt = "1"
 			case "other run":
 				runID = "456"
 			case "other runner":
@@ -228,20 +321,56 @@ esac
 			case "stale file":
 				write("nvkr-exec", "stale")
 			}
-			out, err := run(githubPullRunnerCommand(plan), runID, attempt, name, pin)
+			out, err = run(pull, runID, attempt, name, pin)
+			code := e.CodeVerifyFailed
+			switch tc.name {
+			case "transient HTTP", "retry exhausted", "retry too late", "forbidden", "timeout":
+				code = e.CodeFetchFailed
+				want := map[string]string{"transient HTTP": "60\n7\n", "retry exhausted": "2\n4\n8\n"}[tc.name]
+				delays, _ := os.ReadFile(filepath.Join(dir, "delays"))
+				attempts, _ := os.ReadFile(filepath.Join(dir, "attempts"))
+				if string(delays) != want || string(attempts) != strings.Repeat("attempt\n", strings.Count(want, "\n")+1) {
+					t.Fatalf("unexpected retry sequence: delays=%q attempts=%q", delays, attempts)
+				}
+			}
 			if tc.ok {
 				if err != nil {
 					t.Fatalf("pull: %v: %s", err, out)
 				}
 				for _, member := range members {
 					got, err := os.ReadFile(filepath.Join(dir, githubHelperDownloadPath(plan), member))
-					if err != nil || string(got) != binary {
+					if err != nil || string(got) != payload[member] {
 						t.Fatalf("%s not restored: %v", member, err)
 					}
 				}
-			} else if err == nil || !bytes.Contains(out, []byte(e.CodeVerifyFailed)) {
-				t.Fatalf("want coded rejection, got %v: %s", err, out)
+				return
+			}
+			assertRunnerFailure(t, err, out, code)
+			if tc.name == "stale file" {
+				if got, err := os.ReadFile(filepath.Join(dir, "nvkr-exec")); err != nil || string(got) != "stale" {
+					t.Fatalf("existing runner changed: %q, %v", got, err)
+				}
+			} else {
+				assertRunnerAbsent(t, filepath.Join(dir, "nvkr-exec"))
+			}
+			if tc.runtime {
+				assertRunnerAbsent(t, filepath.Join(dir, githubHelperDownloadPath(plan)))
 			}
 		})
+	}
+}
+
+func assertRunnerFailure(t *testing.T, err error, out []byte, code e.Code) {
+	t.Helper()
+	exit, ok := err.(*exec.ExitError)
+	if !ok || exit.ExitCode() != e.ExitCode(e.New(code, "")) || !bytes.Contains(out, []byte(code)) {
+		t.Fatalf("want %s, got %v: %s", code, err, out)
+	}
+}
+
+func assertRunnerAbsent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("expected no output at %s, got %v", path, err)
 	}
 }

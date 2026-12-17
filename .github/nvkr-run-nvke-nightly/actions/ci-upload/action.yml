@@ -97,13 +97,21 @@ runs:
         NVKR_CI_NAME: ${{ inputs.name }}
       shell: bash
       run: |-
-        set -euo pipefail
-        test -f nvkr-exec && test ! -L nvkr-exec && test -s nvkr-exec || exit 1
+        set +x +v
+        set -Eeuo pipefail
+        umask 077
+        fail() { printf '%s\n' 'NVKR-E-VERIFY-FAILED: private runner verification failed' >&2; exit 22; }
+        trap fail ERR
+        [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || fail
+        [[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || fail
+        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || fail
+        [[ -n "${NVKR_CI_LOCATOR:-}" && -n "${GITHUB_OUTPUT:-}" ]] || fail
+        [[ -f nvkr-exec && ! -L nvkr-exec && -s nvkr-exec ]] || fail
         reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
           .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
           .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
         package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
         digest=${reference##*@sha256:}
-        [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]]
+        [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail
         binary=$(sha256sum nvkr-exec)
         printf 'runner-pin=%s:%s\n' "$digest" "${binary%% *}" >> "$GITHUB_OUTPUT"

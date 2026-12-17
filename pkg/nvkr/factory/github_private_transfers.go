@@ -393,7 +393,8 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 			env = githubYAMLMap("NVKR_CI_STORAGE_TOKEN", githubYAMLString("${{ inputs."+credentialInput+" }}"), "NVKR_CI_REPOSITORY_TOKEN", githubYAMLString("${{ github.token }}"), "NVKR_CI_STORAGE_USER", githubYAMLString(username))
 		}
 		outputs := githubYAMLMap()
-		if mode == "upload" {
+		switch mode {
+		case "upload":
 			githubYAMLSet(steps.Content[0], "if", githubYAMLString(githubCIUploadCondition))
 			for _, field := range []struct{ env, input string }{{"NVKR_CI_NAME", "name"}, {"NVKR_CI_PATH", "path"}, {"NVKR_CI_MISSING", "if-no-files-found"}, {"NVKR_CI_HIDDEN", "include-hidden-files"}} {
 				githubYAMLSet(env, field.env, githubYAMLString("${{ inputs."+field.input+" }}"))
@@ -409,11 +410,11 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 				"env", githubYAMLMap("NVKR_CI_LOCATOR", githubYAMLString("${{ steps.store.outputs.locator_path }}"), "NVKR_CI_NAME", githubYAMLString("${{ inputs.name }}")),
 				"shell", githubYAMLString("bash"), "run", githubYAMLString(githubRecordRunnerPin)))
 			githubYAMLSet(outputs, "runner-pin", githubYAMLMap("description", githubYAMLString("Private runner manifest and executable SHA-256"), "value", githubYAMLString("${{ steps.pin.outputs.runner-pin }}")))
-		} else if mode == "bootstrap-download" {
+		case "bootstrap-download":
 			githubYAMLSet(env, "NVKR_CI_NAME", githubYAMLString("${{ inputs.name }}"))
 			steps.Content = []*yamlv3.Node{githubYAMLMap("name", githubYAMLString("Pull and verify private NVKR runner"), "shell", githubYAMLString("bash"), "env", env, "run", githubYAMLString(githubPullRunnerCommand(plan)))}
 			githubYAMLSet(outputs, "download-path", githubYAMLMap("description", githubYAMLString("Verified runner destination"), "value", githubYAMLString("${{ inputs.path }}")))
-		} else {
+		case "download":
 			githubYAMLSet(env, "NVKR_CI_INDEX", githubYAMLString("${{ steps.directory.outputs.path }}"))
 			githubYAMLSet(env, "NVKR_CI_DESTINATION", githubYAMLString("${{ inputs.path }}"))
 			githubYAMLSet(env, "NVKR_CI_RUN", githubYAMLString("${{ inputs.run-id }}"))
