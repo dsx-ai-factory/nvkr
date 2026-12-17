@@ -238,7 +238,7 @@ def evaluate($metrics; $names):
       | to_entries | map(.value + {($key):$judged[.key]}));
 
 def flow_parameters:
-  def integer($max): type == "number" and floor == . and . >= 0 and . <= $max;
+  def integer($max): count_value and . <= $max;
   .business_hours as $b
   | if ($b.days | type == "array" and length > 0 and length == (unique|length) and all(.[]; integer(6)))
     and ($b.start_hour_utc | integer(23)) and ($b.hours | integer(24) and . > 0)
