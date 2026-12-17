@@ -592,6 +592,14 @@ Repeat generation with the same inputs, generator identity and `--check` to chec
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
 under review before committing or invoking the pipeline.
 
+Run-built OCI execution runtimes are currently refused, including those selected by maintained core and disk
+Definitions. ADR-18 §1 (**Proposed: GitLab Run-built execution runtimes**) and §8's proposed execution owner,
+ADR-19's proposed same-owner uses, and ADR-27 §8 describe a possible unsigned `static-unqualified` extension.
+They would keep runtime production, required evidence, and live-receipt consumers in one native job and process,
+with separate protected disk owners and complete-closure deadline and resource admission. These proposals are
+unimplemented. They provide no current configuration workaround, serialized cross-job receipt authority, signing,
+or downstream disk handoff.
+
 By default, the single-include layout admits `push` and `web` pipelines on the project's authenticated
 default branch. The bridge layout admits only `parent_pipeline`. Explicitly list any additional branch in
 `gitlab.additionalRefs` and any other source for the single-include layout, such as `api` or

@@ -330,7 +330,13 @@ The profile selects a deterministic network-fetch owner for each exact repositor
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, without changing producer identities or Build Digests.
-Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
+Run-built execution runtimes are still refused on GitLab. ADR-18 §1/§8 and ADR-19 propose a same-owner runtime
+contract. It would keep runtime production, required evidence, and all live-receipt consumers in one native job and
+process per compatible owner and platform. Software owners and protected disk owners stay separate.
+Complete-closure deadline and resource admission and exact internal-use finalization are prerequisites. This design
+is unimplemented and `static-unqualified`. It adds no serialized cross-job receipt authority, new signing or
+publication capability, or downstream disk handoff. ADR-27 §8 covers pinned-tool consumers. The current disk route
+covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged

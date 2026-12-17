@@ -19,6 +19,7 @@
   Qualified execution, directory outputs, companion-file staging
   and networked tool modes are deferred and fail closed. Authored files and nested regular-file staging are
   implemented and contract-tested under ADR-34. Tool-side signing confers no authority (§6).
+  The proposed GitLab admission in §8 is outside the accepted scope and stated implementation maturity.
 
 ## Context
 
@@ -307,6 +308,29 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | Authored-file inputs and nested file staging | Implemented and contract-tested under ADR-34; bounded captured files and authenticated regular-file materials only |
 | Networked tool modes | Not admitted. An authored network request fails with `invalid-catalog`; a tool flag that needs network is not parsed (§3), so network denial stops it at run time with `build-failed` |
 | Tool-side signing or attestation | Not a producer capability and no catalog field to reject. Network denial or an extra output entry fails with `build-failed`; an offline in-place signature is not detected and confers no authority (§6) |
+
+#### Proposed: GitLab Run-built toolchain admission
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. It is not accepted,
+implemented, or externally exercised. GitHub support in the table does not imply GitLab support. Current GitLab OCI
+internal-tool refusals stay in force until ADR-18 §1's grouped owner and ADR-19's exact internal membership and use
+joins are implemented and contract-tested, following acceptance of the proposal.
+
+A selected native `pinned-tool` producer could use a Run-built OCI toolchain only inside the job and process that
+keep that toolchain's original production owner and required evidence. Its separately pinned released executable,
+captured files, regular-file materials, fixed arguments, offline sandbox, output form, and fixed post-render
+verification keep the rules in §§1–7. The same owner must stay alive through any fixed verifier that uses the
+runtime. An archive, local image ID, provider outcome, or matching digest cannot replace that live receipt. The
+toolchain's producer identity stays in logical Build identity; observed bytes and exact consumer-use bindings stay
+in Run evidence.
+
+Complete-closure admission must reject incompatible platforms or routes, cycles, missing bootstrap inputs,
+unsupported requirements, and budget overflow before acquisition, staging, or generated output. Only the
+timeout-only non-VM exception proposed in ADR-18 §1 is added; arbitrary CPU, memory, storage, host-set, or
+capability requests stay refused for these producers. A disk group's material consumers stay under its protected
+owner; independent pinned-tool outputs gain no execution route through a disk group. Cross-job runtime receipt
+transport, stronger evidence lanes, and new publication capabilities stay deferred. Success requires complete tool
+and consumer evidence without adding internal tools to Release payload membership.
 
 ### 9. AICR: what v1.1.2 supports and what waits
 

@@ -20,7 +20,8 @@
   Qualified CI renderers and their TransportPlan implementation are removed; shared local authority primitives
   remain. Section 1 also defines the bounded ordinary unsigned GitLab profile, accepted by njhensley on
   2026-12-09. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
-  accepted.
+  accepted. The GitLab Run-built runtime subsections in §1 and §8 are proposals only. They are outside that
+  acceptance and grant no implemented capability.
 
 ## Context
 
@@ -371,6 +372,133 @@ the layout claimed, with native job authentication, original-job artifact transf
 the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
 status. Record exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
 HTTP fixtures and SDK test doubles do not substitute for real-server evidence.
+
+##### Proposed: GitLab Run-built execution runtimes
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab Runs at `static-unqualified`. It is not accepted,
+implemented, or externally exercised. Current OCI internal-tool and disk internal-tool refusals stay in force until
+this proposal is accepted and the full owning path is implemented and contract-tested. It covers source-built
+execution runtimes for software and direct-Packer disks separately. It adds no signing, stronger evidence lane,
+disk evidence mode, publication, or downstream disk-consumption capability.
+
+Factory owns group scheduling and exact tool-use admission; pipeline owns runtime production and byte
+authentication. ADR-19 owns the capability and membership rules; this section owns GitLab placement, deadlines, and
+transport. One generated job runs one native Linux process that keeps the original production owner through runtime
+observation, required SBOMs, and every selected live-receipt consumer. Grouping starts with each named runtime
+owner on its exact `linux/amd64` or `linux/arm64` platform. Every operation on a forward dependency path between
+production, evidence, and receipt consumption stays in that group. Ordinary source and acquired-tool inputs may
+arrive through their existing authenticated carriers. No runtime receipt crosses a job or process boundary.
+
+The complete Plan fixes each group's operations and exact internal-tool uses before output. Contracting groups must
+leave an acyclic provider graph with complete prerequisite and failure conditions. Owners that cannot be separated
+without creating a cycle may share a process only if platform, route, protection, and authority are compatible and
+their combined budget fits every bound; otherwise admission fails. Each named requirement and consumer use stays
+independent, even when Build or payload digests are equal. Admission refuses an indivisible group that exceeds a
+bound. It cannot split the group across a live receipt, emit it partially, or shrink it by dropping selected
+producers or evidence. The existing 256-operation Plan bound applies before grouping. The 50-needs bound per job
+includes its bootstrap and every emitted prerequisite need. Byte/archive limits still apply. Grouping cannot hide
+operations or bypass these admission limits. Unsupported grouping, consumers, placement, requirements, or budgets
+fail with `engine-capability` before generated output or execution work. Malformed declarations and missing or
+changed evidence retain their owning catalog, provenance, verification, or completeness error codes.
+
+Software groups use their platform's ordinary runner route and native bootstrap. They allow the shared source-built
+OCI runtime owner for exact native `oci-hermetic` and `pinned-tool` consumers. Fixed post-render verification keeps
+that same owner. Producer containers keep their declared network policy, read-only inputs, private outputs, and
+credential-free environment. Building a runtime uses its explicit pinned bootstrap closure and cannot recursively
+depend on another Run-built runtime. No image tag, prebuilt substitute, serialized producer result, or restored
+runtime archive can recreate production authority.
+
+Disk groups keep one exact named disk output, its material closure, and its selected runtime owners through raw
+QCOW2 export. Each disk's runtime production, observation, SBOM, and all receipt-bearing material preparation and
+producer uses run inside that protected disk group. Disk runtime production retains the separate pipeline image
+owner and its Docker-daemon binding; a software runtime capability cannot substitute for it. Sharing a runtime
+between independent disk outputs, or across ordinary and protected routes, is refused. Equal runtime Builds do not
+allow borrowing an owner. Definitions must declare independent required uses to select independent owners. External
+source acquisition keeps its existing authenticated boundary and never supplies an executable runtime or helper
+capability.
+
+Every disk group takes its helper only from its platform's protected disk bootstrap, using the existing disk tags
+and digest-pinned bootstrap image. The provider authenticates the original bootstrap and group job, the protected
+ref, and the full current job set. Ordinary bootstrap artifacts cannot supply executable or checksum authority to
+the disk route. Protected-runner configuration stays an operator prerequisite. Docker executor, same-kernel daemon,
+workspace correspondence, KVM policy, and device checks keep the disk contract above. This proposal adds no new
+executor, daemon setup, device permission change, or runner type. Tags and provider job metadata do not prove
+isolation or capacity. Producer containers receive no provider, registry, or signing credentials. The provider API
+reader stays with the orchestration owner.
+
+**Complete-closure deadlines and resources.** This proposal would extend the timeout-only refusal in §6 only for
+operations admitted by these grouped owners. Before emission, admission resolves every executable instruction,
+including internal runtime, fetch/vendor, acquisition, material, VM, and evidence operations. Non-VM builds may
+declare only `buildRequirements.timeoutSeconds` (1 to 3,600 seconds). Other resource, host-set, or capability
+requests stay refused. A timed build must bind deterministically to a matching native execution class, without
+GitHub `runsOn`, and its timeout must fit that class's ceiling. Untimed builds and acquisitions keep the one-hour
+default. Requirements on non-build operations stay unsupported.
+
+VM nodes keep their full CPU, memory, ephemeral-storage, eligible-host, KVM, and deadline admission, including the
+one-day operation ceiling. A disk group admits the selected VM host through the shared VM admission owner before
+starting runtime or material work, and repeats current-availability checks inside the VM deadline. The owner also
+checks workspace headroom for retained runtime bytes, materials, payload, and carrier staging before each
+corresponding step. Class declarations and tags are planning inputs only; observed availability does not grant a
+resource reservation or authenticated provider allocation. Unsupported, unobservable, or insufficient requested
+capacity fails with `engine-capability` before that work.
+
+Each group runs sequentially. Factory computes its budget in seconds from its full admitted closure. It sums each
+executed build budget, each acquisition budget, and each internal-tool SBOM budget once. It reserves one shared
+hour for the remaining in-group observation, image preparation, and packaging work. Fetch/vendor operations run
+inside the group add their own budgets; source-only jobs outside the group keep their separate deadlines. Each
+external request keeps its own narrower bound. Shared work is counted once only when its exact required uses are
+authenticated. The generated job reserves fifteen more minutes: ten for admission and input preparation, and five
+for completion, byte checks, carrier packing, and cleanup. The total must fit within twenty-four hours. Provider
+artifact upload must also fit inside the enclosing job clock; these allowances do not prove transfer capacity.
+Generation refuses budget overflow, unsupported requirements, or missing routes without changing authored
+deadlines. For these groups, this proposed accounting replaces the current disk rule that sums every projected
+node's budget. It is not implemented accounting or evidence that the maintained selections fit.
+
+At runtime, factory derives the absolute job deadline from authenticated job start time plus the admitted execution
+budget and fifteen minutes, capped by the earlier caller deadline. The execution cutoff is five minutes before that
+deadline. Preparation must finish before the execution cutoff minus the full execution budget, leaving at most ten
+minutes for preparation. Before each separately budgeted operation, the owner checks that its full budget fits
+before the execution cutoff, without consuming the completion reserve. Each producer keeps its declared or default
+budget, capped by that cutoff. Remaining utility work shares the unused portion of the single utility hour before
+that cutoff; no operation renews it. Missing or future job start time fails provider admission. Insufficient
+remaining time returns `timeout` before starting the affected work; cancellation and deadline exhaustion also
+return `timeout`. Cancellation stops and joins child processes before releasing receipts, runtime resources, and
+private workspaces. Cleanup failure prevents successful completion. Runner loss can prevent cleanup and
+finalization; orphan recovery and resuming execution from a saved receipt are not allowed.
+
+**Evidence and finalization.** Under ADR-19, the live tool-use capability binds the complete Plan, Run invocation
+and attempt, exact named internal requirement, producer Build/component/input closure, native platform, observed
+runtime archive digest and size, complete manifest/config/layer closure, consumer, and purpose. Before
+each use, the owner authenticates the original result, required observation and SBOM bytes, and the selected
+runtime/daemon binding. Changed bytes, missing evidence, a wrong platform, a closed owner, or a different consumer
+cannot obtain a capability. A consumer's frozen Build identity keeps its selected runtime producer; observed
+runtime bytes stay Run evidence and do not rewrite that identity.
+
+Outcomes record every operation and use, binding the exact original provider job and bootstrap, Plan, project,
+pipeline, commit, ref, source, producer result, and evidence subjects. Runtime completion transports only the
+bounded result, observation, SBOM, and use descriptions needed for completeness. Existing source, tool, and
+delivery carriers keep their data-only roles; live receipts and execution-only runtime payloads stay local. The
+always-scheduled finalizer authenticates current provider membership, original job and input bindings, exact
+carrier bytes, and both required membership sets. It rejects superseded attempts without rebinding acquired bytes.
+Failed, canceled, skipped, missing, duplicated, extra, or substituted tools or uses prevent Run success, even when
+delivery outputs exist. Descriptions do not prove a reconstructed execution capability. Internal tools stay
+excluded from Release payload membership.
+
+Result and evidence carriers keep their existing developer access and one-day expiry request; retention is not
+guaranteed deletion. No credential contents, private runtime state, or raw provider traces may enter carriers or
+public summaries. Disk finalization stays an unsigned byte-integrity check, with no runtime restoration, disk
+inspection, or publication. A downstream named-disk handoff requires a separate decision.
+
+**Deferred and acceptance work.** Cross-job or cross-Run runtime capability transport, reuse, private runtime
+registries, additional consumer forms, and broader execution requirements stay deferred and fail closed. Software
+grouping precedes protected disk closure support; accepting one does not admit the other. Before either is
+described as supported, normal entry-point contract tests must cover wrong, missing, or replaced runtime bytes and
+evidence, sibling and attempt substitution, invalid grouping, deadline and resource boundaries, failure,
+cancellation, and cleanup. Acceptance requires generation and drift checks of the unchanged maintained core and
+both disk Definitions against an exact admitted Environment. Unsupported closure members must be reported, never
+filtered out. Hosted acceptance must separately record exact candidate and input identities, native software and
+both disk-platform jobs, original protected bootstraps, successful finalization, and named payload and evidence
+bindings. Existing synthetic tests and historical GitHub Runs establish none of this proposed GitLab execution.
 
 #### Tekton execution, signing and qualification contract
 
@@ -1328,6 +1456,8 @@ Execution-class declarations are planning input, not runtime proof. Local execut
 disk job enforce timeout-only non-VM builds under the earlier of the caller's deadline and the declared
 limit. Ordinary GitHub jobs, GitLab (including disks) and Tekton reject these declarations. Local
 direct-Packer execution and the explicit native ARC disk route perform the VM admission described here.
+The proposed GitLab grouped-runtime contract in §1 defines a bounded future exception. It does not change this
+current refusal or allow arbitrary non-VM resource requirements.
 A runtime adapter must authenticate the realized host platform, capacity, capability exposure, and enforced
 deadline before work; a provider's outer job timeout must permit the authored executor budget.
 
@@ -2625,6 +2755,21 @@ terminal-publication cutoff is introduced. Runner loss can leave immutable remot
 requires the completed required job, and consumers always authenticate the original closure independently.
 Actual provider execution, downstream serving, boot and package installation remain separately recorded
 acceptance, not a new generated provisioning or qualification workflow.
+
+#### Proposed: GitLab runtime execution owner
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. No implementation or external
+acceptance is claimed. Section 1's proposed GitLab Run-built runtime contract owns its separate grouping, protected
+disk boundary, budgets, and evidence admission. The GitHub `run-runtime` job is the precedent for same-process
+ownership, not a bootstrap-to-consumer receipt carrier. After native provider admission, GitLab would delegate to
+the shared operation session and original pipeline runtime owners, keeping each receipt until all its selected uses
+and evidence finish in that invocation.
+
+Current per-node execution, disk grouping, and provider carrier validation do not provide that owner. Removing
+their capability refusals alone is not enough. The proposed adapter must join internal-tool evidence and all exact
+uses during finalization without restoring a capability from descriptions. GitHub's sixteen-operation grouping and
+six-hour runtime deadline stay GitHub-specific; they do not replace §1's proposed complete-closure GitLab budget.
+This proposal adds no source-refresh policy, signing credential, publication route, or qualified execution.
 
 ## Consequences
 

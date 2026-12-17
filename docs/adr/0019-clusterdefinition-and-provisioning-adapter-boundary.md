@@ -1,6 +1,8 @@
 # ADR-19 — Artifact membership and downstream deployment ownership
 
 - **Decision status:** Accepted (2026-11-14)
+- **Scope:** The proposed GitLab same-owner runtime subsection is outside that acceptance and has no
+  implementation.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -118,6 +120,38 @@ omitted from Run completeness because publication excludes them.
 There is no separate prepare, exception, staleness or publish lifecycle for these tools. Their
 production, evidence and failure are part of the ordinary Run. A future reuse capability must satisfy
 the same exact requirements through its authenticated owner; this contract grants no reuse authority.
+
+#### Proposed: GitLab same-owner runtime uses
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. It is not accepted,
+implemented, or externally exercised. ADR-18 §1 owns generation, complete-closure requirements, and protected disk
+placement. Current OCI runtime and disk internal-tool refusals stay in force until this proposal is accepted and
+that full owner is implemented and contract-tested.
+
+A native group would keep the original internal runtime producer, its observation and SBOM evidence, and every
+receipt-bearing use in one job and one process. Each named requirement, native platform, consumer, and purpose
+stays independently required. A disk group owns one named disk's full material closure and selected runtimes; it
+cannot borrow an ordinary group's runtime or helper. Equal Build or payload digests cannot merge independent owners
+or satisfy a sibling use.
+
+Pipeline alone issues and authenticates the original opaque runtime production capability, with distinct owners
+for software runtimes and disk execution images. It binds the concrete native producer and its held bytes,
+including the full manifest/config/layer closure. Factory retains that capability and authenticates the Plan,
+exact named requirement, original producer result, and completed observation/SBOM evidence before authorizing each
+selected use. Together these checks bind the Plan, Run invocation
+and attempt, named requirement, producer Build/component/input closure, native platform, archive digest and size,
+full image closure, consumer, and purpose. The GitLab adapter delegates to these owners; it cannot issue a parallel
+production capability or recreate one from evidence. Pre-use checks refuse consumption if bytes, evidence, or
+ownership change; cancellation revokes further uses. Runtime/daemon binding remains with pipeline; disk host
+admission remains with the shared VM owner. Neither a tag nor a provider job authenticates either check.
+
+The finalizer would consume bounded outcome and tool-use descriptions bound to original provider jobs, results, and
+exact evidence subjects, never serialized receipt authority. It must require complete internal membership, every
+use, and named delivery outputs. Missing or failed tools, changed attempts, substitution, or incomplete evidence
+prevent success; diagnostic partial records cannot satisfy completion. Finalization never reconstructs a runtime,
+and no internal tool becomes a Release payload. Cross-job and cross-Run capability transport and result reuse stay
+deferred. Contract tests are required before claiming implementation; separately recorded native GitLab Runs are
+required before claiming operational acceptance.
 
 ### 3. Downstream systems own deployment
 
