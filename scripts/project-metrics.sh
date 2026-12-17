@@ -167,7 +167,7 @@ pull_requests() {
 # A Git-detected rename is diffed blob to blob against its destination, so
 # moving a file repairs nothing and only its edited lines count.
 repair_lines() {
-  local sha path line count expected actual cause meta src dst listed=
+  local sha path line count expected actual cause src dst listed=
   local -a ranges moved
   while IFS= read -r -d '' sha && IFS= read -r -d '' path; do
     if [[ $sha != "$listed" ]]; then
@@ -175,10 +175,9 @@ repair_lines() {
       listed=$sha
     fi
     moved=()
-    while IFS= read -r -d '' meta && IFS= read -r -d '' src; do
-      dst=
-      if [[ ${meta##* } == [RC]* ]]; then IFS= read -r -d '' dst; fi
-      if [[ ${meta##* } == R* && $src == "$path" ]]; then moved=("$dst"); fi
+    # Rename records only: status, source and destination.
+    while IFS= read -r -d '' _ && IFS= read -r -d '' src && IFS= read -r -d '' dst; do
+      if [[ $src == "$path" ]]; then moved=("$dst"); break; fi
     done < "$tmp/renames"
     # Exact blobs: a destination pathspec could also match deleted files below it.
     if [[ ${#moved[@]} == 1 ]]; then

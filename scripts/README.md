@@ -142,9 +142,10 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   delete lines from the original commit within the repair window. Git blame
   identifies the last writer of those lines. An insertion alone does not count
   as a repair, and nor does a rename Git detects: only its edited lines count.
-  A move rewritten below Git's rename similarity threshold is a deletion and
-  an addition, so its old lines count as repaired. The separate share of fixes
-  and reverts includes insertion-only changes and needs no waiting period.
+  A move Git does not pair as a rename, such as one rewritten below its
+  similarity threshold, is a deletion and an addition, so its old lines count
+  as repaired. The separate share of fixes and reverts includes insertion-only
+  changes and needs no waiting period.
   Until the window closes for the whole week, the rate is provisional. A high
   rate can count toward a warning, but a low one cannot clear it.
 - Gate time runs from creation to the end of the required `gate` job for
