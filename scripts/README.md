@@ -148,10 +148,11 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   keeps every week since it began, and a closed one every later week it
   covered, from being judged healthy; the summary lists an open one once.
   If no main verdict completed before the first reported Monday, main's state
-  is unknown through the week of the first verdict. If that first verdict is a
-  failure, its outage may have started earlier, so its time to restore is a
-  minimum. Such weeks are marked incomplete: they can warn but are not judged
-  healthy, and a cell shows every flag that applies.
+  is unknown through the week of the first verdict. If the first collected main
+  verdict, in the lookback week or later, is a failure, its outage may have
+  started earlier, so its time to restore is a minimum. Such weeks are marked
+  incomplete: they can warn but are not judged healthy. A cell that is both
+  incomplete and open shows both.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a push with a green attempt by the report time but no sample, the summary
