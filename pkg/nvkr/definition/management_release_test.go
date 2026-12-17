@@ -197,31 +197,33 @@ func TestManagementReleaseMaterialMapping(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &registry); err != nil {
 		t.Fatal(err)
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		materials := registry.Components["management-inventory"].Materials
-		for _, tc := range []struct {
-			name      string
-			mutate    func(map[string]string)
-			wantError bool
-		}{
-			{"complete", func(map[string]string) {}, false},
-			{"missing image", func(m map[string]string) { delete(m, "nktp-lgtm-image") }, true},
-			{"same-format substitution", func(m map[string]string) {
-				m["nktp-collector-image"] = "management-nktp-operator-image"
-			}, true},
-		} {
-			t.Run(arch+"/"+tc.name, func(t *testing.T) {
-				changed := maps.Clone(materials)
-				tc.mutate(changed)
-				err := checkManagementReleaseMaterials(changed)
-				if tc.wantError {
-					if err == nil || !strings.Contains(err.Error(), "material mapping differs") {
-						t.Fatalf("expected mapping refusal; got %v", err)
-					}
-				} else if err != nil {
-					t.Fatal(err)
+	// One inventory serves both native platforms.
+	inventory, exists := registry.Components["management-inventory"]
+	if !exists {
+		t.Fatal("missing management-inventory component")
+	}
+	for _, tc := range []struct {
+		name      string
+		mutate    func(map[string]string)
+		wantError bool
+	}{
+		{"complete", func(map[string]string) {}, false},
+		{"missing image", func(m map[string]string) { delete(m, "nktp-lgtm-image") }, true},
+		{"same-format substitution", func(m map[string]string) {
+			m["nktp-collector-image"] = "management-nktp-operator-image"
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := maps.Clone(inventory.Materials)
+			tc.mutate(changed)
+			err := checkManagementReleaseMaterials(changed)
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), "material mapping differs") {
+					t.Fatalf("expected mapping refusal; got %v", err)
 				}
-			})
-		}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
