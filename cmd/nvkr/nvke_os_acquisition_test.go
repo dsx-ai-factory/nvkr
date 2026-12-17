@@ -165,6 +165,7 @@ func TestOSAgentAcquisitionUsesGoTransportFallback(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, extension, driftPhase, driftTarget, timeoutPhase string
+		publisher                                              bool
 		failures, faultStatus, wantRequests                    int
 		wrongSum, interrupt, corrupt, wantDirect               bool
 		wantError                                              string
@@ -183,6 +184,11 @@ func TestOSAgentAcquisitionUsesGoTransportFallback(t *testing.T) {
 		{name: "download go.mod drift fails", extension: ".zip", driftPhase: "download", driftTarget: "go.mod", wantRequests: 1, wantError: "pins changed during download"},
 		{name: "vendor go.sum drift fails", extension: ".zip", driftPhase: "vendor", driftTarget: "go.sum", wantRequests: 1, wantError: "pins changed during vendoring"},
 		{name: "vendor go.mod drift fails", extension: ".zip", driftPhase: "vendor", driftTarget: "go.mod", wantRequests: 1, wantError: "pins changed during vendoring"},
+		{name: "publisher download go.sum drift fails", extension: ".zip", publisher: true, driftPhase: "download", driftTarget: "go.sum", wantRequests: 1, wantError: "os-image module pins changed during download"},
+		{name: "publisher download ../agent/go.mod drift fails", extension: ".zip", publisher: true, driftPhase: "download", driftTarget: "../agent/go.mod", wantRequests: 1, wantError: "os-image module pins changed during download"},
+		{name: "publisher vendor go.sum drift fails", extension: ".zip", publisher: true, driftPhase: "vendor", driftTarget: "go.sum", wantRequests: 1, wantError: "os-image module pins changed during vendoring"},
+		{name: "publisher vendor ../agent/go.mod drift fails", extension: ".zip", publisher: true, driftPhase: "vendor", driftTarget: "../agent/go.mod", wantRequests: 1, wantError: "os-image module pins changed during vendoring"},
+		{name: "publisher vendor timeout retains exit code", extension: ".zip", publisher: true, timeoutPhase: "vendor", wantRequests: 1, wantError: "os-image offline vendoring failed or exceeded 180s"},
 		{name: "download timeout retains exit code", extension: ".zip", timeoutPhase: "download", wantError: "download failed or exceeded 540s"},
 		{name: "verify timeout retains exit code", extension: ".zip", timeoutPhase: "verify", wantRequests: 1, wantError: "cache verification failed or exceeded 60s"},
 		{name: "vendor timeout retains exit code", extension: ".zip", timeoutPhase: "vendor", wantRequests: 1, wantError: "offline vendoring failed or exceeded 180s"},
@@ -227,12 +233,12 @@ test "$GOWORK" = off && test "$GOTOOLCHAIN" = local && test -z "$GOFLAGS" || exi
 shift 2
 phase=$3
 if test "$phase" != download; then test "$GOPROXY" = off || exit 98; fi
-if test "$phase" = "$TIMEOUT_PHASE"; then exit 124; fi
+if test "${PWD##*/}" = "$FAULT_MODULE" && test "$phase" = "$TIMEOUT_PHASE"; then exit 124; fi
 "$@"
 status=$?
 if test "$status" != 0; then exit "$status"; fi
 if test "$phase" = download; then : >"$OFFLINE_MARKER"; fi
-if test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
+if test "${PWD##*/}" = "$FAULT_MODULE" && test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
 `,
 			} {
 				path := filepath.Join(dir, name)
@@ -253,7 +259,11 @@ if test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
 			cmd.Dir = dir
 			// Conflicting host settings apply only to acquisition, not to Go's
 			// own cache cleaner. The PATH fixture rejects any Git invocation.
-			cmd.Env = append(env, "GOWORK=auto", "GOTOOLCHAIN=unavailable",
+			faultModule := "agent"
+			if test.publisher {
+				faultModule = "os-image"
+			}
+			cmd.Env = append(env, "FAULT_MODULE="+faultModule, "GOWORK=auto", "GOTOOLCHAIN=unavailable",
 				"GOENV="+filepath.Join(dir, "go-env"), "GOFLAGS=-mod=bogus",
 				"PIN_DRIFT="+test.driftPhase, "PIN_DRIFT_TARGET="+test.driftTarget, "TIMEOUT_PHASE="+test.timeoutPhase,
 				"OFFLINE_MARKER="+filepath.Join(dir, "offline"))
@@ -281,16 +291,19 @@ if test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
 				t.Fatal(err)
 			}
 			want := "--kill-after=10s 540s go mod download\n"
-			if test.wantError == "" || test.driftPhase == "vendor" || test.timeoutPhase == "verify" || test.timeoutPhase == "vendor" {
+			if test.wantError == "" || test.publisher || test.driftPhase == "vendor" || test.timeoutPhase == "verify" || test.timeoutPhase == "vendor" {
 				want += "--kill-after=10s 60s go mod verify\n"
 			}
-			if test.wantError == "" || test.driftPhase == "vendor" || test.timeoutPhase == "vendor" {
+			if test.wantError == "" || test.publisher || test.driftPhase == "vendor" || test.timeoutPhase == "vendor" {
 				want += "--kill-after=10s 180s go mod vendor\n"
 			}
+			if test.wantError == "" || test.publisher {
+				want += "--kill-after=10s 540s go mod download\n"
+				if test.wantError == "" || test.driftPhase == "vendor" || test.timeoutPhase == "vendor" {
+					want += "--kill-after=10s 60s go mod verify\n--kill-after=10s 180s go mod vendor\n"
+				}
+			}
 			if test.wantError == "" {
-				want += "--kill-after=10s 540s go mod download\n" +
-					"--kill-after=10s 60s go mod verify\n" +
-					"--kill-after=10s 180s go mod vendor\n"
 				for _, path := range []string{
 					"agent/vendor/" + module + "/material.go",
 					"os-image/vendor/" + module + "/material.go",
@@ -309,7 +322,7 @@ if test "$phase" = "$PIN_DRIFT"; then printf '\n' >>"$PIN_DRIFT_TARGET"; fi
 				"os-image/go.mod": publisherMod, "os-image/go.sum": pinned,
 			} {
 				actual, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil || (name != "agent/"+test.driftTarget && string(actual) != want) {
+				if err != nil || (name != filepath.ToSlash(filepath.Clean(filepath.Join(faultModule, test.driftTarget))) && string(actual) != want) {
 					t.Fatalf("pinned %s changed: %v: %s", name, err, actual)
 				}
 			}

@@ -19,7 +19,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
 
-func TestInRunAPTStallPolicy(t *testing.T) {
+func patchedRuntimeDir(t *testing.T) string {
+	t.Helper()
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,6 +29,17 @@ func TestInRunAPTStallPolicy(t *testing.T) {
 	nightly := resolved.Components["nvkr-packer-runtime-nightly"].Patches
 	if len(normal) != 2 || !slices.Equal(normal, nightly) || normal[0].Name != "patches/apt-stall.patch" || normal[1].Name != "patches/signed-repository.patch" {
 		t.Fatal("normal and nightly must select the same authenticated APT stall policy")
+	}
+	script, err := os.ReadFile("build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins strings.Builder
+	for _, patch := range normal {
+		fmt.Fprintf(&pins, "%s %s\n", strings.TrimPrefix(patch.SHA256, "sha256:"), filepath.Base(patch.Name))
+	}
+	if !strings.Contains(string(script), "done <<'PATCHES'\n"+pins.String()+"PATCHES\n") {
+		t.Fatal("local helper must authenticate exactly the catalog's ordered runtime patches")
 	}
 	root := t.TempDir()
 	source := filepath.Join(root, "toolchains/nvkr-packer")
@@ -58,6 +70,11 @@ func TestInRunAPTStallPolicy(t *testing.T) {
 			t.Fatalf("apply admitted patch %s: %v: %s", patch.Name, err, out)
 		}
 	}
+	return source
+}
+
+func TestInRunAPTStallPolicy(t *testing.T) {
+	source := patchedRuntimeDir(t)
 	dockerfile, err := os.ReadFile(filepath.Join(source, "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)

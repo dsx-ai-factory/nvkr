@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:8b41b6fb780e6bce500a32934270653f66dd764b654c9b1d657b9f34a8bd7134",
+  "buildDigest": "sha256:44d1edf06d8d2698a1727551da489ff213d6059be9b38aa5744e32786175b90d",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -144,7 +144,7 @@
         "id": "build-nvke-agent",
         "kind": "build",
         "needs": [
-          "fetch-source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0"
+          "fetch-source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4"
         ],
         "network": "none",
         "outputType": "host-package",
@@ -154,11 +154,11 @@
           "component": "nvkr-packer-runtime"
         },
         "sourceCommit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
-        "sourceDest": "source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+        "sourceDest": "source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
         "sourceReadOnly": true,
         "sourceTreeHash": "ec844a961023fed11fd1b28f5818f29cd1beb1fc",
         "toolchainPlatform": "linux/arm64",
-        "vendorSpecDigest": "sha256:0da25cc000055fb866a2d82f1f19c83690e20b08c85c654f5b6f4cf16feed033",
+        "vendorSpecDigest": "sha256:65ba492d5d9a9db46015419a0e3dee27607dcc74d8167dd98a81c8d94c0c2e71",
         "version": "0.25.0-rc.6",
         "workdir": "/src",
         "writeDir": "agent/bin"
@@ -514,7 +514,7 @@
           "build-nvke-node-identity",
           "build-nvke-node-sysconfig",
           "build-nvke-spire-agent",
-          "fetch-source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0"
+          "fetch-source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4"
         ],
         "network": "none",
         "outputType": "tarball",
@@ -527,11 +527,11 @@
           "timeoutSeconds": 1800
         },
         "sourceCommit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
-        "sourceDest": "source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+        "sourceDest": "source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
         "sourceReadOnly": true,
         "sourceTreeHash": "ec844a961023fed11fd1b28f5818f29cd1beb1fc",
         "toolchainPlatform": "linux/arm64",
-        "vendorSpecDigest": "sha256:0da25cc000055fb866a2d82f1f19c83690e20b08c85c654f5b6f4cf16feed033",
+        "vendorSpecDigest": "sha256:65ba492d5d9a9db46015419a0e3dee27607dcc74d8167dd98a81c8d94c0c2e71",
         "version": "0.25.0-rc.6",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -839,7 +839,7 @@
         "needs": [
           "build-nvke-image-inputs",
           "build-nvke-patched-installer-iso",
-          "fetch-source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+          "fetch-source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
           "pull-guest-syft"
         ],
         "network": "default",
@@ -928,10 +928,10 @@
           "timeoutSeconds": 21540
         },
         "sourceCommit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
-        "sourceDest": "source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+        "sourceDest": "source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
         "sourceTreeHash": "ec844a961023fed11fd1b28f5818f29cd1beb1fc",
         "toolchainPlatform": "linux/arm64",
-        "vendorSpecDigest": "sha256:0da25cc000055fb866a2d82f1f19c83690e20b08c85c654f5b6f4cf16feed033",
+        "vendorSpecDigest": "sha256:65ba492d5d9a9db46015419a0e3dee27607dcc74d8167dd98a81c8d94c0c2e71",
         "version": "0.25.0-rc.6",
         "workdir": "/src"
       },
@@ -1083,7 +1083,7 @@
           }
         ],
         "needs": [
-          "fetch-source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+          "fetch-source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
           "pull-ubuntu-installer-iso"
         ],
         "network": "none",
@@ -1094,11 +1094,11 @@
           "component": "nvkr-packer-runtime"
         },
         "sourceCommit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
-        "sourceDest": "source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+        "sourceDest": "source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
         "sourceReadOnly": true,
         "sourceTreeHash": "ec844a961023fed11fd1b28f5818f29cd1beb1fc",
         "toolchainPlatform": "linux/arm64",
-        "vendorSpecDigest": "sha256:0da25cc000055fb866a2d82f1f19c83690e20b08c85c654f5b6f4cf16feed033",
+        "vendorSpecDigest": "sha256:65ba492d5d9a9db46015419a0e3dee27607dcc74d8167dd98a81c8d94c0c2e71",
         "version": "0.25.0-rc.6",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -1463,8 +1463,8 @@
       },
       {
         "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
-        "dest": "source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
-        "id": "fetch-source-dac465f3c38357b5714ece4bb6cd4f0f78989ed12cf1f9795f674b16d8ed0ec0",
+        "dest": "source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
+        "id": "fetch-source-cec460d65c6635f0d3dac54c4ae54605aa770eb737506543987f58cc7d0137c4",
         "kind": "fetch",
         "network": "default",
         "producedToolchain": {
@@ -1478,10 +1478,10 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@21a8fb04c5a0.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3b8c2fb9e30c.sh"
           }
         ],
-        "vendorSpecDigest": "sha256:0da25cc000055fb866a2d82f1f19c83690e20b08c85c654f5b6f4cf16feed033"
+        "vendorSpecDigest": "sha256:65ba492d5d9a9db46015419a0e3dee27607dcc74d8167dd98a81c8d94c0c2e71"
       },
       {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
@@ -1650,7 +1650,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@21a8fb04c5a0.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3b8c2fb9e30c.sh"
         }
       ],
       "versionStamp": {
@@ -1798,7 +1798,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@21a8fb04c5a0.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3b8c2fb9e30c.sh"
         }
       ],
       "writeDir": "nvkr-output"
@@ -1980,7 +1980,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@21a8fb04c5a0.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3b8c2fb9e30c.sh"
         }
       ]
     },
@@ -2040,7 +2040,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@21a8fb04c5a0.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3b8c2fb9e30c.sh"
         }
       ],
       "writeDir": "nvkr-output"

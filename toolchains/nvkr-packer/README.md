@@ -6,10 +6,10 @@ QEMU for both supported guest architectures, AMD64 and ARM64 UEFI firmware, `qem
 `ssh-keygen`, Python, `tar`, a shell and the core utilities used by the NVKE
 Packer project. It also contains Go 1.27.5, crane 0.22.1, nfpm 2.48.0,
 Helm 4.3.1 and ORAS 1.3.6,
-`dpkg-scanpackages`, `cloud-localds`, a native C compiler, Git, GnuPG, 7-Zip
-and xorriso. Those are the preparation and ISO-composition tools required by the
-exact NVKE source at `726f76944404e1106626b8333d3576bdf67b575b` for non-FDE
-builds on the supported host architectures. The recorded ARM64 local image
+`dpkg-scanpackages`, `cloud-localds`, a native C compiler, Git, GnuPG, `reprepro`, 7-Zip
+and xorriso. The source lock records earlier non-FDE validation against NVKE
+`726f76944404e1106626b8333d3576bdf67b575b`; the catalog-admitted signed-repository
+patch supplies `reprepro` for current image-inputs composition. The recorded ARM64 local image
 validated the older closure, not these updated bytes. The local launcher builds
 and validates a fresh attempt-bound image; this does not update maintained pins
 or establish a complete image-bake result. Helm and ORAS share this image rather
@@ -46,17 +46,21 @@ were checked against upstream checksum files and their executable hashes were
 measured from those archives. These are source inputs for a fresh preparation;
 runtime image bytes are measured separately in each Run.
 
-The in-Run runtime catalog applies `patches/apt-stall.patch` to the pinned source
-for normal and nightly builds. APT uses 60-second HTTP/HTTPS connection and data
+The in-Run runtime catalog applies `patches/apt-stall.patch` and
+`patches/signed-repository.patch` to the pinned source for normal and nightly builds.
+The direct local build helper copies the Dockerfile and Ubuntu-source helper into
+private scratch and applies both patches in catalog order after verifying their
+exact SHA-256 pins. Contract tests bind the local patch list and hashes to both
+catalog producers. The signed-repository patch installs and checks `reprepro`.
+APT uses 60-second HTTP/HTTPS connection and data
 inactivity timeouts with five retries per failed file. Progressing downloads can
 outlive that interval; there is no whole-command cutoff. The existing outer loop
 retains three attempts with 15/30-second backoffs and preserves the final status.
 The 3,600-second runtime producer deadline remains the total backstop, including
 package configuration, which APT's transport timeouts do not cover. Fixed start/end
 lines identify update or install, elapsed seconds and exit status without printing
-arguments or mirror locations. Mirror APT output remains suppressed. This catalog
-patch is not applied by the direct local build helper; local builds use the source
-helper unchanged.
+arguments or mirror locations. Mirror APT output remains suppressed. Local and
+nightly builds use the same patched APT helper and publisher tools.
 
 The AMD64 demo launcher, also used by `nvkr-nightly.yml`, selects `--nightly` with
 `--diagnostic-local`. Its `nightly-packer.lock.json` pins Packer 1.15.4 and QEMU
