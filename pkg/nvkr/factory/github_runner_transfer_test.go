@@ -92,8 +92,17 @@ func TestGitHubRunnerPinFanout(t *testing.T) {
 	}
 }
 
-// Only HTTP is stubbed. The emitted commands record the uploader's pin, read
-// real JSON and TAR, and verify every digest with the runner's shell tools.
+// Alter a single field before hashing its enclosing descriptor, so each
+// rejection exercises that field and not an unrelated checksum failure.
+func runnerFixtureField(t *testing.T, raw, old, replacement string) string {
+	t.Helper()
+	if !strings.Contains(raw, old) {
+		t.Fatalf("fixture no longer contains %q", old)
+	}
+	return strings.Replace(raw, old, replacement, 1)
+}
+
+// Use real TAR, JSON and SHA-256 with synthetic HTTP replies and retry delays.
 func TestGitHubRunnerDigestHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
@@ -108,23 +117,64 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"timeout", false, false, false},
 		{"record wrong registry", false, false, false},
 		{"record malformed digest", false, false, false},
+		{"record wrong repository", false, false, false},
+		{"record wrong run", false, false, false},
+		{"record wrong name", false, false, false},
 		{"record wrong attempt", false, false, false},
+		{"record missing binary", false, false, false},
 		{"record empty binary", false, false, false},
+		{"record symlink", false, false, false},
+		{"record no locator", false, false, false},
+		{"record no output", false, false, false},
+		{"missing curl", false, false, false},
+		{"missing jq", false, false, false},
+		{"missing sha256sum", false, false, false},
+		{"missing tar", false, false, false},
+		{"missing base64", false, false, false},
 		{"missing token", false, false, false},
 		{"missing context", false, false, false},
+		{"wrong server", false, false, false},
+		{"missing temp", false, false, false},
+		{"missing repository token", false, false, false},
+		{"invalid run", false, false, false},
+		{"missing name", false, false, false},
 		{"token mismatch", true, false, false},
 		{"bad username", false, false, false},
 		{"bad credential", false, false, false},
 		{"missing pin", false, false, false},
+		{"malformed pin", false, false, false},
 		{"bad binary hash", false, false, false},
+		{"corrupt copy", false, false, false},
+		{"empty binary", false, false, false},
 		{"missing binary", false, false, false},
 		{"missing runtime input", false, true, false},
 		{"wrong paths", false, true, false},
 		{"wrong config size", false, false, false},
 		{"invalid config digest", false, false, false},
+		{"manifest schema", false, false, false},
+		{"manifest type", false, false, false},
+		{"config type", false, false, false},
+		{"layer type", false, false, false},
+		{"extra layer", false, false, false},
+		{"oversized layer", false, false, false},
+		{"layer length", false, false, false},
+		{"invalid bearer", false, false, false},
+		{"binding schema", false, false, false},
+		{"binding digest", false, false, false},
+		{"binding size", false, false, false},
+		{"binding repository", false, false, false},
+		{"binding attempt", false, false, false},
 		{"bad manifest", false, false, false},
 		{"bad config", false, false, false},
 		{"bad layer", false, false, false},
+		{"changed runtime input", false, true, false},
+		{"source id", false, false, false},
+		{"source name", false, false, false},
+		{"source owner", false, false, false},
+		{"source kind", false, false, false},
+		{"package name", false, false, false},
+		{"package type", false, false, false},
+		{"package owner", false, false, false},
 		{"other run", false, false, false},
 		{"other runner", false, false, false},
 		{"future attempt", false, false, false},
@@ -132,7 +182,13 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"linked package", false, false, false},
 		{"public source", true, false, false},
 		{"public link", true, false, false},
+		{"invalid link id", true, false, false},
+		{"invalid link name", true, false, false},
+		{"public link visibility", true, false, false},
+		{"runtime symlink", false, true, false},
 		{"stale file", false, false, false},
+		{"stale symlink", false, false, false},
+		{"concurrent create", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := &Plan{}
@@ -156,6 +212,9 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 			}
 			slices.Sort(members)
 			payload := map[string]string{"nvkr-exec": binary}
+			if tc.name == "empty binary" {
+				payload["nvkr-exec"] = ""
+			}
 			var archive bytes.Buffer
 			tw := tar.NewWriter(&archive)
 			for _, member := range members {
@@ -185,8 +244,27 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 			if tc.name == "wrong paths" {
 				paths = "nvkr-exec"
 			}
-			binding := fmt.Sprintf(`{"schemaVersion":%q,"request":%s,"archiveDigest":"sha256:%s","archiveSize":%d,"paths":["%s"]}`, cistore.SchemaVersion, request, layer, archive.Len(), paths)
-			configJSON := fmt.Sprintf(`{"config":{"Labels":{%q:%q}}}`, cistore.BindingLabel, binding)
+			layerSize := archive.Len()
+			switch tc.name {
+			case "oversized layer":
+				layerSize = 1<<30 + 1
+			case "layer length":
+				layerSize++
+			}
+			binding := fmt.Sprintf(`{"schemaVersion":%q,"request":%s,"archiveDigest":"sha256:%s","archiveSize":%d,"paths":["%s"]}`, cistore.SchemaVersion, request, layer, layerSize, paths)
+			switch tc.name {
+			case "binding schema":
+				binding = runnerFixtureField(t, binding, cistore.SchemaVersion, "unknown")
+			case "binding digest":
+				binding = runnerFixtureField(t, binding, layer, strings.Repeat("0", 64))
+			case "binding size":
+				binding = runnerFixtureField(t, binding, `"archiveSize":`, `"archiveSize":1`)
+			case "binding repository":
+				binding = runnerFixtureField(t, binding, "Org/Repo", "Org/Other")
+			case "binding attempt":
+				binding = runnerFixtureField(t, binding, `"attempt":"1"`, `"attempt":"01"`)
+			}
+			configJSON := fmt.Sprintf(`{"config": {"Labels":{%q:%q}}}`, cistore.BindingLabel, binding)
 			config := write("config", configJSON)
 			size := len(configJSON)
 			if tc.name == "wrong config size" {
@@ -195,9 +273,22 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 			if tc.name == "invalid config digest" {
 				config = "invalid"
 			}
-			manifest := write("manifest", fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",
+			manifestJSON := fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",
 				"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%s","size":%d},
-				"layers":[{"mediaType":"application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream","digest":"sha256:%s","size":%d}]}`, config, size, layer, archive.Len()))
+				"layers":[{"mediaType":"application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream","digest":"sha256:%s","size":%d}]}`, config, size, layer, layerSize)
+			switch tc.name {
+			case "manifest schema":
+				manifestJSON = runnerFixtureField(t, manifestJSON, `"schemaVersion":2`, `"schemaVersion":1`)
+			case "manifest type":
+				manifestJSON = runnerFixtureField(t, manifestJSON, "manifest.v1", "manifest.v2")
+			case "config type":
+				manifestJSON = runnerFixtureField(t, manifestJSON, "config.v1", "config.v2")
+			case "layer type":
+				manifestJSON = runnerFixtureField(t, manifestJSON, "chunk.v1", "chunk.v2")
+			case "extra layer":
+				manifestJSON = runnerFixtureField(t, manifestJSON, `]}`, `,{}]}`)
+			}
+			manifest := write("manifest", manifestJSON)
 			ref := "ghcr.io/org/repo/ci-artifacts@sha256:" + manifest
 			switch tc.name {
 			case "record wrong registry":
@@ -206,6 +297,23 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 				ref = strings.TrimSuffix(ref, manifest) + "invalid"
 			case "record empty binary":
 				write("nvkr-exec", "")
+			case "record missing binary":
+				if err := os.Rename(filepath.Join(dir, "nvkr-exec"), filepath.Join(dir, "missing")); err != nil {
+					t.Fatal(err)
+				}
+			case "record symlink":
+				if err := os.Rename(filepath.Join(dir, "nvkr-exec"), filepath.Join(dir, "target")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("target", filepath.Join(dir, "nvkr-exec")); err != nil {
+					t.Fatal(err)
+				}
+			case "record wrong repository":
+				request = runnerFixtureField(t, request, "Org/Repo", "Org/Other")
+			case "record wrong run":
+				request = runnerFixtureField(t, request, "123", "456")
+			case "record wrong name":
+				request = runnerFixtureField(t, request, "nvkr-exec-test", "nvkr-exec-other")
 			}
 			write("locator", fmt.Sprintf(`{"request":%s,"reference":%q}`, request, ref))
 			write("sleep", "#!/bin/sh\necho \"$1\" >> delays\n")
@@ -241,24 +349,53 @@ fi
 case "${!#}" in
   https://api.github.com/repos/Org/Repo) cat source ;;
   https://api.github.com/orgs/Org/packages/container/repo%2Fci-artifacts) cat package ;;
-  "https://ghcr.io/token?service=ghcr.io&scope=repository:org/repo/ci-artifacts:pull") echo '{"token":"fixture"}' ;;
+  "https://ghcr.io/token?service=ghcr.io&scope=repository:org/repo/ci-artifacts:pull")
+    if [[ "$SCENARIO" == "invalid bearer" ]]; then echo '{"token":"bad\nvalue"}'; else echo '{"token":"fixture"}'; fi ;;
   "https://ghcr.io/v2/org/repo/ci-artifacts/manifests/sha256:$MANIFEST") cat manifest ;;
-  "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$CONFIG") cat config ;;
-  "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$LAYER") cat layer ;;
+  "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$CONFIG") : > fetched-config; cat config ;;
+  "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$LAYER") : > fetched-layer; cat layer ;;
   *) exit 23 ;;
 esac > "$output"
 printf 200
 `)
-			write("source", fmt.Sprintf(`{"id":42,"full_name":"Org/Repo","owner":{"type":"Organization","login":"Org"},"private":%t}`, tc.name != "public source"))
+			source := fmt.Sprintf(`{"id":42,"full_name":"Org/Repo","owner":{"type":"Organization","login":"Org"},"private":%t}`, tc.name != "public source")
+			switch tc.name {
+			case "source id":
+				source = runnerFixtureField(t, source, "42", "43")
+			case "source name":
+				source = runnerFixtureField(t, source, "Org/Repo", "Org/Other")
+			case "source owner":
+				source = runnerFixtureField(t, source, `"Org"`, `"Other"`)
+			case "source kind":
+				source = runnerFixtureField(t, source, "Organization", "Unknown")
+			}
+			write("source", source)
 			link := "null"
 			if tc.platform || tc.name == "linked package" {
 				link = fmt.Sprintf(`{"id":42,"full_name":"Org/Repo","private":%t}`, tc.name != "public link")
+			}
+			switch tc.name {
+			case "invalid link id":
+				link = runnerFixtureField(t, link, "42", "0")
+			case "invalid link name":
+				link = runnerFixtureField(t, link, "Org/Repo", "Repo")
+			case "public link visibility":
+				link = runnerFixtureField(t, link, "}", `,"visibility":"public"}`)
 			}
 			visibility := "private"
 			if tc.name == "public package" {
 				visibility = "public"
 			}
-			write("package", fmt.Sprintf(`{"name":"repo/ci-artifacts","package_type":"container","owner":{"login":"Org"},"visibility":%q,"repository":%s}`, visibility, link))
+			pkg := fmt.Sprintf(`{"name":"repo/ci-artifacts","package_type":"container","owner":{"login":"Org"},"visibility":%q,"repository":%s}`, visibility, link)
+			switch tc.name {
+			case "package name":
+				pkg = runnerFixtureField(t, pkg, "repo/ci-artifacts", "other/ci-artifacts")
+			case "package type":
+				pkg = runnerFixtureField(t, pkg, "container", "other")
+			case "package owner":
+				pkg = runnerFixtureField(t, pkg, "Org", "Other")
+			}
+			write("package", pkg)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			run := func(script, runID, attempt, name, pin string) ([]byte, error) {
@@ -272,10 +409,16 @@ printf 200
 					"MANIFEST=" + manifest, "CONFIG=" + config, "LAYER=" + layer}
 				return cmd.CombinedOutput()
 			}
-			if tc.name == "record wrong attempt" {
+			record := githubRecordRunnerPin
+			switch tc.name {
+			case "record wrong attempt":
 				attempt = "2"
+			case "record no locator":
+				record = "unset NVKR_CI_LOCATOR\n" + record
+			case "record no output":
+				record = "unset GITHUB_OUTPUT\n" + record
 			}
-			out, err := run(githubRecordRunnerPin, runID, attempt, name, "")
+			out, err := run(record, runID, attempt, name, "")
 			if strings.HasPrefix(tc.name, "record ") {
 				assertRunnerFailure(t, err, out, e.CodeVerifyFailed)
 				assertRunnerAbsent(t, filepath.Join(dir, "output"))
@@ -294,10 +437,23 @@ printf 200
 			}
 			pull := githubPullRunnerCommand(plan)
 			switch tc.name {
+			case "missing curl", "missing jq", "missing sha256sum", "missing tar", "missing base64":
+				tool := strings.TrimPrefix(tc.name, "missing ")
+				pull = fmt.Sprintf("command() { if [[ $2 == %s ]]; then return 1; fi; builtin command \"$@\"; }\n", tool) + pull
 			case "missing token":
 				pull = "unset NVKR_CI_STORAGE_TOKEN\n" + pull
 			case "missing context":
 				pull = "unset GITHUB_ACTIONS\n" + pull
+			case "wrong server":
+				pull = "GITHUB_SERVER_URL=https://example.invalid\n" + pull
+			case "missing temp":
+				pull = "unset RUNNER_TEMP\n" + pull
+			case "missing repository token":
+				pull = "unset NVKR_CI_REPOSITORY_TOKEN\n" + pull
+			case "invalid run":
+				runID = "0123"
+			case "missing name":
+				name = ""
 			case "token mismatch":
 				pull = "NVKR_CI_CARRIER_TOKEN=other\n" + pull
 			case "bad username":
@@ -314,16 +470,57 @@ printf 200
 				name = "nvkr-exec-other"
 			case "missing pin":
 				pin = ""
+			case "malformed pin":
+				pin += ":extra"
 			case "bad binary hash":
 				pin = manifest + ":" + strings.Repeat("0", 64)
-			case "bad manifest", "bad layer", "bad config":
-				write(strings.TrimPrefix(tc.name, "bad "), "corrupt")
+			case "empty binary":
+				pin = fmt.Sprintf("%s:%x", manifest, sha256.Sum256(nil))
+			case "corrupt copy":
+				pull = "cat() { printf corrupt; }\n" + pull
+			// Keep JSON, TAR and member lengths valid. Only checking the pinned
+			// digest can reject these changes to otherwise acceptable bytes.
+			case "bad manifest":
+				write("manifest", manifestJSON+"\n")
+			case "bad config":
+				write("config", runnerFixtureField(t, configJSON, ": ", ":\t"))
+			case "bad layer":
+				archive.Bytes()[512+len(binary)] ^= 1 // unused member padding
+				write("layer", archive.String())
+			case "changed runtime input":
+				write("layer", runnerFixtureField(t, archive.String(), `"member":`, `"Member":`))
 			case "stale file":
 				write("nvkr-exec", "stale")
+			case "stale symlink":
+				if err := os.Symlink("absent", filepath.Join(dir, "nvkr-exec")); err != nil {
+					t.Fatal(err)
+				}
+			case "runtime symlink":
+				if err := os.Symlink(".", filepath.Join(dir, ".nvkr")); err != nil {
+					t.Fatal(err)
+				}
+			case "concurrent create":
+				pull = runnerFixtureField(t, pull, "set -C", "printf stale > nvkr-exec\nset -C")
 			}
 			out, err = run(pull, runID, attempt, name, pin)
 			code := e.CodeVerifyFailed
 			switch tc.name {
+			case "missing curl", "missing jq", "missing sha256sum", "missing tar", "missing base64":
+				if !bytes.Contains(out, []byte("missing runner tool: "+strings.TrimPrefix(tc.name, "missing "))) {
+					t.Fatalf("missing capability not identified: %s", out)
+				}
+				fallthrough
+			case "missing context", "wrong server", "missing temp", "invalid run", "missing name":
+				code = e.CodeEngineCapability
+				assertRunnerAbsent(t, filepath.Join(dir, "attempts"))
+			case "missing token", "missing repository token", "token mismatch", "bad username", "bad credential",
+				"source id", "source name", "source owner", "source kind", "package name", "package type", "package owner",
+				"public source", "public link", "public package", "linked package", "invalid link id", "invalid link name", "public link visibility":
+				code = e.CodeTrustPolicyMissing
+			case "invalid config digest", "bad manifest":
+				assertRunnerAbsent(t, filepath.Join(dir, "fetched-config"))
+			case "oversized layer", "bad config", "wrong config size":
+				assertRunnerAbsent(t, filepath.Join(dir, "fetched-layer"))
 			case "transient HTTP", "retry exhausted", "retry too late", "forbidden", "timeout":
 				code = e.CodeFetchFailed
 				want := map[string]string{"transient HTTP": "60\n7\n", "retry exhausted": "2\n4\n8\n"}[tc.name]
@@ -346,11 +543,14 @@ printf 200
 				return
 			}
 			assertRunnerFailure(t, err, out, code)
-			if tc.name == "stale file" {
+			switch tc.name {
+			case "stale file", "concurrent create":
 				if got, err := os.ReadFile(filepath.Join(dir, "nvkr-exec")); err != nil || string(got) != "stale" {
 					t.Fatalf("existing runner changed: %q, %v", got, err)
 				}
-			} else {
+			case "stale symlink":
+				assertRunnerAbsent(t, filepath.Join(dir, "absent"))
+			default:
 				assertRunnerAbsent(t, filepath.Join(dir, "nvkr-exec"))
 			}
 			if tc.runtime {

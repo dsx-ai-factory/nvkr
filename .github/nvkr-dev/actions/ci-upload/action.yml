@@ -101,10 +101,18 @@ runs:
         set -Eeuo pipefail
         umask 077
         fail() { printf '%s\n' 'NVKR-E-VERIFY-FAILED: private runner verification failed' >&2; exit 22; }
+        unavailable() { printf 'NVKR-E-ENGINE-CAPABILITY: %s\n' "$1" >&2; exit 29; }
+        require_tools() {
+          local tool
+          for tool in "$@"; do
+            command -v "$tool" >/dev/null || unavailable "missing runner tool: $tool"
+          done
+        }
         trap fail ERR
-        [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || fail
-        [[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || fail
-        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || fail
+        [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || unavailable "expected GitHub.com Actions"
+        [[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || unavailable "missing repository or runner name"
+        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || unavailable "invalid Run context"
+        require_tools jq sha256sum tr
         [[ -n "${NVKR_CI_LOCATOR:-}" && -n "${GITHUB_OUTPUT:-}" ]] || fail
         [[ -f nvkr-exec && ! -L nvkr-exec && -s nvkr-exec ]] || fail
         reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and

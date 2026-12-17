@@ -17,11 +17,19 @@ var githubRunnerGuards = fmt.Sprintf(`set +x +v
 set -Eeuo pipefail
 umask 077
 fail() { printf '%%s\n' '%s: private runner verification failed' >&2; exit %d; }
+unavailable() { printf '%s: %%s\n' "$1" >&2; exit %d; }
+require_tools() {
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null || unavailable "missing runner tool: $tool"
+  done
+}
 trap fail ERR
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || fail
-[[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || fail
-[[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || fail
-`, e.CodeVerifyFailed, e.ExitCode(e.New(e.CodeVerifyFailed, "")))
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || unavailable "expected GitHub.com Actions"
+[[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || unavailable "missing repository or runner name"
+[[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || unavailable "invalid Run context"
+require_tools jq sha256sum tr
+`, e.CodeVerifyFailed, e.ExitCode(e.New(e.CodeVerifyFailed, "")), e.CodeEngineCapability, e.ExitCode(e.New(e.CodeEngineCapability, "")))
 
 // ci-upload already writes the runner by digest. Read its local locator before
 // leaving the bootstrap job, never a locator supplied by another job.
@@ -44,7 +52,10 @@ func githubPullRunnerCommand(plan *Plan) string {
 	var command strings.Builder
 	command.WriteString(githubRunnerGuards)
 	fmt.Fprintf(&command, `fetch_failed() { printf '%%s\n' '%s: private runner download failed' >&2; exit %d; }
-[[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" && -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || fail
+untrusted() { printf '%%s\n' '%s: private runner access policy not satisfied' >&2; exit %d; }
+require_tools curl tar base64 mktemp rm awk sleep wc cat
+[[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
+[[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
 [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
 manifest=sha256:${BASH_REMATCH[1]}
 binary=${BASH_REMATCH[2]}
@@ -53,7 +64,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 repo=$(printf '%%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 package=${repo#*/}/ci-artifacts
 owner=${GITHUB_REPOSITORY%%/*}
-`, e.CodeFetchFailed, e.ExitCode(e.New(e.CodeFetchFailed, "")))
+`, e.CodeFetchFailed, e.ExitCode(e.New(e.CodeFetchFailed, "")), e.CodeTrustPolicyMissing, e.ExitCode(e.New(e.CodeTrustPolicyMissing, "")))
 	if plan.Environment.GitHubCarrier == "" {
 		command.WriteString(`user=${NVKR_CI_STORAGE_USER:-}
 token=${NVKR_CI_STORAGE_TOKEN:-}
@@ -62,13 +73,13 @@ platform=false
 	} else {
 		command.WriteString(`user=${NVKR_CI_CARRIER_USER:-}
 token=${NVKR_CI_CARRIER_TOKEN:-}
-[[ "$token" == "$NVKR_CI_REPOSITORY_TOKEN" ]] || fail
+[[ "$token" == "$NVKR_CI_REPOSITORY_TOKEN" ]] || untrusted
 platform=true
 `)
 	}
-	command.WriteString(`[[ -n "$user" && ${#user} -le 256 && ! "$user" =~ [:[:space:][:cntrl:]] ]] || fail
+	command.WriteString(`[[ -n "$user" && ${#user} -le 256 && ! "$user" =~ [:[:space:][:cntrl:]] ]] || untrusted
 for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
-  [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]] || fail
+  [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]] || untrusted
 done
 get() {
   local auth=$1 output=$2 status delay wait
@@ -105,14 +116,14 @@ kind=$(jq -er --arg owner "$owner" --argjson platform "$platform" '
   def private: .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal");
   select((.id | tostring) == env.GITHUB_REPOSITORY_ID and .full_name == env.GITHUB_REPOSITORY and
     .owner.login == $owner and ($platform == false or private)) |
-  if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source")
+  if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source") || untrusted
 api "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
 jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" '
   .name == $name and .package_type == "container" and (.owner.login | ascii_downcase) == ($owner | ascii_downcase) and
   (.visibility == "private" or .visibility == "internal") and
   (.repository == null or ($platform and (.repository |
     (.id | type == "number" and . > 0 and . == floor) and (.full_name | test("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$")) and
-    .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal"))))' "$tmp/package" >/dev/null
+    .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal"))))' "$tmp/package" >/dev/null || untrusted
 basic=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
 get "Basic $basic" token --max-filesize 65536 "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo/ci-artifacts:pull"
 bearer=$(jq -er '.token | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))' "$tmp/token")
@@ -163,7 +174,10 @@ printf '%%s  %%s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
 		}
 	}
 	fmt.Fprintf(&command, `set -C
-cat "$tmp/nvkr-exec" > %[1]s/nvkr-exec
-printf '%%s  %[1]s/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null`, destination)
+exec 3> %[1]s/nvkr-exec || fail
+if ! cat "$tmp/nvkr-exec" >&3 || ! printf '%%s  %[1]s/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null; then
+  rm -f -- %[1]s/nvkr-exec
+  fail
+fi`, destination)
 	return command.String()
 }

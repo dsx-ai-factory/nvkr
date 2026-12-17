@@ -267,14 +267,26 @@ func expandedGitHubWorkflow(t *testing.T, bundle *GeneratedBundle) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return logicalGitHubWorkflow(t, plan, raw)
+	return logicalGitHubWorkflow(t, plan, raw, raw)
+}
+
+// Admission uses the same inverse transport projection as the validator.
+// Compare the original shared calls, including their actual pin bindings.
+func sharedGitHubWorkflow(t *testing.T, plan *Plan, bundle *GeneratedBundle) []byte {
+	t.Helper()
+	raw := bundle.Files[bundle.WorkflowPath]
+	projected, _, err := materializeGitHubPrivateTransfers(plan, raw, githubTestExpansionFiles(bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return logicalGitHubWorkflow(t, plan, raw, projected)
 }
 
 // Admit physical scheduling before examining logical artifact dependencies.
-// Preserve the actual expanded programs and YAML styles used by the assertions.
-func logicalGitHubWorkflow(t *testing.T, plan *Plan, raw []byte) []byte {
+// Preserve the actual programs and YAML styles used by the assertions.
+func logicalGitHubWorkflow(t *testing.T, plan *Plan, raw, projected []byte) []byte {
 	t.Helper()
-	logical := decodeGitHubWorkflow(t, raw)
+	logical := decodeGitHubWorkflow(t, projected)
 	if err := admitGitHubNeeds(t.Context(), plan, &logical); err != nil {
 		t.Fatal(err)
 	}
