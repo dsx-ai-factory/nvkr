@@ -302,14 +302,6 @@ requirements that depend on Release membership are admitted after authentication
 repeats the path, parent and no-replace checks to reject changes since initial admission.
 The final stdout write is synchronous and cannot be interrupted by the timeout if the reader stops reading.
 
-### Comparison evidence reconciliation
-
-| Evidence | Status |
-| --- | --- |
-| Frozen placement identity level, index and native-child outcomes, and conformance regression cases | Contract tests; no cluster acceptance implied. |
-| Controlled image change on a real cluster with an authenticated baseline and retained private reports | Not recorded; operational acceptance remains pending. |
-| Profile spelling and diagnostic representation | Implementation subject to review; no stable public wire schema is established. |
-
 ## Consequences
 
 Users can obtain useful cluster information even when image lineage, package measurements or a build

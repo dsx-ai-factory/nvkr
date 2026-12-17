@@ -112,16 +112,18 @@ func TestBaselineImmutabilityAndAdmission(t *testing.T) {
 
 func TestRequiredIdentityLevel(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		level  conformance.OCIIdentityLevel
-		digest string
-		want   ComparisonOutcome
+		name       string
+		level      conformance.OCIIdentityLevel
+		digest     string
+		want       ComparisonOutcome
+		wantReason string
 	}{
-		{"default index", "", digestIndex, OutcomeMatched},
-		{"index required", conformance.OCIIdentityLevelIndex, digestIndex, OutcomeMatched},
-		{"native required index observed", conformance.OCIIdentityLevelNativeManifest, digestIndex, OutcomeUnverified},
-		{"native required child observed", conformance.OCIIdentityLevelNativeManifest, digestA, OutcomeMatched},
-		{"native required wrong child", conformance.OCIIdentityLevelNativeManifest, digestB, OutcomeMismatched},
+		{"default index", "", digestIndex, OutcomeMatched, "index-match-native-child-unmeasured"},
+		{"index required", conformance.OCIIdentityLevelIndex, digestIndex, OutcomeMatched, "index-match-native-child-unmeasured"},
+		{"index required child observed", conformance.OCIIdentityLevelIndex, digestA, OutcomeMatched, "native-manifest-match"},
+		{"native required index observed", conformance.OCIIdentityLevelNativeManifest, digestIndex, OutcomeUnverified, "required-native-manifest-unmeasured"},
+		{"native required child observed", conformance.OCIIdentityLevelNativeManifest, digestA, OutcomeMatched, "native-manifest-match"},
+		{"native required wrong child", conformance.OCIIdentityLevelNativeManifest, digestB, OutcomeMismatched, "different-manifest"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, p, s := comparisonFixture(t)
@@ -132,6 +134,9 @@ func TestRequiredIdentityLevel(t *testing.T) {
 			r := compareFixture(t, s, plan)
 			if r.OverallOutcome != tc.want || r.Outputs[0].Placements[0].RequiredIdentityLevel != tc.level {
 				t.Fatalf("comparison: %+v", r)
+			}
+			if got := r.Outputs[0].Placements[0].Instances[0].Reason; got != tc.wantReason {
+				t.Fatalf("instance reason: got %q, want %q", got, tc.wantReason)
 			}
 		})
 	}
