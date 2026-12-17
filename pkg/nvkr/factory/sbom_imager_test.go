@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -256,6 +257,18 @@ func TestImagerReportStaysWithItsLocalRun(t *testing.T) {
 	}
 	for _, engine := range []string{EngineGitHub, EngineGitLab, EngineTekton} {
 		assertFactoryErrorCode(t, admitGenerationEnvironment(plan, engine), e.CodeEngineCapability)
+	}
+	// Each engine renderer admits on its own, so a direct caller cannot skip the refusal.
+	tekton := *plan
+	tekton.Environment.Tekton = &definition.TektonExecution{}
+	for engine, render := range map[string]func() (*GeneratedBundle, error){
+		EngineGitHub: func() (*GeneratedBundle, error) { return RenderGitHub(t.Context(), plan) },
+		EngineGitLab: func() (*GeneratedBundle, error) { return RenderGitLab(t.Context(), plan) },
+		EngineTekton: func() (*GeneratedBundle, error) { return renderTekton(t.Context(), &tekton) },
+	} {
+		if _, err := render(); err == nil || !strings.Contains(err.Error(), "imager package report") {
+			t.Fatalf("%s renderer did not refuse the imager report: %v", engine, err)
+		}
 	}
 	without := *plan
 	without.Definition.SBOMTool = ""
