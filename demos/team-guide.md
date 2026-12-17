@@ -133,6 +133,10 @@ bash demos/demo-team-release.sh --reference "$RELEASE_REF" \
   --output nvke-node-image-arm64 --mermaid
 ```
 
+Both browse commands require the release to contain the `nvke-node-image-arm64` output and stop
+with `output not found` otherwise. Omit `--output` to follow that ARM64 disk when present, or the
+first output if it is absent.
+
 Live browsing needs existing registry credentials for this release. Preflight access before the session.
 For offline browsing of that new release, set its actual producing Run ID and
 use an authenticated GitHub CLI to download its metadata carrier:
@@ -178,7 +182,7 @@ an accepted policy; private access can use an inline-auth Docker config via `--r
 See the [release quickstart](../docs/release-quickstart.md#verify-against-an-accepted-policy) for exact flags.
 Keep this optional operation separate from the short metadata-browsing stop.
 
-The macOS Docker check for Run 37736529644 covered only the now-retired single-output `nkectl` package
+The macOS Docker check for Run 37736529644 covered only the now-retired single-output `nkectl` publication root
 at digest `sha256:768b0ef67a09649465a66ff360eb44e74237a22c66da34bcee961247f06bd4d9`.
 The check accepted the exact `main` workflow identity and GitHub OIDC issuer under the scope above.
 It did not cover the combined release or disk payloads.
