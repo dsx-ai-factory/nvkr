@@ -443,7 +443,10 @@ GitHub, GitLab and Tekton generation refuse an imager output that selects `sbomT
 so the in-build inventory is available only from `nvkr run local`. This is a bounded
 trade-off. Each generated step is a separate process, and the producer, SBOM
 and packaging steps can run in different jobs; no step can hold the producing Run,
-and a carried file would be the caller-supplied report this rule refuses. No
+and a carried file would be the caller-supplied report this rule refuses. Local
+diagnostic, validation and qualification capture of a completed attempt reopen
+the SBOM set in a later process, so they refuse these outputs too; the SBOM the
+Run wrote is usable as emitted but cannot be revalidated once that Run closes. No
 maintained or hosted Definition selects an imager output today. Either of two
 changes would lift the refusal: a grouped hosted executor that runs the producer,
 SBOM and packaging in one process, as the native ARC disk route does, or a receipt

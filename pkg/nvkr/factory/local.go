@@ -391,8 +391,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		options.materialOwner = owner
 	}
 	if plan.hasImagerReports() {
-		// Producer, SBOM and packaging reach the report only through this Run.
-		options.materialOwner = owner
+		// The Plan copy carries this Run as report owner for producer, SBOM and packaging.
 		run := *plan
 		run.runOwner = owner
 		plan = &run

@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,7 +106,7 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 	}{
 		{"exact", "", ""},
 		{"no Run owner at the producer", atProducer, e.CodeEngineCapability},
-		{"owner of another Run", atProducer, e.CodeVerifyFailed},
+		{"owner of another Plan", atProducer, e.CodeVerifyFailed},
 		{"missing", atProducer, e.CodeProvenanceMissing},
 		{"oversize", atProducer, e.CodeVerifyFailed},
 		{"undeclared report", atProducer, e.CodeVerifyFailed},
@@ -119,7 +120,7 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			owner := &LocalRunResult{PlanDigest: identity}
-			if tc.name == "owner of another Run" {
+			if tc.name == "owner of another Plan" {
 				owner.PlanDigest = "sha256:" + strings.Repeat("0", 64)
 			}
 			held := *plan
@@ -233,6 +234,44 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 				!slices.Contains(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: sbom.ImagerInventoryMethod}) {
 				t.Fatalf("wrong EFI inventory: %+v", bom)
 			}
+			// A self-consistent replacement document and index still differ from
+			// the projection of the report the Run holds.
+			current, err := canonical.Marshal(bom)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var replaced sbom.BOM
+			if err := canonical.UnmarshalExact(bytes.ReplaceAll(current, []byte("259.1"), []byte("259.2")), &replaced); err != nil {
+				t.Fatal(err)
+			}
+			replacedDigest, err := replaced.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			replacedRaw, err := canonical.Marshal(replaced)
+			if err != nil {
+				t.Fatal(err)
+			}
+			indexRaw, err := os.ReadFile(filepath.Join(set.Path, "index.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var index sbom.Index
+			if err := canonical.UnmarshalExact(bytes.TrimSpace(indexRaw), &index); err != nil {
+				t.Fatal(err)
+			}
+			index.Entries[0].SBOMDigest = replacedDigest
+			indexOut, err := canonical.Marshal(index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for file, body := range map[string][]byte{name + ".cdx.json": replacedRaw, "index.json": indexOut} {
+				if err := os.WriteFile(filepath.Join(set.Path, file), append(body, '\n'), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err = sbomPublicationObjects(t.Context(), &held, set, artifacts, func(path string) (string, error) { return path, nil })
+			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 			// A later Run, or this one once closed, has no report to reproduce.
 			if err := owner.Close(); err != nil {
 				t.Fatal(err)
