@@ -145,7 +145,7 @@ def gate_series($now; $gate; $queue; $open_limit):
       # until the first one: an outage may have started earlier. So may one
       # that opened at the first verdict, so its week's duration is a minimum.
       | ($eps.first == null or ($eps.first | week_start) >= $w
-         or any($closed[]; .start == $eps.first and .week == $w)
+         or any($restored[]; .start == $eps.first)
          or ($eps.open == $eps.first and ([($eps.open | week_start), $first] | max) == $w)) as $unknown
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
