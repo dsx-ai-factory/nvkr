@@ -179,4 +179,7 @@ runs:
         printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
         [[ ! -e .nvkr/runtime-runner && ! -L .nvkr/runtime-runner ]] || fail
         mv -- "$stage" .nvkr/runtime-runner
-        [[ ! -e ".nvkr/runtime-runner/${stage##*/}" ]] || fail
+        if [[ -e ".nvkr/runtime-runner/${stage##*/}" ]]; then
+          stage=".nvkr/runtime-runner/${stage##*/}"
+          fail
+        fi

@@ -173,4 +173,7 @@ runs:
         cat "$tmp/nvkr-exec" > "$stage/nvkr-exec"
         printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
         ln -n -- "$stage/nvkr-exec" nvkr-exec || fail
-        [[ -f nvkr-exec && ! -L nvkr-exec ]] || fail
+        if [[ ! -f nvkr-exec || -L nvkr-exec ]]; then
+          [[ ! nvkr-exec/nvkr-exec -ef "$stage/nvkr-exec" ]] || rm -f -- nvkr-exec/nvkr-exec
+          fail
+        fi

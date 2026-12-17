@@ -118,6 +118,8 @@ runs:
         reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
           .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
           .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
+        jq -e '.archiveSize | type == "number" and . > 0 and . <= 1073741824 and . == floor' "$NVKR_CI_LOCATOR" >/dev/null ||
+          unavailable "private runner archive exceeds the 1073741824-byte single-layer pull limit"
         package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
         digest=${reference##*@sha256:}
         [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail
