@@ -15,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
@@ -182,9 +183,45 @@ func TestPlanProducersToolAndMaterial(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 }
 
+func TestNativeProducerNodeOrder(t *testing.T) {
+	first := ir.Node{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool,
+		Digest: "sha256:" + strings.Repeat("a", 64), Materials: []ir.MaterialBinding{{Binding: "a", Component: "one"}}}
+	second := ir.Node{Component: "tool", Kind: ir.KindBuild, Toolchain: "runner@sha256:" + strings.Repeat("b", 64),
+		Materials: []ir.MaterialBinding{{Binding: "b", Component: "two"}}}
+	pull := ir.Node{Component: "tool", Kind: ir.KindPull, Digest: "sha256:" + strings.Repeat("c", 64)}
+	want := provenance.Producer{Component: "tool", AcquisitionDigest: pull.Digest, ToolDigest: first.Digest,
+		ToolchainImage: second.Toolchain, Materials: map[string]string{"a": "one", "b": "two"}}
+	for _, tc := range []struct {
+		name  string
+		nodes []ir.Node
+	}{
+		{"pull last", []ir.Node{first, second, pull}},
+		{"pull first", []ir.Node{pull, second, first}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
+				Graph: &ir.Graph{Nodes: tc.nodes}}
+			got, legacy, err := nativeProducer(build, "tool")
+			if err != nil || legacy != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("producer %+v, legacy node %v, error %v", got, legacy, err)
+			}
+		})
+	}
+	for _, extra := range []ir.Node{
+		{Component: "tool", Kind: ir.KindPull, Digest: first.Digest},
+		{Component: "tool", Kind: ir.KindBuild, Toolchain: "other"},
+		{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool, Digest: pull.Digest},
+		{Component: "tool", Kind: ir.KindBuild, Materials: []ir.MaterialBinding{{Binding: "a", Component: "other"}}},
+	} {
+		build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
+			Graph: &ir.Graph{Nodes: []ir.Node{pull, first, second, extra}}}
+		_, _, err := nativeProducer(build, "tool")
+		assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+	}
+}
+
 // Today's compiler applies the same catalog stack to both children. Exercise
-// the historical intersection directly with divergent native inputs and pin
-// the exact bytes consumed by lifecycle's saved-index replay test.
+// the historical intersection directly with divergent native inputs.
 func TestTestInputsSavedIndex(t *testing.T) {
 	native := func(arch, commit string) testinput.Producer {
 		return testinput.Producer{Component: "controller", VersionStamps: map[string]string{"VERSION": "1", "BUILD": arch},
@@ -201,7 +238,7 @@ func TestTestInputsSavedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := os.ReadFile("../lifecycle/testdata/shared-index.json")
+	saved, err := os.ReadFile("testdata/shared-index.json")
 	if err != nil || !bytes.Equal(raw, bytes.TrimSuffix(saved, []byte("\n"))) {
 		t.Fatalf("saved index projection changed: %s, %v", raw, err)
 	}

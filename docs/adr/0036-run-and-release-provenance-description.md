@@ -1,9 +1,9 @@
 # ADR-36 — Run and Release provenance description
 
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
-- **Implementation maturity:** Local Runs have a producer preview and a provenance lookup on captured
-  diagnostic artifacts. The stored record is still `test-inputs.json`. Consumer migration, v7 Run
-  records and Release publication are not implemented.
+- **Implementation maturity:** Local Runs share producer facts with the SBOM writer and expose the v1
+  description for preview and captured diagnostics. They still store `test-inputs.json`. Consumer
+  migration, v7 Run records and Release publication remain proposed.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
@@ -28,7 +28,7 @@ distinction and make every Release consumer depend on a test interface.
 
 ### 1. Build finalization owns the producing revision
 
-For each component NVKR builds from source, factory derives one revision (repository, commit and tree
+For each component NVKR builds from source, `buildgraph` derives one revision (repository, commit and tree
 hash) and its source tag from checked, resolved build inputs for the exact output name and native
 platform. The SBOM writer serializes them as `nvkr:repo`, `nvkr:commit`, `nvkr:treeHash` and `nvkr:tag`.
 The provenance description uses the same values. The tag is a label and pins nothing, but consumers that

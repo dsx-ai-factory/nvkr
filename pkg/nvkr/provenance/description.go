@@ -28,17 +28,15 @@ type Description struct {
 	Outputs        []Output `json:"outputs"`
 }
 
-// Output has either native producers, indexed children, or the intersection
-// recorded by an older index. SharedProducers is not a list of native builds.
+// Output describes one native build or an index of native children.
 type Output struct {
-	Name            string     `json:"name"`
-	Format          string     `json:"format"`
-	BuildDigest     string     `json:"buildDigest"`
-	Digest          string     `json:"digest,omitempty"`
-	Platform        string     `json:"platform,omitempty"`
-	Producers       []Producer `json:"producers,omitempty"`
-	Children        []Child    `json:"children,omitempty"`
-	SharedProducers []Producer `json:"sharedProducers,omitempty"`
+	Name        string     `json:"name"`
+	Format      string     `json:"format"`
+	BuildDigest string     `json:"buildDigest"`
+	Digest      string     `json:"digest,omitempty"`
+	Platform    string     `json:"platform,omitempty"`
+	Producers   []Producer `json:"producers,omitempty"`
+	Children    []Child    `json:"children,omitempty"`
 }
 
 type Child struct {
@@ -85,7 +83,7 @@ type SBOM struct {
 // Decoding a detached document never opens a Run.
 func DecodeDescription(raw []byte) (Description, error) {
 	if len(raw) == 0 || len(raw) > MaxDescriptionBytes {
-		return Description{}, e.New(e.CodeVerifyFailed, "empty or oversized provenance description")
+		return Description{}, e.New(e.CodeVerifyFailed, "provenance description has %d bytes; expected 1 to %d", len(raw), MaxDescriptionBytes)
 	}
 	var d Description
 	if err := canonical.UnmarshalExact(raw, &d); err != nil {
@@ -106,7 +104,7 @@ func (d Description) Marshal() ([]byte, error) {
 		return nil, err
 	}
 	if len(raw) > MaxDescriptionBytes {
-		return nil, e.New(e.CodeVerifyFailed, "provenance description exceeds 20 MiB")
+		return nil, e.New(e.CodeVerifyFailed, "provenance description has %d bytes; limit is %d", len(raw), MaxDescriptionBytes)
 	}
 	return raw, nil
 }
@@ -139,8 +137,7 @@ func observationDigest(value string, complete bool) bool {
 }
 
 func (out Output) validate(complete bool) error {
-	index := len(out.Children) != 0 || len(out.SharedProducers) != 0
-	if !index {
+	if len(out.Children) == 0 {
 		validate := target.ValidatePlatform
 		switch out.Format {
 		case "executable":
@@ -155,16 +152,10 @@ func (out Output) validate(complete bool) error {
 		if out.Format == "bundle-oci" && len(out.Producers) == 0 {
 			return nil // Derived bundles have no ordinary producers.
 		}
-		return validateProducers(out.Producers, complete, false)
+		return validateProducers(out.Producers, complete)
 	}
 	if out.Platform != "" || len(out.Producers) != 0 || (out.Format != "oci" && out.Format != "executable") {
 		return e.New(e.CodeVerifyFailed, "mixed native and index provenance for %q", out.Name)
-	}
-	if len(out.SharedProducers) != 0 {
-		if !complete || len(out.Children) != 0 {
-			return e.New(e.CodeVerifyFailed, "shared facts require a saved index without child facts")
-		}
-		return validateProducers(out.SharedProducers, true, true)
 	}
 	previous := ""
 	for _, child := range out.Children {
@@ -173,7 +164,7 @@ func (out Output) validate(complete bool) error {
 			return e.New(e.CodeVerifyFailed, "invalid or unordered child for %q", out.Name)
 		}
 		previous = child.Platform
-		if err := validateProducers(child.Producers, complete, false); err != nil {
+		if err := validateProducers(child.Producers, complete); err != nil {
 			return err
 		}
 	}
@@ -182,7 +173,7 @@ func (out Output) validate(complete bool) error {
 
 var gitObjectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-func validateProducers(producers []Producer, complete, shared bool) error {
+func validateProducers(producers []Producer, complete bool) error {
 	if len(producers) == 0 {
 		return e.New(e.CodeVerifyFailed, "missing provenance producers")
 	}
@@ -203,8 +194,7 @@ func validateProducers(producers []Producer, complete, shared bool) error {
 		if p.ToolDigest != "" && !canonical.IsDigest(p.ToolDigest) {
 			return e.New(e.CodeVerifyFailed, "invalid tool digest for %q", p.Component)
 		}
-		if shared && (p.SourceTag != "" || p.AcquisitionDigest != "" || p.ToolchainBuild != "" || p.ToolDigest != "" || len(p.Materials) != 0) ||
-			(shared || !complete) && (len(p.Members) != 0 || len(p.SBOMs) != 0) {
+		if !complete && (len(p.Members) != 0 || len(p.SBOMs) != 0) {
 			return e.New(e.CodeVerifyFailed, "misplaced provenance facts for %q", p.Component)
 		}
 		name := ""

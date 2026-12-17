@@ -5,6 +5,7 @@ package provenance
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -47,6 +48,7 @@ func TestDescriptionCanonical(t *testing.T) {
 		{"duplicate key", `"BUILD":"2"`, `"BUILD":"2","BUILD":"2"`},
 		{"out of scope", `"members"`, `"invocationId":"other","members"`},
 		{"historical permission", `"versionStamps"`, `"toolchainLocal":true,"versionStamps"`},
+		{"legacy index field", `"producers"`, `"sharedProducers"`},
 		{"noncanonical", `"BUILD":"2","VERSION":"1"`, `"VERSION":"1","BUILD":"2"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,9 +85,31 @@ func TestDescriptionOrderAndScope(t *testing.T) {
 		{"incomplete source", func(_ *Description, _ *Output, p *Producer) { p.Source.Tree = "" }},
 		{"short commit", func(_ *Description, _ *Output, p *Producer) { p.Source.Commit = "abcd" }},
 		{"acquired source", func(_ *Description, _ *Output, p *Producer) { p.AcquisitionDigest = provenanceDigest('7') }},
-		{"preview with observations", func(d *Description, _ *Output, _ *Producer) { d.ContentSubject = "" }},
-		{"shared member", func(_ *Description, o *Output, _ *Producer) {
-			o.SharedProducers, o.Producers, o.Platform = o.Producers, nil, ""
+		{"tag without source", func(_ *Description, _ *Output, p *Producer) { p.Source = nil }},
+		{"conflicting toolchain", func(_ *Description, _ *Output, p *Producer) {
+			p.ToolchainBuild, p.ToolchainImage = provenanceDigest('7'), "tool@"+provenanceDigest('8')
+		}},
+		{"bad tool digest", func(_ *Description, _ *Output, p *Producer) { p.ToolDigest = "invalid" }},
+		{"empty stamp", func(_ *Description, _ *Output, p *Producer) { p.VersionStamps[""] = "1" }},
+		{"mixed index", func(_ *Description, o *Output, _ *Producer) {
+			o.Children = []Child{{Platform: o.Platform, BuildDigest: o.BuildDigest, Subject: o.Digest, Producers: o.Producers}}
+			o.Platform = ""
+		}},
+		{"index with native platform", func(_ *Description, o *Output, _ *Producer) {
+			o.Children = []Child{{Platform: o.Platform, BuildDigest: o.BuildDigest, Subject: o.Digest, Producers: o.Producers}}
+			o.Producers = nil
+		}},
+		{"preview with observations", func(d *Description, o *Output, p *Producer) {
+			d.ContentSubject, o.Digest, p.SBOMs = "", "", nil
+		}},
+		{"preview with SBOM", func(d *Description, o *Output, p *Producer) {
+			d.ContentSubject, o.Digest, p.Members = "", "", nil
+		}},
+		{"missing material", func(_ *Description, _ *Output, p *Producer) { p.Materials = map[string]string{"recipe": "missing"} }},
+		{"self material", func(_ *Description, _ *Output, p *Producer) { p.Materials = map[string]string{"recipe": p.Component} }},
+		{"unnamed material", func(_ *Description, o *Output, p *Producer) {
+			p.Materials = map[string]string{"": "upstream"}
+			o.Producers = append(o.Producers, Producer{Component: "upstream"})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,6 +143,11 @@ func TestDescriptionMemberSelection(t *testing.T) {
 }
 
 func TestDescriptionSize(t *testing.T) {
+	_, err := DecodeDescription(nil)
+	requireCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), fmt.Sprintf("0 bytes; expected 1 to %d", MaxDescriptionBytes)) {
+		t.Fatal(err)
+	}
 	d := descriptionFixture()
 	raw, err := d.Marshal()
 	if err != nil {
@@ -139,4 +168,7 @@ func TestDescriptionSize(t *testing.T) {
 	oversized := bytes.Replace(raw, []byte(`"VERSION":"`), []byte(`"VERSION":"x`), 1)
 	_, err = DecodeDescription(oversized)
 	requireCode(t, err, e.CodeVerifyFailed)
+	if !strings.Contains(err.Error(), fmt.Sprintf("%d bytes; expected 1 to %d", len(oversized), MaxDescriptionBytes)) {
+		t.Fatal(err)
+	}
 }

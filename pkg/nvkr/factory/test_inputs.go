@@ -108,38 +108,65 @@ func nativeProducer(build *BuildPlan, component string) (provenance.Producer, *i
 	}
 	p := buildgraph.ProducerFacts(build.ResolvedComponents[i])
 	var node *ir.Node
+	builds := 0
 	for i := range build.Graph.Nodes {
 		candidate := &build.Graph.Nodes[i]
-		if candidate.Kind == ir.KindPull && candidate.Component == component {
-			p.AcquisitionDigest = candidate.Digest
+		if candidate.Component != component {
+			continue
 		}
-		if candidate.Kind == ir.KindBuild && candidate.Component == component {
-			if node != nil {
-				return p, nil, nil // No single toolchain describes this component.
+		switch candidate.Kind {
+		case ir.KindPull:
+			if !mergeIdentity(&p.AcquisitionDigest, candidate.Digest) {
+				return provenance.Producer{}, nil, e.New(e.CodeVerifyFailed, "conflicting acquisitions for %q", component)
 			}
+		case ir.KindBuild:
+			if err := collectBuildFacts(&p, candidate); err != nil {
+				return provenance.Producer{}, nil, err
+			}
+			builds++
 			node = candidate
 		}
 	}
-	if node != nil {
-		if len(node.Materials) != 0 {
-			p.Materials = make(map[string]string, len(node.Materials))
-			for _, m := range node.Materials {
-				p.Materials[m.Binding] = m.Component
-			}
-		}
-		if node.BuilderType == ir.BuilderPinnedTool {
-			p.ToolDigest = node.Digest
-		}
-		switch {
-		case node.ProducedToolchain != nil:
-			p.ToolchainBuild = node.ProducedToolchain.BuildDigest
-		case node.ToolchainProducer != nil:
-			p.ToolchainBuild = node.ToolchainProducer.BuildDigest
-		default:
-			p.ToolchainImage = node.Toolchain
-		}
+	if builds != 1 {
+		node = nil // v1 reported a toolchain only for a single build node.
 	}
 	return p, node, nil
+}
+
+func mergeIdentity(current *string, next string) bool {
+	if *current == "" {
+		*current = next
+	}
+	return next == "" || *current == next
+}
+
+func collectBuildFacts(p *provenance.Producer, node *ir.Node) error {
+	if len(node.Materials) != 0 && p.Materials == nil {
+		p.Materials = make(map[string]string, len(node.Materials))
+	}
+	for _, m := range node.Materials {
+		if prior, ok := p.Materials[m.Binding]; ok && prior != m.Component {
+			return e.New(e.CodeVerifyFailed, "conflicting material %q for %q", m.Binding, p.Component)
+		}
+		p.Materials[m.Binding] = m.Component
+	}
+	if node.BuilderType == ir.BuilderPinnedTool && !mergeIdentity(&p.ToolDigest, node.Digest) {
+		return e.New(e.CodeVerifyFailed, "conflicting tools for %q", p.Component)
+	}
+	var image, build string
+	switch {
+	case node.ProducedToolchain != nil:
+		build = node.ProducedToolchain.BuildDigest
+	case node.ToolchainProducer != nil:
+		build = node.ToolchainProducer.BuildDigest
+	default:
+		image = node.Toolchain
+	}
+	if !mergeIdentity(&p.ToolchainImage, image) || !mergeIdentity(&p.ToolchainBuild, build) ||
+		p.ToolchainImage != "" && p.ToolchainBuild != "" {
+		return e.New(e.CodeVerifyFailed, "conflicting toolchains for %q", p.Component)
+	}
+	return nil
 }
 
 func (plan *Plan) legacyProducer(target string, p provenance.Producer, node *ir.Node, classifier definition.ToolchainImageClassifier) testinput.Producer {

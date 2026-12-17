@@ -72,13 +72,15 @@ func matchesProducerSource(p *provenance.Producer, source *delivery.PublicationS
 	if source == nil || p.Source == nil {
 		return source == nil && p.Source == nil
 	}
+	// Older SBOMs predate nvkr:tag. A missing label supplies no tag; a
+	// recorded label must agree even when the revision matches.
 	return source.Repo == p.Source.Repository && source.Commit == p.Source.Commit &&
-		source.TreeHash == p.Source.Tree && source.Tag == p.SourceTag
+		source.TreeHash == p.Source.Tree && (source.Tag == "" || source.Tag == p.SourceTag)
 }
 
-// adaptRunProvenance receives only the checked historical projection. In
-// particular it cannot recover missing facts from a Plan or a child's SBOM.
-func adaptRunProvenance(version string, recomputed, stored []byte) ([]byte, error) {
+// Only the checked historical projection supplies producer facts. The held
+// outputs supply exact child identities, never child revisions or members.
+func adaptRunProvenance(version string, recomputed, stored []byte, held []delivery.PublicationOutput) ([]byte, error) {
 	switch version {
 	case RunSchemaVersion, CompositeRunSchemaVersion, BootRunSchemaVersion:
 	default:
@@ -88,7 +90,7 @@ func adaptRunProvenance(version string, recomputed, stored []byte) ([]byte, erro
 		return nil, e.New(e.CodePipelineDrift, "stored test inputs differ from the replayed local Run")
 	}
 	if len(recomputed) > provenance.MaxDescriptionBytes {
-		return nil, e.New(e.CodeVerifyFailed, "replayed test inputs exceed 20 MiB")
+		return nil, e.New(e.CodeVerifyFailed, "replayed test inputs have %d bytes; limit is %d", len(recomputed), provenance.MaxDescriptionBytes)
 	}
 	record, err := testinput.Decode(recomputed)
 	if err != nil {
@@ -110,15 +112,51 @@ func adaptRunProvenance(version string, recomputed, stored []byte) ([]byte, erro
 			if row.ExecutableMember {
 				p.Members = []provenance.Member{{Name: row.Component, Digest: row.SubjectDigest}}
 			}
-			if old.MultiPlatform {
-				out.SharedProducers = append(out.SharedProducers, p)
-			} else {
-				out.Producers = append(out.Producers, p)
+			out.Producers = append(out.Producers, p)
+		}
+		if old.MultiPlatform {
+			if err := bindLegacyIndex(&out, held); err != nil {
+				return nil, err
 			}
 		}
 		d.Outputs = append(d.Outputs, out)
 	}
 	return d.Marshal()
+}
+
+// A legacy index attributes the same intersection to every checked child.
+// Never look up a native build by its Build Digest alone.
+func bindLegacyIndex(out *provenance.Output, held []delivery.PublicationOutput) error {
+	for _, item := range held {
+		if item.Name != out.Name {
+			continue
+		}
+		if item.Digest != out.Digest || item.BuildDigest != out.BuildDigest || item.Kind != out.Format {
+			return e.New(e.CodeVerifyFailed, "held index differs from %q", out.Name)
+		}
+		shared := out.Producers
+		out.Producers = nil
+		switch {
+		case item.ImageIndex != nil && item.Kind == OutputOCI:
+			for _, child := range item.ImageIndex.Children {
+				out.Children = append(out.Children, provenance.Child{Platform: child.Platform, BuildDigest: child.BuildDigest,
+					Subject: child.ManifestDigest, Producers: shared})
+			}
+		case item.ExecutableIndex != nil && item.Kind == OutputExecutable:
+			index := item.ExecutableIndex
+			for i, child := range index.Description.Children {
+				if i >= len(index.Builds) || index.Builds[i].Platform != child.Platform {
+					return e.New(e.CodeVerifyFailed, "held executable index %q lacks native build", out.Name)
+				}
+				out.Children = append(out.Children, provenance.Child{Platform: child.Platform, BuildDigest: index.Builds[i].BuildDigest,
+					Subject: child.ManifestDigest, Producers: shared})
+			}
+		default:
+			return e.New(e.CodeVerifyFailed, "missing index binding for %q", out.Name)
+		}
+		return nil
+	}
+	return e.New(e.CodeVerifyFailed, "missing held index %q", out.Name)
 }
 
 // Provenance returns detached local descriptions, not Release membership or
@@ -130,7 +168,7 @@ func (owner *LocalDiagnosticArtifacts) Provenance() (provenance.Description, err
 	state := owner.state
 	state.mu.RLock()
 	defer state.mu.RUnlock()
-	if state.closed || state.capture == nil {
+	if state.closed || state.capture == nil || state.provenance == "" {
 		return provenance.Description{}, e.New(e.CodeGateUnmet, "local artifacts are closed")
 	}
 	return provenance.DecodeDescription([]byte(state.provenance))
@@ -143,9 +181,7 @@ type LocalOutput struct {
 	producers []provenance.Producer
 }
 
-// Output requires an exact name and native platform. An older index records
-// no platforms in its projection: check membership against the held index,
-// but never read producer facts from it.
+// Output requires an exact name and native platform.
 func (owner *LocalDiagnosticArtifacts) Output(name, platform string) (LocalOutput, error) {
 	d, err := owner.Provenance()
 	if err != nil {
@@ -155,19 +191,12 @@ func (owner *LocalDiagnosticArtifacts) Output(name, platform string) (LocalOutpu
 		if out.Name != name {
 			continue
 		}
-		if len(out.SharedProducers) != 0 {
-			held, err := owner.Description()
-			if err != nil {
-				return LocalOutput{}, err
+		for _, child := range out.Children {
+			if child.Platform == platform {
+				return LocalOutput{owner.state, child.Producers}, nil
 			}
-			for _, item := range held.Outputs {
-				if item.Name == name && item.Digest == out.Digest &&
-					(item.ImageIndex != nil && slices.Contains(item.ImageIndex.RequiredPlatforms, platform) ||
-						item.ExecutableIndex != nil && slices.Contains(item.ExecutableIndex.Description.RequiredPlatforms, platform)) {
-					return LocalOutput{owner.state, out.SharedProducers}, nil
-				}
-			}
-		} else if out.Platform == platform && platform != "" {
+		}
+		if out.Platform == platform && platform != "" {
 			return LocalOutput{owner.state, out.Producers}, nil
 		}
 		return LocalOutput{}, e.New(e.CodeEngineCapability, "output %q does not support platform %q", name, platform)

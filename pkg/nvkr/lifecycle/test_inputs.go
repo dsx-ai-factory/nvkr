@@ -90,7 +90,14 @@ func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]deli
 	if err := record.Validate(); err != nil {
 		return nil, err
 	}
-	return canonical.Marshal(record)
+	raw, err := canonical.Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > provenance.MaxDescriptionBytes {
+		return nil, e.New(e.CodeVerifyFailed, "local test inputs have %d bytes; limit is %d", len(raw), provenance.MaxDescriptionBytes)
+	}
+	return raw, nil
 }
 
 // Publish the descriptive sibling first. Only lifecycle.json commits a Run;

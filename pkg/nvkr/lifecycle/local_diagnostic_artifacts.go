@@ -91,7 +91,7 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 	if err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
-	facts, err := adaptRunProvenance(inputs.run.SchemaVersion, record, stored)
+	facts, err := adaptRunProvenance(inputs.run.SchemaVersion, record, stored, description.Outputs)
 	if err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
