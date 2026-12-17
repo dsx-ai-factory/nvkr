@@ -44,7 +44,9 @@ digest=${reference##*@sha256:}
 binary=$(sha256sum nvkr-exec)
 printf 'runner-pin=%s:%s\n' "$digest" "${binary%% *}" >> "$GITHUB_OUTPUT"`
 
-// The support jobs that pull the runner have the shortest timeout.
+// Support jobs have the shortest fixed timeout among jobs that pull the runner.
+// A Definition may give a producer a shorter timeout; that job timeout then
+// bounds its pull, and the step still fails instead of waiting past it.
 const githubRunnerRetryBudgetSeconds = githubSupportJobTimeoutMinutes * 60 / 3
 
 // Before nvkr-exec exists we can consume only the fixed, single-chunk runner
@@ -81,8 +83,8 @@ token=${NVKR_CI_CARRIER_TOKEN:-}
 platform=true
 `)
 	}
-	// All retry sleeps in one pull share a budget of a third of the shortest
-	// job that pulls the runner, leaving the rest for transfers and the job.
+	// All retry sleeps in one pull share a budget of a third of the support job
+	// timeout, leaving the rest for request time, transfers and the job.
 	fmt.Fprintf(&command, "retry_budget=%d\nslept=0\n", githubRunnerRetryBudgetSeconds)
 	command.WriteString(`[[ -n "$user" && ${#user} -le 256 && ! "$user" =~ [:[:space:][:cntrl:]] ]] || untrusted
 for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
