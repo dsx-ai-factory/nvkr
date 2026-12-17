@@ -172,7 +172,7 @@ of a validation plan target, run by `validators` or `nvke-e2e-gotest`, from a va
 ValidationResult before it is published, and a route that publishes it to the internal TestGrid index. Nothing in it is
 implemented.
 
-[ADR-36: Public validation results](adr/0036-public-validation-results.md) proposes the separate public route:
+[ADR-37: Public validation results](adr/0037-public-validation-results.md) proposes the separate public route:
 signed validation evidence bound to a release root, target, suite, run and attempt, verified before it is written to an
 NVKR-owned public bucket that feeds a public TestGrid and an NVKR Pages dashboard. Nothing in it is implemented.
 

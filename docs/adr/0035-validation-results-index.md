@@ -34,7 +34,7 @@ ADR-31 calls the two path segments under `groups/nvkr/` the group and the Defini
 dashboard and the tab, which are TestGrid's own terms for the same two positions.
 
 The TestGrid index described here is the internal route. Signed public validation results are a separate route,
-proposed in ADR-36, and the Decision part here feeds both.
+proposed in ADR-37, and the Decision part here feeds both.
 
 ## Decision
 
@@ -133,7 +133,7 @@ protects the verdict that an `nvke-e2e-gotest` writer states.
 
 ## Publication to TestGrid
 
-This part describes the internal TestGrid route. It is needed whether or not the public route in ADR-36 is adopted.
+This part describes the internal TestGrid route. It is needed whether or not the public route in ADR-37 is adopted.
 
 ### 4. Further checks
 
@@ -387,5 +387,5 @@ None of the following exists. Each is required before this decision can be accep
 - Comparing a result's bound inputs, test origin and environment with its target's.
 - TestGrid configuration: list `release` in the `nvkr` header list and its column labels, so the board shows which
   release a build validated.
-- Producing signed public evidence of each run, as ADR-36 describes, from the same plan, target and result. It goes to
+- Producing signed public evidence of each run, as ADR-37 describes, from the same plan, target and result. It goes to
   the public route; this internal description stays.

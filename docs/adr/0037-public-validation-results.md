@@ -1,4 +1,4 @@
-# ADR-36: Public validation results
+# ADR-37: Public validation results
 
 - **Decision status:** Proposed (2026-12-16).
 - **Implementation maturity:** Not implemented. ADR-31's internal publisher primitives and generated publish job are
@@ -7,7 +7,7 @@
   recorder, verifier, public bucket writer, public TestGrid config or NVKR Pages renderer exists yet.
 - **Acceptance-test maturity:** None. The contract and hosted acceptance cases below are required, not executed.
 - **Deciders:** njhensley
-- **Index:** ADR-36 in the consolidated NVKR ADR set.
+- **Index:** ADR-37 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors), ADR-04 (signing),
   ADR-16 (release gates and digest-first selection), ADR-17 (package topology), ADR-20 (artifact publication and
   target configuration), ADR-24 (imported validator catalog), ADR-29 (cluster observation and artifact attribution),
@@ -315,7 +315,7 @@ contract tests distinct from hosted public bucket write, public TestGrid read an
 
 ## Required updates
 
-- Add `docs/adr/0036-public-validation-results.md` and update ADR navigation, `CONTEXT.md`, architecture and
+- Add `docs/adr/0037-public-validation-results.md` and update ADR navigation, `CONTEXT.md`, architecture and
   package-map entries; register versioned public predicate, metadata and report contracts and error behavior with
   Proposed maturity until acceptance evidence is recorded.
 - Implement the CODEOWNERS-protected allowlist, shared packaging step, single-job reusable recorder, pointer
