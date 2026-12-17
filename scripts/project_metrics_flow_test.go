@@ -13,9 +13,9 @@ import (
 // weeks hold renames: a pure move repairs nothing, a move with one edited
 // line repairs only the commit that wrote that line, even beside a second
 // rename in the same fix, and a move onto a deleted directory repairs only
-// the deleted file's feature. The feature that wrote the edited line and the
-// later feature that only appended to that file land in different weeks, so
-// each week's count names the commit the fix repaired.
+// the deleted file's feature. The feature that wrote the edited line is alone
+// in its week, apart from the later feature that only appended to that file,
+// so the week counts name the commit the fix repaired.
 func metricsHistory(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,6 +25,18 @@ func metricsHistory(t *testing.T) {
 	t.Setenv("GIT_DIR", dir)
 	t.Setenv("METRICS_MAIN_REF", "refs/remotes/origin/main")
 	const history = `commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1796385600 +0000
+data <<END
+feat: add f
+END
+M 100644 inline pkg/f.go
+data <<END
+f one
+f two
+f three
+END
+
+commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1796731200 +0000
 data <<END
 feat: add d
@@ -42,18 +54,6 @@ data <<END
 fix: move d
 END
 R pkg/d.go pkg/e.go
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1796904000 +0000
-data <<END
-feat: add f
-END
-M 100644 inline pkg/f.go
-data <<END
-f one
-f two
-f three
-END
 
 commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797332400 +0000
