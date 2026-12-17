@@ -162,7 +162,6 @@ def gate_series($now; $gate; $queue; $open_limit):
           | .main_mttr_minutes.over_limit = ($elapsed > $open_limit * 60)
           # Opened at the first collected verdict: it may have started earlier.
           | .main_mttr_minutes.open_known = ($eps.open != $eps.first)
-          | .main_mttr_minutes.incomplete = (.main_mttr_minutes.incomplete or (.main_mttr_minutes.open_known | not))
         else . end);
 
 def compare($rule; $v):

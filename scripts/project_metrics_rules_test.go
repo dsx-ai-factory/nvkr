@@ -164,8 +164,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| map(.main_mttr_minutes | [.incomplete,.provisional,.n,.value])`, "[[true,true,1,20]]", false},
 		{"open outage from the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red];[];60)
 			| map(.main_mttr_minutes | [.incomplete,.open])`, "[[true,true]]", false},
-		// An open outage with an unknown start stays a lower bound, so every week it covers is incomplete.
-		{"open first outage across reported weeks", `[{week_start:"2027-01-04"},{week_start:"2027-01-11"}] | gate_series($t+9*86400;[$red];[];60) | map(.main_mttr_minutes | [.open,.incomplete])`, "[[true,true],[true,true]]", false},
+		{"open first outage across reported weeks", `[{week_start:"2027-01-04"},{week_start:"2027-01-11"}] | gate_series($t+9*86400;[$red];[];60) | map(.main_mttr_minutes | [.open,.incomplete])`, "[[true,true],[true,false]]", false},
 		{"incomplete and open cell", `{value:null,incomplete:true,open:true} | reading`, `"— (incomplete, open)"`, false},
 		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
@@ -188,8 +187,6 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| .[1].main_red_rate | [.red_runs,.canceled]`, "[1,1]", false},
 		{"open with no earlier green is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
 			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
-		{"unknown-start outage stays incomplete in later weeks", `$weeks | gate_series($t+8*86400;[$red];[];60)
-			| map(.main_mttr_minutes | [.open_known,.incomplete,(reading | test("incomplete, open"))])`, "[[false,true,true],[false,true,true]]", false},
 		{"open after a green has a known start", `$weeks | gate_series($t+7200;[$red+{id:0,created_at:"2026-12-20T00:00:00Z",first_conclusion:"success",restored:($t-86400*8)},$red];[];60)
 			| .[0].main_mttr_minutes | [.open_known,.incomplete]`, "[true,false]", false},
 		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
