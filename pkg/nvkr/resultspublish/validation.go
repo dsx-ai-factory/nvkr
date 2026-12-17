@@ -76,9 +76,9 @@ type ValidationBuild struct {
 }
 
 // Slug turns an id that holds slashes or capitals into one path segment
-// candidate: ASCII letters are lowercased, each run of other characters outside
-// digits, '.', '_' and '-' becomes one '-', and a leading or trailing '-' is
-// removed. The result can still be empty or not alphanumeric at both ends, which
+// candidate: ASCII letters are lowercased, a literal '-' is kept, each run of
+// other characters outside digits, '.' and '_' becomes one '-', and a leading or
+// trailing '-' is removed, so "a/-/b" is "a---b" and "suite--gpu" is unchanged. The result can still be empty or not alphanumeric at both ends, which
 // PublishValidation refuses.
 func Slug(s string) string {
 	var b strings.Builder
@@ -89,10 +89,10 @@ func Slug(s string) string {
 		case c >= 'A' && c <= 'Z':
 			c += 'a' - 'A'
 			fallthrough
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '.', c == '_':
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
 			b.WriteByte(c)
 			dash = false
-		default: // '-' and everything else, including each byte of a multibyte character
+		default: // everything else, including each byte of a multibyte character
 			if !dash {
 				b.WriteByte('-')
 			}
@@ -212,9 +212,10 @@ func checkValidation(b ValidationBuild) error {
 	if b.Finished.Before(b.Started) {
 		return e.New(e.CodeVerifyFailed, "a validation build finishes before it starts")
 	}
-	// TestGrid treats a zero timestamp as absent, and a negative or overflowing one
-	// breaks the build name's order.
-	if b.Started.Unix() <= 0 || b.Finished.After(latestFinish) || b.Finished.UnixNano() <= 0 {
+	// TestGrid treats a zero timestamp as absent, and an overflowing one breaks the
+	// build name's order. A finish is not before its start, so a start after the
+	// epoch and a finish no later than latestFinish bound both ends.
+	if b.Started.Unix() <= 0 || b.Finished.After(latestFinish) {
 		return e.New(e.CodeVerifyFailed, "a validation time is outside what a build name can carry")
 	}
 	return nil

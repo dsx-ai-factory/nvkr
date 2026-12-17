@@ -287,7 +287,11 @@ enforce any of this on a workflow it did not generate.
 
 ## Acceptance evidence
 
-None of the following exists. Each is required before this decision can be accepted.
+Each of the following is required before this decision can be accepted. Contract tests against an in-memory store
+exist for the build layout and name, the header keys, the write protocol and the checks of a reportless build:
+a retry after a partial publish writing only the missing objects, a different object at an existing path failing as
+`CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, and the refusal of an empty, overlong or
+non-segment dashboard or tab. Every other case below is required and not executed.
 
 **The contract.**
 
