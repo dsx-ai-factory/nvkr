@@ -245,10 +245,10 @@ Four records carry an invocation from input to result:
 | BoundValidation | Completed Run identity, exact artifact bindings, resolved test origins |
 | ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, each suite's resolved parameter values, whether or not it ran (printed in full, at most 64 of 4 KiB per suite), test origin, image, reports, timing and cleanup |
 
-The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
+The ValidationResult (`nvkr.dev/validation-result/v2`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
 bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
-outcome. Recording a failed build, progress updates and retention come later within `v1`: a failed build's
+outcome. Recording a failed build, progress updates and retention come later within `v2`: a failed build's
 record has a null `build.run`, which the first stage already allows, and other additions are optional fields
 omitted when unset. Each suite reports passed, failed or execution error. The verdict starts from the process
 outcome: any exit status other than zero is failed, except 125–127. The container runtime exits with those when
@@ -275,15 +275,18 @@ held throughout; otherwise it is an execution error. Neither rule proves exhaust
 establishes that testing was
 complete.
 
-ADR-35 (proposed) moves the ValidationResult to `nvkr.dev/validation-result/v2`. It adds an optional `metadata` map of
-string keys and values, set with a repeatable `validators run --metadata <key>=<value>`, and an optional `testReport`
+ADR-35 (proposed) moves the ValidationResult to `nvkr.dev/validation-result/v2`, which `validators run` prints. It adds
+an optional `metadata` map of string keys and values, set with a repeatable `validators run --metadata <key>=<value>`,
+and an optional `testReport`
 on a suite's `results`: a format, a path relative to the reports directory, the digest of the report's exact bytes as
 `sha256:<hex>` and its byte length, omitted when a suite wrote no report. For a suite under `junit-xml/v1` (proposed
 in #826), `path` is the file name its registration declares, and `validators run --out` retains the report beside the
 result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
 `cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
-requires. The `v1` record above is unchanged.
+requires. `validation.DecodeResult` reads a `v2` result that something else wrote: it refuses unknown fields, duplicate
+members and members that match a field only by case, checks the enumerations, metadata and report reference, and
+reports whether each field was absent, null or set. `validators run` does not yet retain a report or write `testReport`.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
