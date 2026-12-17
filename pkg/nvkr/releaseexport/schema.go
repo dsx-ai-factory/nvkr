@@ -239,7 +239,14 @@ func Fill(spec *Spec, facts Facts, schema *Schema) ([]byte, error) {
 	if err := schema.validate(instance); err != nil {
 		return nil, err
 	}
-	return encode(node)
+	switch spec.format {
+	case "yaml":
+		return encode(node)
+	case "json":
+		return encodeJSON(node, instance)
+	default:
+		return nil, invalid("output.format must be %q or %q", "yaml", "json")
+	}
 }
 
 // RequirePinnedSchema refuses the local schema form, which a hosted export job

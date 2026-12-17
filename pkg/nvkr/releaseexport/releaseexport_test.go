@@ -99,7 +99,7 @@ func TestDecodeSpecRefusals(t *testing.T) {
 		{"missing template", header},
 		{"wrong apiVersion", strings.Replace(header, "release-export/v1", "release-export/v2", 1) + "template: {a: b}\n"},
 		{"wrong kind", strings.Replace(header, "ReleaseExport", "Other", 1) + "template: {a: b}\n"},
-		{"format json", strings.Replace(header, "format: yaml", "format: json", 1) + "template: {a: b}\n"},
+		{"unknown format", strings.Replace(header, "format: yaml", "format: toml", 1) + "template: {a: b}\n"},
 		{"output extra key", strings.Replace(header, "{format: yaml}", "{format: yaml, indent: 2}", 1) + "template: {a: b}\n"},
 		{"bad name", strings.Replace(header, "name: t", "name: Not_Valid", 1) + "template: {a: b}\n"},
 		{"numeric name", strings.Replace(header, "name: t", "name: 5", 1) + "template: {a: b}\n"},

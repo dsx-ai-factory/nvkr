@@ -452,7 +452,9 @@ Capture coverage: complete
 Projection: workload-images/v1
 ```
 
-Source-byte identity, capture time, container rows and gaps follow. Live output additionally
+Source-byte identity, capture time, container rows and gaps follow. Each text row states the observed
+digest or that it is unavailable; an available digest has unknown kind. When an image ID has no derived
+digest, the observation records a measurement gap without changing list coverage. Live output additionally
 shows target, scope, list evidence and Nodes. Comparison adds the selected artifacts and digest
 domains, separate installation/runtime claims and outcomes. JSON contains the projected observation;
 with comparison it contains `Observation` and `Comparison` members. This is a private diagnostic,

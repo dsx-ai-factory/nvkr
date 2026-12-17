@@ -21,7 +21,11 @@ Discovery opens the directory once and reads every registration through it. Any 
 (including hidden files, other extensions and empty directories), a symlink, an invalid
 document or a registration whose `id` differs from its path fails the whole catalog. Documents are
 strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
-and merge keys, and multi-document streams fail loading. Discovery neither imports source, probes Docker nor
+and merge keys, multi-document streams, and values without a JSON type, such as unquoted YAML
+timestamps like `2026-12-15`, binary values and application tags like `!custom`, fail loading;
+quote a date to keep it as text. A refusal of a YAML value or key, such as a timestamp, null, tag or
+duplicate key, names its line and column, and a scalar of the wrong type such as `default: false` names
+its field; the other refusals, such as a second document or an unknown field, name neither. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml
@@ -42,7 +46,7 @@ workingDirectory: cli    # optional, relative to the test origin
 acquisition:             # optional dependency preparation
   command: [go, mod, download]
 command: [make, --no-print-directory, test-artifact, ...]
-environment:             # literals or ${inputs.<role>.path|version}
+environment:             # literals, ${inputs.<role>.path|version} or ${parameters.<name>}
   GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
   NVKECTL_ARTIFACT: ${inputs.executable.path}
   NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}
@@ -57,14 +61,33 @@ timeout: 30m
 ```
 
 Arguments of `command` and `acquisition.command`, like `environment` values, may contain
-`${inputs.<declared role>.path|version}` anywhere in the text, any number of times. `path` stands
-for the staged input's path inside the test container and `version` for its expected version from
-the Run's build metadata. Each reference is replaced as plain text before the container starts;
-`command` is an argument vector with no shell evaluation, so a substituted value stays inside its
-argument. Any other `${` text, including a literal `${`, fails loading. `acquisition.command` may
+`${inputs.<declared role>.path|version}` and `${parameters.<declared name>}` anywhere in the text,
+any number of times. `path` stands for the staged input's path inside the test container,
+`version` for its expected version from the Run's build metadata, and a parameter for the value
+the invocation gave it. Each reference is replaced as plain text in one pass before the container
+starts, so substituted text is never expanded again; `command` is an argument vector with no shell
+evaluation, so a substituted value stays inside its argument. Any other `${` text, including a
+literal `${`, fails loading. `acquisition.command` may
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
+
+`parameters` is optional. It declares each run-scoped value the commands read, such as how far a
+suite runs or whether it is a dry run, by name, each with an optional `default`:
+
+```yaml
+parameters:
+  dryRun: {default: "false"}
+  kube: {}               # no default: every run of the suite must supply it
+command: [go, test, ., -args, "-ginkgo.dry-run=${parameters.dryRun}", "-e2e.versions=kube=${parameters.kube}"]
+```
+
+A name is a lowercase letter followed by at most 62 letters and digits, and a suite declares at
+most 64. Defaults are strings: a YAML `false`, number or unquoted date fails loading, so quote it. The empty
+string is a value, so `default: ""` is set and empty. A value or default is printable text of at
+most 4 KiB, as an environment value is: no line break, escape or other control character, and no
+bidi control, zero-width or other format character. NVKR does not interpret a value; the suite owns its meaning and validation.
+Values are recorded and printed verbatim, so a parameter never carries a secret.
 
 `results` is optional. `interpreter` names one of the result interpreters compiled into NVKR,
 `go-test-json/v1` or `junit-xml/v1`. Each interpreter owns one settings block, and a registration may
@@ -108,8 +131,20 @@ only `local` exists. `--run` takes a completed attempt directory as a repository
 under `.nvkr`. Building first takes a repository-relative `--definition` and `--environment`, a
 new `--attempt` and optionally `--attempts-root` (default `.nvkr/runs`). Each suite works in a
 private workspace under `--workspace-root` (default `.nvkr/validations`) that is removed after it.
-Selection, test-environment admission and the refusal to run as root complete before any build
-or Run access, and a refusal or a failed build prints no record.
+`--parameters <name>=<value>`, repeatable, supplies a run-scoped value to every selected suite
+that declares the name. It splits at the first `=`, so a value may contain `=` and commas, and
+`--parameters gpu=` supplies the empty string. Each suite receives only the names it declares,
+with its own defaults for those not supplied. A name no selected suite declares, a name given
+twice, an invalid name or value, a declared name with neither a value nor a default, and a value
+that leaves a command with an empty program are refused as `usage`. A refusal never repeats a
+value: one about a name or value names the parameter, except an invalid name, which is not echoed,
+and one about a command's program or size names the suite. Once references are replaced, each
+argument and environment binding must stay under 128 KiB, counting the program's
+`--entrypoint=` prefix, and each command with the environment within 256 KiB, the limits a process
+launch accepts: values over them are refused as `usage`, and input versions over them as
+`engine-capability` before a build-first run builds.
+Selection, parameters, test-environment admission and the refusal to run as root complete before
+any build or Run access, and a refusal or a failed build prints no record.
 
 Suites run in selection order, and every selected suite runs even after another fails. When the
 command is interrupted (SIGINT or SIGTERM), the running suite is stopped and cleaned up and the
@@ -140,7 +175,10 @@ JSON, shown here formatted and with one suite:
 ```
 
 `documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
-tested build subject. Fields that were not observed are null; a suite that never started has a
+tested build subject. `parameters` holds the suite's resolved values, supplied or defaulted,
+verbatim, whether or not the suite started or a command referenced them: it is the suite's
+configuration, not evidence that a value reached a command, and is omitted when the suite declares
+none. Fields that were not observed are null; a suite that never started has a
 null `results.status` and a reason. `results.interpreter` names the interpreter that interpreted the
 output, even when a later execution error, such as changed input bytes, replaced its verdict, and is
 null when none did: the registration declares none, the command did not exit 0, or the suite
@@ -286,8 +324,10 @@ and a skipped suite node or test case with a blank name is neither counted nor r
 Ginkgo's own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite
 that filters specs should write a report of only the specs it selected, as NVKE's site controller
 suite does with `-e2e.junit-report`. Under `-ginkgo.dry-run`, Ginkgo reports every selected spec as
-passed without running it, and this interpreter cannot tell that report from a real run's; a
-registration meant to exercise its inputs must not pass the dry-run flag. Like the Go checks, a pass
+passed without running it, and this interpreter cannot tell that report from a real run's. A
+registration that passes the flag from a parameter, as in the example above, leaves the choice to the
+caller and records it in the result's `parameters`, so a consumer that needs a real run must check it
+there; a registration that hard-codes the flag never exercises its inputs. Like the Go checks, a pass
 cannot show that the report covers every test the suite owns.
 
 Whether or not an interpreter ran, a pass also becomes an execution error if the Run is

@@ -90,16 +90,9 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			return ReleaseExportVerification{}, err
 		}
 	}
-	file, err := readReleaseExportInput(registryCtx, filePath, releaseexport.FileMediaType, maxReleaseExportFileBytes, e.CodeVerifyFailed, nil, options.Registry)
+	file, fileMediaType, err := readReleaseExportDocument(registryCtx, filePath, options.Registry)
 	if err != nil {
 		return ReleaseExportVerification{}, err
-	}
-	var subject delivery.DocumentSubject
-	if bundlePath == "" || strings.HasPrefix(bundlePath, "oci://") {
-		subject, err = delivery.DescribeDocumentArtifact(file, releaseexport.FileMediaType)
-		if err != nil {
-			return ReleaseExportVerification{}, err
-		}
 	}
 	candidates := []delivery.DocumentReferrer{{Reference: bundlePath}}
 	if bundlePath == "" {
@@ -111,7 +104,7 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 	var last error = e.New(e.CodeVerifyFailed, "export file has no verifying bundle")
 	var searched int
 	for _, candidate := range candidates {
-		input, bundle, err := readReleaseExportCandidate(ctx, registryCtx, candidate, bundlePath, &subject, options.Registry)
+		input, bundle, selectedMediaType, err := readReleaseExportDocumentCandidate(ctx, registryCtx, candidate, bundlePath, file, fileMediaType, options.Registry)
 		if ctxErr := releaseExportContextError(ctx); ctxErr != nil {
 			return ReleaseExportVerification{}, ctxErr
 		}
@@ -147,6 +140,10 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			last = err
 			continue
 		}
+		if selectedMediaType != "" && releaseExportSubjectMediaType(statement.Subject[0].Name) != selectedMediaType {
+			last = e.New(e.CodeVerifyFailed, "release export subject format differs from its OCI media type")
+			continue
+		}
 		result := ReleaseExportVerification{File: file, Predicate: statement.Predicate}
 		if strings.HasPrefix(input, "oci://") {
 			result.BundleReference = input
@@ -154,6 +151,54 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 		return result, nil
 	}
 	return ReleaseExportVerification{}, last
+}
+
+// Registry files select their type only from the exact checked OCI wrapper.
+// Local file names and contents do not select transport identity.
+func readReleaseExportDocument(ctx context.Context, input string, registry delivery.RegistryOptions) ([]byte, string, error) {
+	if reference, ok := strings.CutPrefix(input, "oci://"); ok {
+		return delivery.PullDocumentArtifactMediaTypes(ctx, reference, []string{releaseexport.FileMediaType, releaseexport.JSONFileMediaType}, maxReleaseExportFileBytes, registry)
+	}
+	raw, err := readReleaseExportFile(ctx, input, maxReleaseExportFileBytes, e.CodeVerifyFailed)
+	return raw, "", err
+}
+
+func releaseExportSubjectMediaType(name string) string {
+	if strings.HasSuffix(name, ".json") {
+		return releaseexport.JSONFileMediaType
+	}
+	return releaseexport.FileMediaType
+}
+
+// A local file has no OCI metadata. For an OCI bundle, admit only the two exact
+// standard file descriptors, then bind the winning format to the authenticated
+// statement. A mismatch never exposes bytes or provenance to the caller.
+func readReleaseExportDocumentCandidate(ctx, registryCtx context.Context, candidate delivery.DocumentReferrer, bundlePath string, file []byte, mediaType string, registry delivery.RegistryOptions) (string, []byte, string, error) {
+	if bundlePath != "" && !strings.HasPrefix(bundlePath, "oci://") {
+		input, raw, err := readReleaseExportCandidate(ctx, registryCtx, candidate, bundlePath, nil, registry)
+		return input, raw, mediaType, err
+	}
+	mediaTypes := []string{mediaType}
+	if mediaType == "" {
+		mediaTypes = []string{releaseexport.FileMediaType, releaseexport.JSONFileMediaType}
+	}
+	var last error
+	for _, selected := range mediaTypes {
+		subject, err := delivery.DescribeDocumentArtifact(file, selected)
+		if err != nil {
+			return "", nil, "", err
+		}
+		input, raw, err := readReleaseExportCandidate(ctx, registryCtx, candidate, bundlePath, &subject, registry)
+		if err == nil {
+			return input, raw, selected, nil
+		}
+		last = err
+		var coded *e.Error
+		if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+			break
+		}
+	}
+	return "", nil, "", last
 }
 
 // The operation context is checked before each candidate, independently of the
