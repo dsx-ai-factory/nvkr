@@ -426,6 +426,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	switch len(found) {
 	case 0:
 		out.Coverage = CoverageUnavailable
+		// This capture-level identity gap bypasses addRowGaps, but comparison still classifies it by code.
 		out.Gaps = append(out.Gaps,
 			Gap{Code: GapRuntimeIdentityAbsent, Detail: "per-container runtime image identity was not captured"},
 			Gap{Code: GapWorkloadImagesAbsent, Detail: "snapshot has no workload-images measurement"},

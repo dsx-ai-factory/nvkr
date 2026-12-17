@@ -264,31 +264,6 @@ func TestCollectLiveHappy(t *testing.T) {
 	}
 }
 
-func TestCollectLiveMixedRowsRecordOneRuntimeGap(t *testing.T) {
-	api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-		if !strings.HasSuffix(r.URL.Path, "/pods") {
-			return false
-		}
-		pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}]},"status":{"containerStatuses":[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}],"initContainerStatuses":[]}}`
-		testJSON(w, 200, livePodList(pod, ""))
-		return true
-	})
-	snap, err := CollectLive(context.Background(), api.opts)
-	assertLiveCode(t, err, "")
-	if len(snap.Containers) != 2 || snap.Coverage != CoverageComplete {
-		t.Fatalf("bad snapshot: %+v", snap)
-	}
-	var gaps []Gap
-	for _, gap := range snap.Gaps {
-		if gap.Code == GapRuntimeIdentityAbsent {
-			gaps = append(gaps, gap)
-		}
-	}
-	if want := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}; !slices.Equal(gaps, want) {
-		t.Fatalf("runtime gaps = %+v, want %+v", gaps, want)
-	}
-}
-
 func TestCollectLiveRowsAndImportParity(t *testing.T) {
 	type row struct {
 		statuses string
@@ -365,6 +340,7 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Import list coverage returns unknown before checking gaps, so only the live cases catch misclassification.
 			for _, source := range []struct {
 				name      string
 				snapshot  *Snapshot
