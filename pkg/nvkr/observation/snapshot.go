@@ -103,9 +103,6 @@ const (
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
-const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
-const runtimeDigestAbsentDetail = "container runtime digest was not observed"
-
 // Gap states one visible collection gap.
 type Gap struct {
 	Code   string
@@ -481,12 +478,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
 	}
-	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
-		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
-	}
-	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status == RowObserved && row.Digest == "" }) {
-		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail})
-	}
+	out.addRowGaps()
 	sortContainers(out.Containers)
 
 	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
