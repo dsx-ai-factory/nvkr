@@ -198,13 +198,20 @@ Deliver the changes in this order:
    `verify-failed` and names the preparation ID field, that the recording signer is never called, and
    that the recording publisher receives no signature or signed-root write. Payloads, evidence and the
    unsigned root that ADR-20 prepares before signing are outside this case. In the control, the layer
-   carries the attempt-1 preparation ID. The recording signer is called once, on the unchanged attempt-1
-   root digest under the attempt-2 signing invocation, and the publisher receives that signature for
-   that root digest. The production predicate is created by the signing step, not at preparation, and
-   must match its signing invocation (ADR-16). Attempt 1 only prepares, so no earlier predicate exists
-   here. Assert that the predicate the recording signer receives names the attempt-2 signing invocation
-   and the root's Plan digest, and that the signer's subject is the unchanged root digest. ADR-20's rule
-   against rewriting the original predicate applies when an earlier attempt has already signed, which
-   this case does not exercise.
+   carries the attempt-1 preparation ID. ADR-20 has output-local signing sign and attest each
+   deliverable before the root. The recording signer receives one sign-and-attest call for each
+   subject derived from the signing metadata, including executable-index child manifests, then
+   exactly one sign-and-attest call for the root. The root call's subject is the unchanged attempt-1 root digest,
+   and the publisher receives that root signature for that root digest. Other signer calls, such as
+   SBOM verification, are outside these counts.
+
+   The required preparation-ID comparison runs during signing-metadata admission, before the signing
+   step constructs its signer. In the refusal cases above, the signer double is therefore never
+   constructed or called. The production predicate is created by the signing step, not at preparation,
+   and must match its signing invocation (ADR-16). Attempt 1 only prepares, so no earlier predicate
+   exists here. Every sign-and-attest call in the control receives the same predicate. Assert that it
+   names the attempt-2 signing invocation and the root's Plan digest. ADR-20's rule against rewriting
+   the original predicate applies when an earlier attempt has already signed, which this case does not
+   exercise.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
