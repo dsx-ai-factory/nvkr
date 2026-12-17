@@ -280,7 +280,7 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 	ambiguous := row{`[{"name":"main","imageID":"one"},{"name":"main","imageID":"two"}]`, RowStatusAmbiguous, "", ""}
 	empty := row{`[{"name":"main","imageID":""}]`, RowImageIDMissing, "", ""}
 	identityGap := Gap{Code: "runtime-identity-unavailable", Detail: "container runtime identity was not observed"}
-	digestGap := Gap{Code: "runtime-digest-unavailable", Detail: "container runtime digest was not observed"}
+	digestGap := Gap{Code: "runtime-digest-unavailable", Detail: "container runtime image ID yields no named digest"}
 	for _, tc := range []struct {
 		name              string
 		main, init, debug row
@@ -1085,6 +1085,23 @@ func TestLiveClientInterruptedInvalidResponse(t *testing.T) {
 			assertLiveCode(t, err, tc.code)
 		})
 	}
+}
+
+func TestLiveClientCanceledCompleteWrongKind(t *testing.T) {
+	api := newTestLiveAPI(t, "token", nil)
+	o, err := admitLiveOptions(context.Background(), api.opts)
+	assertLiveCode(t, err, "")
+	client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
+	assertLiveCode(t, err, "")
+	defer client.close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client.guard.base = liveTestRT(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"apiVersion":"v1","kind":"Pod"}`))}, nil
+	})
+	err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+	assertLiveCode(t, err, e.CodeFetchFailed)
 }
 
 type liveTestRT func(*http.Request) (*http.Response, error)
