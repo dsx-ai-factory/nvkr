@@ -181,6 +181,16 @@ func TestValidatorsRunRoutesRequestAndOutput(t *testing.T) {
 				t.Fatalf("metadata %+v", r.Metadata)
 			}
 		}, true, nil, "", true},
+		{"out", []string{"--run", ".nvkr/runs/a", "--out", ".nvkr/validation-out/a", "nvke/nvkectl/contract"}, func(t *testing.T, r client.ValidationRequest) {
+			if r.Out != ".nvkr/validation-out/a" {
+				t.Fatalf("out %q", r.Out)
+			}
+		}, true, nil, "", true},
+		{"no-out", []string{"--run", ".nvkr/runs/a", "nvke/nvkectl/contract"}, func(t *testing.T, r client.ValidationRequest) {
+			if r.Out != "" {
+				t.Fatalf("out %q", r.Out)
+			}
+		}, true, nil, "", true},
 		{"no-metadata", []string{"--run", ".nvkr/runs/a", "nvke/nvkectl/contract"}, func(t *testing.T, r client.ValidationRequest) {
 			if r.Metadata != nil {
 				t.Fatalf("metadata %+v", r.Metadata)

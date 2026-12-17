@@ -318,13 +318,20 @@ an optional `metadata` map of string keys and values, set with a repeatable `val
 and an optional `testReport`
 on a suite's `results`: a format, a path relative to the reports directory, the digest of the report's exact bytes as
 `sha256:<hex>` and its byte length, omitted when a suite wrote no report. For a suite under `junit-xml/v1` (proposed
-in #826), `path` is the file name its registration declares, and `validators run --out` retains the report beside the
-result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
+in #826), `path` is the file name its registration declares. The digest and length cover the exact bytes the
+interpreter read, whatever its verdict, so a failed suite names its report too. A suite whose command wrote no report,
+or whose report exceeded the kept output limit or could not be read, records none. `validators run --out <dir>`
+takes a directory that must not exist and writes `result.json`, the canonical record, and `reports/`, a copy of each
+report under its declared name, so `path` is relative to `reports/`. It writes `result.json` for a failed or errored
+run too. A suite whose report cannot be copied is an execution error, since its result would name bytes nobody can
+fetch, and an existing file is never overwritten. Two selected suites that declare the same report name, or names
+that differ only by case, are refused as `usage` before any work, as is an output directory that exists or that
+contains or lies inside the workspace root. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
 `cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
 requires. `validation.DecodeResult` reads a `v2` result that something else wrote: it refuses unknown fields, duplicate
 members and members that match a field only by case, checks the enumerations, metadata and report reference, and
-reports whether each field was absent, null or set. `validators run` does not yet retain a report or write `testReport`.
+reports whether each field was absent, null or set.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).

@@ -154,6 +154,17 @@ no control or format character and no separator other than the ASCII space, the 
 reaches no suite, and the result prints it in full, so it must not hold a secret. The result has no `metadata` member
 when none was given.
 
+`--out <dir>` names a directory that must not exist. The command creates it, with its parents, and writes
+`result.json`, the same canonical record it prints, and `reports/`, holding a copy of the report each suite's
+`junit-xml/v1` interpreter read, under the file name its registration declares. A suite's
+`results.testReport` then names that file by its path relative to `reports/`, the SHA-256 of its exact bytes and its
+length. The digest covers the bytes the interpreter read, so a suite that failed on its report names it too. A suite
+that wrote no report, or whose report was over the kept output limit or unreadable, has no `testReport`, and a report
+that cannot be copied makes the suite an execution error. `result.json` is written for a failed run as well. Two
+selected suites that declare the same report name, an output directory that already exists and one that contains or
+lies inside `--workspace-root` are refused as `usage` before any work. Without `--out` nothing is written and the
+result still names the report. Reports are retained as written, so a suite must not write a secret into one.
+
 Suites run in selection order, and every selected suite runs even after another fails. When the
 command is interrupted (SIGINT or SIGTERM), the running suite is stopped and cleaned up and the
 remaining suites are recorded as not started. Build output and the suites' raw output go to

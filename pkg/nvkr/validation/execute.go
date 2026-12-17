@@ -104,7 +104,18 @@ type SuiteExecution struct {
 	Interpreter           string
 	Skipped               []SkippedTest
 	SkippedCount          int
-	Cleanup               CleanupState
+	// Report names the report the suite wrote, when its interpreter reads one
+	// and the report was read, whatever the verdict.
+	Report  *SuiteReport
+	Cleanup CleanupState
+}
+
+// SuiteReport identifies the exact bytes of a report: Digest is sha256:<hex>
+// and ByteLength their count.
+type SuiteReport struct {
+	Name       string
+	Digest     string
+	ByteLength int64
 }
 
 // ExecuteOptions configures where a suite works and where its output goes.
@@ -117,6 +128,11 @@ type ExecuteOptions struct {
 	// writer that stops accepting it holds the suite, past its timeout, until
 	// the write returns. An *os.File or a buffer meets this.
 	Stdout, Stderr io.Writer
+	// ReportsOut, when set, is an existing directory that receives a copy of the
+	// report an interpreter read, under the name the registration declares. The
+	// copy is created exclusively. A suite whose report cannot be copied is an
+	// execution error, since its result would name bytes nobody can fetch.
+	ReportsOut string
 }
 
 // suiteExecutor is the source and container execution this package delegates to.
@@ -381,7 +397,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		verdictErr = e.Wrap(code, deliveryErr, "delivering suite %q output", suite.ID)
 	}
 	if verdictErr == nil && suite.Results != nil {
-		verdictErr = interpret(ctx, suite.ID, *suite.Results, interpretedInput{output: output, reports: test.Reports, limit: x.outputLimit}, result)
+		verdictErr = interpret(ctx, suite.ID, *suite.Results, interpretedInput{output: output, reports: test.Reports, retain: options.ReportsOut, limit: x.outputLimit}, result)
 	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
@@ -638,7 +654,9 @@ func (k *keptOutput) Write(p []byte) (int, error) {
 type interpretedInput struct {
 	output  *keptOutput
 	reports string
-	limit   int64
+	// retain is the directory that receives a copy of the report, or "".
+	retain string
+	limit  int64
 }
 
 // errReportOverLimit marks a report larger than the kept output limit.
@@ -666,6 +684,47 @@ func openReport(dir, name string, limit int64) (file *os.File, missing bool, err
 	}
 	file, err = root.Open(name)
 	return file, false, err
+}
+
+// reportFailure is a report that could not be read or copied: verb is the word
+// the reason uses ("read" or "retained") and cause the underlying error.
+type reportFailure struct {
+	verb  string
+	cause error
+}
+
+// recordReport reads the whole report once for its digest and length, copying it
+// to input.retain when one is set, and leaves file positioned at its start for
+// the interpreter. The copy is removed when it is incomplete.
+func recordReport(file *os.File, name string, input interpretedInput) (SuiteReport, *reportFailure) {
+	sum := sha256.New()
+	var out io.Writer = sum
+	var copyFile *os.File
+	if input.retain != "" {
+		var err error
+		copyFile, err = os.OpenFile(filepath.Join(input.retain, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return SuiteReport{}, &reportFailure{"retained", err}
+		}
+		out = io.MultiWriter(sum, copyFile)
+	}
+	length, err := io.Copy(out, io.LimitReader(file, input.limit))
+	verb := "read"
+	if copyFile != nil {
+		if closeErr := copyFile.Close(); err == nil && closeErr != nil {
+			err, verb = closeErr, "retained"
+		}
+	}
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		if copyFile != nil {
+			_ = os.Remove(copyFile.Name())
+		}
+		return SuiteReport{}, &reportFailure{verb, err}
+	}
+	return SuiteReport{Name: name, Digest: "sha256:" + hex.EncodeToString(sum.Sum(nil)), ByteLength: length}, nil
 }
 
 // interpret lets the declared interpreter decide the verdict of a suite whose
@@ -709,7 +768,15 @@ func interpret(ctx context.Context, id string, results Results, input interprete
 			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
 		}
 		// The report was within the limit when checked; it is read no further.
-		file, reader = opened, io.LimitReader(opened, input.limit)
+		file = opened
+		report, failure := recordReport(opened, name, input)
+		if failure != nil {
+			_ = opened.Close()
+			result.Status, result.Reason = StatusExecutionError, "suite report could not be "+failure.verb
+			return e.Wrap(e.CodeBuildFailed, failure.cause, "suite %q report could not be %s", id, failure.verb)
+		}
+		result.Report = &report
+		reader = io.LimitReader(opened, input.limit)
 	}
 	defer func() { _ = file.Close() }()
 	if reader == nil {

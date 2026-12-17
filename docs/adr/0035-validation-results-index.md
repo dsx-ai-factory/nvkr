@@ -3,11 +3,11 @@
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
-  a `v2` result from bytes another executor wrote. `resultspublish.PublishValidation` publishes a build without a
-  report: the layout, the slug rules, the build name, the header keys and the create-only write protocol of the
-  TestGrid part. The checks of section 3, the executor table, the report rewrite, the helper subcommand and
-  `validators run --out` do not exist, and `validators run` never writes a report reference yet. The `nvke-qualify`
-  planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+  a `v2` result from bytes another executor wrote. A suite whose interpreter reads a report gets
+  `results.testReport` in that result, and `validators run --out` writes `result.json` and a copy of each report.
+  `resultspublish.PublishValidation` publishes a build without a report: the layout, the slug rules, the build name,
+  the header keys and the create-only write protocol of the TestGrid part. The checks of section 3, the executor
+  table, the report rewrite and the helper subcommand do not exist. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
   `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only, against an in-memory store. They cover the build layout, the
   build name, the header keys and the write protocol of a reportless build, and the checks that function makes. The
@@ -326,7 +326,7 @@ non-segment dashboard or tab. Every other case below is required and not execute
   suite-level failure, no test case, no passing test or an all-skipped report. A skipped case beside a passing one
   does not fail it. A `passed` `validators` result that records `junit-xml/v1` and names no report is refused.
 - An emitted `nvke-qualify` target and the result its executor job produces pass these checks. The `validators`
-  counterpart waits for its planner, its release binding and `validators run --out`, and includes a failed run.
+  counterpart waits for its planner and its release binding, and includes a failed run.
 
 **Publication to TestGrid.**
 
@@ -358,9 +358,10 @@ non-segment dashboard or tab. Every other case below is required and not execute
   run can appear in both places.
 - An `nvke-e2e-gotest` result is written by the executor's job, not by NVKR, so its verdict and times are what the
   job said.
-- A `validators` suite has no report to publish yet. #826 defines the `/reports` directory and the `junit-xml/v1`
-  interpreter, but the report is removed with the suite's workspace, so `validators run --out` has to retain it. Until
-  then a `validators` tab shows a verdict and no test rows.
+- A `validators` suite's report is retained by `validators run --out` and named by `results.testReport`, but nothing
+  publishes it until the helper subcommand exists. Until then a `validators` tab shows no test rows. A suite whose
+  report was not read, because the command failed before writing it or the report exceeded the kept output limit,
+  records no `testReport`.
 - A dashboard that equals a qualification dashboard, together with a tab that equals one of its Definition names, puts
   validation builds in a qualification tab, with `lane: none` beside `pipeline-attested`. Nothing detects this.
 - A job re-run is a new attempt and publishes a new build. It does not complete a build that an earlier attempt left
@@ -396,8 +397,6 @@ non-segment dashboard or tab. Every other case below is required and not execute
 
 ## Follow-ups
 
-- ADR-24: the `v2` record, `--out` and `--metadata`, and retaining the report a `junit-xml/v1` suite declares (#826),
-  which `results.testReport` relies on.
 - Comparing a result's bound inputs, test origin and environment with its target's.
 - TestGrid configuration: list `release` in the `nvkr` header list and its column labels, so the board shows which
   release a build validated.
