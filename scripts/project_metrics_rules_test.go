@@ -141,6 +141,10 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
 		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
 		{"simultaneous restore", `[$red,$green+{restored:$t}] | episodes($t) | .closed[0].minutes`, "0", false},
+		// GitHub times have one-second resolution; input order must not decide a tie.
+		{"simultaneous restore, reversed input", `[$green+{restored:$t},$red] | episodes($t) | [(.closed | map(.minutes)), .open]`, "[[0],null]", false},
+		{"older green beside a newer failure in the same second", `[$green+{first_conclusion:"failure",first_done:$t,restored:null},$red+{first_conclusion:"success",restored:$t}]
+			| episodes($t) | [.closed, .open == $t, .known]`, "[[],true,false]", false},
 		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
 		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
 			| time($suite;[{conclusion:"failure",updated_at:"2027-01-04T00:00:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:20:00Z"}])

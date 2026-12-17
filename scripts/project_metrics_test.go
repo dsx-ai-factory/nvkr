@@ -479,11 +479,22 @@ PATH=$ORIGINAL_PATH exec git "$@"
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
 				!strings.Contains(out, "| PR cycle p75 (business hours) | 6 | 1 |") ||
-				!strings.Contains(out, "| Share of changes repaired | 0.333 (provisional) | 6 |") ||
+				!strings.Contains(out, "| Share of changes repaired | 0.5 (provisional) | 2 |") ||
 				!strings.Contains(out, tc.restore) ||
 				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
+			}
+			// One rename per week pins which feature each fix repaired.
+			for week, want := range map[string]string{
+				"2026-12-07": "[2,0]", // pure move
+				"2026-12-14": "[3,2]", // edited move and the file deleted under the later move's destination
+				"2026-12-21": "[2,0]", // move onto that deleted directory
+			} {
+				out, status := swapRun(t, "", "jq", "-c", "[.repair_rate_14d.n, .repair_rate_14d.repaired]", filepath.Join(dir, "public", week+".json"))
+				if status != 0 || strings.TrimSpace(out) != want {
+					t.Fatalf("%s repairs = %s, want %s", week, out, want)
+				}
 			}
 		})
 	}

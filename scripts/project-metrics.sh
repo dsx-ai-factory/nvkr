@@ -164,14 +164,14 @@ pull_requests() {
 
 # Blame only removed parent lines. Multiple -L ranges let git walk a
 # file's history once, even if a repair touched many separate hunks.
-# A renamed path is diffed against its new name, so moving a file
-# repairs nothing and only its edited lines count.
+# A Git-detected rename is diffed blob to blob against its destination, so
+# moving a file repairs nothing and only its edited lines count.
 repair_lines() {
   local sha path line count expected actual cause meta src dst listed=
   local -a ranges moved
   while IFS= read -r -d '' sha && IFS= read -r -d '' path; do
     if [[ $sha != "$listed" ]]; then
-      git -C "$scripts/.." diff --no-ext-diff --raw -z -M -l0 "$sha^" "$sha" > "$tmp/renames"
+      git -C "$scripts/.." diff --no-ext-diff --raw -z -M -l0 --diff-filter=R "$sha^" "$sha" > "$tmp/renames"
       listed=$sha
     fi
     moved=()
@@ -180,8 +180,13 @@ repair_lines() {
       if [[ ${meta##* } == [RC]* ]]; then IFS= read -r -d '' dst; fi
       if [[ ${meta##* } == R* && $src == "$path" ]]; then moved=("$dst"); fi
     done < "$tmp/renames"
-    git -C "$scripts/.." --literal-pathspecs diff --no-ext-diff --no-textconv -M -U0 \
-      "$sha^" "$sha" -- "$path" ${moved[@]+"${moved[@]}"} > "$tmp/diff"
+    # Exact blobs: a destination pathspec could also match deleted files below it.
+    if [[ ${#moved[@]} == 1 ]]; then
+      git -C "$scripts/.." diff --no-ext-diff --no-textconv -U0 "$sha^:$path" "$sha:${moved[0]}" > "$tmp/diff"
+    else
+      git -C "$scripts/.." --literal-pathspecs diff --no-ext-diff --no-textconv --no-renames -U0 \
+        "$sha^" "$sha" -- "$path" > "$tmp/diff"
+    fi
     ranges=()
     expected=0
     while IFS= read -r line; do

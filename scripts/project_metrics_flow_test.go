@@ -9,8 +9,10 @@ import (
 )
 
 // The collector reads a bare fixture, never the developer's local main.
-// Two removed hunks in a literal path both blame the same feature. A pure
-// rename repairs nothing; a rename with one edited line repairs its feature.
+// Two removed hunks in a literal path both blame the same feature. Earlier
+// weeks each hold one rename: a pure move repairs nothing, a move with one
+// edited line repairs its feature, and a move onto a deleted directory
+// repairs only the deleted file's feature.
 func metricsHistory(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -20,6 +22,83 @@ func metricsHistory(t *testing.T) {
 	t.Setenv("GIT_DIR", dir)
 	t.Setenv("METRICS_MAIN_REF", "refs/remotes/origin/main")
 	const history = `commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1796731200 +0000
+data <<END
+feat: add d
+END
+M 100644 inline pkg/d.go
+data <<END
+d one
+d two
+d three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1796817600 +0000
+data <<END
+fix: move d
+END
+R pkg/d.go pkg/e.go
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797336000 +0000
+data <<END
+feat: add f
+END
+M 100644 inline pkg/f.go
+data <<END
+f one
+f two
+f three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797339600 +0000
+data <<END
+feat: add old
+END
+M 100644 inline pkg/hb/old.go
+data <<END
+old one
+old two
+old three
+old four
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797422400 +0000
+data <<END
+fix: move f and edit one line
+END
+R pkg/f.go pkg/g.go
+M 100644 inline pkg/g.go
+data <<END
+f one
+g two
+f three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797937200 +0000
+data <<END
+feat: add h
+END
+M 100644 inline pkg/h.go
+data <<END
+h one
+h two
+h three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1798027200 +0000
+data <<END
+fix: replace hb with h
+END
+D pkg/hb/old.go
+R pkg/h.go pkg/hb
+
+commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1798837200 +0000
 data <<END
 feat(core)!: initial version
@@ -51,50 +130,6 @@ END
 M 100644 inline pkg/example_test.go
 data <<END
 example
-END
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1799010600 +0000
-data <<END
-feat: add d
-END
-M 100644 inline pkg/d.go
-data <<END
-d one
-d two
-d three
-END
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1799010900 +0000
-data <<END
-feat: add f
-END
-M 100644 inline pkg/f.go
-data <<END
-f one
-f two
-f three
-END
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1799011200 +0000
-data <<END
-fix: move d
-END
-R pkg/d.go pkg/e.go
-
-commit refs/remotes/origin/main
-committer Fixture <fixture@example.invalid> 1799011800 +0000
-data <<END
-fix: move f and edit one line
-END
-R pkg/f.go pkg/g.go
-M 100644 inline pkg/g.go
-data <<END
-f one
-g two
-f three
 END
 
 done
@@ -157,8 +192,11 @@ func TestProjectMetricsFlow(t *testing.T) {
 		{"calendar validation", `.business_hours.days=[5,5]|flow_parameters`, "invalid business", true},
 		{"minimum validation", `.repair_min_lines=0|flow_parameters`, "repair window", true},
 		{"authored path selection", `["a.go","a_test.go","pkg/testdata/in","docs/a","a.md","a/go.sum","pins.lock.yaml",
-			"scripts/package-lock.json",".github/nvkr-run/a",".github/workflows/nvkr-run.yml",".github/workflows/nvkr-dev-cleanup.yml",
-			".github/workflows/catalog-refresh.yaml"]|map(select(authored_code))`, `["a.go",".github/workflows/nvkr-dev-cleanup.yml"]`, false},
+			"scripts/package-lock.json",".gitlab/nvkr-run/a.yml",".github/nvkr-run/a",".github/workflows/nvkr-run.yml",".github/workflows/nvkr-dev-cleanup.yml",
+			".github/workflows/catalog-refresh.yaml",".gitlab-ci.yml"]|map(select(authored_code))`, `["a.go",".github/workflows/nvkr-dev-cleanup.yml",".gitlab-ci.yml"]`, false},
+		// 24 hours and two minutes breaches a "> 24" rule; display rounds, the comparison does not.
+		{"cycle hours unrounded", `[{week_start:"2027-01-04"}] | flow_series($t;$p;[{week:"2027-01-04",created:0,ready:0,merged:86520}];[];[])
+			| .[0].pr_cycle_hours_p75.calendar_from_creation_p75 > 24`, "true", false},
 		{"one line inclusive and distinct", `repaired([$feature,$fix];[$hit,$hit];$p)`, `["a"]`, false},
 		{"too late", `repaired([$feature,$fix+{t:($fix.t+1)}];[$hit];$p)`, "[]", false},
 		{"no lines", `repaired([$feature,$fix];[];$p)`, "[]", false},

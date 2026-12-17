@@ -262,7 +262,7 @@ def merged_prs($start; $now):
       {week:($merged|week_start), created:$created, ready:$ready, merged:$merged} end;
 
 def authored_code:
-  (test("(^docs/|\\.md$|_test\\.go$|(^|/)testdata/|(^|/)(pins\\.lock\\.yaml|go\\.sum|package-lock\\.json)$|^\\.github/nvkr-[^/]+/|^\\.github/workflows/catalog-refresh\\.yaml$)")
+  (test("(^docs/|\\.md$|_test\\.go$|(^|/)testdata/|(^|/)(pins\\.lock\\.yaml|go\\.sum|package-lock\\.json)$|^\\.github/nvkr-[^/]+/|^\\.gitlab/nvkr-run/|^\\.github/workflows/catalog-refresh\\.yaml$)")
     or (. != ".github/workflows/nvkr-dev-cleanup.yml" and
         test("^\\.github/workflows/nvkr-(run|qualify|smoke|dev)([-_.].*)?\\.yml$"))) | not;
 
@@ -294,7 +294,8 @@ def repaired($changes; $blame; $params):
      | .cause] | unique;
 
 def flow_series($now; $params; $prs; $changes; $blame):
-  def hours($p): percentile($p) | if . != null then (. / 360 | round) / 10 else null end;
+  # Compare unrounded; display rounds.
+  def hours($p): percentile($p) | if . != null then . / 3600 else null end;
   ($params | flow_parameters) as $p
   | repaired($changes; $blame; $p) as $hits
   | map(.week_start as $w
