@@ -8,10 +8,12 @@ import (
 	"context"
 	"io"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -39,6 +41,7 @@ func TestReleaseExportJSONVerify(t *testing.T) {
 		{name: "OCI explicit", explicit: true},
 		{name: "local file OCI bundle", localFile: true},
 		{name: "OCI file local bundle", localBundle: true},
+		{name: "OCI file local bundle signed format mismatch", localBundle: true, wrongFormat: true, code: e.CodeVerifyFailed},
 		{name: "OCI signed format mismatch", wrongFormat: true, code: e.CodeVerifyFailed},
 		{name: "local file OCI signed format mismatch", localFile: true, wrongFormat: true, code: e.CodeVerifyFailed},
 		{name: "OCI unknown media", unknownMedia: true, code: e.CodeVerifyFailed},
@@ -103,5 +106,39 @@ func TestReleaseExportJSONVerify(t *testing.T) {
 				t.Fatalf("wrong bundle reference: %s", got.BundleReference)
 			}
 		})
+	}
+}
+
+func TestReleaseExportLocalFileOCIBundleFetchFailure(t *testing.T) {
+	var manifestRequests atomic.Int32
+	bundleDigest := "sha256:" + strings.Repeat("a", 64)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/":
+			w.WriteHeader(http.StatusOK)
+		case "/v2/exports/install/manifests/" + bundleDigest:
+			manifestRequests.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	file := []byte("release: test\n")
+	filePath := filepath.Join(t.TempDir(), "downloaded-file")
+	exportTestWrite(t, filePath, file)
+	bundleRef := "oci://" + strings.TrimPrefix(server.URL, "http://") + "/exports/install@" + bundleDigest
+	options := ReleaseExportVerificationOptions{ConsumerOptions: ConsumerOptions{Registry: delivery.RegistryOptions{PlainHTTP: true, Anonymous: true}}}
+	runner := sign.RunnerFunc(func(context.Context, string, []string, io.Writer, io.Writer) error {
+		t.Error("bundle fetch failure reached signer")
+		return nil
+	})
+	got, err := verifyReleaseExportFilesWith(t.Context(), runner, exportTestStatement(file).Predicate.Release, exportTestIdentity, exportTestIssuer, filePath, bundleRef, options)
+	requireLifecycleCode(t, err, e.CodeFetchFailed)
+	if !reflect.DeepEqual(got, ReleaseExportVerification{}) {
+		t.Fatal("fetch failure exposed output")
+	}
+	if got := manifestRequests.Load(); got != 1 {
+		t.Fatalf("bundle manifest requests = %d, want 1", got)
 	}
 }
