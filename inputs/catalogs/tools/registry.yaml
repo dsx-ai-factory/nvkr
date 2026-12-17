@@ -545,7 +545,7 @@ sources:
       - linux/arm64
       url: https://dl.k8s.io/release/{{.Tag}}/bin/{{.OS}}/{{.Arch}}/kubectl
   kubectl-operator:
-    constraint: 1.36.3
+    constraint: 1.37.4
     repo: https://github.com/kubernetes/kubernetes
     tool:
       executablePath: kubectl

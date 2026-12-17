@@ -30,7 +30,7 @@ const releaseExportStatementType = "https://in-toto.io/Statement/v1"
 
 var (
 	// The stem follows delivery.outputNamePattern and releaseexport's 128-byte bound.
-	releaseExportNamePattern    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?\.yaml$`)
+	releaseExportNamePattern    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?\.(?:yaml|json)$`)
 	releaseExportAttemptPattern = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
 )
 
@@ -43,7 +43,7 @@ type ReleaseExportStatement struct {
 	Predicate     ReleaseExportPredicate `json:"predicate"`
 }
 
-// ReleaseExportSubject names the exact exported YAML file bytes.
+// ReleaseExportSubject names the exact exported YAML or JSON file bytes.
 type ReleaseExportSubject struct {
 	Name   string              `json:"name"`
 	Digest ReleaseExportSHA256 `json:"digest"`
@@ -75,8 +75,8 @@ func (s ReleaseExportStatement) Validate() error {
 		return e.New(e.CodeVerifyFailed, "release export requires exactly one subject")
 	}
 	subject := s.Subject[0]
-	if len(strings.TrimSuffix(subject.Name, ".yaml")) > 128 || !releaseExportNamePattern.MatchString(subject.Name) {
-		return e.New(e.CodeVerifyFailed, "release export subject requires a canonical YAML file name with a stem of at most 128 bytes")
+	if len(strings.TrimSuffix(subject.Name, filepath.Ext(subject.Name))) > 128 || !releaseExportNamePattern.MatchString(subject.Name) {
+		return e.New(e.CodeVerifyFailed, "release export subject requires a canonical YAML or JSON file name with a stem of at most 128 bytes")
 	}
 	if !canonical.IsDigest("sha256:" + subject.Digest.SHA256) {
 		return e.New(e.CodeVerifyFailed, "release export subject requires a lowercase SHA-256 hash")
