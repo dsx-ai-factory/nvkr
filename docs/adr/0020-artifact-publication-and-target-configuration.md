@@ -1,7 +1,7 @@
 # ADR-20 — Artifact publication & target-registry configuration
 
 - **Decision status:** Accepted (2026-11-14). njhensley accepted the selective boot-asset extension on
-  2026-12-15. The GitLab extension remains proposed for maintainer review.
+  2026-12-15. The GitLab extension and the Release provenance member in §6 remain proposed.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
@@ -1429,6 +1429,28 @@ signature verification nor qualification. Dependency scanning of acquired `raw` 
 Push, sign and pull-back verification are separate effects: later failure may leave bytes or partial evidence in
 the registry. No atomic remote rollback or cross-run resume is claimed. A complete local Run does not establish
 the deferred qualification/manifest acceptance in ADR-16. Retention and recovery require deployment ownership.
+
+#### Proposed Release provenance member
+
+This layout is proposed for signed pipeline-attested Releases and is not implemented. Under
+`nvkr.dev/publication-root/v6`, the root index still names only the metadata manifest. That manifest
+carries exactly one layer, `provenance.json`, with media type
+`application/vnd.nvkr.provenance-description.v1+json`. Its OCI descriptor binds the title, media type,
+byte size and SHA-256 of the exact canonical [ADR-36](0036-run-and-release-provenance-description.md)
+document. The signed index binds the manifest by digest, so the same signature covers the root config
+and this layer. Count it against the metadata budget. It is neither a deliverable nor a separate referrer.
+
+Before signing and on reading, require the description to match the config's Plan digest, content subject,
+exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition and
+per-output attempt bindings. For per-output publication, each signed handoff covers its own output;
+assembly joins those authenticated facts in output order and checks them against the final evidence
+selection. Reference production attestations by their deliverable subjects. Never include the enclosing
+root digest or its later signatures in the document. The release-content projection is unchanged.
+
+Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
+check cannot fall back to a legacy reader. Existing v4 and composite v5 roots retain their original
+layer-free metadata manifests and signing rules. Root authentication alone never replaces the ADR-16
+artifact check.
 
 ### Disposable signed development publications
 

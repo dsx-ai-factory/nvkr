@@ -172,8 +172,9 @@ of a validation plan target, run by `validators` or `nvke-e2e-gotest`, from a va
 ValidationResult before it is published, and a route that publishes it to the internal TestGrid index. Nothing in it is
 implemented.
 
-[ADR-36: Test input record](adr/0036-test-input-record.md) proposes what tests can read about each output
-and its producers. Local Runs write and check the record. Validator binding still uses the Plan.
+[ADR-36: Run and Release provenance description](adr/0036-run-and-release-provenance-description.md)
+proposes one way to look up the producer of a named output without reading the build Plan. Today local
+Runs write and check a test input record, validator binding still uses the Plan and Release planning reads SBOMs.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

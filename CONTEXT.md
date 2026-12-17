@@ -507,10 +507,16 @@ _Avoid_: Adapter, strategy, validator
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
 
+**Provenance description**:
+Proposed in [ADR-36](docs/adr/0036-run-and-release-provenance-description.md). A generated account of
+each Run or Release output's producers, native children, members and supporting evidence. A signed Release
+root binds the producer's claims. Reading them does not verify the payload.
+_Avoid_: SLSA predicate, provenance index, artifact receipt
+
 **Test input record**:
 A generated description of one Run's named outputs and their producers. The planned form omits observations.
 Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
-access to those bytes and carries no qualification authority ([ADR-36](docs/adr/0036-test-input-record.md)).
+access to those bytes and carries no qualification authority. ADR-36 preserves this format for older Runs.
 _Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:

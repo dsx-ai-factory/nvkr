@@ -1,0 +1,129 @@
+# ADR-36 — Run and Release provenance description
+
+- **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
+- **Implementation maturity:** Local Runs have a test input record and a checked executable provider.
+  The general description, consumer migration and Release publication proposed here are not implemented.
+- **Acceptance-test maturity:** Local test input contracts only. No hosted Run, Release or suite acceptance claimed.
+- **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
+- **Index:** ADR-36 in the consolidated NVKR ADR set.
+- **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
+  ADR-13 (evidence), ADR-16 (release gates), ADR-17 (lifecycle), ADR-20 (publication), ADR-24 (validator
+  catalog), ADR-32 (validation plan).
+- **Scope:** How consumers find the producers of a named output and obtain the bytes that those producers built.
+
+## Context
+
+Which revision produced an executable, and what version did the build stamp into it? Today the validator
+catalog asks factory to interpret the local Run's Plan. Release planning reads the producing revision and
+source tag from SBOMs bound by the signed root. Both paths describe the same producer, but a source tag
+does not tell a consumer which of several named version stamps the build rendered.
+
+The [local test input record](../artifact-testing.md#test-input-record) adds stamps and executable member
+digests. It keeps only facts common to all children of an index. A consumer selecting `linux/arm64` needs
+that child's facts even when they differ from `linux/amd64`. Publishing the local record would lose that
+distinction and make every Release consumer depend on a test interface.
+
+## Decision
+
+### 1. Build finalization owns the producing revision
+
+For each component NVKR builds from source, factory derives one revision (repository, commit and tree
+hash) from checked, resolved build inputs for the exact output name and native platform. The SBOM
+writer serializes that value as `nvkr:repo`, `nvkr:commit` and `nvkr:treeHash`. The provenance description
+uses the same value. Neither validation nor Release assembly resolves the revision again.
+
+Compare both representations wherever they coexist, including during migration. Reject disagreement
+between evidence stages or with the description, including disagreement about whether NVKR built the
+component from source. This rule applies to that producer, not every dependency a scanner finds.
+Acquired artifacts retain their acquisition identity. A missing or redacted revision stays unavailable.
+
+### 2. Describe all named outputs once
+
+Lifecycle joins those facts to checked observations by exact output and subject. Equal Build Digests
+never allow one output to supply another's bytes or evidence. `provenance.json` is generated canonical
+JSON with `schemaVersion: nvkr.dev/provenance-description/v1`. It describes existing lifecycle objects
+in lane **none (descriptive)**. It is neither a seventh public object nor an authored input.
+
+| Scope | Facts available to consumers |
+|---|---|
+| Run or Release | Producing attempt identities, content subject and Plan digest. The digest is an opaque audit link. |
+| Output | Name, format, native platform or index, Build Digest and observed output digest. On publication keep the pinned reference and manifest digest distinct from the release-content identity and any raw disk payload digest. |
+| Native child | Platform and exact child subject. Preserve every child under its index, including its own producers and evidence. |
+| Producer | Component, source build or acquisition, revision when known, source tag as a label, rendered version stamps by name, and each attributed member's name and observed digest. |
+| Tools and materials | Selected pinned toolchain or Run-built tool and material identities, separate from observed runtime identities. |
+| Evidence | References by digest to supporting SBOM documents, their stages and subjects, and the subjects of production attestations where applicable. |
+
+Reference existing evidence rather than copying documents or signing a second set of claims. This
+description replaces neither the ADR-09 SLSA predicate nor the reproduction provenance index. Suite IDs,
+test-origin roles, execution settings, current permissions, results and verdicts have no place in it.
+Sort collections by their identifying keys. Reject duplicates, unknown fields, unknown versions and
+noncanonical bytes. A changed field set or meaning requires a new version.
+
+### 3. Open the Run or Release through lifecycle
+
+`Provenance()` and `Output(name, platform).Producer(component)` are design names, not available APIs.
+The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
+returns a handle for that identity. Consumers can inspect its description and select an exact producer.
+Existing inspection and export workflows can present these facts. No new command group is needed.
+
+| Operation | What lifecycle checks and permits |
+|---|---|
+| Build-first admission | Preview planned producers without observations. A preview cannot supply bytes or establish completion. Bind again after a successful build. |
+| Local diagnostic capture | Replay captured inputs with a compatible compiler, check completion and output bytes, and recompute the description. This establishes no Release membership. |
+| Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. |
+| Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. Serve only the selected bytes from that same checked publication. |
+
+The handle streams or stages the selected bytes. Lifecycle holds them through use, owns cancellation and
+cleanup, and refuses access after close. A detached description, path or `verified` flag grants no access.
+A job in another process must open and verify the same pinned identity for itself. For image staging,
+preserve the archive bytes and check their integrity separately from the selected manifest digest.
+An import name is only a locator.
+
+[Validation](0024-imported-validator-catalog.md) selects suites, the input whose revision supplies tests
+and any required stamp by name. The execution provider admits the toolchain in the current environment.
+Validators and [planners](0032-validation-plan.md) never fetch or interpret a build Plan, read a producer
+catalog snapshot or accept a caller's provenance file. Before staging or execution, refuse unsupported
+formats or platforms (`engine-capability`), ambiguous selectors or mismatched subjects (`verify-failed`)
+and missing required provenance (`provenance-missing`) under ADR-03.
+
+### 4. Preserve saved records
+
+For a retained local Run, replay the original `nvkr.dev/test-inputs/v1` projection, including only
+shared facts for an index and the historical `toolchainLocal` flag. Check any stored `test-inputs.json` against
+those canonical bytes before adapting the result in memory. A difference is `pipeline-drift`. If the
+legacy sibling is absent, use the same checked recomputation without backfill. Do not compare old bytes
+with the new schema, infer missing child facts or treat historical admission as permission to run today.
+
+Once local consumers migrate, new complete Runs write only `provenance.json` as the descriptive sibling,
+before `lifecycle.json` commits the attempt. The Run record version determines which sibling to expect.
+For the new version, require the file and compare it with recomputed canonical bytes. Reject mixed
+formats and never retry a failed read as legacy. Neither sibling can make an uncaptured Run replayable
+or an incomplete attempt complete.
+
+For an admitted older Release, expose only what its signed root and bound SBOMs establish under their
+original rules. If a consumer needs an absent stamp, child revision or member binding, refuse that
+operation and require a newly published Release. Never substitute a tag, another output or an expiring CI
+handoff. Do not rewrite a Run or Release.
+
+## Consequences
+
+Consumers share one lookup without depending on compiler internals. SBOMs alone lack rendered stamps and
+executable membership. A separate test publication would duplicate producer facts. The cost of the shared
+description is a legacy reader and a new publication layout. New roots change identity, but the description
+does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer contract;
+validation owners review the fixed consumer fixtures. Changes require both approvals.
+
+## Acceptance and follow-ups
+
+Review and ratify the producer contract, compatibility rules and publication layout before implementation.
+Deliver the changes in this order:
+
+1. Share producer facts with the SBOM writer and add the local lifecycle handle and versioned adapter.
+   Test exact canonical fixtures, legacy replay with and without a sibling, drift and schema rejection.
+2. Move local validation binding and image staging to the handle. Exercise both `nvke/nvkectl` suites on
+   existing and build-first Runs. Test native child selection, cross-output substitution, staged-byte
+   identity, cancellation and close. This step is local only.
+3. Implement Release publication and readers together. Test root binding, conflicting sources, missing
+   or substituted members, legacy missing facts and the distinction between planning and payload checks.
+4. Move Release planners and validator Release inputs to the shared lookup. Record external Release
+   acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.

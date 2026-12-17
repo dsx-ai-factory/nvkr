@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
-  decider accepts them.
+  decider accepts them. The ADR-36 binding changes in §3 and §4 are proposed and not implemented.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
@@ -122,6 +122,18 @@ captured inputs: the default `run local` captures them, and a Run with an explic
 `--capture-inputs-root`. Hosted Runs need lifecycle capture first;
 composite Runs stay deferred under ADR-26.
 
+Under [ADR-36](0036-run-and-release-provenance-description.md) (proposed), build-first admission uses
+lifecycle's preview, then binds the completed Run just like an existing Run. Each role selects one output
+by name, format, native platform and component, including the exact member when required. The registration
+names any rendered stamp it needs. A source tag or another stamp cannot fill in for it. The execution
+provider must admit the selected toolchain now, regardless of the producing Run's `toolchainLocal` flag.
+
+In that design, validation reads neither the build Plan nor the producer catalog. It stages bytes through
+the lifecycle handle used for binding and holds it through the final byte check. A future Release input
+requires the ADR-16 artifact check under policy before staging. Neither a validation plan nor
+root-authenticated metadata alone suffices. Missing required provenance fails with `provenance-missing`
+before staging.
+
 ```sh
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
   --test-env local nvke/nvkectl/contract
@@ -172,7 +184,7 @@ most 128 KiB less one byte, the Linux limit for one string, and each command's a
 most 256 KiB, a quarter of macOS's 1 MiB limit for a whole launch. The program reaches the container engine as one
 `--entrypoint=<program>` argument, so the prefix counts toward its string. A registration whose literal text exceeds that
 fails loading, values that exceed it are refused as `usage` before any build, and input versions that exceed it are
-refused as `engine-capability` once the Plan gives them, before a build-first run builds.
+refused as `engine-capability` as soon as the versions are known, before a build-first run builds.
 
 NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
 URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials
@@ -185,8 +197,10 @@ the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source
 
-Factory derives the test source's repository, commit and tree from the origin role's producer in the Run's
-Plan, and `sourcegit` imports and verifies it. Registrations and invocations cannot substitute a branch,
+Today factory reads the producing revision from the Run's Plan. Under the ADR-36 proposal, validation
+selects the role named by `testOrigin.fromInput` and reads that producer's repository, commit and tree
+from lifecycle. The same rule applies to ADR-32 planning. `sourcegit` imports and verifies that revision.
+Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a
 repository or version string does not establish a common revision.
 
@@ -317,7 +331,7 @@ acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
-| Test input record | [ADR-36](0036-test-input-record.md) (proposed) | Factory projects the Plan. Lifecycle checks the local record on diagnostic capture. Catalog binding still uses the existing producer selector. |
+| Producer facts and checked bytes | ADR-36 (proposed) | Lifecycle checks the local test input record today. Catalog binding still uses the factory selector. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |
