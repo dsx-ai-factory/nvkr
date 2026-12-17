@@ -138,9 +138,9 @@ and final format spellings remain unchanged; this vocabulary introduces no seria
 
 ## NVKE validation image
 
-The optional [validation Definition](../inputs/definitions/nvke/validate.yaml) selects the NVKE catalog's
+The optional [validation Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/validate.yaml) selects the NVKE catalog's
 `nvke-validate` producer as one named OCI image index requiring `linux/amd64` and `linux/arm64`.
-It is separate from [core and the maintained composites](../inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site).
+It is separate from [core and the maintained composites](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site).
 A downstream composite can pin this complete Definition when it needs the image; required output
 membership then includes both native children and their ordinary SBOM/provenance and terminal observations.
 
