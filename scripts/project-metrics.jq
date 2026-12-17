@@ -42,8 +42,10 @@ def timing:
       else .code = ($suite.check[0].conclusion != "SKIPPED")
         | .gate_done = ($suite.gate[0].completedAt | timestamp)
         | .gate_seconds = (.gate_done - (.created_at | timestamp))
-        | if .gate_seconds < 0 then error("gate ended before run creation") else . end
       end
+      # Timed or not, a gate cannot finish before its run was created.
+      | if .gate_done != null and .gate_done < (.created_at | timestamp)
+        then error("gate ended before run creation") else . end
     elif .event == "push" and .head_branch == "main" and .jobs > 0 then
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
       | .canceled = any($earlier[].conclusion, .conclusion; . == "cancelled")
@@ -144,7 +146,7 @@ def gate_series($now; $gate; $queue; $open_limit):
       # until the first one: an outage may have started earlier. So may one
       # that opened at the first verdict, so its week's duration is a minimum.
       | ($eps.first == null or ($eps.first | week_start) >= $w
-         or any($closed[]; .start == $eps.first and .week == $w)
+         or any($restored[]; .start == $eps.first)
          or ($eps.open == $eps.first and ([($eps.open | week_start), $first] | max) == $w)) as $unknown
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
@@ -174,7 +176,8 @@ def compare($rule; $v):
   elif $rule.op == ">" then $v > $rule.value
   else error("unknown threshold operator") end;
 
-def positive_integer: type == "number" and . > 0 and floor == .;
+def count_value: type == "number" and . >= 0 and floor == .;
+def positive: count_value and . > 0;
 
 # Reject a misspelled field before any default applies.
 def known_fields($allowed):
@@ -189,11 +192,11 @@ def states($m; $in_progress):
     | (.healthy, .ratchet | known_fields(["high","low","op","value"])),
       (.warning | known_fields(["consecutive_weeks","high","low","op","value"]))] as $_
   | ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
-  | if ($m.min_n | positive_integer | not) or ($k | positive_integer | not)
+  | if ($m.min_n | positive | not) or ($k | positive | not)
        or ($m | has("empty_is_healthy") and (.empty_is_healthy | type != "boolean"))
     then error("invalid minimum sample or streak rule") else . end
   | reduce .[] as $p ({run:0, out:[]};
-      if ($p.n | type != "number" or . < 0 or floor != .)
+      if ($p.n | count_value | not)
          or ($p | has("value") | not)
          or (if $p.n == 0 then $p.value != null else ($p.value|type) != "number" end)
          or any("open", "provisional", "spanned"; . as $k | $p | has($k) and (.[$k] | type != "boolean"))
@@ -240,7 +243,7 @@ def flow_parameters:
   .business_hours as $b
   | if ($b.days | type == "array" and length > 0 and length == (unique|length) and all(.[]; integer(6)))
     and ($b.start_hour_utc | integer(23)) and ($b.hours | integer(24) and . > 0)
-    and (.repair_window_days | positive_integer) and (.repair_min_lines | positive_integer)
+    and (.repair_window_days | positive) and (.repair_min_lines | positive)
     then . else error("invalid business hours or repair window") end;
 
 # Count the overlap with each business window. A window that opened the
@@ -294,7 +297,7 @@ def changes($start; $now):
 def repaired($changes; $blame; $params):
   INDEX($changes[]; .sha) as $by_sha
   | [$blame[] | $by_sha[.fix] as $fix | $by_sha[.cause] as $cause
-     | if ($fix.kind | IN("fix","revert") | not) or (.lines | positive_integer | not)
+     | if ($fix.kind | IN("fix","revert") | not) or (.lines | positive | not)
        then error("invalid repair attribution") else . end
      | select($cause != null and .fix != .cause and .lines >= $params.repair_min_lines)
      | ($fix.t - $cause.t) as $gap
@@ -322,8 +325,6 @@ def midnight: . + "T00:00:00Z" | fromdateiso8601;
 def weeks:
   (week_start | midnight) as $monday
   | [range(-5; 1) | $monday + . * 604800 | day];
-def count_value: type == "number" and . >= 0 and floor == .;
-def positive: count_value and . > 0;
 def verdict: . == "success" or . == "failure";
 def conclusion:
   IN("success","failure","timed_out","action_required","cancelled","neutral",
@@ -461,8 +462,8 @@ def names: {
 
 def report($now; $gate; $harvests; $queue; $merged; $changes; $blame):
   . as $cfg
-  | if (.alerting.burn_in_weeks | positive_integer | not)
-       or (.rules.main_red_open_episode_minutes.value | positive_integer | not)
+  | if (.alerting.burn_in_weeks | positive | not)
+       or (.rules.main_red_open_episode_minutes.value | positive | not)
     then error("invalid reporting rules") else . end
   | weekly($now; $gate; $harvests; .rules.ci_top_level_tests_max_drop_pct.value)
   | gate_series($now; $gate; $queue; $cfg.rules.main_red_open_episode_minutes.value)

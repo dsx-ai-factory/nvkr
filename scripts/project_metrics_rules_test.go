@@ -5,6 +5,7 @@ package scripts_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,18 +29,28 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 }
 
 // jq 1.8.2 aborts compiling a helper that calls another helper across nested
-// includes, so only entry programs may include a module.
+// includes, so only entry programs may include a module. jq refuses to load an
+// entry program as a module; every file it loads must have no dependencies.
 func TestJQModulesDoNotInclude(t *testing.T) {
 	files, err := filepath.Glob("*.jq")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("list jq modules: %v", err)
+	if err != nil {
+		t.Fatalf("list jq files: %v", err)
 	}
+	var modules []string
 	for _, file := range files {
-		for _, line := range strings.Split(swapRead(t, file), "\n") {
-			if fields := strings.Fields(line); len(fields) > 0 && (fields[0] == "include" || fields[0] == "import") {
-				t.Errorf("%s: %s", file, line)
-			}
+		name := strings.TrimSuffix(file, ".jq")
+		out, status := swapRun(t, "", "jq", "-n", "-c", "-L", ".", "--arg", "m", name, "$m | modulemeta | .deps")
+		switch {
+		case strings.Contains(out, "library should only have function definitions"):
+		case status != 0 || strings.TrimSpace(out) != "[]":
+			t.Errorf("%s: module dependencies: %s", file, out)
+		default:
+			modules = append(modules, name)
 		}
+	}
+	// A library that gained a main expression would otherwise go unchecked.
+	if want := []string{"nvke-os-plan", "project-metrics"}; !slices.Equal(modules, want) {
+		t.Fatalf("jq modules = %v, want %v", modules, want)
 	}
 }
 
@@ -124,6 +135,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"malformed check beside a missing gate", `$pr | time($suite|.gate=[]|.check=[{conclusion:null}];[])`, "invalid check", true},
 		{"gate beside a missing check", `$pr | time($suite|.check=[];[]) | [.untimed,.gate_seconds]`, "[true,null]", false},
 		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
+		{"timed gate before run creation", `$pr | time($suite|.gate=[{completedAt:"2026-12-31T23:59:00Z"}];[])`, "gate ended before run creation", true},
+		{"untimed gate before run creation", `$pr | time($suite|.check=[]|.gate=[{completedAt:"2026-12-31T23:59:00Z"}];[])`, "gate ended before run creation", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
 		{"untimed gate finished after the report", `$weeks | gate_series($t;[($pr | time($suite|.check=[]|.gate=[{completedAt:"2027-01-04T00:00:00Z"}];[])),
@@ -143,11 +156,16 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | {closed,open}`, `{"closed":[],"open":null}`, false},
 		{"unknown start until the first main verdict", `$weeks | gate_series($t+7200;[$green];[];60) | map(.main_mttr_minutes | .incomplete)`, "[true,true]", false},
 		{"known start after a verdict before the week", `$weeks | gate_series($t+7200;[$red,$green];[];60) | map(.main_mttr_minutes | [.incomplete,.n])`, "[[true,1],[false,0]]", false},
+		{"verdict after the report leaves the start unknown", `[{week_start:"2027-01-11"}] | gate_series($t;[$green];[];60) | map(.main_mttr_minutes | [.incomplete,.provisional])`, "[[true,true]]", false},
+		{"created before cutoff, verdict after", `[$red+{first_done:($t+1)}] | episodes($t) | .first`, "null", false},
+		{"preceding green establishes a known start", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red+{id:0,created_at:"2027-01-03T23:40:00Z",first_conclusion:"success",restored:($t-60)},$red,$green];[];60) | map(.main_mttr_minutes | [.n,.value,.incomplete])`, "[[1,20,false]]", false},
 		// Red 5 minutes before the first Monday, green 20 minutes later: main may have been red earlier.
 		{"outage opened at the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red,$green];[];60)
 			| map(.main_mttr_minutes | [.incomplete,.provisional,.n,.value])`, "[[true,true,1,20]]", false},
 		{"open outage from the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red];[];60)
 			| map(.main_mttr_minutes | [.incomplete,.open])`, "[[true,true]]", false},
+		// An open outage with an unknown start stays a lower bound, so every week it covers is incomplete.
+		{"open first outage across reported weeks", `[{week_start:"2027-01-04"},{week_start:"2027-01-11"}] | gate_series($t+9*86400;[$red];[];60) | map(.main_mttr_minutes | [.open,.incomplete])`, "[[true,true],[true,true]]", false},
 		{"incomplete and open cell", `{value:null,incomplete:true,open:true} | reading`, `"— (incomplete, open)"`, false},
 		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
@@ -198,6 +216,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"string open", `[{week_start:"a",n:1,value:5,open:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"string provisional", `[{week_start:"a",n:1,value:5,provisional:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"string spanned", `[{week_start:"a",n:1,value:5,spanned:"false"}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"fractional sample count", `[{n:1.5,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"negative sample count", `[{n:-1,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"bad streak", `[] | states({min_n:1,warning:{consecutive_weeks:0}};"w")`, "invalid minimum", true},
 		{"invalid operator", `compare({op:"?",value:4};1)`, "unknown threshold", true},
 	} {
