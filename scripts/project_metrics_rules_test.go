@@ -193,6 +193,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"empty expected series", `[{rate:{n:0,value:null}}] | evaluate({rate:{}};{rate:"Rate"})`, "empty series", true},
 		{"wrong week", `[{week_start:"w",rate:{week_start:"x",n:1,value:0}}] | evaluate({rate:{}};{rate:"Rate"})`, "invalid week", true},
 		{"missing value", `[{n:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"fractional sample count", `[{n:1.5,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
+		{"negative sample count", `[{n:-1,value:1}] | states({min_n:1,warning:{}};"w")`, "invalid weekly point", true},
 		{"bad streak", `[] | states({min_n:1,warning:{consecutive_weeks:0}};"w")`, "invalid minimum", true},
 		{"invalid operator", `compare({op:"?",value:4};1)`, "unknown threshold", true},
 	} {
