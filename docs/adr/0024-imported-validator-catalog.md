@@ -1,11 +1,13 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
-  acceptance stage 2) are proposed and outside that acceptance.
+  acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
+  decider accepts them.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
-  interpreter, which both shipped `nvke/nvkectl` registrations declare, and the `junit-xml/v1` result
-  interpreter; the earlier provisional slice is removed (§9).
+  interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
+  interpreter, and run-scoped suite parameters (§3, acceptance pending); the earlier provisional slice is removed
+  (§9).
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
 - **Deciders:** njhensley
@@ -63,7 +65,7 @@ since `/cache` is already writable. Only a new executor version changes that iso
 `${parameters.<declared name>}`. Each reference is replaced in one pass with the bound text before the container
 starts, without shell evaluation, so substituted text is never expanded again; any other `${` text fails loading.
 Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
-interpreter, exists now, then `parameters`; credential and network fields come later, and until then suites
+interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
@@ -74,8 +76,11 @@ group usually names an artifact (`nvke/nvkectl`) but may be an end-to-end group 
 shipped catalog by default; `--validator-catalog <dir>` selects a complete replacement with nothing inherited,
 and `--data` keeps its producer-catalog meaning. Loading is strict and bounded: any unexpected entry, symlink,
 duplicate ID, unknown field or invalid document fails the whole catalog, even when unselected. Readers dispatch
-on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys and
-multi-document streams. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
+on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys,
+multi-document streams and any value without a JSON type: an unquoted timestamp such as a date, a binary value or
+an application tag such as `!custom`, which YAML would otherwise turn into different or untyped text. A refusal of a
+YAML value or key names its line and column, and a scalar of the wrong type names its field; a second document,
+an unknown field or a value of the wrong shape names neither. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
 most 256 command arguments and environment bindings.
 
 ```yaml
@@ -151,18 +156,32 @@ nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parame
 A flag splits at its first `=`, so a value may contain `=` and commas, and `--parameters gpu=` supplies the empty
 string. Values and defaults are strings, and the empty string is a value: a name given an empty value, or declared
 with `default: ""`, is set and empty, because a suite may give the empty string a meaning of its own. A name is
-a lowercase letter followed by at most 62 letters and digits, and a value or default holds no NUL byte and at most
-4 KiB. A default that breaks those rules or is not a string, such as YAML `false`, fails loading as
-`invalid-catalog`. A name no selected suite declares, a name given twice, a value that breaks those rules, and a
-declared name with no value and no default are refused as `usage` before any build, because a misspelled name
-would otherwise run the suite on its default without notice. Each selected suite receives only the names it
-declares, with its own defaults applied, and that resolved set is frozen before execution (§7).
+a lowercase letter followed by at most 62 letters and digits, a suite declares at most 64, and a value or default
+is printable text of at most 4 KiB under the same policy as environment values: valid UTF-8 with no control
+character, such as a line break or escape, and no format character or non-ASCII separator, such as a bidi control
+or zero-width space, since it is passed as an argument and recorded and must not reshape what an operator reads.
+A default that breaks those rules or is not a string, such as YAML `false` or an unquoted date, fails loading as
+`usage`, like any other invalid registration. A name no selected suite declares, a name given twice, a value that breaks those rules,
+a declared name with no value and no default, and a value that leaves a command without a program are refused as
+`usage` before any build, because a misspelled name would otherwise run the suite on its default without notice.
+Each selected suite receives only the names it declares, with its own defaults applied, and that resolved set is
+frozen before execution (§7).
+
+Once references are replaced, a command must still fit a process launch: each argument and `NAME=value` binding at
+most 128 KiB less one byte, the Linux limit for one string, and each command's arguments with the environment at
+most 256 KiB, a quarter of macOS's 1 MiB limit for a whole launch. The program reaches the container engine as one
+`--entrypoint=<program>` argument, so the prefix counts toward its string. A registration whose literal text exceeds that
+fails loading, values that exceed it are refused as `usage` before any build, and input versions that exceed it are
+refused as `engine-capability` once the Plan gives them, before a build-first run builds.
 
 NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
 URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials
 reach a suite only through its TestEnvironment's credential bindings (§5). NVKR cannot tell a secret from other
-text, so a token in a URL's userinfo or query string is the caller's error and is not detected. A refusal names
-the parameter and never repeats its value.
+text, so a token in a URL's userinfo or query string is the caller's error and is not detected. A refusal never
+repeats a value. An undeclared, repeated or missing name, an invalid value, or a default that is text but not
+printable is refused naming the parameter; a default of another type fails loading naming its field, or, for a value
+without a JSON type such as an unquoted date, its line and column; an invalid name is refused without echoing it; and a command left without a program or a launch over
+the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source
 
@@ -224,7 +243,7 @@ Four records carry an invocation from input to result:
 | ValidationRequest | Selections, catalog, input mode, TestEnvironment, parameter values as supplied |
 | PreparedValidation | Ordered suites, admitted registrations and their file digests, each suite's parameter values after defaults, the admitted TestEnvironment, build inputs or Run locator (frozen) |
 | BoundValidation | Completed Run identity, exact artifact bindings, resolved test origins |
-| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, the parameter values each suite received (printed in full, at most 64 of 4 KiB per suite), test origin, image, reports, timing and cleanup |
+| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, each suite's resolved parameter values, whether or not it ran (printed in full, at most 64 of 4 KiB per suite), test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a

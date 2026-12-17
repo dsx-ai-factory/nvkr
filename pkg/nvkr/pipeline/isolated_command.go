@@ -162,9 +162,13 @@ func (c IsolatedCommand) arguments(name string) []string {
 	}
 	// The command's executable replaces the image's entrypoint and default
 	// command, so an image entrypoint cannot run in place of the command.
-	args = append(args, "--entrypoint="+c.Command[0], c.Image)
+	args = append(args, IsolatedEntrypointFlag+c.Command[0], c.Image)
 	return append(args, c.Command[1:]...)
 }
+
+// IsolatedEntrypointFlag prefixes the command's executable in one container
+// engine argument, which callers bounding argument lengths must count.
+const IsolatedEntrypointFlag = "--entrypoint="
 
 // ErrCommandTimedOut marks an isolated command stopped by its own timeout, as
 // opposed to its caller's cancellation or deadline.
