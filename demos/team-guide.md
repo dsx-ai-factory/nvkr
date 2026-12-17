@@ -178,9 +178,10 @@ an accepted policy; private access can use an inline-auth Docker config via `--r
 See the [release quickstart](../docs/release-quickstart.md#verify-against-an-accepted-policy) for exact flags.
 Keep this optional operation separate from the short metadata-browsing stop.
 
-The macOS Docker check for Run 37736529644 covered only the single-output `nkectl` package,
-which is now retired. It accepted the exact `main` workflow identity and GitHub OIDC issuer
-under the scope above. It did not cover the combined release or disk payloads.
+The macOS Docker check for Run 37736529644 covered only the now-retired single-output `nkectl` package
+at digest `sha256:768b0ef67a09649465a66ff360eb44e74237a22c66da34bcee961247f06bd4d9`.
+The check accepted the exact `main` workflow identity and GitHub OIDC issuer under the scope above.
+It did not cover the combined release or disk payloads.
 
 ## Follow-up routes
 
