@@ -182,5 +182,9 @@ Deliver the changes in this order:
    - Preparation ID: an authenticated output-local root whose signed preparation invocation, and so its
      verified receipt, differs from its `provenance.json` preparation ID. The preparation-ID comparison
      refuses with `verify-failed`; the success case above is the matching control.
+   - Writer: give the normal output-local writer, with no bypass, a description whose preparation ID
+     differs from the invocation it will sign, and a recording signer. Assert that the pre-signing
+     comparison refuses it with `verify-failed`, that the signer is never called and that nothing is
+     pushed. In the success case the same signer is called once.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
