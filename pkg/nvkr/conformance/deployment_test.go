@@ -97,6 +97,12 @@ func TestDeploymentIdentityCoverage(t *testing.T) {
 			p[0][0].Status.ContainerStatuses[0].ImageID = "sha256:" + strings.Repeat("a", 64)
 		}},
 		{"not ready", func(_ []deploymentNode, p [][]deploymentPod) { p[0][0].Status.ContainerStatuses[0].Ready = false }},
+		{"pod not running", func(_ []deploymentNode, p [][]deploymentPod) { p[0][0].Status.Phase = "Pending" }},
+		{"extra replica", func(_ []deploymentNode, p [][]deploymentPod) { p[0] = append(p[0], p[0][0]) }},
+		{"negative restart count", func(_ []deploymentNode, p [][]deploymentPod) {
+			n := int64(-1)
+			p[0][0].Status.ContainerStatuses[0].RestartCount = &n
+		}},
 		{"unsafe container ID", func(_ []deploymentNode, p [][]deploymentPod) {
 			p[0][0].Status.ContainerStatuses[0].ContainerID = "bad\nID"
 		}},
