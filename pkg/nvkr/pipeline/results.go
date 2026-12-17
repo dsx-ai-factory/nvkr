@@ -9,7 +9,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -32,10 +31,6 @@ func ObserveResult(ctx context.Context, node ir.Node, payloadPath, resultPath st
 	result, err := readArtifactResultContext(ctx, resultPath)
 	if err != nil {
 		return ArtifactResult{}, err
-	}
-	if result.ImagerInventory != "" && (node.Kind != ir.KindBuild || node.BuilderType != ir.BuilderBuildKit ||
-		node.BuildKitProfile != execution.RootlessNestedBuildProfile || node.BuildKitProfileGrant != node.BuildKitProfile) {
-		return ArtifactResult{}, e.New(e.CodeVerifyFailed, "producer result %q carries an undeclared imagerInventory", node.ID)
 	}
 	if err := ValidateRuntimeImageObservation(node, result); err != nil {
 		return ArtifactResult{}, err

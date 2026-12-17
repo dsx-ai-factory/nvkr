@@ -117,6 +117,9 @@ type LocalRunResult struct {
 	internalImages       map[string]*pipeline.ProducedImage
 	internalRuntimes     map[string]*pipeline.ProducedRuntime
 	internalToolEvidence map[string]map[string]string
+	// imagerReports holds each nested producer's in-build package report by
+	// producer operation. Only this open Run can read it; Close revokes it.
+	imagerReports map[string]heldImagerReport
 }
 
 // QualificationLane returns the evidence lane recorded by this local execution.
@@ -386,6 +389,13 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	owner := result
 	if hasLocalVMBuild(plan) || len(plan.InternalTools) != 0 {
 		options.materialOwner = owner
+	}
+	if plan.hasImagerReports() {
+		// Producer, SBOM and packaging reach the report only through this Run.
+		options.materialOwner = owner
+		run := *plan
+		run.runOwner = owner
+		plan = &run
 	}
 	completed := false
 	defer func() {
@@ -1125,12 +1135,18 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && node.Kind == NodeSBOM {
 				return false // The original owner records completion after the isolated scanner returns.
 			}
+			if localImagerReportNode(plan, node) {
+				return false // Only this process holds the Run's package report.
+			}
 			return node.Network == ir.NetworkNone && node.Kind != NodeVerify && !localRawComposition(plan, node)
 		},
 		launch: func(ctx context.Context, node Node) error {
 			return launchLocalUtility(ctx, plan, node, options, runners)
 		},
 		owned: func(plan *Plan, node Node) bool {
+			if localImagerReportNode(plan, node) {
+				return true // The Run admitted its whole Plan and holds the report.
+			}
 			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
 				return true
 			}
@@ -1140,6 +1156,25 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			return node.IRNode != "" || (localRawPackage(plan, node) && node.Kind == NodeVerify) || localRawComposition(plan, node)
 		},
 	}, options.Stdout, options.Stderr)
+}
+
+// localImagerReportNode selects the operations that read an imager package
+// report: the SBOM node and any operation that reopens its SBOM set. They run in
+// the Run's own process, where its owner holds the report.
+func localImagerReportNode(plan *Plan, node Node) bool {
+	if plan == nil || node.IRNode != "" {
+		return false
+	}
+	if node.Kind == NodeSBOM {
+		return plan.imagerReportTarget(node.BuildTarget)
+	}
+	_, artifacts := planIndex(plan)
+	for _, input := range node.Inputs {
+		if evidence := artifacts[input]; evidence.Kind == "sbom-set" && plan.imagerReportTarget(evidence.BuildTarget) {
+			return true
+		}
+	}
+	return false
 }
 
 // localInternalToolScanner reports the pinned scanner acquisition an in-Run
@@ -1309,6 +1344,7 @@ func relocateFactoryPlan(plan *Plan, workspace string) (*Plan, error) {
 	}
 	relocated.workspace = workspace
 	relocated.localRun = plan.localRun
+	relocated.runOwner = plan.runOwner
 	if err := relocated.Validate(); err != nil {
 		return nil, err
 	}

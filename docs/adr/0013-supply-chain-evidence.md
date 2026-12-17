@@ -424,7 +424,13 @@ For the nested `qcow-imager-amd64` and `qcow-imager-arm64` executable producers
 with `sbomTool`, `mkosi-manifest/v1` uses mkosi's in-build query of the image's
 dpkg database before cleanup. The offline step prefixes the manifest with the EFI
 SHA-256. NVKR collects both files from the same stopped producer and limits the
-report, including the checksum line, to 128 KiB. It accepts only manifest version 1
+report, including the checksum line, to 128 KiB. The open local Run that launched
+the producer holds the report, bound to that producer operation and the EFI digest
+it returned. The producer result file never carries it, and a result that names one
+is refused. SBOM generation and every packaging or publication step that reopens
+the SBOM read the report only from that open Run, in its own process; a child
+process, a later Run or a closed Run has no report, so a caller-supplied or edited
+report cannot reach the projection. NVKR accepts only manifest version 1
 for `ubuntu`, release `resolute`, output format `uki`, with the native architecture
 and matching observed EFI digest. CycloneDX package URLs record the package name,
 version, architecture and distribution release.
@@ -432,6 +438,16 @@ Missing, empty or mismatched reports fail. The acquisition lock also covers the
 build host and tools tree, so it cannot substitute for this inventory. Syft remains
 a graph input but does not scan the EFI; the document claims no scanner digest,
 final filesystem comparison or boot acceptance.
+
+GitHub, GitLab and Tekton generation refuse an imager output that selects `sbomTool`,
+so the in-build inventory is available only from `nvkr run local`. This is a bounded
+trade-off. Each generated step is a separate process, and the producer, SBOM
+and packaging steps can run in different jobs; no step can hold the producing Run,
+and a carried file would be the caller-supplied report this rule refuses. No
+maintained or hosted Definition selects an imager output today. Either of two
+changes would lift the refusal: a grouped hosted executor that runs the producer,
+SBOM and packaging in one process, as the native ARC disk route does, or a receipt
+that authenticates the report bytes and survives a job boundary.
 
 For Helm source archives and exact acquired archives selected as Helm outputs, a generic manifest reader inventories bundled `Chart.yaml` declarations and chart
 dependency declarations/locks. It never executes

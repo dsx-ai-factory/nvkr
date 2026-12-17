@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testimager"
@@ -86,25 +88,55 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 	report := strings.TrimPrefix(digest, "sha256:") + "  qcow-imager.efi\n" + `{
 		"manifest_version":1,"config":{"name":"image","distribution":"ubuntu","architecture":"x86-64","output_format":"uki","release":"resolute"},
 		"packages":[{"type":"deb","name":"systemd","version":"259.1","architecture":"amd64"}],"extension":{}}`
+	identity, err := plan.IdentityDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each case refuses at one stage; later stages do not run.
+	const (
+		atProducer    = "producer"
+		atSBOM        = "sbom"
+		atPublication = "publication"
+	)
 	for _, tc := range []struct {
-		name string
-		want e.Code
+		name, stage string
+		want        e.Code
 	}{
-		{"exact", ""}, {"missing", e.CodeProvenanceMissing}, {"wrong subject", e.CodeVerifyFailed},
-		{"changed EFI", e.CodeVerifyFailed}, {"changed report at publication", e.CodeVerifyFailed},
+		{"exact", "", ""},
+		{"no Run owner at the producer", atProducer, e.CodeEngineCapability},
+		{"owner of another Run", atProducer, e.CodeVerifyFailed},
+		{"missing", atProducer, e.CodeProvenanceMissing},
+		{"oversize", atProducer, e.CodeVerifyFailed},
+		{"undeclared report", atProducer, e.CodeVerifyFailed},
+		{"wrong subject", atSBOM, e.CodeVerifyFailed},
+		{"changed EFI", atSBOM, e.CodeVerifyFailed},
+		{"no Run owner at the SBOM", atSBOM, e.CodeEngineCapability},
+		{"closed Run at the SBOM", atSBOM, e.CodeGateUnmet},
+		{"report recorded in the result file", atPublication, e.CodeProvenanceMissing},
+		{"no Run owner at publication", atPublication, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			owner := &LocalRunResult{PlanDigest: identity}
+			if tc.name == "owner of another Run" {
+				owner.PlanDigest = "sha256:" + strings.Repeat("0", 64)
+			}
+			held := *plan
+			held.runOwner = owner
 			// Substitute only nested execution. The producer writes the real
 			// result slot and the SBOM node reopens both it and the EFI.
+			launched := false
 			run := func(n ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
-				if !opts.CollectImagerInventory {
-					t.Fatal("producer omitted in-build inventory collection")
+				launched = true
+				if opts.CollectImagerInventory == (tc.name == "undeclared report") {
+					t.Fatal("producer changed its in-build inventory request")
 				}
 				body, inventory := raw, report
 				switch tc.name {
 				case "missing":
 					inventory = ""
+				case "oversize":
+					inventory = report + strings.Repeat(" ", sbom.MaxImagerInventoryBytes)
 				case "wrong subject":
 					inventory = strings.Repeat("0", 64) + report[64:]
 				case "changed EFI":
@@ -121,13 +153,48 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 			access := producerRuntimeAccess{admitNested: func(context.Context, *Plan, BuildPlan, ir.Node, string, pipeline.ImageAccess) (*pipeline.NestedBuildAdmission, error) {
 				return &pipeline.NestedBuildAdmission{}, nil
 			}}
-			if err := executeProducerWithRuntime(t.Context(), plan, producer, "docker", 1, io.Discard, io.Discard, run, nil, access); err != nil {
+			producerPlan := &held
+			if tc.name == "no Run owner at the producer" {
+				producerPlan = plan
+			}
+			if tc.name == "undeclared report" {
+				// Without a scanner selection nothing requests the report.
+				undeclared := held
+				undeclared.Definition.SBOMTool = ""
+				producerPlan = &undeclared
+			}
+			resultPath := artifacts["result/"+name+"/"+name].Path
+			err := executeProducerWithRuntime(t.Context(), producerPlan, producer, "docker", 1, io.Discard, io.Discard, run, nil, access)
+			if tc.stage == atProducer {
+				assertFactoryErrorCode(t, err, tc.want)
+				if tc.want == e.CodeEngineCapability && launched {
+					t.Fatal("producer launched before admitting its Run owner")
+				}
+				if _, err := os.Stat(resultPath); !os.IsNotExist(err) {
+					t.Fatalf("refusal recorded a producer result: %v", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
+			}
+			record, err := os.ReadFile(resultPath)
+			if err != nil || bytes.Contains(record, []byte("systemd")) {
+				t.Fatalf("the producer result carries the package report: %v", err)
 			}
 			// Like the archive reader, this method does not run the scanner.
 			set := artifacts[node.Outputs[0]]
-			err := executeSBOM(t.Context(), plan, node, artifacts, io.Discard)
-			if tc.want != "" && tc.name != "changed report at publication" {
+			sbomPlan := &held
+			switch tc.name {
+			case "no Run owner at the SBOM":
+				sbomPlan = plan
+			case "closed Run at the SBOM":
+				if err := owner.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = executeSBOM(t.Context(), sbomPlan, node, artifacts, io.Discard)
+			if tc.stage == atSBOM {
 				assertFactoryErrorCode(t, err, tc.want)
 				if _, err := os.Stat(set.Path); !os.IsNotExist(err) {
 					t.Fatalf("refusal exposed SBOM output: %v", err)
@@ -137,18 +204,19 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "changed report at publication" {
-				path := artifacts["result/"+name+"/"+name].Path
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, bytes.ReplaceAll(data, []byte("259.1"), []byte("259.2")), 0o600); err != nil {
+			publicationPlan := &held
+			switch tc.name {
+			case "no Run owner at publication":
+				publicationPlan = plan
+			case "report recorded in the result file":
+				// A caller-supplied report cannot reach the projection.
+				forged := bytes.Replace(record, []byte("{"), []byte(`{"imagerInventory":`+strconv.Quote(report)+`,`), 1)
+				if err := os.WriteFile(resultPath, forged, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			objects, err := sbomPublicationObjects(t.Context(), plan, set, artifacts, func(path string) (string, error) { return path, nil })
-			if tc.want != "" {
+			objects, err := sbomPublicationObjects(t.Context(), publicationPlan, set, artifacts, func(path string) (string, error) { return path, nil })
+			if tc.stage == atPublication {
 				assertFactoryErrorCode(t, err, tc.want)
 				return
 			}
@@ -164,6 +232,102 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 				!slices.Contains(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: sbom.ImagerInventoryMethod}) {
 				t.Fatalf("wrong EFI inventory: %+v", bom)
 			}
+			// A later Run, or this one once closed, has no report to reproduce.
+			if err := owner.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = sbomPublicationObjects(t.Context(), &held, set, artifacts, func(path string) (string, error) { return path, nil })
+			assertFactoryErrorCode(t, err, e.CodeGateUnmet)
 		})
+	}
+}
+
+// The package report lives only in the open local Run. Its readers run in that
+// process, relocation keeps the owner, and no generated engine can carry it.
+func TestImagerReportStaysWithItsLocalRun(t *testing.T) {
+	const dir = "inputs/experiments/qcow-imager/"
+	const name = "qcow-imager-amd64"
+	plan, err := CompileAuthoredFiles(t.Context(), "../../..", dir+"definition-amd64.yaml", dir+"environment-local-amd64.yaml", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.hasImagerReports() || !plan.imagerReportTarget(name) {
+		t.Fatal("the imager output does not select its package report")
+	}
+	for _, engine := range []string{EngineGitHub, EngineGitLab, EngineTekton} {
+		assertFactoryErrorCode(t, admitGenerationEnvironment(plan, engine), e.CodeEngineCapability)
+	}
+	without := *plan
+	without.Definition.SBOMTool = ""
+	if without.hasImagerReports() || admitGenerationEnvironment(&without, EngineGitHub) != nil {
+		t.Fatal("an imager output without a scanner selection collects no report")
+	}
+	owner := &LocalRunResult{}
+	held := *plan
+	held.runOwner = owner
+	relocated, err := relocateFactoryPlan(&held, "work")
+	if err != nil || relocated.runOwner != owner {
+		t.Fatalf("relocation dropped the Run owner: %v", err)
+	}
+	// A publication Plan adds the SBOM set to packaging; that reader joins the Run.
+	reader := held
+	reader.Graph.Nodes = slices.Clone(plan.Graph.Nodes)
+	for i, node := range reader.Graph.Nodes {
+		if node.ID == "package/"+name {
+			reader.Graph.Nodes[i].Inputs = append(slices.Clone(node.Inputs), "sbom/"+name)
+		}
+	}
+	for _, tc := range []struct {
+		plan *Plan
+		node string
+		want operationRoute
+	}{
+		{&held, name + "/sbom", routeOwned},
+		{&held, "package/" + name, routeContained},
+		{&reader, "package/" + name, routeOwned},
+	} {
+		session := localOperationSession(tc.plan, LocalRunOptions{}, nil, nil)
+		if got := session.route(planNode(tc.plan, tc.node)); got != tc.want {
+			t.Fatalf("%s routes %s, want %s", tc.node, got, tc.want)
+		}
+	}
+}
+
+// The local Run installs itself as the report owner on the Plan its operations
+// receive, so producer, SBOM and packaging reach the same open Run.
+func TestLocalRunOwnsImagerReports(t *testing.T) {
+	plan, err := CompileAuthoredFiles(t.Context(), "../../..", "inputs/experiments/qcow-imager/definition-amd64.yaml",
+		"inputs/experiments/qcow-imager/environment-local-amd64.yaml", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	var mu sync.Mutex
+	seen := map[string]*LocalRunResult{}
+	deps := localRunDeps{
+		prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) { return nil, nil },
+		executeNode: func(_ context.Context, plan *Plan, node Node, _ LocalRunOptions, _ map[string]string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			seen[node.ID] = plan.runOwner
+			return nil
+		},
+	}
+	result, err := runLocal(t.Context(), plan, withLocalDefaults(LocalRunOptions{Workspace: ".nvkr/imager"}), deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := result.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	if len(seen) != len(plan.Graph.Nodes) {
+		t.Fatalf("ran %d of %d operations", len(seen), len(plan.Graph.Nodes))
+	}
+	for id, owner := range seen {
+		if owner != result {
+			t.Fatalf("%s did not receive its Run as report owner", id)
+		}
 	}
 }
