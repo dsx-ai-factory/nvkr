@@ -261,14 +261,22 @@ func TestImagerReportStaysWithItsLocalRun(t *testing.T) {
 	// Each engine renderer admits on its own, so a direct caller cannot skip the refusal.
 	tekton := *plan
 	tekton.Environment.Tekton = &definition.TektonExecution{}
-	for engine, render := range map[string]func() (*GeneratedBundle, error){
-		EngineGitHub: func() (*GeneratedBundle, error) { return RenderGitHub(t.Context(), plan) },
-		EngineGitLab: func() (*GeneratedBundle, error) { return RenderGitLab(t.Context(), plan) },
-		EngineTekton: func() (*GeneratedBundle, error) { return renderTekton(t.Context(), &tekton) },
+	for _, tc := range []struct {
+		engine string
+		render func() (*GeneratedBundle, error)
+	}{
+		{EngineGitHub, func() (*GeneratedBundle, error) { return RenderGitHub(t.Context(), plan) }},
+		{EngineGitLab, func() (*GeneratedBundle, error) { return RenderGitLab(t.Context(), plan) }},
+		{EngineTekton, func() (*GeneratedBundle, error) { return renderTekton(t.Context(), &tekton) }},
 	} {
-		if _, err := render(); err == nil || !strings.Contains(err.Error(), "imager package report") {
-			t.Fatalf("%s renderer did not refuse the imager report: %v", engine, err)
-		}
+		t.Run(tc.engine, func(t *testing.T) {
+			_, err := tc.render()
+			// Every earlier refusal is also EngineCapability; the message names this one.
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "imager package report") {
+				t.Fatalf("%s renderer did not refuse the imager report: %v", tc.engine, err)
+			}
+		})
 	}
 	without := *plan
 	without.Definition.SBOMTool = ""
