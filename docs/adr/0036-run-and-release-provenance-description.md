@@ -4,7 +4,7 @@
 - **Implementation maturity:** Local Runs have a test input record and a checked executable provider.
   The general description, consumer migration and Release publication proposed here are not implemented.
 - **Acceptance-test maturity:** Local test input contracts only. No hosted Run, Release or suite acceptance claimed.
-- **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
+- **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
   ADR-13 (evidence), ADR-16 (release gates), ADR-17 (lifecycle), ADR-20 (publication), ADR-24 (validator
@@ -134,7 +134,7 @@ handoff. Do not rewrite a Run or Release.
 Consumers share one lookup without depending on compiler internals. The new Run record and publication
 root versions change their respective identities and require readers for older versions. The description
 does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer
-contract; validation owners review the fixed consumer fixtures. Changes require both approvals.
+contract; validation owners review the fixed consumer fixtures.
 
 ## Alternatives considered
 

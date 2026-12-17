@@ -200,10 +200,10 @@ The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
 
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
-review recipe values, bindings and role/provider content. NKTP values route to
-the repository write team until the upstream NKTP team has repository access.
-The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
-existing NVKR maintainer roster and NVKE's chart ownership policy.
+review recipe values, bindings and role/provider content. The repository write
+team reviews NKTP values until the upstream NKTP team has repository access.
+[CODEOWNERS](../../../.github/CODEOWNERS) requests review from
+`@dsx-ai-factory/nvke-write` for every path in this catalog.
 
 Never put credentials in recipes, fixture inventories or configs. Values may
 name an existing Kubernetes Secret. Operators supply Secret contents and
