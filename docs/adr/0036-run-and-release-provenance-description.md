@@ -183,13 +183,19 @@ Deliver the changes in this order:
      verified receipt, differs from its `provenance.json` preparation ID. The preparation-ID comparison
      refuses with `verify-failed`; the success case above is the matching control.
 
-   Test the writer separately, with the normal output-local writer, no bypass, and a recording signer
-   and publisher. Prepare a root in attempt 1 and sign it in attempt 2. Its `provenance.json` layer
-   carries a preparation ID that differs from the attempt-1 preparation invocation recorded in the
-   metadata the writer will sign. One variant carries the attempt-2 signing ID instead. Assert that the
-   pre-signing comparison refuses with `verify-failed`, that the signer is never called, and that the
-   recording publisher receives no signature or signed-root write. Payloads, evidence and the unsigned
-   root that ADR-20 stages before signing are outside this case. In the control, the layer carries the
-   attempt-1 preparation ID, the signer is called once, and the publisher receives the signature.
+   Test the writer's signing path separately, with no bypass and a recording signer and publisher.
+   Prepare and pin a root in attempt 1 and sign it in attempt 2 with the normal output-local writer.
+   The fixture injects the `provenance.json` layer at preparation, since a normal writer would not
+   produce a wrong preparation ID. The layer is part of that prepared root, with valid layer descriptors
+   and every other binding intact, but carries a preparation ID that differs from the attempt-1
+   preparation invocation recorded in the metadata the writer will sign. One variant carries the
+   attempt-2 signing ID instead. Only the preparation ID differs, so no earlier pin or digest check can
+   refuse first. Assert that the pre-signing comparison refuses with `verify-failed` and names the
+   preparation ID field, that the signer is never called, and that the recording publisher receives no
+   signature or signed-root write. Payloads, evidence and the
+   unsigned root that ADR-20 prepares before signing are outside this case. In the control, the layer
+   carries the attempt-1 preparation ID. The signer is called once, on the unchanged attempt-1 root
+   digest under the attempt-2 signing invocation, and the publisher receives that signature for that
+   root digest.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
