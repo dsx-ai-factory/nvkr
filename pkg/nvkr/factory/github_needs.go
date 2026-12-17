@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -36,6 +37,28 @@ type githubNeedsProjection struct {
 
 var githubNeedsWord = regexp.MustCompile(`(?i)\bneeds\b`)
 
+// ARC and hosted consumers of the same native binary share its hosted build.
+// The helper does not depend on the consumer's placement or KVM capability.
+func githubBootstrapID(runner string) string {
+	return "build-runner-" + shortStableName(githubBootstrapRunner(runner))
+}
+
+func githubRunnerArtifact(runner string) string {
+	return "nvkr-exec-" + shortStableName(githubBootstrapRunner(runner))
+}
+
+func githubBootstrapJobs(plan *Plan) (map[string]string, error) {
+	jobs := map[string]string{}
+	for _, node := range plan.Graph.Nodes {
+		execution, err := plan.GitHubExecutionFor(node)
+		if err != nil {
+			return nil, err
+		}
+		jobs[githubBootstrapRunner(execution.RunsOn)] = githubBootstrapID(execution.RunsOn)
+	}
+	return jobs, nil
+}
+
 // The calling execution/generation boundary admits the complete Plan. This
 // projection independently validates its provider DAG and performs no I/O.
 func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection, error) {
@@ -50,17 +73,14 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 		return nil, err
 	}
 	full := map[string][]string{}
-	bootstrap := map[string]string{}
-	for _, node := range plan.Graph.Nodes {
+	bootstrap, err := githubBootstrapJobs(plan)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range bootstrap {
 		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
-		resolved, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return nil, err
-		}
-		id := "build-runner-" + shortStableName(resolved.RunsOn)
-		bootstrap[resolved.RunsOn] = id
 		full[id] = nil
 	}
 	if plan.Environment.GitHubRuntimePlan {
@@ -90,7 +110,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 		if _, exists := full[stage.ID]; exists {
 			return nil, e.New(e.CodeEngineCapability, "GitHub stage %q collides with a bootstrap job", stage.ID)
 		}
-		full[stage.ID] = uniqueSorted(append(stage.needs(artifacts, nodeJobs, bootstrap[stage.Nodes[0].RunsOn]), preflightJobs...))
+		full[stage.ID] = uniqueSorted(append(stage.needs(artifacts, nodeJobs, githubBootstrapID(stage.Nodes[0].RunsOn)), preflightJobs...))
 	}
 	if plan.DefinitionDigest != "" && plan.EnvironmentDigest != "" {
 		full[githubFinalizerJobID], err = githubFinalizerJobs(plan, nodeJobs)
@@ -126,9 +146,14 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 	if err != nil {
 		return nil, err
 	}
+	// The runner pin is a job output: transitive dependencies cannot read it.
+	for _, id := range preflightJobs {
+		projection.Reduced[id] = slices.Clone(projection.Full[id])
+	}
 	// Completion-scheduled verification must still observe each live reader
 	// result directly. Reachability alone does not preserve that success gate.
 	for _, stage := range stages {
+		projection.Reduced[stage.ID] = uniqueSorted(append(projection.Reduced[stage.ID], githubBootstrapID(stage.Nodes[0].RunsOn)))
 		if stage.executionCondition() == runir.AfterCompletion {
 			projection.Reduced[stage.ID] = uniqueSorted(append(projection.Reduced[stage.ID], preflightJobs...))
 		}
@@ -193,9 +218,15 @@ func githubResultCollectors(ctx context.Context, full map[string][]string, leave
 		}
 		// The finalizer parses all collected results under one token budget: two
 		// outer delimiters, twelve per collector report plus its decoded object's
-		// two, and eight per leaf (ID, result and GitHub's empty outputs object).
+		// two, and eight per leaf plus the runner-pin key and value on bootstraps.
 		// Only the widest layouts can reach it; refuse them before any job runs.
-		if tokens := 2 + 14*len(collectors) + 8*len(leaves); tokens > maxGitHubProviderTokens {
+		tokens := 2 + 14*len(collectors) + 8*len(leaves)
+		for _, leaf := range leaves {
+			if strings.HasPrefix(leaf, "build-runner-") {
+				tokens += 2
+			}
+		}
+		if tokens > maxGitHubProviderTokens {
 			return nil, e.New(e.CodeEngineCapability, "GitHub result collectors for %d jobs need %d finalizer parser tokens, over the %d limit",
 				len(leaves), tokens, maxGitHubProviderTokens)
 		}

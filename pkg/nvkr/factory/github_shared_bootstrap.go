@@ -51,9 +51,9 @@ func shareGitHubBootstrap(plan *Plan, files map[string][]byte, oldPath string, c
 			}
 			command := strings.TrimSuffix(githubYAMLValue(step, "run"), "\n")
 			for _, candidate := range []struct{ name, environment string }{
-				{"linux-amd64", "CGO_ENABLED=0 GOOS=linux GOARCH=amd64"},
-				{"linux-arm64", "CGO_ENABLED=0 GOOS=linux GOARCH=arm64"},
-				{"native", "CGO_ENABLED=0"},
+				{"linux-amd64", githubRunnerBuildEnv + " GOOS=linux GOARCH=amd64"},
+				{"linux-arm64", githubRunnerBuildEnv + " GOOS=linux GOARCH=arm64"},
+				{"native", githubRunnerBuildEnv},
 			} {
 				if command == githubRunnerInstallCommand(candidate.environment, linkerFlags, release) {
 					variant = candidate.name

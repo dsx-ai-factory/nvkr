@@ -156,7 +156,7 @@ func harnessGraphFor(t *testing.T, name string, plan *Plan) harnessGraph {
 			t.Fatal(err)
 		}
 		// Bootstraps for ARC targets run on the hosted runner the workflow renders.
-		ops["build-runner-"+shortStableName(resolved.RunsOn)] = harnessOp{pool: harnessPool(githubBootstrapRunner(resolved.RunsOn)), minutes: harnessBootstrapMinutes}
+		ops[githubBootstrapID(resolved.RunsOn)] = harnessOp{pool: harnessPool(githubBootstrapRunner(resolved.RunsOn)), minutes: harnessBootstrapMinutes}
 	}
 	placements, err := githubPreflightSubjects(plan)
 	if err != nil {

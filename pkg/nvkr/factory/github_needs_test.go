@@ -114,6 +114,9 @@ func githubUniformResultFixture(count int) map[string][]string {
 	filled := map[string]int{}
 	for index := 0; len(full[githubFinalizerJobID]) < count; index++ {
 		id := fmt.Sprintf("uniform-%05d", index)
+		if index < 2 {
+			id = "build-runner-" + id
+		}
 		if bucket := githubResultCollectorID(id, 64); filled[bucket] < 63 {
 			filled[bucket]++
 			full[id] = nil
@@ -126,7 +129,7 @@ func githubUniformResultFixture(count int) map[string][]string {
 // The generation-time guard must admit exactly the layouts the finalizer parser
 // accepts for GitHub-shaped all-success reports.
 func TestGitHubResultCollectorTokenGuardMatchesFinalizerParser(t *testing.T) {
-	const largest = 3983 // (32768 - 2 - 14*64) / 8
+	const largest = 3983 // (32768 - 2 - 14*64 - 2*2) / 8
 	projection, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(largest), false)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +142,11 @@ func TestGitHubResultCollectorTokenGuardMatchesFinalizerParser(t *testing.T) {
 		needs := map[string]any{}
 		statuses := make([]string, 0, len(members))
 		for _, member := range members {
-			needs[member] = map[string]any{"result": "success", "outputs": map[string]string{}}
+			outputs := map[string]string{}
+			if strings.HasPrefix(member, "build-runner-") {
+				outputs["runner-pin"] = strings.Repeat("a", 64) + ":" + strings.Repeat("b", 64)
+			}
+			needs[member] = map[string]any{"result": "success", "outputs": outputs}
 			statuses = append(statuses, "success")
 		}
 		results, err := json.MarshalIndent(needs, "", "  ")
