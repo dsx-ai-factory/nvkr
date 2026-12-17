@@ -20,7 +20,8 @@
   Qualified CI renderers and their TransportPlan implementation are removed; shared local authority primitives
   remain. Section 1 also defines the bounded ordinary unsigned GitLab profile, accepted by njhensley on
   2026-12-09. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
-  accepted.
+  accepted. The completed named-disk consumption subsection in §1 is Proposed and outside that acceptance.
+  It provides no implemented capability.
 
 ## Context
 
@@ -167,20 +168,20 @@ the limit to the [compressed artifact archive](https://docs.gitlab.com/ci/jobs/j
 not raw QCOW2 size. The carrier is unsigned, evidence remains
 `static-unqualified`, and finalization proves byte integrity only.
 
-The first slice covers build and observation only, with no boot-asset publication or signing. The GitLab profile
-remains unsigned. Regeneration is byte-for-byte. The disk route is implemented, with synthetic tests for generation,
-admission and the workspace probe. Real GitLab KVM runner evidence is required before any claim that this route works
-on GitLab. That evidence must include an end-to-end case that successfully completes finalization using the original
-job's uploaded QCOW2 payload and producer-result carrier. The evidence case uses a `required` KVM build, so it selects
-a KVM-enabled execution binding and exercises the route's device check; a `preferred` build can select a class without
-KVM, build under emulation and still finalize successfully. Record the pipeline and exact original disk-job and
-successful finalizer job IDs or links, and the completed Run's named disk output and payload digest. The named output
-must be the output the original job was planned to build, and the payload digest must equal the digest in the original
-job's producer-result record, which covers the raw QCOW2 payload and not its carrier archive. The finalizer and its
-artifact upload also run on failure, so an uploaded Run record alone does not establish a successful handoff. A
-successful build alone does not exercise the finalizer's provider authentication and restoration. Preserve evidence
-connecting the finalizer's actual carrier download to the recorded original disk-job ID, and describe how that evidence
-was captured.
+The implemented disk slice covers build and observation only, with no boot-asset publication or signing. The GitLab
+profile remains unsigned, and regeneration is byte-for-byte. The disk route is implemented and covered by synthetic
+tests for generation, admission, and the workspace probe. A claim that this route works on GitLab requires evidence
+from a real GitLab KVM runner. That evidence must include an end-to-end case where finalization succeeds using the
+original job's uploaded QCOW2 payload and producer-result carrier. The evidence case must use a `required` KVM
+build so it selects a KVM-enabled execution binding and exercises the route's device check. A `preferred` build can
+select a class without KVM, build under emulation, and still finalize successfully. The evidence must record the
+pipeline, exact original disk-job and successful finalizer job IDs or links, and the completed Run's named disk
+output and payload digest. The named output must match what the original job was planned to build. The payload
+digest must equal the digest in the original job's producer-result record, which covers the raw QCOW2 payload and
+not its carrier archive. Because the finalizer and its artifact upload also run on failure, an uploaded Run record
+alone does not prove a successful handoff. A successful build alone does not exercise the finalizer's provider
+authentication and restoration either. The evidence must connect the finalizer's actual carrier download to the
+recorded original disk-job ID and describe how that evidence was captured.
 
 One way to connect the finalizer's carrier download to the original disk job needs no request trace. Within one day,
 before the generated job artifacts expire, collect the original disk job's outcome records, under
@@ -371,6 +372,146 @@ the layout claimed, with native job authentication, original-job artifact transf
 the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
 status. Record exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
 HTTP fixtures and SDK test doubles do not substitute for real-server evidence.
+
+##### Proposed: completed GitLab named-disk consumption
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. This is a decision candidate,
+not accepted design, implementation, contract coverage, or provider acceptance. Existing refusals for disk
+publication and internal tools stay in force. This proposal does not implement the separate Run-built runtime owner
+proposed in [PR #960](https://github.com/dsx-ai-factory/nvkr/pull/960) or transfer its live receipts. Maintained
+disk acceptance depends on that owner separately; a reduced fixture cannot prove it.
+
+The first step is a bounded read operation for one exact named QCOW2 from a completely finalized Run. It runs in an
+operator-owned job inside the immediate parent of ADR-21's generated child, after the existing bridge succeeds. The
+child stays self-contained and keeps its exact generated job inventory. No consumer, new needs edge, payload copy,
+or executable hook is added to the child. The parent pipeline may still be running, because requiring parent
+pipeline success would make the consumer wait on itself. However, the entire child pipeline and its finalizer must
+have succeeded. The following topologies are deferred: same-pipeline custom jobs in the single-include layout,
+sibling children, nested or cross-project consumers, external clients, and cross-Run reuse. Any unsupported
+topology fails before any payload or destination work begins.
+
+**Selection and ownership.** The consumer supplies the reviewed complete Plan, the exact output name, and a bridge
+selector. Paths, job IDs, pipeline IDs, digest strings, and downloaded Run descriptions are selection data only.
+The provider owner authenticates the consumer's running job with its own job token and checks the project, commit,
+ref, selected root layout, and protected branch. The consumer must belong to that authenticated same-project
+parent; a parent whose own source is `parent_pipeline` is a deferred nested topology. Rather than trusting
+caller-loaded Plan bytes, the owning modules authenticate the complete Plan and root against the same complete set
+of committed inputs and generator identity used by the child. Using the separately provisioned API reader, the
+provider owner authenticates the parent's selected current successful bridge and its unique downstream child. The
+child's project, commit, ref, `parent_pipeline` source, successful status, complete generated job membership, and
+original finalizer must match both the Plan and that bridge link. Equal commits alone do not prove this link.
+Missing, ambiguous, superseded, inaccessible, or unsupported link metadata fails closed. The consumer must not
+select a child through a branch's latest-successful-artifact lookup or a caller's pipeline ID alone.
+
+The parent-facing reader is a new provider admission role, not a relaxed finalizer role. Child execution and
+finalization still authenticate only the child; they accept no parent artifacts and gain no parent pipeline
+authority. ADR-21 owns this consumer seam. The provider's paginated trigger-job listing can report a bridge's
+downstream pipeline ([Jobs API](https://docs.gitlab.com/api/jobs/#list-all-trigger-jobs-by-pipeline)), but the
+selected server's endpoint and credential support need contract and real-server evidence before admission. A parent
+link cannot be inferred from the child's pipeline response.
+
+**Completion binding.** Alongside its existing Run artifact, the finalizer would write a bounded, versioned
+completion binding only after successful full-closure validation and final revalidation. This includes every
+required output, internal tool and use when separately admitted, and all original jobs and outcomes. This binding
+records the exact Run record bytes and attempt, complete Plan identity, Definition and Environment identities,
+provider API, project, child pipeline, commit, ref, source, finalizer job, and every original bootstrap and
+operation job. Each operation binds its original outcome bytes. Each named disk binds its artifact and
+producer-result subjects, producer identity, platform, Build Digest, carrier digests and sizes, and raw payload
+digest and size. Equal Build or payload digests never collapse distinct output names or original producer uses.
+Structured bindings use the existing canonical codec and typed identities; a raw SHA-256 identifies exact bytes
+only. This adds no public lifecycle object and no serialized execution or release capability. Schema registration
+and versioned encoding are implementation work. Readers must reject unsupported versions and older Runs that lack
+this binding, without inferring completion from historical timestamps or an unsigned `complete` field. Strict
+owning decoders must also reject unknown fields, missing required fields, duplicates, and extra or substituted
+members. Existing records keep their meaning. A successful finalizer job and readable artifacts for both records
+are required; a failed or partial upload cannot authorize a read.
+
+Lifecycle owns the public read operation, complete Run membership, and completion checks. Factory owns exact
+Plan/output joins, the bound outcome closure, and selected producer-result validation. Full completion requires
+both required output and internal-tool/use sets, including every named observation and result subject recorded in
+the finalizer-bound Run and outcomes. The provider owns consumer/parent, bridge/child, original-job and artifact
+authentication. Pipeline retains exclusive ownership of live runtime and execution capabilities; this read issues
+none of them. The CLI adapts only input and presentation.
+
+The reader obtains the Run and completion binding from the authenticated successful finalizer and reads each
+original operation's bounded outcome bytes from its original job, including operations that export no carriers.
+Each outcome must match the binding and full required membership. When separately admitted, required internal tools
+and uses cannot be omitted. Only the selected disk's result and payload carriers are fetched, from its original
+producer job. Workspace files, sibling outputs, finalizer payload copies, and arbitrary caller-supplied artifact
+paths cannot supply them. Other outputs' payloads are not downloaded again.
+
+Both the carrier digest and size and the extracted raw QCOW2 digest and size must match their exact bound subjects.
+The reader rechecks the producer description, named Run observation, native platform, and admitted QCOW2 framing.
+It retains held regular bytes in private staging through validation and commit, under held no-follow parent
+directories. Links, special files, archive path escapes, unexpected members, and file identity or metadata changes
+are refused by the existing file and archive owners. Output names cannot choose destination paths. The reader
+reuses the existing archive, held-file, and no-replace owners. The committed directory contains only the selected
+raw QCOW2 file. The reader syncs that verified file and staging directory before atomic no-replace commit of the
+new destination directory, then syncs the destination's parent directory.
+Immediately before committing, it revalidates its original running consumer, parent identity and invocation, root,
+protected branch, bridge, child, finalizer, and all original job bindings. Changed or retried attempts invalidate
+the selection; a refresh cannot silently rebind acquired bytes. Provider snapshots do not act as an atomic lock
+against a later retry. Success states which original attempt passed that final check and promises no future
+provider state. Failure returns no partial payload and no success capability. Cancellation observed before rename
+prevents commit and stops and joins all owned I/O. If persistence fails or cancellation is detected after rename,
+the complete destination may remain. The operation returns an error without success or capability, reports that a
+complete destination may remain without exposing its private path, and requires fresh verification for another
+read. It must never overwrite or silently adopt that destination. Private staging is removed on every exit; cleanup
+failure prevents reporting success. Payload bytes are never streamed to stdout.
+
+**Bounds, access, and privacy.** The existing developer artifact access and one-day expiry request remain for disk
+carriers, the Run, and the completion binding. This guarantees neither availability nor deletion. The operation
+needs read access to project, branch, parent trigger-job, child pipeline/job, and exact artifact endpoints.
+Authentication mechanism names grant no permissions; operator provisioning and real-server endpoint access remain
+prerequisites. Credentials stay with orchestration and are never given to the disk producer or downloaded payload.
+The existing Plan-bound TLS and credential confinement rules apply. Metadata redirects stay refused; artifact
+reads permit only the existing single bounded HTTPS storage delegation, using a new credential-free request with
+no cookies and no further redirects. No ambient proxy, credential, or unverified fetch fallback is admitted.
+
+Both the Run record and the completion binding have a 4 MiB read limit; the Run limit reuses the existing
+inspection bound. Provider metadata listings, including bridge discovery, keep the limits of 4 MiB per page, at
+most 100 entries per page, and at most 100 pages per listing. Exhausted or inconsistent pagination fails instead of
+silently truncating required membership. The existing 256-operation Plan bound applies before any grouping. The
+50-needs limit applies per generated job, including its bootstrap and every emitted prerequisite. Each outcome
+keeps its 4 MiB read bound, and each carrier keeps the shared 64 GiB archive bound, including archive overhead. The
+raw file must fit both its authenticated size and that carrier bound. Provider compressed-artifact limits and
+storage quotas may be lower; they are operator prerequisites and are not inferred from raw size. Splitting,
+truncation, external uploads, and unverified fallbacks are not allowed. Consumer admission requires space for both
+carriers and extracted bytes. Before any I/O or staging, the operation starts a positive total deadline of at most
+two hours, capped by earlier caller and enclosing-job deadlines. Metadata requests retain their thirty-second limit
+and admission/refresh retains its two-minute limit. Artifact requests retain their thirty-minute limit, including
+any storage delegation within the same request budget. Every narrower deadline is capped by the remaining total
+deadline; pagination and retries never renew it. All blocking work and revalidation use owned, bounded contexts.
+Cancellation stops and joins owned work before releasing handles or private storage. Teardown uses §6's existing
+independent finite cleanup bounds after work cancellation; this grace cannot renew work or permit a successful
+read after its deadline. Cleanup failure prevents success. Producer budgets and §6's timeout-only refusals are
+unchanged. Slow or oversized transfers fail; these ceilings prove no capacity.
+
+No handoff may succeed for missing, failed, canceled, skipped, pending, or partial Runs, failed finalizer uploads,
+incomplete membership, sibling substitution, changed results or payloads, erased or expired artifacts, denied
+access, revoked or changed consumer admission, or unsupported schemas. Stable owning codes apply:
+`engine-capability` for unsupported routes or bounds,
+`release-incomplete` for incomplete completion, `provenance-missing` for original-job or binding mismatch,
+`verify-failed` for byte mismatch, `fetch-failed` for unavailable artifacts, `timeout` for cancellation or
+deadlines, and `immutable-violation` for a destination collision. Credentials, signed storage URLs, raw provider
+traces, private workspace paths, and raw outcome bodies must not enter any output mode, diagnostics, progress,
+errors, or public summaries. Text and JSON report only the selected output, Run and attempt, safe provider job
+identities, digest, size, explicit unsigned integrity scope, and destination state after a commit error.
+
+**Claim and acceptance boundary.** Success proves only authenticated provider origin and byte integrity for that
+named output of that completed Run at read time. The provider, runner, and reviewed Plan remain trusted. Success
+does not establish signer authenticity, disk inspection, reproducibility, bootability, installer correctness,
+qualification, or Release-policy acceptance. ADR-20 keeps publication separate, and ADR-19 leaves media composition
+downstream. Before claiming support, independent review and normal-entry contract tests must trace the completion
+binding from finalizer through reader, schema rejection, every failure above, retry races, limits, cancellation,
+cleanup, and no-replace output. Tests must catch a deliberately broken binding, including equal-digest siblings,
+consumer cancellation/retry, and revoked parent or protected-branch admission. Text and JSON, errors and progress
+must be tested for credential, URL, outcome-body and private-path leaks.
+Real-server acceptance must record exact candidate/base and input identities, protected original disk and bootstrap
+jobs, child and finalizer success, authenticated bridge selection, selected named bytes, and missing, altered,
+expired, and refused cases. Generation and drift must stay byte-stable when the feature is not selected. CLI
+spelling and public encoding are implementation work; this proposal introduces no runnable command or configuration
+field.
 
 #### Tekton execution, signing and qualification contract
 
