@@ -200,7 +200,7 @@ The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
 
 Ask NVKR maintainers about tool pins, producer layout and checks. Ask NVKE chart
-owners (listed in `dsx-ai-factory/nvke` `CODEOWNERS` for `/controller/deploy/` and
+owners (listed in [`dsx-ai-factory/nvke` `CODEOWNERS`](https://github.com/dsx-ai-factory/nvke/blob/main/.github/CODEOWNERS) for `/controller/deploy/` and
 `/deploy/`) about recipe values, bindings and role/provider content. The repository
 write team reviews NKTP values until the upstream NKTP team has repository access.
 [CODEOWNERS](../../../.github/CODEOWNERS) requests review from
