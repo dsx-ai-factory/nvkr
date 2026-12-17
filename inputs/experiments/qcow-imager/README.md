@@ -140,7 +140,7 @@ part of the Build identity.
 | `acquire` | Ubuntu snapshot service, HTTPS | ordinary step | Downloads exactly the inventory and checks every file |
 | `runtime` | none | ordinary step | Installs `apt-utils` and `python3` for mkosi from the checked packages |
 | script test | none | ordinary step | Runs upstream's `disk_imaging_test.sh` |
-| `build` | none | `security.insecure` | Runs mkosi and copies out `qcow-imager.efi` |
+| `build` | none | `security.insecure` | Runs mkosi and exports `qcow-imager.efi` and its package manifest |
 
 mkosi runs from the pinned submodule with the arguments of upstream's build task for that profile.
 The arm64 profile includes an Ubuntu archive keyring in `mkosi.skeleton` and a `mkosi.postinst.chroot`
@@ -160,6 +160,12 @@ mkosi arguments:
 - `--with-network=no`, `--cache-only=always`, `--package-directory` and
   `--tools-tree-package-directory`: the checked packages are the only package source for the image
   and for mkosi's tools tree. This overrides upstream's `WithNetwork=yes`.
+- `--manifest-format=json`: mkosi reads the image's dpkg database before cleanup. The build
+  prefixes that manifest with the EFI checksum. The executable SBOM step checks the checksum
+  against the observed EFI and uses the manifest for CycloneDX, not the download list below.
+  The manifest is evidence, not a second bundle member. The selected Syft pin is a graph input;
+  this method does not run Syft on the compressed image. Only the amd64 Definition selects a
+  Syft pin; the arm64 Definition selects none, so its Runs emit no SBOM.
 - `--root-password=`: upstream sets the root password to `password`. The recipe clears that setting,
   so root keeps the distribution default, a locked account.
 - `--remove-files=/etc/ssh/ssh_host_*`: a guard. Installing an SSH server creates host keys while
@@ -192,9 +198,9 @@ build: its offline steps show whether the list is complete.
 
 ### Local builds
 
-On 2026-12-16, one cold `nvkr run local` per architecture completed in the
-`unqualified-local-execution` lane. Each started with empty nested BuildKit state, downloaded
-its packages and passed `pe-uki-v1` inspection at packaging.
+On 2026-12-16, before the in-build SBOM change, one cold `nvkr run local` per architecture
+completed in the `unqualified-local-execution` lane. Each started with empty nested BuildKit state,
+downloaded its packages and passed `pe-uki-v1` inspection at packaging.
 
 | | amd64 | arm64 |
 |---|---|---|
@@ -205,8 +211,9 @@ its packages and passed `pe-uki-v1` inspection at packaging.
 | Run time | 533 s | 1222 s |
 | Acquire / mkosi | 358 s / 101 s | 974 s / 83 s |
 
-The amd64 measurement predates the arm64 branches in the two shared scripts. Their bytes enter
-Build identity, so the measurement does not describe a rebuild of the current amd64 producer.
+The amd64 measurement predates the arm64 branches in the shared scripts, and both predate the
+SBOM change to `imager.sh` and the `Dockerfile`. Those bytes enter Build identity, so neither
+measurement describes a rebuild of the current producer.
 The arm64 Run used a case-sensitive Linux volume. An earlier attempt on a macOS bind mount
 failed the prepared source comparison before the build. The cause of that mismatch is unknown.
 
@@ -214,6 +221,19 @@ In both EFIs, root's password field is locked and no account has a usable passwo
 `sshd` binary, SSH client, SSH service or socket unit, or host keys. systemd's own SSH
 helpers remain: its generator, its proxy and the `ssh-access.target` unit. With no `sshd` in the
 image they have no server to start. No boot has been observed.
+
+A later Linux AMD64 Run on 2026-12-16 completed with `mkosi-manifest/v1` and 266 packages.
+Rehashing the EFI gave the same SHA-256 as the in-build checksum, producer result, CycloneDX
+subject and index. The recomputed typed SBOM digest also matched the index.
+
+| Local Run | Digest |
+|---|---|
+| Run | `sha256:4601e9cf71b5dc6f549abe27d330cd7e31e24047b5c603a3811e06b1bdef16ad` |
+| EFI (328768000 bytes) | `sha256:53b77040bf9b7bd89203e2908b5dc149d229ac6e8f5461f4bfa5d81f14f0ab37` |
+| CycloneDX SBOM | `sha256:4418750df10b6854a5bdf9e6f508b53a4b9026e0d98c696d66efc1b2ff11a474` |
+
+That Run also predates the arm64 branches in the shared scripts, and no arm64 build has produced
+an image manifest or SBOM.
 
 These local builds show no hosted or signed Run, no boot and no imaging pass on hardware.
 No second build has shown the same digest, so bit-for-bit reproduction is not demonstrated.

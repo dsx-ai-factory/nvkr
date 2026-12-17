@@ -132,6 +132,9 @@ func TestReleaseExportPreviewCLIAdmission(t *testing.T) {
 				args = append(args, "--out", path)
 			}
 			err := app.RunContext(t.Context(), args)
+			if tc.name == "format" && (err == nil || !strings.Contains(err.Error(), "--format cannot be used with --spec; the export file format comes from the spec's output.format")) {
+				t.Fatalf("missing spec format guidance: %v", err)
+			}
 			contents, readErr := os.ReadFile(path)
 			if cliErrorCode(err) != tc.code || calls != 0 || out.Len() != 0 || readErr != nil || string(contents) != "existing" {
 				t.Fatalf("err=%v calls=%d output=%q file=%q read=%v", err, calls, out.String(), contents, readErr)

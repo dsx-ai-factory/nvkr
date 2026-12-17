@@ -146,6 +146,14 @@ launch accepts: values over them are refused as `usage`, and input versions over
 Selection, parameters, test-environment admission and the refusal to run as root complete before
 any build or Run access, and a refusal or a failed build prints no record.
 
+`--metadata <key>=<value>`, repeatable, records a fact about the run in the result's `metadata` map, for
+example `--metadata target=e2e/forge-gb200`. It splits at the first `=`. At most 16 entries are accepted, a key is 1 to
+64 characters from lowercase letters, digits, `.`, `_`, `-` and `/`, and a value is 1 to 256 bytes of UTF-8 text with
+no control or format character and no separator other than the ASCII space, the rule a parameter value follows. An entry without `=`, a repeated key, an empty value and any entry over these limits are refused as
+`usage` before any build or Run access, and a refusal does not repeat the value. Metadata carries no authority and
+reaches no suite, and the result prints it in full, so it must not hold a secret. The result has no `metadata` member
+when none was given.
+
 Suites run in selection order, and every selected suite runs even after another fails. When the
 command is interrupted (SIGINT or SIGTERM), the running suite is stopped and cleaned up and the
 remaining suites are recorded as not started. Build output and the suites' raw output go to
@@ -154,7 +162,7 @@ JSON, shown here formatted and with one suite:
 
 ```json
 {
-  "schemaVersion": "nvkr.dev/validation-result/v1",
+  "schemaVersion": "nvkr.dev/validation-result/v2",
   "id": "<random 128-bit hex>",
   "build": {"run": {"attempt": "<attempt>", "planDigest": "sha256:…", "contentSubject": "sha256:…"}},
   "testEnvironment": {"name": "local"},
@@ -192,7 +200,7 @@ suite's cleanup failed or the Run could not be released, `failed` if any suite f
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
 suite is `build-failed`, a timeout `timeout`), or `timeout` when interrupted without one, or else a failure to
 release the Run; it is 0 only when every suite passed and cleaned up and the Run was released. The record is a description, not evidence. Like other
-generated records it carries `schemaVersion` and no `kind`, and fields are added within `v1` only as
+generated records it carries `schemaVersion` and no `kind`, and fields are added within `v2` only as
 optional fields omitted when unset. `build.run` is null when no Run was bound; today a record is
 printed only for a bound Run, so readers must not assume it is set once failed builds are recorded.
 It is printed only; no record is retained.
