@@ -272,6 +272,9 @@ func TestImagerSBOMProducerToPublication(t *testing.T) {
 			}
 			_, err = sbomPublicationObjects(t.Context(), &held, set, artifacts, func(path string) (string, error) { return path, nil })
 			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), "in-build package manifest") {
+				t.Fatalf("an earlier check refused the replacement: %v", err)
+			}
 			// A later Run, or this one once closed, has no report to reproduce.
 			if err := owner.Close(); err != nil {
 				t.Fatal(err)

@@ -71,7 +71,11 @@ func TestImagerReportOwner(t *testing.T) {
 			o.diskMu.Lock()
 			o.diskClosing = true
 			o.diskMu.Unlock()
-			return o.retainImagerReport(ctx, plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
+			err := o.retainImagerReport(ctx, plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
+			if _, held := o.imagerReports["q"]; held {
+				t.Fatal("a closing Run accepted a package report")
+			}
+			return err
 		}, e.CodeGateUnmet},
 		{"no owner", func(ctx context.Context, _ *LocalRunResult) error {
 			var none *LocalRunResult
