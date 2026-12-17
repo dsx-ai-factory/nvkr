@@ -114,8 +114,12 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 				if result.SHA256 != entry.ArtifactSHA {
 					return e.New(e.CodeVerifyFailed, "imager changed during SBOM observation")
 				}
+				report, reportErr := plan.runOwner.imagerReport(ctx, plan, payload.Producer, result.SHA256)
+				if reportErr != nil {
+					return reportErr
+				}
 				method = sbom.ImagerInventoryMethod
-				bom, err = sbom.WithImagerInventory(boms[entry.Artifact], buildPlan.Platform, result.ImagerInventory)
+				bom, err = sbom.WithImagerInventory(boms[entry.Artifact], buildPlan.Platform, report)
 			} else if plan.debianPublicationTarget(node.BuildTarget) && payload.Kind == "host-package" {
 				bom, err = inspectDebianProducerSBOM(ctx, plan, payload, artifacts, scanner, boms[entry.Artifact])
 			} else {

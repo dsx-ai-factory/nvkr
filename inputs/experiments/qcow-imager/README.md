@@ -161,7 +161,8 @@ mkosi arguments:
   `--tools-tree-package-directory`: the checked packages are the only package source for the image
   and for mkosi's tools tree. This overrides upstream's `WithNetwork=yes`.
 - `--manifest-format=json`: mkosi reads the image's dpkg database before cleanup. The build
-  prefixes that manifest with the EFI checksum. The executable SBOM step checks the checksum
+  prefixes that manifest with the EFI checksum. The local Run that launched the build holds this
+  report; the producer result file does not carry it. The executable SBOM step checks the checksum
   against the observed EFI and uses the manifest for CycloneDX, not the download list below.
   The manifest is evidence, not a second bundle member. The selected Syft pin is a graph input;
   this method does not run Syft on the compressed image. Only the amd64 Definition selects a
