@@ -26,7 +26,7 @@ var (
 	// Jobs only GitHub can run; `make ci-check` does not reproduce them.
 	providerOnlyJobs = []string{"analyze"} // CodeQL analysis and result upload.
 	// Actions that prepare a job without checking anything.
-	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@"}
+	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@", "docker/setup-buildx-action@"}
 	// Actions that run a make target's check through a hosted wrapper, with
 	// the only inputs they may set: another input could narrow the check.
 	targetActions = map[string]struct {
@@ -327,6 +327,15 @@ func hostedMakeTargets(jobs map[string]mergeGateJob) ([]string, error) {
 				continue
 			}
 			for _, step := range job.Steps {
+				if moduleProxyCache("merge-gate.yaml", step.storageWorkflowStep) {
+					continue
+				}
+				if step.Run == "bash scripts/ci-download-modules.sh" {
+					if err := requireUnconditional(name, step); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if step.Uses != "" {
 					if slices.ContainsFunc(provisioningActions, func(prefix string) bool { return strings.HasPrefix(step.Uses, prefix) }) {
 						continue
@@ -407,7 +416,7 @@ func requireUnconditional(job string, step mergeGateStep) error {
 	condition := step.If
 	// This check remains required after either drift verdict. Its condition
 	// broadens execution beyond GitHub's implicit success-only default.
-	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}" //nolint:misspell // GitHub expression function spelling.
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}"
 	if job == "workflows-regen" && step.ID == "plan-index" && step.Run == "make plan-index-check" && condition == afterDrift {
 		condition = ""
 	}

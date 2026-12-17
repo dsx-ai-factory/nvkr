@@ -99,10 +99,12 @@ const (
 	GapCoverageLimited       = "coverage-limited"
 	GapCoverageUnavailable   = "coverage-unavailable"
 	GapRuntimeIdentityAbsent = "runtime-identity-unavailable"
+	GapRuntimeDigestAbsent   = "runtime-digest-unavailable"
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
 const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
+const runtimeDigestAbsentDetail = "container runtime digest was not observed"
 
 // Gap states one visible collection gap.
 type Gap struct {
@@ -227,7 +229,7 @@ func readBounded(ctx context.Context, path string) ([]byte, error) {
 	}
 	// O_NONBLOCK keeps a FIFO swapped in after the Lstat from blocking the
 	// open; O_NOFOLLOW refuses a symlink swapped in after it.
-	f, err := os.OpenFile(clean, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: the path was admitted above and is the operator's own input.
+	f, err := os.OpenFile(clean, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUsage, err, "observation: open snapshot file")
 	}
@@ -481,6 +483,9 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	}
 	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
 		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
+	}
+	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status == RowObserved && row.Digest == "" }) {
+		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail})
 	}
 	sortContainers(out.Containers)
 

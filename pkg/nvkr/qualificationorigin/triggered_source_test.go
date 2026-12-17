@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -108,7 +109,7 @@ func TestTriggeredSourceAdmissionPrecedesEventAndProviderIO(t *testing.T) {
 	}
 	policy, _ := triggeredEnvironment(t)
 	g := noTriggeredProviderIO(t)
-	_, err := g.AuthenticateTriggeredSource(nil, policy) //nolint:staticcheck // Nil context must fail before event I/O.
+	_, err := g.AuthenticateTriggeredSource(testutil.NilContext(), policy)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

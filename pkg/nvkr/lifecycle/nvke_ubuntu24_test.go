@@ -273,11 +273,19 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 			if got := build.CatalogSnapshot.Components["nvke-agent"].ToolchainImages[arch]; got != want {
 				t.Fatalf("Ubuntu 24 agent toolchain for %s = %q, want %q", arch, got, want)
 			}
-			if build.BuildDigest != nvkeUbuntu24Build(t, hosted, build.Name).BuildDigest {
+			hostedBuild := nvkeUbuntu24Build(t, hosted, build.Name)
+			if build.BuildDigest != hostedBuild.BuildDigest {
 				t.Fatal("local and hosted Ubuntu 24 selections must retain identical logical Build inputs")
 			}
-			if build.Platform != "linux/"+arch || len(build.Components) != 17 || !slices.Contains(build.Components, "dsx-imds-node-attestor-agent") || !slices.Contains(build.Components, "guest-syft") {
-				t.Fatalf("local native closure = %s / %v", build.Platform, build.Components)
+			// The amd64 catalog names its node image and installer ISOs per architecture.
+			suffix := map[string]string{"amd64": "-amd64", "arm64": ""}[arch]
+			wantComponents := []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn",
+				"nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro", "nvke-node-boot", "nvke-node-identity",
+				"nvke-node-image" + suffix, "nvke-node-sysconfig", "nvke-patched-installer-iso" + suffix, "nvke-spire-agent",
+				"ovn-kube-ubuntu", "ovn-kubernetes-chart", "ubuntu-installer-iso" + suffix}
+			if build.Platform != "linux/"+arch || !slices.Equal(build.Components, hostedBuild.Components) ||
+				!slices.Equal(build.Components, wantComponents) {
+				t.Fatalf("local native closure = %s / %v, want linux/%s / %v", build.Platform, build.Components, arch, wantComponents)
 			}
 			for _, node := range build.Graph.Nodes {
 				if node.BuilderType == ir.BuilderVMImage && (node.ExecutionBinding == nil ||

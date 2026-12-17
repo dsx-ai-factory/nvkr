@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
@@ -79,8 +80,7 @@ func TestNativeImageMembershipKeepsTransportFailuresRetryable(t *testing.T) {
 }
 
 func TestOpenPinnedTreeWithRetryRejectsNilContext(t *testing.T) {
-	//nolint:staticcheck // A nil context is the caller error under test.
-	_, err := openPinnedTreeWithRetry(nil, func(context.Context) (pinnedTree, error) {
+	_, err := openPinnedTreeWithRetry(testutil.NilContext(), func(context.Context) (pinnedTree, error) {
 		t.Fatal("opened a tree without a context")
 		return nil, nil
 	}, func(context.Context, time.Duration) error { return nil })

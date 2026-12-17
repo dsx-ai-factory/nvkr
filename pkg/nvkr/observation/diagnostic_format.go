@@ -58,7 +58,11 @@ func renderObservation(s *Snapshot, format string) ([]byte, error) {
 	}
 	fmt.Fprintf(&b, "Containers: %d\n", len(s.Containers))
 	for _, c := range s.Containers {
-		fmt.Fprintf(&b, "  %s/%s %s (%s): %s\n    Pod UID: %s\n    Requested: %s\n    Runtime imageID: %s\n    Node: %s (UID %s) %s/%s\n", textField(c.Namespace), textField(c.Pod), textField(c.Container), textField(c.ContainerType), textField(c.Status), textField(c.PodUID), textField(c.RequestedImage), textField(c.RuntimeImageID), textField(c.Node.Name), textField(c.Node.UID), textField(c.Node.OS), textField(c.Node.Architecture))
+		digest := "unavailable"
+		if c.Digest != "" {
+			digest = textField(c.Digest) + " (kind unknown)"
+		}
+		fmt.Fprintf(&b, "  %s/%s %s (%s): %s\n    Pod UID: %s\n    Requested: %s\n    Runtime imageID: %s\n    Observed digest: %s\n    Node: %s (UID %s) %s/%s\n", textField(c.Namespace), textField(c.Pod), textField(c.Container), textField(c.ContainerType), textField(c.Status), textField(c.PodUID), textField(c.RequestedImage), textField(c.RuntimeImageID), digest, textField(c.Node.Name), textField(c.Node.UID), textField(c.Node.OS), textField(c.Node.Architecture))
 	}
 	for _, g := range s.Gaps {
 		fmt.Fprintf(&b, "Gap: %s: %s\n", textField(g.Code), textField(g.Detail))

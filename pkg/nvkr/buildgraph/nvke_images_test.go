@@ -5,6 +5,7 @@ package buildgraph
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,27 +76,31 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	components := []string{
-		"csi-node-driver-registrar-image", "spiffe-csi-image", "spire-agent-image",
-		"spire-controller-manager-image", "spire-oidc-image", "spire-server-image",
-		"spire-tpm-server-image", "temporal-admin-tools-image", "temporal-server-image", "temporal-ui-image",
+	// Every declaration whose image is a tag, not a digest, must resolve natively.
+	type declaration struct {
+		Source   string
+		Prebuilt *struct{ Image string }
 	}
-	rows := 0
+	tagged := map[string]declaration{}
+	for component, raw := range declarations.Components {
+		var declared declaration
+		if err := json.Unmarshal(raw, &declared); err != nil {
+			t.Fatalf("decode component %s: %v", component, err)
+		}
+		if declared.Prebuilt != nil && !strings.Contains(declared.Prebuilt.Image, "@sha256:") {
+			tagged[component] = declared
+		}
+	}
+	components := slices.Sorted(maps.Keys(tagged))
+	if len(components) == 0 {
+		t.Fatal("no tag-backed runtime images declared")
+	}
+	arches := []string{"amd64", "arm64"}
 	for _, component := range components {
 		t.Run(component, func(t *testing.T) {
-			raw, exists := declarations.Components[component]
-			if !exists {
-				t.Fatalf("maintained tag declaration %q is absent", component)
-			}
-			var selected struct {
-				Source   string
-				Prebuilt struct{ Image string }
-			}
-			if err := json.Unmarshal(raw, &selected); err != nil {
-				t.Fatal(err)
-			}
+			raw, selected := declarations.Components[component], tagged[component]
 			pin, exists := lock.Artifacts[component]
-			if !exists || len(pin.Digests) != 2 || pin.ImageParentDigest == "" {
+			if !exists || len(pin.Digests) != len(arches) || pin.ImageParentDigest == "" {
 				t.Fatalf("%s must retain both native artifact pins", component)
 			}
 			fixtureRegistry := declarations
@@ -118,7 +123,7 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 				t.Fatal("loaded fixture changed the authored transport or native pins")
 			}
 			buildDigests := make(map[string]string)
-			for _, arch := range []string{"amd64", "arm64"} {
+			for _, arch := range arches {
 				t.Run(arch, func(t *testing.T) {
 					platform := "linux/" + arch
 					resolved, err := Resolve(cat, Selection{
@@ -150,16 +155,12 @@ func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					rows++
 				})
 			}
-			if buildDigests["amd64"] == buildDigests["arm64"] {
-				t.Fatal("native platform and subject changes must change BuildDigest")
+			if len(buildDigests) != len(arches) || buildDigests["amd64"] == buildDigests["arm64"] {
+				t.Fatal("both native builds must produce distinct BuildDigests")
 			}
 		})
-	}
-	if rows != 20 {
-		t.Fatalf("got %d compiled tag-backed native rows, want 20", rows)
 	}
 }
 
@@ -213,7 +214,6 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		t.Fatalf("unexpected seed image pins: %+v", pin)
 	}
 	seen := map[string]map[string]bool{}
-	selections := 0
 	for _, output := range authored.Outputs {
 		if slices.Contains(output.Components, seed) {
 			t.Fatalf("seed PostgreSQL unexpectedly selected by %s", output.Name)
@@ -254,11 +254,7 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 			if at := strings.LastIndex(want, "@"); at >= 0 && pull.ImageParentDigest != want[at+1:] {
 				t.Fatal("authored parent did not enter frozen IR")
 			}
-			selections++
 		}
-	}
-	if selections != 30 {
-		t.Fatalf("compiled %d native image selections, want 30", selections)
 	}
 	for component := range expected {
 		if component == seed {

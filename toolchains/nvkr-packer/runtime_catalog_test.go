@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,10 +137,66 @@ func readAcquisitionLocks(t *testing.T) (lock, nightly acquisitionLock) {
 	return lock, nightly
 }
 
+func checkRuntimeBaseImages(t *testing.T, lock acquisitionLock) {
+	t.Helper()
+	dockerfile, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Matching the lock isn't enough if the lock itself moves to a mutable tag.
+	pinned := regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
+	for _, image := range []string{lock.BaseImage, lock.DownloadImage} {
+		if !pinned.MatchString(image) {
+			t.Fatalf("runtime base image %q is not digest-pinned", image)
+		}
+	}
+	const (
+		archives = "FROM scratch AS nvkr_archives"
+		download = "FROM ${DOWNLOAD_IMAGE} AS download"
+		fetch    = "FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS fetch"
+		final    = "FROM ${BASE_IMAGE}"
+	)
+	want := []string{"ARG DOWNLOAD_IMAGE=" + lock.DownloadImage, "ARG BASE_IMAGE=" + lock.BaseImage, archives, download, fetch, final}
+	source := string(dockerfile)
+	for _, tc := range []struct {
+		name, source string
+		match        bool
+	}{
+		{"locked stages", source, true},
+		{"overridden default", strings.Replace(source, archives, "ARG BASE_IMAGE=ubuntu:latest\n"+archives, 1), false},
+		{"disconnected download", strings.Replace(source, download, "FROM curlimages/curl AS download", 1), false},
+		{"disconnected fetch", strings.Replace(source, fetch, "FROM --platform=$BUILDPLATFORM ubuntu AS fetch", 1), false},
+		{"disconnected final", strings.Replace(source, final, "FROM ubuntu:latest", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Compare all global instructions and every FROM. Stage-local ARGs
+			// cannot change the image selected by a later FROM.
+			var got []string
+			global := true
+			for line := range strings.SplitSeq(tc.source, "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				if strings.EqualFold(strings.Fields(line)[0], "FROM") {
+					global = false
+				} else if !global {
+					continue
+				}
+				got = append(got, line)
+			}
+			if slices.Equal(got, want) != tc.match {
+				t.Fatalf("Dockerfile globals and stages %q, expected match=%t against %q", got, tc.match, want)
+			}
+		})
+	}
+}
+
 // Capture actual shell arguments without starting BuildKit. This guards the
 // separately authored runtime catalog against drifting from acquisition locks.
 func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 	lock, nightly := readAcquisitionLocks(t)
+	checkRuntimeBaseImages(t, lock)
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)

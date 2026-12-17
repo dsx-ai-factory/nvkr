@@ -59,7 +59,7 @@ func qualificationPublishJob(out *bytes.Buffer, plan *factory.Plan, policy lifec
 		return e.Wrap(e.CodeInternal, err, "rendering the producer conclusions")
 	}
 	bucket, provider, account := results.SecretRefs()
-	condition := "!cancelled() && " + safety + //nolint:misspell // GitHub status function uses this exact spelling.
+	condition := "!cancelled() && " + safety +
 		" && github.event.workflow_run.path == " + qualificationExpression(policy.Source.Workflow) +
 		" && contains(fromJSON(" + qualificationExpression(string(events)) + "), github.event.workflow_run.event)" +
 		" && contains(fromJSON(" + qualificationExpression(string(conclusions)) + "), github.event.workflow_run.conclusion)"

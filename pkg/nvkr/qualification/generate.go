@@ -312,7 +312,7 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 	sourceAuth.writeCallerSecrets(&top)
 	// Run the existing authenticated owner after a failed worker so it can report
 	// complete per-output refusal diagnostics. No failed worker becomes evidence.
-	finalCondition := "!cancelled() && (needs.native-smoke.result == 'success' || needs.native-smoke.result == 'failure') && " + condition //nolint:misspell // GitHub status function uses this exact spelling.
+	finalCondition := "!cancelled() && (needs.native-smoke.result == 'success' || needs.native-smoke.result == 'failure') && " + condition
 	fmt.Fprintf(&top, "  qualify:\n    name: Qualify complete artifact set\n    needs: [native-smoke]\n    if: ${{ %s }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: %d\n", finalCondition, hostedJobTimeoutMinutes)
 	qualificationPermissions(&top, "    ", !policy.Source.Development)
 	if policy.Source.Development {
@@ -406,7 +406,7 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 // no authority, so the upload is best effort: its failure never fails a job whose
 // qualification passed. It follows the Plan's qualification-handoff retention (ADR-18 §8).
 func qualificationOutcomeUpload(out *bytes.Buffer, plan *factory.Plan, actions pipeline.GitHubActionRefs, reportAttempt bool) {
-	const notCanceled = "${{ !cancelled() }}" //nolint:misspell // GitHub status function uses this exact spelling.
+	const notCanceled = "${{ !cancelled() }}"
 	fmt.Fprintf(out, "      - name: Record whether the qualification outcome was written\n        id: outcome\n        if: %s\n        timeout-minutes: 1\n        run: |\n          set -euo pipefail\n          written=false\n          if [ -f \"%s\" ]; then written=true; fi\n          printf 'written=%%s\\n' \"$written\" >> \"$GITHUB_OUTPUT\"\n", notCanceled, qualificationOutcomeFile)
 	if reportAttempt {
 		// The publish job reads the attempt with written, so a re-run that keeps
