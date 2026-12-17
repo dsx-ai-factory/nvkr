@@ -140,6 +140,9 @@ func runReleaseExportPreview(c *cli.Context, live func(context.Context, lifecycl
 	}
 	for _, name := range []string{"format", "output", "layout"} {
 		if c.IsSet(name) {
+			if name == "format" {
+				return e.New(e.CodeUsage, "--format cannot be used with --spec; the export file format comes from the spec's output.format")
+			}
 			return e.New(e.CodeUsage, "--%s cannot be used with --spec", name)
 		}
 	}
