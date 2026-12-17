@@ -183,8 +183,9 @@ This includes init containers, install/upgrade Jobs and cert-manager's dynamical
 SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
 `spire-test-toolkit-image`, bringing the selected set to 20 images.
 
-The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
-NVKE chart choice. No replacement chart source or configuration profile is authored here.
+The maintained Definitions do not yet select NVKE's seed PostgreSQL chart 0.1.2 or its image.
+The site keeps the Bitnami chart and image. The site-configuration bundle awaits a configuration chart
+from NVKE. No replacement chart source or configuration profile is authored here.
 
 ### Additional release members and their source contracts
 

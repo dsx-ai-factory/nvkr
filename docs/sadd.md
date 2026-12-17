@@ -438,7 +438,8 @@ with no binding can pass the name check and must still fail AICR resolution. Pro
 and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
-validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
+validation and cluster acceptance stay downstream. NVKE's seed PostgreSQL chart 0.1.2 requires a
+separate component and inventory entry from the site's Bitnami chart. Authored file capture,
 manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 

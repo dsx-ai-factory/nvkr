@@ -122,6 +122,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"postgresql-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"postgresql-chart-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"provisioned-provider-chart-runtime"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"seed-postgresql-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"spire-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-chart-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-crds-chart"</code> | <code>"acquired"</code> |
@@ -188,6 +189,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"ovn/upstream"</code> | <code>"ovn-kubernetes-chart"</code> | <code>"source"</code> |
 | <code>"runtime-dependencies"</code> | <code>"csi-node-driver-registrar-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"postgresql-image"</code> | <code>"acquired"</code> |
+| <code>"runtime-dependencies"</code> | <code>"seed-postgresql-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spiffe-csi-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-agent-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-bash-image"</code> | <code>"acquired"</code> |

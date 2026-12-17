@@ -197,11 +197,27 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Seed PostgreSQL is catalog-only until the management bundle is selected.
+	const seed = "seed-postgresql-image"
+	const parent = "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941"
+	if got := expected[seed]; got.Prebuilt == nil ||
+		got.Prebuilt.Image != "registry-1.docker.io/library/postgres@"+parent ||
+		!slices.Equal(got.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+		t.Fatalf("unexpected seed image declaration: %+v", got)
+	}
 	if lock.Pins["nvke-deployment-selection"].Commit != commit {
 		t.Fatalf("deployment selection source %s differs from the controller nvke pin %s%s", lock.Pins["nvke-deployment-selection"].Commit, commit, coordinateImages)
 	}
+	if pin := lock.Artifacts[seed]; pin.ImageParentDigest != parent || len(pin.Digests) != 2 ||
+		pin.Digests["amd64"] != "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324" ||
+		pin.Digests["arm64"] != "sha256:772ab753f714afefc07b096906b4961e2bb576938c7d007beaa9b62d80680c48" {
+		t.Fatalf("unexpected seed image pins: %+v", pin)
+	}
 	seen := map[string]map[string]bool{}
 	for _, output := range authored.Outputs {
+		if slices.Contains(output.Components, seed) {
+			t.Fatalf("seed PostgreSQL unexpectedly selected by %s", output.Name)
+		}
 		if len(output.Components) != 1 || expected[output.Components[0]].Prebuilt == nil {
 			continue
 		}
@@ -241,6 +257,9 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		}
 	}
 	for component := range expected {
+		if component == seed {
+			continue
+		}
 		if !seen[component]["linux/amd64"] || !seen[component]["linux/arm64"] {
 			t.Fatalf("missing native image member for %s", component)
 		}
