@@ -134,7 +134,7 @@ handoff. Do not rewrite a Run or Release.
 Consumers share one lookup without depending on compiler internals. The new Run record and publication
 root versions change their respective identities and require readers for older versions. The description
 does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer
-contract; validation owners review the fixed consumer fixtures.
+contract; the repository write team reviews the fixed consumer fixtures.
 
 ## Alternatives considered
 
