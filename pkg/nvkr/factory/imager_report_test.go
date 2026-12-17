@@ -19,74 +19,74 @@ func TestImagerReportOwner(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// act runs against an owner that already holds producer "p" for efi; t is the subtest.
-		act  func(context.Context, *testing.T, *LocalRunResult) error
+		act  func(*testing.T, *LocalRunResult) error
 		want e.Code
 	}{
-		{"exact", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
-			report, err := o.imagerReport(ctx, plan, "p", efi)
+		{"exact", func(t *testing.T, o *LocalRunResult) error {
+			report, err := o.imagerReport(t.Context(), plan, "p", efi)
 			if err == nil && report != "report" {
 				t.Fatalf("report = %q", report)
 			}
 			return err
 		}, ""},
-		{"second report for the producer", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
-			return o.retainImagerReport(ctx, plan, "p", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "other"})
+		{"second report for the producer", func(t *testing.T, o *LocalRunResult) error {
+			return o.retainImagerReport(t.Context(), plan, "p", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "other"})
 		}, e.CodeImmutableViolation},
-		{"other EFI bytes", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
-			_, err := o.imagerReport(ctx, plan, "p", "sha256:"+strings.Repeat("b", 64))
+		{"other EFI bytes", func(t *testing.T, o *LocalRunResult) error {
+			_, err := o.imagerReport(t.Context(), plan, "p", "sha256:"+strings.Repeat("b", 64))
 			return err
 		}, e.CodeVerifyFailed},
-		{"other producer", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
-			_, err := o.imagerReport(ctx, plan, "q", efi)
+		{"other producer", func(t *testing.T, o *LocalRunResult) error {
+			_, err := o.imagerReport(t.Context(), plan, "q", efi)
 			return err
 		}, e.CodeProvenanceMissing},
-		{"closed Run", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
+		{"closed Run", func(t *testing.T, o *LocalRunResult) error {
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
 			if o.imagerReports != nil {
 				t.Fatal("Close kept the package report")
 			}
-			_, err := o.imagerReport(ctx, plan, "p", efi)
+			_, err := o.imagerReport(t.Context(), plan, "p", efi)
 			return err
 		}, e.CodeGateUnmet},
-		{"retain after Close", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
+		{"retain after Close", func(t *testing.T, o *LocalRunResult) error {
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
-			err := o.retainImagerReport(ctx, plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
+			err := o.retainImagerReport(t.Context(), plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
 			if o.imagerReports != nil {
 				t.Fatal("a closed Run accepted a package report")
 			}
 			return err
 		}, e.CodeGateUnmet},
-		{"closing Run reads", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
+		{"closing Run reads", func(t *testing.T, o *LocalRunResult) error {
 			o.diskMu.Lock()
 			o.diskClosing = true
 			o.diskMu.Unlock()
-			report, err := o.imagerReport(ctx, plan, "p", efi)
+			report, err := o.imagerReport(t.Context(), plan, "p", efi)
 			if report != "" {
 				t.Fatal("a closing Run returned a package report")
 			}
 			return err
 		}, e.CodeGateUnmet},
-		{"closing Run retains", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
+		{"closing Run retains", func(t *testing.T, o *LocalRunResult) error {
 			o.diskMu.Lock()
 			o.diskClosing = true
 			o.diskMu.Unlock()
-			err := o.retainImagerReport(ctx, plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
+			err := o.retainImagerReport(t.Context(), plan, "q", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"})
 			if _, held := o.imagerReports["q"]; held {
 				t.Fatal("a closing Run accepted a package report")
 			}
 			return err
 		}, e.CodeGateUnmet},
-		{"no owner", func(ctx context.Context, _ *testing.T, _ *LocalRunResult) error {
+		{"no owner", func(t *testing.T, _ *LocalRunResult) error {
 			var none *LocalRunResult
-			_, err := none.imagerReport(ctx, plan, "p", efi)
+			_, err := none.imagerReport(t.Context(), plan, "p", efi)
 			return err
 		}, e.CodeEngineCapability},
-		{"canceled", func(ctx context.Context, t *testing.T, o *LocalRunResult) error {
-			canceled, cancel := context.WithCancel(ctx)
+		{"canceled", func(t *testing.T, o *LocalRunResult) error {
+			canceled, cancel := context.WithCancel(t.Context())
 			cancel()
 			_, err := o.imagerReport(canceled, plan, "p", efi)
 			return err
@@ -97,7 +97,7 @@ func TestImagerReportOwner(t *testing.T) {
 			if err := owner.retainImagerReport(t.Context(), plan, "p", &pipeline.ArtifactResult{SHA256: efi, ImagerInventory: "report"}); err != nil {
 				t.Fatal(err)
 			}
-			err := tc.act(t.Context(), t, owner)
+			err := tc.act(t, owner)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
