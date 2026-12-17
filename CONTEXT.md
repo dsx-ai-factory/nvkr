@@ -507,6 +507,19 @@ _Avoid_: Adapter, strategy, validator
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
 
+**Provenance description**:
+Proposed in [ADR-36](docs/adr/0036-run-and-release-provenance-description.md). A generated account of
+each Run or Release output's producers, native children, members and supporting evidence. A signed Release
+root binds the producer's claims. Reading them does not verify the payload.
+_Avoid_: SLSA predicate, provenance index, artifact receipt
+
+**Test input record**:
+Today every complete local Run writes `test-inputs.json` describing its named outputs and their producers.
+The planned form omits observations. Lifecycle checks the completed form against the replayed Plan and
+verified bytes. The record grants no access to those bytes and carries no qualification authority.
+ADR-36 proposes to keep reading this format for older Runs.
+_Avoid_: Validation plan, test result, artifact receipt
+
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
@@ -522,9 +535,9 @@ from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-im
 _Avoid_: Environment, runner, provider credentials
 
 **Suite parameter**:
-Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
-default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
-the value; the suite owns its meaning. Never a credential
+Implemented; acceptance pending: a run-scoped value a suite reads, declared by name in its own validator
+registration with an optional default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks
+the name, size and printable text and records the value; the suite owns its meaning. Never a credential
 ([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
 _Avoid_: Capability, property, environment variable
 
@@ -719,7 +732,10 @@ registry.gitlab.com. Other routes default off and refuse an explicit enabled pus
 files; anonymous loopback HTTP is retained for diagnostics. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
-Plan. Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
+Plan. The spec and template stay YAML; output selects YAML or JSON. JSON preserves template key order and
+schema-validated scalar types, with two-space indentation, one trailing newline, no HTML escaping and no YAML
+comments. Signed filenames, retained paths and OCI media types follow that selection.
+Rendering, offline JSON/YAML schema validation, local previews, declaration and pinning, Plan replay,
 canonical statements, hosted signing and push jobs, and local/OCI signature verification with bounded
 referrer discovery are implemented and contract-tested. Only the platform-token profile has a separate push
 job. Its push-only retry uses the successful signer's exact artifact ID and retains its signing attempt.

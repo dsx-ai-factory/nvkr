@@ -144,7 +144,7 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 		// https://github.com/dsx-ai-factory/nvkr/issues/839.
 		{"node-images", []string{"nvke-os", "nvke-spire-agent-source"}, integration},
 		{"node-images", []string{"nvke-cni-calico-source", "nvke-kubeadm-distro-source"}, release},
-		// NKTP has its own repository; TestNVKEReleasePinsStayAligned pins its variants.
+		// NKTP has its own repository. TestNVKEReleasePinsStayAligned checks its tag against its constraint.
 		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}, release},
 		{"nvke", []string{"nvke-profiles"}, release},
 		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}, release},

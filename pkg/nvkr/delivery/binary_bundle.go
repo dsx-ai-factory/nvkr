@@ -6,6 +6,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -291,8 +292,12 @@ func InspectBinaryBundle(ctx context.Context, root string) (BinaryBundle, Result
 	if err != nil {
 		return BinaryBundle{}, Result{}, err
 	}
-	_, bundle, err := readBinaryBundleConfig(ctx, root, manifestRaw)
+	manifest, bundle, err := readBinaryBundleConfig(ctx, root, manifestRaw)
 	if err != nil {
+		return BinaryBundle{}, Result{}, err
+	}
+	// Descriptors bind blob bytes only; the layer members must also equal the config.
+	if err := verifyBinaryBundleLayer(ctx, root, manifest.Layers[0], bundle); err != nil {
 		return BinaryBundle{}, Result{}, err
 	}
 	semantic, err := bundle.Digest()
@@ -330,4 +335,18 @@ func readBinaryBundleConfigWith(raw []byte, read func(Descriptor, int64) ([]byte
 		return ociManifest{}, BinaryBundle{}, err
 	}
 	return manifest, bundle, nil
+}
+
+// verifyBinaryBundleLayer streams every layer member through the shared archive
+// grammar, so a layer whose bytes differ from the config entries is refused.
+func verifyBinaryBundleLayer(ctx context.Context, root string, layer Descriptor, bundle BinaryBundle) error {
+	held, err := holdBlob(ctx, root, layer, maxDeliveryFileBytes)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	return walkBundleLayer(ctx, held, bundle, func(_ BinaryEntry, payload io.Reader) error {
+		_, err := io.Copy(io.Discard, payload)
+		return err
+	})
 }

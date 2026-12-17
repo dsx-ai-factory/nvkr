@@ -27,8 +27,9 @@ func checkGoTestJSON(results Results) error {
 	return nil
 }
 
-func decideGoTestJSON(ctx context.Context, output io.Reader, results Results) (string, error) {
-	return interpretGoTestJSON(ctx, output, results.GoTestJSON.RequiredPackages)
+func decideGoTestJSON(ctx context.Context, output io.Reader, results Results) (verdict, error) {
+	reason, err := interpretGoTestJSON(ctx, output, results.GoTestJSON.RequiredPackages)
+	return verdict{reason: reason}, err
 }
 
 // maxGoTestEventBytes bounds one output line.

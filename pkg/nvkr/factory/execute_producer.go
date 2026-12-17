@@ -153,7 +153,8 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	opts := pipeline.RunOptions{
 		Ctx: ctx, SourceRoot: sourceRoot, Runtime: runtime, Jobs: jobs, Launch: true, ImageAccess: access,
 		BuildMaterials: buildMaterials, ToolExecutable: toolExecutable, Stdout: stdout, Stderr: stderr,
-		NestedBuild: nested,
+		NestedBuild:            nested,
+		CollectImagerInventory: nested != nil && plan.sbomToolForBuild(node.BuildTarget) != "",
 	}
 	if instruction.ProducedToolchain != nil {
 		selected, ok := plan.runtimeToolForNode(node)

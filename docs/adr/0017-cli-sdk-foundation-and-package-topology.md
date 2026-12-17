@@ -435,7 +435,7 @@ future qualified publication needs an authenticated commit protocol before expos
 
 - A documented **single-owner package map** — `definition`, `lifecycle`, `factory`, `delivery`, `canonical`, `catalog`, `buildgraph`, `target`,
   `execution`, `ir`, `pipeline`, `provenance`, `sbom`, `vuln`, `trust`,
-  `qualificationorigin`, `qualificationoutcome`, `releasemanifest`, `resultspublish`, `testresults`, `validation`, `conformance`, and the separate M3-C `qualification` publisher.
+  `qualificationorigin`, `qualificationoutcome`, `releasemanifest`, `resultspublish`, `testinput`, `testresults`, `validation`, `conformance`, and the separate M3-C `qualification` publisher.
   Catalog owns producer admission and snapshots; buildgraph owns exact selection and graph compilation;
   target owns concrete supported target platforms. Each owns its schema, returns typed coded
   errors, and marshals through the canonical codec (ADR-01). `client/v1` composes those owners; `main` must not
@@ -443,6 +443,11 @@ future qualified publication needs an authenticated commit protocol before expos
   orchestration is migration debt tracked independently rather than declared absent.
   `factory` derives the hosted execution graph from the Plan. `internal/runir` owns its scheduling
   and result accounting, not a serialized schema or execution authority.
+
+`testinput` owns the current local test input record and provider interfaces. Factory projects the Plan.
+Lifecycle joins checked outputs, writes and checks the record and owns the lifetime of the verified bytes.
+[ADR-36](0036-run-and-release-provenance-description.md) proposes a shared provenance description for
+Runs and Releases without adding a public lifecycle object or receipt.
 
 `testresults` owns output descriptions, wrapper validation and deterministic serialization in lane
 **none (descriptive)**. [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)

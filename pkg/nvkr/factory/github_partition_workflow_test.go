@@ -47,7 +47,7 @@ func TestGitHubPartitionWorkflowPreservesJobIdentityAndFailurePolicy(t *testing.
 		t.Fatal("partition changed original job IDs")
 	}
 	build := githubYAMLField(jobs, "build")
-	if !strings.Contains(githubYAMLValue(build, "if"), "!cancelled()") { //nolint:misspell // GitHub expression function spelling.
+	if !strings.Contains(githubYAMLValue(build, "if"), "!cancelled()") {
 		t.Fatal("ordinary job became immune to workflow cancellation")
 	}
 	if githubYAMLField(build, "needs") != nil || !strings.Contains(githubYAMLValue(build, "if"), "fromJSON(inputs.dependencies)['source'].result == 'success'") {

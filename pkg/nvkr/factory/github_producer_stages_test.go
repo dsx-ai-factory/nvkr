@@ -196,7 +196,7 @@ func TestGitHubProducerStageFailureCannotAuthorizePartialOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := requireGitHubProducerStage(t, stages)
-	for _, status := range []string{"failure", "cancelled", "skipped"} { //nolint:misspell // GitHub result enum.
+	for _, status := range []string{"failure", "cancelled", "skipped"} {
 		t.Run(status, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			results := carrierTestResults(t, plan)

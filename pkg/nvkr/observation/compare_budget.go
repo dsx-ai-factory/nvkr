@@ -76,7 +76,7 @@ func admitPrivateReport(r *ComparisonReport) bool {
 			return false
 		}
 		for _, p := range o.Placements {
-			b.record(2048, p.PlacementID, p.Selector.Namespace, p.Selector.PodNamePrefix, p.Selector.LabelSelector, p.Selector.ContainerName, string(p.Selector.ContainerType), p.ExpectedPlatform, string(p.Outcome), p.Reason, p.Coverage.Status)
+			b.record(2048, p.PlacementID, p.Selector.Namespace, p.Selector.PodNamePrefix, p.Selector.LabelSelector, p.Selector.ContainerName, string(p.Selector.ContainerType), p.ExpectedPlatform, string(p.RequiredIdentityLevel), string(p.Outcome), p.Reason, p.Coverage.Status)
 			for _, g := range p.Coverage.Gaps {
 				b.gap(g)
 				if b < 0 {

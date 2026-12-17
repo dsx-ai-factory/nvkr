@@ -147,7 +147,7 @@ func signHostedReleaseExport(ctx context.Context, definitionPath, environmentPat
 		return err
 	}
 	statement := sign.ReleaseExportStatement{Type: "https://in-toto.io/Statement/v1", PredicateType: sign.ReleaseExportPredicateType,
-		Subject:   []sign.ReleaseExportSubject{{Name: export + ".yaml", Digest: sign.ReleaseExportSHA256{SHA256: sign.ReleaseExportSubjectSHA256(file)}}},
+		Subject:   []sign.ReleaseExportSubject{{Name: export + spec.FileExtension(), Digest: sign.ReleaseExportSHA256{SHA256: sign.ReleaseExportSubjectSHA256(file)}}},
 		Predicate: sign.ReleaseExportPredicate{Release: reference, Run: strings.TrimSuffix(invocation.InvocationID(), "/attempts/"+os.Getenv("GITHUB_RUN_ATTEMPT")), Attempt: os.Getenv("GITHUB_RUN_ATTEMPT"), Spec: captured.Spec.SHA256, Schema: captured.Schema.SHA256}}
 	if err := statement.Validate(); err != nil {
 		return err
@@ -176,7 +176,7 @@ func signHostedReleaseExport(ctx context.Context, definitionPath, environmentPat
 	for _, entry := range []struct {
 		name string
 		data []byte
-	}{{export + ".yaml", file}, {export + ".yaml.sigstore.json", bundle}} {
+	}{{export + spec.FileExtension(), file}, {export + spec.FileExtension() + ".sigstore.json", bundle}} {
 		if err := writeReleaseExportStatement(ctx, filepath.Join(stage, entry.name), entry.data); err != nil {
 			return err
 		}

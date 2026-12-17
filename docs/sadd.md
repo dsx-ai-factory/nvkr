@@ -565,6 +565,7 @@ ADR-20's repository-linkage policy.
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
+| Run and Release provenance description | `factory` → `lifecycle` | [ADR-36](adr/0036-run-and-release-provenance-description.md) proposes sharing producer facts with SBOMs and binding the description to the signed Release root. Today lifecycle checks a local test input record. Neither description grants access to payloads. |
 | Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 
@@ -648,7 +649,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned templates produce schema-checked files from a verified Release. Offline previews read an unverified Release description and produce unverified output. Rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
+| Custom-formatted release metadata output (decision proposed) | Consumer-owned pinned YAML templates produce schema-checked YAML or JSON files from a verified Release. Offline previews read an unverified Release description and produce unverified output. YAML/JSON file rendering, JSON/YAML schema validation, previews, catalog pinning, Plan capture and replay, canonical statements, hosted signing/push jobs and local/OCI verification are implemented and contract-tested. JSON preserves template key order and the schema-validated typed values, with two-space indentation, one trailing newline, no HTML escaping and no YAML comments. Signed filenames, retained paths and OCI media types follow the selected format. Push defaults on for supported GitHub keyless production publication to GHCR or registry.gitlab.com. The platform-token profile separates signing from push; push-only retries reuse the signer-selected artifact. Scoped production and anonymous profiles push after upload in the signing job. Development and build-only GitHub Plans retain captures without export jobs. Export artifacts have seven-day retention | Hosted keyless signing and push have no recorded external acceptance Run. NVKE's InstallManifest remains proposed in lia-campbell/nvke PR #4. Its install-seed and install-site bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill the file. See [ADR-33](adr/0033-release-export.md) for evidence and acceptance requirements |
 
 ## Current support boundary
 
@@ -706,10 +707,11 @@ for real local publication, signing and verification against literal-loopback se
 generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
 Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
 full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
-There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
-deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
-proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
-selection, neither of which release builds contain (ADR-20 §6).
+The experimental amd64 and arm64 qcow-imager producers emit imager boot bindings
+([#516](https://github.com/dsx-ai-factory/nvkr/issues/516)). There is no ordinary local disk-to-boot path yet:
+release builds refuse local disk packaging, which needs the deferred grouped executor and a KVM host.
+The local boot proof still uses a test-only mock disk producer and an imager boot binding synthesized from
+the Environment's boot selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Guest inventory describes packages in the running guest before shutdown and binds
@@ -1196,7 +1198,10 @@ as a subject-bound CycloneDX attestation bundle. Attestations are created and ve
 the final release index, so its signature covers each exact bundle and document digest. Helm source-archive and final bound-package
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
-package dependencies. Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
+package dependencies. For nested qcow-imager executables with `sbomTool`, `mkosi-manifest/v1`
+binds the image's in-build dpkg inventory to the observed EFI digest. It excludes build-host and
+tools-tree packages and does not scan the compressed EFI.
+Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
 each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
 zero packages, including for an executable file, without asserting that no dependencies exist. Publication
 requires this file method and pin; archive evidence cannot substitute for it. Non-file bundle materials keep

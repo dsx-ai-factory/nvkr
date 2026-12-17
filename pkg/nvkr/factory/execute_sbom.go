@@ -23,6 +23,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -101,13 +102,23 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 			}
 			var bom *sbom.BOM
 			method := "original Debian payload"
-			if plan.debianPublicationTarget(node.BuildTarget) && payload.Kind == "host-package" {
+			kind, kindErr := plan.sbomPayloadKind(payload)
+			if kindErr != nil {
+				return kindErr
+			}
+			if kind == "imager" {
+				result, observeErr := observeProducerPayload(ctx, plan, payload, artifacts)
+				if observeErr != nil {
+					return observeErr
+				}
+				if result.SHA256 != entry.ArtifactSHA {
+					return e.New(e.CodeVerifyFailed, "imager changed during SBOM observation")
+				}
+				method = sbom.ImagerInventoryMethod
+				bom, err = sbom.WithImagerInventory(boms[entry.Artifact], buildPlan.Platform, result.ImagerInventory)
+			} else if plan.debianPublicationTarget(node.BuildTarget) && payload.Kind == "host-package" {
 				bom, err = inspectDebianProducerSBOM(ctx, plan, payload, artifacts, scanner, boms[entry.Artifact])
 			} else {
-				kind, kindErr := plan.sbomPayloadKind(payload)
-				if kindErr != nil {
-					return kindErr
-				}
 				if kind == "bundle-material" {
 					continue // Admitted only when this build selects no scanner.
 				}
@@ -257,7 +268,7 @@ func (plan *Plan) validateSBOMGraph() error {
 					if err != nil {
 						return err
 					}
-					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" && kind != "bundle-material" {
+					if kind != "host-package" && kind != "imager" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" && kind != "bundle-material" {
 						return e.New(e.CodeEngineCapability, "SBOM dependency inspection does not support %q", candidate.Kind)
 					}
 					matches++
@@ -340,6 +351,27 @@ func readProducerResult(ctx context.Context, path string) (pipeline.ArtifactResu
 // sbomPayloadKind dispatches archive readers only through exact output and
 // producer selections. Bundle, executable-asset and Helm inventories stay distinct.
 func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
+	if payload.Kind == "host-package" {
+		producer := planNode(plan, payload.Producer)
+		build, instruction, err := plan.producerInstruction(producer)
+		for _, output := range plan.Definition.Outputs {
+			if output.Name != payload.BuildTarget || output.Imager == nil {
+				continue
+			}
+			if err != nil || output.Format != authored.OutputExecutable || output.Imager.Member != "qcow-imager.efi" || len(output.Components) != 1 ||
+				output.Components[0] != payload.Component || output.Platform != build.Platform ||
+				producer.Kind != NodeBuild || producer.BuildTarget != payload.BuildTarget || !containsString(producer.Outputs, payload.ID) ||
+				instruction.Component != payload.Component || instruction.OutputType != payload.Kind || instruction.Platform != build.Platform ||
+				instruction.BuilderType != ir.BuilderBuildKit || instruction.BuildKitProfile != execution.RootlessNestedBuildProfile ||
+				instruction.BuildKitProfileGrant != instruction.BuildKitProfile {
+				return "", e.New(e.CodeEngineCapability, "imager SBOM requires the exact nested EFI producer")
+			}
+			return "imager", nil
+		}
+		if instruction.BuildKitProfile != "" {
+			return "", e.New(e.CodeEngineCapability, "nested EFI inventory requires an imager output")
+		}
+	}
 	if payload.Kind == "file" {
 		instruction, err := producerInstructionFor(plan, payload)
 		producer := planNode(plan, payload.Producer)

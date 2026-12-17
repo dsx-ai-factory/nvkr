@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -75,7 +76,7 @@ func TestOperationReadBudgetAdmissionAndCompatibility(t *testing.T) {
 		_, _, err := WithLimit(t.Context(), limit)
 		requireBudgetCode(t, err, e.CodeUsage)
 	}
-	_, _, err := WithLimit(nil, 1) //nolint:staticcheck // Exercise explicit nil-context admission.
+	_, _, err := WithLimit(testutil.NilContext(), 1)
 	requireBudgetCode(t, err, e.CodeUsage)
 	ctx, _, err := WithLimit(t.Context(), 1)
 	if err != nil {

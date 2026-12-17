@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerrors "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -119,7 +120,7 @@ func TestLoadSnapshotFileCurrentFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	wantGaps := []Gap{{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}, {Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}
 	if snap.Assertion != Assertion || snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) {
 		t.Fatalf("header = %+v", snap)
 	}
@@ -176,7 +177,7 @@ func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	wantGaps := []Gap{{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}, {Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}
 	if snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) || snap.APIVersion != "aicr.run/v1" || snap.Kind != "Snapshot" {
 		t.Fatalf("snapshot = %+v", snap)
 	}
@@ -536,8 +537,7 @@ func TestLoadSnapshotFileContext(t *testing.T) {
 	_, err := LoadSnapshotFile(ctx, path)
 	wantCode(t, err, nvkrerrors.CodeTimeout)
 
-	//nolint:staticcheck // SA1012: the nil context is the case under test.
-	_, err = LoadSnapshotFile(nil, path)
+	_, err = LoadSnapshotFile(testutil.NilContext(), path)
 	wantCode(t, err, nvkrerrors.CodeUsage)
 }
 

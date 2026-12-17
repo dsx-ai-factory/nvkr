@@ -18,6 +18,9 @@ import (
 // Root edges describe inclusion in this artifact, not inferred package-to-package
 // relationships. No timestamps, scanner locations or random scanner IDs survive.
 func WithDependencies(bom *BOM, components []Component, method, scannerDigest string) (*BOM, error) {
+	if method == ImagerInventoryMethod {
+		return nil, e.New(e.CodeProvenanceMissing, "mkosi inventory requires the EFI-bound producer report")
+	}
 	return withDependencies(bom, components, method, scannerDigest, nil)
 }
 
@@ -44,7 +47,7 @@ func withDependencies(bom *BOM, components []Component, method, scannerDigest st
 		return nil, e.New(e.CodeProvenanceMissing, "dependency inspection returned no components for %q", bom.Metadata.Component.Name)
 	}
 	result := cloneBOM(bom)
-	if method == archiveContentMethod || method == FilePayloadMethod {
+	if method == archiveContentMethod || method == FilePayloadMethod || method == ImagerInventoryMethod {
 		result.Metadata.Component.Type = "file"
 	}
 	result.Components = nil
@@ -122,6 +125,11 @@ func validateInventorySemantics(bom *BOM, artifact string) error {
 	}
 	packageInventory := method == DebianPayloadMethod
 	archiveInventory := method == archiveContentMethod
+	if method == ImagerInventoryMethod {
+		if err := validateImagerInventory(bom, artifact); err != nil {
+			return err
+		}
+	}
 	if method == FilePayloadMethod {
 		outputType := ""
 		for _, property := range bom.Metadata.Component.Properties {
@@ -219,8 +227,8 @@ func validateDependencies(bom *BOM) error {
 	} else if reader != "" || platform != "" {
 		return e.New(e.CodeVerifyFailed, "Debian payload bindings are invalid for another inspection method")
 	}
-	if method == BundleFilesMethod && scanner != "" {
-		return e.New(e.CodeVerifyFailed, "bundle file inventory uses the internal archive reader, not an external scanner")
+	if (method == BundleFilesMethod || method == ImagerInventoryMethod) && scanner != "" {
+		return e.New(e.CodeVerifyFailed, "internal inventory cannot claim an external scanner")
 	}
 	if len(bom.Metadata.Component.Hashes) != 1 || bom.Metadata.Component.BOMRef != "artifact:"+bom.Metadata.Component.Hashes[0].Content {
 		return e.New(e.CodeUnverifiedRef, "dependency SBOM must bind its root to the exact artifact")
@@ -237,9 +245,9 @@ func validateDependencies(bom *BOM) error {
 }
 
 func supportedDependencyMethod(method string) bool {
-	return method == FilePayloadMethod || method == DiskGuestInventoryMethod || method == "helm-manifests/v1" || method == "syft-cyclonedx/v1" || method == archiveContentMethod || method == BundleFilesMethod || method == DebianPayloadMethod
+	return method == FilePayloadMethod || method == DiskGuestInventoryMethod || method == ImagerInventoryMethod || method == "helm-manifests/v1" || method == "syft-cyclonedx/v1" || method == archiveContentMethod || method == BundleFilesMethod || method == DebianPayloadMethod
 }
 
 func dependencyMethodNeedsScanner(method string) bool {
-	return method != "helm-manifests/v1" && method != archiveContentMethod && method != BundleFilesMethod
+	return method != "helm-manifests/v1" && method != archiveContentMethod && method != BundleFilesMethod && method != ImagerInventoryMethod
 }

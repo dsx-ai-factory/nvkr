@@ -62,6 +62,18 @@ demo: go-version-check ## Build the downstream Go local NVKE demo CLI (calls nvk
 demo-test-bin: go-version-check ## Compile opt-in native NVKE E2E tests; does not run them.
 	go -C demos/nvke test -c -o $(abspath $(DEMO_TEST_BIN)) ./internal/nvkedemo
 
+.PHONY: nightly-preflight
+nightly-preflight: ## Check native NVKE toolchain preparation without building artifacts or starting VMs (Linux, Docker).
+ifeq ($(shell uname -s),Linux)
+nightly-preflight: build demo-test-bin
+	"$(DEMO_TEST_BIN)" -test.list '^TestNightlyPreflight$$' | grep -Fx TestNightlyPreflight
+	NVKR_NIGHTLY_PREFLIGHT=1 "$(DEMO_TEST_BIN)" -test.run '^TestNightlyPreflight$$' -test.v -test.timeout=80m
+else ifeq ($(filter ci-check nightly-preflight,$(MAKECMDGOALS)),ci-check)
+	@echo 'SKIP nightly-preflight: native Linux and Docker required; CI checks both architectures.'
+else
+	@echo 'ERROR: nightly-preflight requires native Linux and Docker' >&2; exit 1
+endif
+
 .PHONY: demo-check
 demo-check: go-version-check ## Check the separate NVKE demo module (format, vet, build, test, lint, vulnerabilities).
 	$(MAKE) -C demos/nvke check
@@ -159,7 +171,7 @@ export METRICS_OUT
 metrics-harvest: ## Summarize yesterday's last green push test streams.
 	bash scripts/project-metrics.sh harvest "$$METRICS_OUT"
 
-metrics: ## Collect weekly Merge Gate metrics into a fresh METRICS_OUT directory.
+metrics: ## Collect weekly project metrics into a fresh METRICS_OUT directory.
 	bash scripts/project-metrics.sh collect "$$METRICS_OUT"
 
 # Optional diagnostic, not an admission gate. A failed collection returns nonzero.
@@ -431,7 +443,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint continue-on-error-check test-workflow-scripts \
-	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
+	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom nightly-preflight
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
 # provide matching AICR and chart archives for its host; this does not prove a Run.

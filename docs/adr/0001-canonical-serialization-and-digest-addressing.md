@@ -1,6 +1,6 @@
 # ADR-01 — Canonical serialization & digest-addressing
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14). The ADR-36 rows in §5 are proposed and not implemented.
 - **Implementation maturity:** See [Acceptance evidence](#acceptance-evidence) for the implemented codec and identity boundaries. Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -149,6 +149,9 @@ changed shapes are:
 | Run and Release views | `nvkr.dev/run/v4`, `nvkr.dev/release/v4` |
 | Composite Run record and publication root (ADR-26) | `nvkr.dev/run/v5`, `nvkr.dev/publication-root/v5`, each carrying the composition record; plain records stay v4 and OCI media types are unchanged |
 | Selective boot Run record (ADR-20) | `nvkr.dev/run/v6`, for a Run compiled from a selective boot Plan; only a complete one carries its sorted, pinned `bootInventories`, and a composite one also carries the composition record. Other Runs keep v4/v5 bytes and refuse the field |
+| Provenance description (ADR-36, proposed) | `nvkr.dev/provenance-description/v1`, canonical `provenance.json` for a Run or Release |
+| Local Run record (ADR-36, proposed) | `nvkr.dev/run/v7` for new plain, composite and selective boot Runs. Complete Runs require the description. Existing v4/v5/v6 records keep their original rules. |
+| Signed publication root (ADR-20 §6 and ADR-36, proposed) | `nvkr.dev/publication-root/v6` for new plain and composite roots with one provenance layer. Existing v4/v5 metadata manifests remain layer-free. |
 
 Definition v5 retains removal of cluster views and adds an explicit required platform set for an aggregate OCI image. Catalog v3 removes delivery categories and node-role affinities. IR v4
 binds typed VM disk, producer, selected toolchain-host platform,
