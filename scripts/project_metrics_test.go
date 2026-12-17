@@ -153,6 +153,9 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"unchanged", step, one, ""},
 		{"removed and ceiling lowered", "", zero, ""},
 		{"stale ceiling", "", one, "Set merge_gate_continue_on_error_max"},
+		{"decimal ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":1.0}}}`, "plain decimal integer"},
+		{"exponent ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":1e20}}}`, "plain decimal integer"},
+		{"overflowing ceiling", step, `{"rules":{"merge_gate_continue_on_error_max":{"value":10000000000000000000001}}}`, "plain decimal integer"},
 		{"comments and false", step + "# continue-on-error: true\n  - continue-on-error: false\n", one, ""},
 		{"added despite raised ceiling", step + "  - continue-on-error: true # diagnostic\n", `{"rules":{"merge_gate_continue_on_error_max":{"value":2}}}`, added},
 		{"expression", step + "  - continue-on-error: ${{ true }}\n", one, literal},
@@ -174,6 +177,15 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"explicit key", step + "  - ? continue-on-error\n    : true\n", one, added},
 		{"escaped key", step + `  - "continue-on-\u0065rror": true`, one, added},
 		{"quoted key", step + `  - "continue-on-error": true`, one, added},
+		{"comment line inside a quoted scalar", step + "  - {name: \"a\n    # b\", continue-on-error: true, run: \"true\"}\n", one, added},
+		{"line separator", step + "  # c   - name: d     continue-on-error: true\n", one, added},
+		{"carriage return", step + "  # c\r  - name: d\r    continue-on-error: true\n", one, added},
+		{"escaped line break in key", step + "  - ? \"continue-\\\n    on-error\"\n    : true\n", one, added},
+		{"punctuated alias", "  - &.r\n    name: diagnostic\n    continue-on-error: true\n  - *.r\n", one, added},
+		{"flow alias after quoted key", `{"a":&j {steps: [{run: x, continue-on-error: true}]}, "b":*j}` + "\n", one, added},
+		{"escaped local action", step + `  - uses: "\x2e/.github/actions/new"` + "\n", one, external},
+		{"tagged local action", step + "  - uses: !!str ./.github/actions/new\n", one, external},
+		{"multi-line quoted local action", step + "  - uses: \"\\\n      ./.github/actions/new\"\n", one, external},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -263,13 +275,29 @@ case "$*" in
     mkdir -p "$9/merge-gate-tests-cli-0"
     printf '%s\n' '{"Action":"skip","Package":"p","Test":"TestA"}' '{"Action":"pass","Package":"p","Elapsed":1}' > "$9/merge-gate-tests-cli-0/go-test.jsonl" ;;
   *pullRequests*cursor=null)
-    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z",
+      "createdAt":"2026-12-28T17:00:00Z","mergedAt":"2027-01-03T04:00:00Z","author":{"__typename":"User"},"ready":{"nodes":[{"createdAt":"2027-01-01T21:00:00Z"}]},
+      "timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
   *pullRequests*cursor=next)
+    if [[ ${CURSOR_LOOP:-} == yes ]]; then
+      echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"loop"},"nodes":[
+        {"number":8,"updatedAt":"2027-01-03T04:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}'
+      exit
+    fi
     echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"stop"},"nodes":[
       {"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}},
-      {"number":6,"updatedAt":"2026-01-01T00:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
+      {"number":6,"updatedAt":"2026-01-01T00:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
+  *pullRequests*cursor=loop)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[
+      {"number":9,"updatedAt":"2027-01-03T04:00:00Z","mergedAt":null,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
   *timelineCursor=older)
+    if [[ ${TIMELINE_LOOP:-} == yes ]]; then
+      echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"newer"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:30:00Z"}]}}}}}'
+      exit
+    fi
     echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}}}}}' ;;
+  *timelineCursor=newer)
+    echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:40:00Z"}]}}}}}' ;;
   'api graphql '*checkSuite*)
     if [[ ! -e $RETRY_MARKER ]]; then
       touch "$RETRY_MARKER"
@@ -338,6 +366,7 @@ esac
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HARVEST", root)
 	t.Setenv("METRICS_AS_OF", "2027-01-04T10:23:00Z")
+	metricsHistory(t)
 	if out, status := swapRun(t, "", "bash", "project-metrics.sh", "harvest", root); status != 0 {
 		t.Fatalf("harvest: %s", out)
 	}
@@ -347,10 +376,70 @@ esac
 		marker := filepath.Join(dir, "called")
 		t.Setenv("UNEXPECTED_CALL", marker)
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "already holds metrics") {
+		if _, err := os.Stat(marker); status != 2 || !os.IsNotExist(err) || !strings.Contains(out, "[NVKR-E-USAGE]") || !strings.Contains(out, "already holds metrics") {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})
+	t.Run("usage errors are coded", func(t *testing.T) {
+		for _, args := range [][]string{{}, {"harvest"}, {"other", t.TempDir()}} {
+			out, status := swapRun(t, "", "bash", append([]string{"project-metrics.sh"}, args...)...)
+			if status != 2 || !strings.Contains(out, "[NVKR-E-USAGE]") {
+				t.Fatalf("%q: exit %d: %s", args, status, out)
+			}
+		}
+	})
+	t.Run("harvest never replaces a summary", func(t *testing.T) {
+		before := swapRead(t, filepath.Join(root, "ci-test-daily.json"))
+		out, status := swapRun(t, "", "bash", "project-metrics.sh", "harvest", root)
+		if status != 2 || !strings.Contains(out, "already exists") || swapRead(t, filepath.Join(root, "ci-test-daily.json")) != before {
+			t.Fatalf("second harvest: exit %d: %s", status, out)
+		}
+	})
+	for _, tc := range []struct{ name, env, want string }{
+		{"repeated pull request cursor", "CURSOR_LOOP", "repeated pull request cursor"},
+		{"repeated timeline cursor", "TIMELINE_LOOP", "repeated timeline cursor for pull request #7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FAIL", "no")
+			t.Setenv(tc.env, "yes")
+			dir := t.TempDir()
+			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
+			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+			if status == 0 || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d: %s", status, out)
+			}
+		})
+	}
+	for _, tc := range []struct{ fault, want string }{
+		{"missing ref", "cannot resolve main history"},
+		{"shallow", "full history required"},
+		{"empty diff", "expected deleted lines in repair diff"},
+		{"empty blame", "incomplete repair attribution"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			dir := t.TempDir()
+			marker := filepath.Join(dir, "called")
+			t.Setenv("UNEXPECTED_CALL", marker)
+			t.Setenv("HISTORY_FAULT", tc.fault)
+			t.Setenv("ORIGINAL_PATH", os.Getenv("PATH"))
+			swapWrite(t, filepath.Join(dir, "git"), `#!/bin/sh
+case "$HISTORY_FAULT:$*" in
+  shallow:*--is-shallow-repository) echo true; exit 0 ;;
+  "empty diff:"*" diff "*|"empty blame:"*" blame "*) exit 0 ;;
+esac
+PATH=$ORIGINAL_PATH exec git "$@"
+`)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if tc.fault == "missing ref" {
+				t.Setenv("METRICS_MAIN_REF", "refs/heads/absent")
+			}
+			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
+			if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) ||
+				!strings.Contains(out, "NVKR-E-VERIFY-FAILED") || !strings.Contains(out, tc.want) {
+				t.Fatalf("expected %q before API calls: exit %d: %s", tc.want, status, out)
+			}
+		})
+	}
 	for _, tc := range []struct {
 		name, fail, newerFirst, secondRun, row, lookback, restore string
 	}{
@@ -397,10 +486,24 @@ esac
 				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
+				!strings.Contains(out, "| PR cycle p75 (business hours) | 6 | 1 |") ||
+				!strings.Contains(out, "| Share of changes repaired | 0.5 (provisional) | 2 |") ||
 				!strings.Contains(out, tc.restore) ||
 				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
+			}
+			// Renames in each week pin which feature each fix repaired.
+			for week, want := range map[string]string{
+				"2026-11-30": "[1,1]", // "add f" alone: it wrote the line a later fix edits
+				"2026-12-07": "[1,1]", // "add old" alone: it wrote the file deleted under a later move's destination
+				"2026-12-14": "[3,0]", // edited move beside a pure move; "extend f" only appended an untouched line
+				"2026-12-21": "[4,0]", // pure move, and a move onto the deleted directory
+			} {
+				out, status := swapRun(t, "", "jq", "-c", "[.repair_rate_14d.n, .repair_rate_14d.repaired]", filepath.Join(dir, "public", week+".json"))
+				if status != 0 || strings.TrimSpace(out) != want {
+					t.Fatalf("%s repairs = %s, want %s", week, out, want)
+				}
 			}
 		})
 	}
