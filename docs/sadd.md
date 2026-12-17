@@ -438,7 +438,8 @@ with no binding can pass the name check and must still fail AICR resolution. Pro
 and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
-validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
+validation and cluster acceptance stay downstream. NVKE's seed PostgreSQL chart 0.1.2 requires a
+separate component and inventory entry from the site's Bitnami chart. Authored file capture,
 manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
@@ -1199,8 +1200,9 @@ the final release index, so its signature covers each exact bundle and document 
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
 package dependencies. For nested qcow-imager executables with `sbomTool`, `mkosi-manifest/v1`
-binds the image's in-build dpkg inventory to the observed EFI digest. It excludes build-host and
-tools-tree packages and does not scan the compressed EFI.
+binds the image's in-build dpkg inventory to the observed EFI digest. Only the open local Run
+that launched the producer holds that report, so hosted generation refuses these outputs. It excludes
+build-host and tools-tree packages and does not scan the compressed EFI.
 Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
 each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
 zero packages, including for an executable file, without asserting that no dependencies exist. Publication

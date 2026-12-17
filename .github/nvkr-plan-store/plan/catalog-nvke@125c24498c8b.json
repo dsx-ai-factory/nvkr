@@ -1313,6 +1313,39 @@
       "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
       "writeDir": "out"
     },
+    "seed-postgresql-chart": {
+      "artifactPath": "charts/postgresql-0.1.2.tgz",
+      "buildCommand": [
+        "bash",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/seed-postgresql-chart/build@fa2d9ddfd6d0.sh"
+        }
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796853640,
+      "sourceRecipe": {
+        "artifactPath": "charts/postgresql-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "bash",
+          "-euc",
+          "chart=controller/deploy/charts/postgresql\nmetadata=$(helm show chart \"$chart\")\nif ! awk -v version='{{.ReleaseVersion}}' '\n  /^name:/ { name = $2 }\n  /^version:/ { actual = $2 }\n  /^dependencies:/ { deps = 1 }\n  END { exit !(name == \"postgresql\" && actual == version && !deps) }\n' <<< \"$metadata\" || [[ -e $chart/Chart.lock || -e $chart/charts ]]; then\n  echo \"expected dependency-free postgresql {{.ReleaseVersion}} in $chart/Chart.yaml\" >&2\n  exit 1\nfi\n# A floating NVKE source must not silently change the image behind a seed binding.\ndigest=$(helm show values \"$chart\" --jsonpath '{.image.digest}')\nif [[ $digest != sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941 ]]; then\n  echo \"seed PostgreSQL image differs from seed-postgresql-image\" >&2\n  exit 1\nfi\nhelm package \"$chart\" --destination charts\n"
+        ],
+        "commitVersion": "0.1.2"
+      },
+      "tag": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "toolchainTool": "provisioned-provider-chart-runtime",
+      "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+      "writeDir": "charts"
+    },
     "spire-chart": {
       "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": false,

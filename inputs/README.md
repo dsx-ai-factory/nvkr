@@ -102,8 +102,8 @@ owners review their content. The planned production/nightly composite selects on
 config and the standalone inventory. Toolchains must be built inside the Run on native Linux AMD64 and
 ARM64. The [catalog](catalogs/management-clusters/README.md) pins the native AICR v1.5.0 executables;
 the site-capnico config has explicit per-platform inventory, recipe and OCI bundle
-producers. Definition wiring and native Run acceptance are separate work. Seed
-PostgreSQL awaits NVKE input, Temporal has a
+producers. Definition wiring and native Run acceptance are separate work. NVKE chose its local
+PostgreSQL chart 0.1.2 for the seed, separate from the site's Bitnami chart. Temporal has a
 [temporary image-tag exception](catalogs/management-clusters/README.md#rendered-image-checks),
 and provisioned-provider and site-configuration charts are deferred to NVKE.
 

@@ -117,9 +117,11 @@ const (
 // ArtifactResult records one built artifact and its content digest — the seed for
 // the expected-digests manifest (SRD §6.3).
 type ArtifactResult struct {
-	// ImagerInventory carries the EFI checksum line and mkosi manifest together.
-	// It describes producer-reported packages, not a scan of the final file.
-	ImagerInventory string                  `json:"imagerInventory,omitempty"`
+	// ImagerInventory carries the EFI checksum line and mkosi manifest together
+	// from one collection to its caller. It describes producer-reported packages,
+	// not a scan of the final file. It is never serialized: the opening Run's owner
+	// holds it, so a producer result file cannot supply or replace it.
+	ImagerInventory string                  `json:"-"`
 	Runtime         *ProducedRuntimeBinding `json:"runtime,omitempty"`
 	AICRValidation  *AICRValidation         `json:"aicrValidation,omitempty"`
 	Component       string                  `json:"component"`

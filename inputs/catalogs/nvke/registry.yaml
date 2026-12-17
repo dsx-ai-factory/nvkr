@@ -162,6 +162,39 @@ components:
       - CHART_OUTPUT_DIR=/src/charts
       - CHART_VERSION={{.ReleaseVersion}}
       - CHART_APP_VERSION={{.Tag}}
+  seed-postgresql-chart:
+    fromSource: true
+    source: nvke-provisioned-provider
+    builderType: oci-hermetic
+    toolchainTool: provisioned-provider-chart-runtime
+    platforms: [linux/amd64, linux/arm64]
+    outputType: tarball
+    writeDir: charts
+    sourceRecipe:
+      commitVersion: 0.1.2
+      artifactPath: charts/postgresql-{{.ReleaseVersion}}.tgz
+      buildCommand:
+      - bash
+      - -euc
+      - |
+        chart=controller/deploy/charts/postgresql
+        metadata=$(helm show chart "$chart")
+        if ! awk -v version='{{.ReleaseVersion}}' '
+          /^name:/ { name = $2 }
+          /^version:/ { actual = $2 }
+          /^dependencies:/ { deps = 1 }
+          END { exit !(name == "postgresql" && actual == version && !deps) }
+        ' <<< "$metadata" || [[ -e $chart/Chart.lock || -e $chart/charts ]]; then
+          echo "expected dependency-free postgresql {{.ReleaseVersion}} in $chart/Chart.yaml" >&2
+          exit 1
+        fi
+        # A floating NVKE source must not silently change the image behind a seed binding.
+        digest=$(helm show values "$chart" --jsonpath '{.image.digest}')
+        if [[ $digest != sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941 ]]; then
+          echo "seed PostgreSQL image differs from seed-postgresql-image" >&2
+          exit 1
+        fi
+        helm package "$chart" --destination charts
   provisioned-provider-chart-runtime:
     fromSource: true
     source: nvke-provisioned-provider
