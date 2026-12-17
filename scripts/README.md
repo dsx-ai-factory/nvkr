@@ -152,7 +152,8 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs;
   a present `check` job with an unknown conclusion fails collection. A gate that
-  finished after the report time is excluded.
+  finished after the report time is excluded, whether timed or missing `check`;
+  a run missing `gate` counts by its creation time.
   Queue ejections divide the distinct pull requests that entered the queue in a
   week and were later removed for failed checks by that week's distinct
   entrants. Conflicts and manual removals appear separately; a removal with no
@@ -165,9 +166,15 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   belongs to the week it started; one that began before the reported weeks
   and ended inside them belongs to the first reported week. An open incident
   keeps every week since it began, and a closed one every later week it
-  covered, from being judged healthy; the summary lists an open one once, as a
-  lower bound when no green push precedes it in the collected runs. Canceled
-  pushes count runs with any canceled attempt.
+  covered, from being judged healthy; the summary lists an open one once.
+  If no main verdict completed before the first reported Monday, main's state
+  is unknown through the week of the first verdict. If the first collected main
+  verdict, in the lookback week or later, is a failure, its outage may have
+  started earlier, so its time to restore is a minimum. Such weeks are marked
+  incomplete: they can warn but are not judged healthy. A cell that is both
+  incomplete and open shows both, and an open outage from the first verdict
+  reads "at least N minutes". Canceled pushes count runs with any canceled
+  attempt.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a push with a green attempt by the report time but no sample, the summary

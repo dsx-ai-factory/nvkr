@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# One module: every entry program includes only this file. jq 1.8 aborts
+# One module: every entry program includes only this file. jq 1.8.2 aborts
 # compiling a helper that calls another helper across nested includes.
 
 def timestamp: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
@@ -35,9 +35,10 @@ def timing:
       if $suite.check != [] and ($suite.check[0].conclusion | IN("SUCCESS","FAILURE","CANCELLED","TIMED_OUT",
              "SKIPPED","ACTION_REQUIRED","NEUTRAL","STALE","STARTUP_FAILURE") | not)
       then error("invalid check conclusion")
-      # A present gate job must still carry a valid completion time.
+      # A present gate job must still carry a valid completion time; keep it
+      # for the report cutoff. A run without one counts by creation time.
       elif $suite.gate == [] or $suite.check == [] then
-        ($suite.gate | map(.completedAt | timestamp)) as $_ | .untimed = true
+        .untimed = true | .gate_done = ($suite.gate | map(.completedAt | timestamp) | first)
       else .code = ($suite.check[0].conclusion != "SKIPPED")
         | .gate_done = ($suite.gate[0].completedAt | timestamp)
         | .gate_seconds = (.gate_done - (.created_at | timestamp))
@@ -103,11 +104,11 @@ def episodes($now):
        (select(.restored != null) | {t:.restored, order:$order, red:false})]
   | if any(.[]; .t | type != "number") then error("missing main verdict time") else . end
   | map(select(.t <= $now)) | sort_by(.t, (.red | not))
+  | (.[0].t // null) as $first
   | reduce .[] as $e ({closed:[]};
       if $e.red then
         if .green != null and $e.order < .green then .
-        # Without an earlier green the outage may predate the collection window.
-        elif .open == null then .open = $e.t | .red = $e.order | .known = (.green != null)
+        elif .open == null then .open = $e.t | .red = $e.order
         else .red = ([.red, $e.order] | max) end
       else
         .green = ([.green, $e.order] | max)
@@ -115,12 +116,13 @@ def episodes($now):
             .closed += [{start:.open, end:$e.t, minutes:($e.t - .open | minutes)}] | .open = null | .red = null
           else . end
       end)
-  | {closed, open} + (if .open != null then {known} else {} end);
+  | {closed, open, first:$first};
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes($now)) as $eps
   # A gate that finished after the report time was not yet a verdict.
-  | ($gate | map(select((.gate_seconds != null and .gate_done <= $now) or .untimed))) as $verdicts
+  | ($gate | map(select(if .untimed then .gate_done == null or .gate_done <= $now
+                         else .gate_seconds != null and .gate_done <= $now end))) as $verdicts
   # A closed outage counts in the week it started, or in the first reported
   # week if it began earlier and ended inside the reported weeks.
   | .[0].week_start as $first
@@ -138,6 +140,12 @@ def gate_series($now; $gate; $queue; $open_limit):
       | ($eps.open != null and ($eps.open | week_start) <= $w) as $open
       # So does a closed one, for the later weeks it covered.
       | any($closed[]; .week < $w and (.end | week_start) >= $w) as $spanned
+      # With no main verdict before the reported weeks, main's state is unknown
+      # until the first one: an outage may have started earlier. So may one
+      # that opened at the first verdict, so its week's duration is a minimum.
+      | ($eps.first == null or ($eps.first | week_start) >= $w
+         or any($closed[]; .start == $eps.first and .week == $w)
+         or ($eps.open == $eps.first and ([($eps.open | week_start), $first] | max) == $w)) as $unknown
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
@@ -145,14 +153,13 @@ def gate_series($now; $gate; $queue; $open_limit):
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
           canceled:([$runs[] | select(.canceled)]|length)}
       | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open, spanned:$spanned,
-          value:($restored | map(.minutes) | percentile(90))}
+          provisional:$unknown, incomplete:$unknown, value:($restored | map(.minutes) | percentile(90))}
       | if $open then
           ($now - $eps.open) as $elapsed
           | .main_mttr_minutes.open_minutes = ($elapsed | minutes)
           | .main_mttr_minutes.over_limit = ($elapsed > $open_limit * 60)
-          # Main red since before the collection window: the reading is a lower bound.
-          | .main_mttr_minutes.open_known = $eps.known
-          | .main_mttr_minutes.incomplete = ($eps.known | not)
+          # Opened at the first collected verdict: it may have started earlier.
+          | .main_mttr_minutes.open_known = ($eps.open != $eps.first)
         else . end);
 
 def compare($rule; $v):
@@ -195,7 +202,7 @@ def states($m; $in_progress):
       | (if $m.ratchet != null then compare($m.ratchet; $p.value) else false end) as $worse
       | (if $p.week_start == $in_progress then null
          elif $p.value == null then
-           if $m.empty_is_healthy and $p.n == 0 and ($p.open or $p.spanned | not) then "healthy" else null end
+           if $m.empty_is_healthy and $p.n == 0 and ($p.provisional or $p.open or $p.spanned | not) then "healthy" else null end
          elif $p.n < $m.min_n then null
          elif $breach then "breach"
          elif $p.provisional or $p.open or $p.spanned then null
@@ -464,8 +471,9 @@ def report($now; $gate; $harvests; $queue; $merged; $changes; $blame):
 
 def display: if . == null then "—" elif type == "number" then (. * 1000 | round) / 1000 | tostring else tostring end;
 def reading:
-  (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)"
-                      elif .provisional then " (provisional)" else "" end);
+  (.value|display) + ([if .incomplete then "incomplete" else empty end, if .open then "open" else empty end,
+      if .provisional and (.incomplete | not) then "provisional" else empty end]
+    | if length > 0 then " (\(join(", ")))" else "" end);
 
 # The latest non-provisional week starts a new reporting period for this
 # measure. A later provisional breach can supersede its transition.

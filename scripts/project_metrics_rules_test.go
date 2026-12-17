@@ -27,7 +27,7 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 	}
 }
 
-// jq 1.8 aborts compiling a helper that calls another helper across nested
+// jq 1.8.2 aborts compiling a helper that calls another helper across nested
 // includes, so only entry programs may include a module.
 func TestJQModulesDoNotInclude(t *testing.T) {
 	files, err := filepath.Glob("*.jq")
@@ -67,6 +67,8 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
 		{"empty week inside a closed outage not healthy", `[[null,0,{spanned:true}]] | levels($restore)`, `[null]`},
 		{"fast restore inside a closed outage not healthy", `[[10,1,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"empty week with an unknown start not healthy", `[[null,0,{provisional:true}]] | levels($restore)`, `[null]`},
+		{"fast restore with an unknown start not healthy", `[[20,1,{provisional:true}]] | levels($restore)`, `[null]`},
 		{"slow restore inside a closed outage still breaches", `[[200,1,{spanned:true}]] | levels($restore)`, `["warning"]`},
 		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
 		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
@@ -124,6 +126,8 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"malformed gate time beside a missing check", `$pr | time($suite|.check=[]|.gate=[{completedAt:"bad"}];[])`, "does not match format", true},
 		{"gate finished after the report", `$weeks | gate_series($t;[$pr+{gate_seconds:60,code:true,gate_done:($t+1)},
 			$pr+{gate_seconds:60,code:true,gate_done:$t}];[];60) | .[0].pr_code_gate_minutes_p90.n`, "1", false},
+		{"untimed gate finished after the report", `$weeks | gate_series($t;[($pr | time($suite|.check=[]|.gate=[{completedAt:"2027-01-04T00:00:00Z"}];[])),
+			($pr | time($suite|.check=[];[])),($pr | time($suite|.gate=[];[]))];[];60) | .[0].pr_code_gate_minutes_p90.untimed`, "2", false},
 		{"null removal reason", `[{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:null}],
 			pageInfo:{hasNextPage:false}} | queue_events(5;$t;$t)] | map(.reason)`, "[null]", false},
 		{"non-string removal reason", `{nodes:[{__typename:"RemovedFromMergeQueueEvent",createdAt:($t|todateiso8601),reason:5}],
@@ -136,7 +140,15 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200)`, `{"closed":[],"open":null}`, false},
+		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | {closed,open}`, `{"closed":[],"open":null}`, false},
+		{"unknown start until the first main verdict", `$weeks | gate_series($t+7200;[$green];[];60) | map(.main_mttr_minutes | .incomplete)`, "[true,true]", false},
+		{"known start after a verdict before the week", `$weeks | gate_series($t+7200;[$red,$green];[];60) | map(.main_mttr_minutes | [.incomplete,.n])`, "[[true,1],[false,0]]", false},
+		// Red 5 minutes before the first Monday, green 20 minutes later: main may have been red earlier.
+		{"outage opened at the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red,$green];[];60)
+			| map(.main_mttr_minutes | [.incomplete,.provisional,.n,.value])`, "[[true,true,1,20]]", false},
+		{"open outage from the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red];[];60)
+			| map(.main_mttr_minutes | [.incomplete,.open])`, "[[true,true]]", false},
+		{"incomplete and open cell", `{value:null,incomplete:true,open:true} | reading`, `"— (incomplete, open)"`, false},
 		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
 		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
@@ -145,7 +157,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"simultaneous restore, reversed input", `[$green+{restored:$t},$red] | episodes($t) | [(.closed | map(.minutes)), .open]`, "[[0],null]", false},
 		// Conservative on purpose: a green in the same second as the failure does not prove main was green before it.
 		{"older green beside a newer failure in the same second", `[$green+{first_conclusion:"failure",first_done:$t,restored:null},$red+{first_conclusion:"success",restored:$t}]
-			| episodes($t) | [.closed, .open == $t, .known]`, "[[],true,false]", false},
+			| episodes($t) | [.closed, .open == $t, .open == .first]`, "[[],true,true]", false},
 		{"later push restores first", `[$red+{restored:($t+1800)},$green+{restored:($t+600)}] | episodes($t+7200) | .closed | map(.minutes)`, "[10]", false},
 		{"restore kept during a later rerun", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:null,updated_at:"2027-01-04T00:30:00Z"}
 			| time($suite;[{conclusion:"failure",updated_at:"2027-01-04T00:00:00Z"},{conclusion:"success",updated_at:"2027-01-04T00:20:00Z"}])
@@ -158,7 +170,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| .[1].main_red_rate | [.red_runs,.canceled]`, "[1,1]", false},
 		{"open with no earlier green is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
 			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
-		{"open after a green has a known start", `$weeks | gate_series($t+7200;[$red+{id:0,created_at:"2026-12-21T00:00:00Z",first_conclusion:"success",restored:($t-60)},$red];[];60)
+		{"open after a green has a known start", `$weeks | gate_series($t+7200;[$red+{id:0,created_at:"2026-12-20T00:00:00Z",first_conclusion:"success",restored:($t-86400*8)},$red];[];60)
 			| .[0].main_mttr_minutes | [.open_known,.incomplete]`, "[true,false]", false},
 		{"misspelled streak", `[] | states({min_n:1,healthy:{op:"<",value:1},warning:{op:">",value:2,consecutive_week:2}};"w")`, "unknown threshold field: consecutive_week", true},
 		{"unknown metric field", `[] | states({min_n:1,empty_is_healty:true,warning:{}};"w")`, "unknown threshold field", true},
