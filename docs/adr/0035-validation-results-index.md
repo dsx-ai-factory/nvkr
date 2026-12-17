@@ -1,9 +1,10 @@
 # ADR-35 — Validation results index
 
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
-- **Implementation maturity:** Not implemented. The helper subcommand, the projection, the `metadata` field, the
-  report reference and the relaxed fields on the ValidationResult below do not exist, nor do `validators run --out`
-  and `--metadata`. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+- **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
+  field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
+  a `v2` result from bytes another executor wrote. The helper subcommand, the projection, the executor table and
+  `validators run --out` do not exist, and `validators run` never writes a report reference yet. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
   `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** None. The cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,7 +86,7 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 		t.Fatalf("existing Run not bound once and released: opened=%v builds=%d closes=%d", f.opened, len(f.builds), f.run.closes)
 	}
 	if result.SchemaVersion != ResultSchemaVersion || result.ID != fixtureResultID || result.Status != ResultPassed ||
-		result.TestEnvironment.Name != "local" || result.Build.Run == nil || *result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.description.PlanDigest, ContentSubject: fixtureContent}) {
+		result.TestEnvironment == nil || result.TestEnvironment.Name != "local" || result.Build.Run == nil || *result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.description.PlanDigest, ContentSubject: fixtureContent}) {
 		t.Fatalf("unexpected result header: %+v", result)
 	}
 	if len(result.Suites) != 2 || result.Suites[0].ID != bothSuites[0] || result.Suites[1].ID != bothSuites[1] {
@@ -97,15 +98,15 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 		if suite.DocumentDigest != "sha256:"+prepared[i].DocumentSHA256 || suite.Execution.State != ExecutionCompleted ||
 			suite.Execution.Termination == nil || *suite.Execution.Termination != TerminationExited ||
 			suite.Execution.ExitCode == nil || *suite.Execution.ExitCode != 0 ||
-			suite.Results.Status == nil || *suite.Results.Status != passed || suite.Cleanup.State != CleanupComplete {
+			suite.Results.Status == nil || *suite.Results.Status != passed || suite.Cleanup == nil || suite.Cleanup.State != CleanupComplete {
 			t.Fatalf("suite %s execution not recorded: %+v", suite.ID, suite)
 		}
 		if suite.Execution.StartedAt == nil || suite.Execution.StartedAt.Location() != time.UTC || !suite.Execution.FinishedAt.After(*suite.Execution.StartedAt) {
 			t.Fatalf("suite %s timing not recorded in UTC: %+v", suite.ID, suite.Execution)
 		}
 		if len(suite.Inputs) != 1 || suite.Inputs[0] != (ResultInput{Role: "executable", Output: "nvkectl", Component: "nvkectl", Format: "executable", Digest: payloadDigest(fixturePayload)}) ||
-			suite.TestOrigin != (ResultTestOrigin{Repository: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), Tree: strings.Repeat("2", 40)}) ||
-			suite.ExecutionImage.Reference != fixtureImage {
+			suite.TestOrigin == nil || *suite.TestOrigin != (ResultTestOrigin{Repository: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), Tree: strings.Repeat("2", 40)}) ||
+			suite.ExecutionImage == nil || suite.ExecutionImage.Reference != fixtureImage {
 			t.Fatalf("suite %s bindings not recorded: %+v", suite.ID, suite)
 		}
 	}
@@ -297,7 +298,7 @@ func TestRunCancellationStopsRemainingSuites(t *testing.T) {
 	}
 	if second.Execution.State != ExecutionNotStarted || second.Results.Status != nil || second.Results.Reason == "" ||
 		second.Execution.Termination != nil || second.Execution.ExitCode != nil || second.Execution.StartedAt != nil ||
-		second.Cleanup.State != CleanupNotRequired || len(second.Inputs) != 1 {
+		second.Cleanup == nil || second.Cleanup.State != CleanupNotRequired || len(second.Inputs) != 1 {
 		t.Fatalf("remaining suite not recorded as not started: %+v", second)
 	}
 	// A suite that never started still records its resolved configuration.
@@ -381,6 +382,16 @@ func TestRunRefusesBeforeWork(t *testing.T) {
 		{"no-workspace-root", t.Context(), func(r *Request, _ *runFixture) { r.WorkspaceRoot = "" }, e.CodeUsage},
 		{"no-selection", t.Context(), func(r *Request, _ *runFixture) { r.Selections = nil }, e.CodeUsage},
 		{"unknown-suite", t.Context(), func(r *Request, _ *runFixture) { r.Selections = []string{"nvke/other"} }, e.CodeUnsupported},
+		// Metadata is checked before any binding, so a refused run never starts a suite.
+		{"metadata-key-not-lowercase", t.Context(), func(r *Request, _ *runFixture) { r.Metadata = map[string]string{"Target": "x"} }, e.CodeUsage},
+		{"metadata-empty-value", t.Context(), func(r *Request, _ *runFixture) { r.Metadata = map[string]string{"target": ""} }, e.CodeUsage},
+		{"metadata-control-character", t.Context(), func(r *Request, _ *runFixture) { r.Metadata = map[string]string{"target": "a\tb"} }, e.CodeUsage},
+		{"metadata-over-the-entry-limit", t.Context(), func(r *Request, _ *runFixture) {
+			r.Metadata = map[string]string{}
+			for i := range MaxMetadataEntries + 1 {
+				r.Metadata[fmt.Sprintf("k%02d", i)] = "v"
+			}
+		}, e.CodeUsage},
 		{"unknown-environment", t.Context(), func(r *Request, _ *runFixture) { r.TestEnvironment = "forge" }, e.CodeUnsupported},
 		// Parameters are refused before any build, so a misspelled name never runs a suite on its default.
 		{"undeclared-parameter", t.Context(), func(r *Request, _ *runFixture) {
@@ -505,5 +516,69 @@ func TestRunProductionRefusesBeforeWork(t *testing.T) {
 	var status *exec.ExitError
 	if errors.As(err, &status) {
 		t.Fatal("refusal reached execution")
+	}
+}
+
+func TestRunRecordsMetadata(t *testing.T) {
+	f := newRunFixture(t)
+	request := f.request(bothSuites...)
+	request.Metadata = map[string]string{"target": "e2e/forge-gb200-amd64-ubuntu-24.04-kube-1.36", "note": "a=b"}
+	result, err := run(t.Context(), request, f.invocation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record owns its metadata: a caller that changes its map later changes nothing.
+	request.Metadata["target"] = "changed"
+	if want := "e2e/forge-gb200-amd64-ubuntu-24.04-kube-1.36"; result.Metadata["target"] != want || len(result.Metadata) != 2 {
+		t.Fatalf("metadata %v, want the request's entries as supplied", result.Metadata)
+	}
+	raw, err := canonical.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"metadata":{"note":"a=b","target":"e2e/forge-gb200-amd64-ubuntu-24.04-kube-1.36"}`) ||
+		!strings.Contains(string(raw), `"schemaVersion":"nvkr.dev/validation-result/v2"`) {
+		t.Fatalf("record: %s", raw)
+	}
+	t.Run("a run without metadata records none", func(t *testing.T) {
+		f := newRunFixture(t)
+		result, err := run(t.Context(), f.request(bothSuites...), f.invocation())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := canonical.Marshal(result)
+		if err != nil || strings.Contains(string(raw), `"metadata"`) || result.Metadata != nil {
+			t.Fatalf("record: %s, %v", raw, err)
+		}
+	})
+}
+
+// A record NVKR produces is one DecodeResult reads, with every field NVKR binds
+// on the wire.
+func TestRunResultDecodes(t *testing.T) {
+	f := newRunFixture(t)
+	request := f.request(bothSuites...)
+	request.Metadata = map[string]string{"target": "e2e/a"}
+	result, err := run(t.Context(), request, f.invocation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := canonical.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeResult(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range result.Suites {
+		for _, field := range []string{"documentDigest", "inputs", "testOrigin", "executionImage", "cleanup", "results.interpreter"} {
+			if path := fmt.Sprintf("suites.%d.%s", i, field); decoded.Presence(path) != Value {
+				t.Errorf("%s is not on the wire of a record NVKR produced", path)
+			}
+		}
+	}
+	if decoded.Presence("testEnvironment") != Value || decoded.Presence("build.run") != Value || decoded.Result.Metadata["target"] != "e2e/a" {
+		t.Fatalf("decoded header %+v", decoded.Result)
 	}
 }
