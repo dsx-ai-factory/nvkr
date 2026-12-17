@@ -38,7 +38,9 @@ var githubRecordRunnerPin = githubRunnerGuards + `[[ -n "${NVKR_CI_LOCATOR:-}" &
 reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
   .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
   .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
-package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+` + fmt.Sprintf(`jq -e '.archiveSize | type == "number" and . > 0 and . <= %[1]d and . == floor' "$NVKR_CI_LOCATOR" >/dev/null ||
+  unavailable "private runner archive exceeds the %[1]d-byte single-layer pull limit"
+`, cistore.MaxChunkBytes) + `package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 digest=${reference##*@sha256:}
 [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail
 binary=$(sha256sum nvkr-exec)
@@ -177,9 +179,10 @@ layer=$(jq -er 'select(.schemaVersion == 2 and .mediaType == "application/vnd.oc
   .layers[0].mediaType == "application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream") | .layers[0].digest' "$tmp/manifest")
 config=$(jq -er '.config.digest' "$tmp/manifest")
 fetch "$config" config 1048576 blobs
-size=$(jq -er --argjson bytes "$(wc -c < "$tmp/config")" 'select(.config.size == $bytes) |
-  .layers[0].size | select(type == "number" and . > 0 and . <= 1073741824 and . == floor)' "$tmp/manifest")
 `)
+	fmt.Fprintf(&command, `size=$(jq -er --argjson bytes "$(wc -c < "$tmp/config")" 'select(.config.size == $bytes) |
+  .layers[0].size | select(type == "number" and . > 0 and . <= %d and . == floor)' "$tmp/manifest")
+`, cistore.MaxChunkBytes)
 	members := []string{"nvkr-exec"}
 	if plan.Environment.GitHubRuntimePlan {
 		members = append(members, githubRuntimeInputPaths()...)
@@ -216,16 +219,24 @@ printf '%%s  %%s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
 printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
 `)
 	if runtime {
-		// mv moves the stage into an existing directory, so refuse one first and
-		// fail if one appeared before the rename.
+		// mv moves the stage into an existing directory, so refuse one first. If
+		// one appeared before the rename, point the EXIT trap at the moved stage,
+		// whose mktemp name is ours alone, and fail.
 		fmt.Fprintf(&command, `[[ ! -e %[1]s && ! -L %[1]s ]] || fail
 mv -- "$stage" %[1]s
-[[ ! -e "%[1]s/${stage##*/}" ]] || fail`, githubHelperDownloadPath(plan))
+if [[ -e "%[1]s/${stage##*/}" ]]; then
+  stage="%[1]s/${stage##*/}"
+  fail
+fi`, githubHelperDownloadPath(plan))
 	} else {
 		// ln never replaces an existing file, and -n never follows a symlink.
-		// It links inside a directory, so require the published regular file.
+		// It links inside a directory that appeared after the check; remove that
+		// link only when it is the staged inode, then fail.
 		command.WriteString(`ln -n -- "$stage/nvkr-exec" nvkr-exec || fail
-[[ -f nvkr-exec && ! -L nvkr-exec ]] || fail`)
+if [[ ! -f nvkr-exec || -L nvkr-exec ]]; then
+  [[ ! nvkr-exec/nvkr-exec -ef "$stage/nvkr-exec" ]] || rm -f -- nvkr-exec/nvkr-exec
+  fail
+fi`)
 	}
 	return command.String()
 }

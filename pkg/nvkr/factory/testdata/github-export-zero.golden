@@ -220,7 +220,10 @@ runs:
         cat "$tmp/nvkr-exec" > "$stage/nvkr-exec"
         printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
         ln -n -- "$stage/nvkr-exec" nvkr-exec || fail
-        [[ -f nvkr-exec && ! -L nvkr-exec ]] || fail
+        if [[ ! -f nvkr-exec || -L nvkr-exec ]]; then
+          [[ ! nvkr-exec/nvkr-exec -ef "$stage/nvkr-exec" ]] || rm -f -- nvkr-exec/nvkr-exec
+          fail
+        fi
 --- .github/nvkr-run/actions/ci-download/action.yml
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -431,6 +434,8 @@ runs:
         reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
           .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
           .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
+        jq -e '.archiveSize | type == "number" and . > 0 and . <= 1073741824 and . == floor' "$NVKR_CI_LOCATOR" >/dev/null ||
+          unavailable "private runner archive exceeds the 1073741824-byte single-layer pull limit"
         package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
         digest=${reference##*@sha256:}
         [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail

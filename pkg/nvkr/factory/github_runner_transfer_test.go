@@ -135,6 +135,7 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"record symlink", false, false, false},
 		{"record no locator", false, false, false},
 		{"record no output", false, false, false},
+		{"record oversized archive", false, false, false},
 		{"missing curl", false, false, false},
 		{"missing jq", false, false, false},
 		{"missing sha256sum", false, false, false},
@@ -330,7 +331,11 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 			case "record wrong name":
 				request = runnerFixtureField(t, request, "nvkr-exec-test", "nvkr-exec-other")
 			}
-			write("locator", fmt.Sprintf(`{"request":%s,"reference":%q}`, request, ref))
+			locatorSize := int64(archive.Len())
+			if tc.name == "record oversized archive" {
+				locatorSize = cistore.MaxChunkBytes + 1
+			}
+			write("locator", fmt.Sprintf(`{"request":%s,"reference":%q,"archiveSize":%d}`, request, ref, locatorSize))
 			write("sleep", "#!/bin/sh\necho \"$1\" >> delays\n")
 			write("curl", `#!/usr/bin/env bash
 set -eu
@@ -455,7 +460,14 @@ printf 200
 			}
 			out, err := run(record, runID, attempt, name, "")
 			if strings.HasPrefix(tc.name, "record ") {
-				assertRunnerFailure(t, err, out, e.CodeVerifyFailed)
+				code := e.CodeVerifyFailed
+				if tc.name == "record oversized archive" {
+					code = e.CodeEngineCapability
+					if !bytes.Contains(out, []byte("single-layer pull limit")) {
+						t.Fatalf("oversized runner not identified: %s", out)
+					}
+				}
+				assertRunnerFailure(t, err, out, code)
 				assertRunnerAbsent(t, filepath.Join(dir, "output"))
 				return
 			}
@@ -620,12 +632,15 @@ printf 200
 					t.Fatalf("existing runtime runner changed: %v, %v", entries, err)
 				}
 				return
+			// The competing directory stays, without anything the pull wrote into it.
 			case "concurrent runtime create":
-				assertRunnerAbsent(t, filepath.Join(dir, githubHelperDownloadPath(plan), "nvkr-exec"))
+				if entries, err := os.ReadDir(filepath.Join(dir, githubHelperDownloadPath(plan))); err != nil || len(entries) != 0 {
+					t.Fatalf("runtime runner left in the concurrent directory: %v, %v", entries, err)
+				}
 				return
 			case "concurrent directory":
-				if info, err := os.Lstat(filepath.Join(dir, "nvkr-exec")); err != nil || !info.IsDir() {
-					t.Fatalf("expected only the concurrent directory at nvkr-exec: %v", err)
+				if entries, err := os.ReadDir(filepath.Join(dir, "nvkr-exec")); err != nil || len(entries) != 0 {
+					t.Fatalf("runner left in the concurrent directory: %v, %v", entries, err)
 				}
 			default:
 				assertRunnerAbsent(t, filepath.Join(dir, "nvkr-exec"))
