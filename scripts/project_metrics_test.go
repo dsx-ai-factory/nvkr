@@ -76,7 +76,7 @@ func TestProjectMetricsSeries(t *testing.T) {
 		| {day:"2027-01-03",run_id:2,tests_top:100,tests_top_skip:5,tests_top_fail:0,
 		   failures:[],package_seconds_sum:3} as $d
 		| ($r + {jobs:1,earlier_failed:true}) as $g
-		| ($g + {event:"push",head_branch:"main"}) as $push
+		| ($g + {event:"push",head_branch:"main",restored:("2027-01-01T00:20:00Z" | fromdateiso8601)}) as $push
 		| `
 	for _, tc := range []struct {
 		name, expr, want string
@@ -107,6 +107,8 @@ func TestProjectMetricsSeries(t *testing.T) {
 		{"empty week", `weekly($now;[$g];[$d];5)[-3].ci_skipped_test_share.value`, "null", false},
 		{"current week", `weekly($now;[$g];[$d];5)[-1].in_progress`, "true", false},
 		{"count drop", `weekly($now;[$g];[$d,$d+{day:"2026-12-27",run_id:3,tests_top:110}];5)[-2].test_count_drop`, "true", false},
+		{"drop above 100 percent", `weekly($now;[$g];[$d];101)`, "invalid test drop", true},
+		{"display rounds only the text", `21 / 1049 | [. > 0.02, display]`, `[true,"0.02"]`, false},
 		{"even median", `[[40,10,30,20],[100,100,100,200,200,200],[1,2,3],[]] | map(median)`, "[25,150,2,null]", false},
 		{"no runs", `weekly($now;[];[$d];5)`, "empty gate", true},
 		{"no tests", `weekly($now;[$g];[{day:$d.day,run_id:null}];5)`, "empty gate", true},
@@ -115,9 +117,14 @@ func TestProjectMetricsSeries(t *testing.T) {
 			| weekly($now+$i*604800;[$push,$push+{id:2}];[$d+{day:"2026-12-31"}];5)[-2-$i]
 			| [.rerun_to_green_rate.n,.ci_skipped_test_share.value,.ci_skipped_test_share.missing_days,.ci_skipped_test_share.incomplete]]
 			| unique`, `[[2,0.05,1,true]]`, false},
-		{"gap visible in summary", `weekly($now;[$push];[$d];5) | scorecard`, `0.05 (incomplete) | 1 | 1 |`, false},
+		{"gap visible in summary", `weekly($now;[$push];[$d];5) | reliability`, `0.05 (incomplete) | 1 | 1 |`, false},
 		{"no sample this week", `weekly($now;[$push];[$d+{day:"2026-12-27"}];5)[-2].ci_skipped_test_share
 			| [.value,.missing_days,.incomplete]`, `[null,1,true]`, false},
+		{"earlier green attempt expects a sample", `weekly($now;[$push+{conclusion:"failure",restored:($now-259200)}];[$d];5)[-2]
+			.ci_skipped_test_share.missing_days`, "1", false},
+		{"green after the report expects no sample", `weekly($now;[$push+{restored:($now+60)}];[$d];5)[-2]
+			.ci_skipped_test_share.missing_days`, "0", false},
+		{"lookback week", `$now | [lookback_windows] | [length,.[0][0],.[-1][1]]`, `[7,"2026-11-23T00:00:00Z","2026-11-29T23:59:59Z"]`, false},
 		{"today not missing", `weekly($now;[$push+{created_at:($now|todateiso8601)}];[$d];5)[-1].ci_skipped_test_share.missing_days`, `0`, false},
 		{"quiet days not missing", `weekly($now;[$g];[$d];5)[-2].ci_skipped_test_share.incomplete`, `false`, false},
 	} {
@@ -156,6 +163,9 @@ func TestProjectMetricsGate(t *testing.T) {
 		{"capitalized key", step + "  - Continue-On-Error: true\n", one, added},
 		{"tagged step", step + "  - !step\n    continue-on-error: true\n", one, added},
 		{"inline merge key", step + "  - <<: {continue-on-error: true}\n    run: test\n", one, literal},
+		{"aliased merge key", step + "  - &base {run: test}\n  - <<: *base\n    name: copy\n", one, literal},
+		{"tagged non-canonical boolean", step + "  - continue-on-error: !!bool yes\n", one, literal},
+		{"non-string action", step + "  - uses: [./.github/actions/new]\n", one, external},
 		{"second document", step + "---\n" + step, one, "use a single YAML document"},
 		{"script text", step + "  - run: |\n      cat <<EOF\n      continue-on-error: true\n      EOF\n", one, ""},
 		{"unchecked local action", step + "  - uses: ./.github/actions/new\n", one, external},
@@ -228,25 +238,68 @@ func TestProjectMetricsCollector(t *testing.T) {
 	// Exercise both entry points, including the artifact handoff, without a token.
 	const gh = `#!/usr/bin/env bash
 set -eu
+# Record any request made after the failed one.
+if [[ -n ${FAILED:-} && -e $FAILED ]]; then touch "$FAILED.after"; fi
 if [[ -n ${UNEXPECTED_CALL:-} ]]; then touch "$UNEXPECTED_CALL"; exit 99; fi
 case "$*" in
   *workflows/merge-gate.yaml*created=2027-01-03*)
-    echo '{"total_count":1,"workflow_runs":[{"id":42,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-03T21:00:00Z","status":"completed","conclusion":"success","run_attempt":2}]}' ;;
+    echo '{"total_count":1,"workflow_runs":[{"id":42,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-03T21:00:00Z","updated_at":"2027-01-04T00:10:00Z","status":"completed","conclusion":"success","run_attempt":2}]}' ;;
+  *workflows/merge-gate.yaml*created=2027-01-02*)
+    echo '{"total_count":1,"workflow_runs":[{"id":43,"head_branch":"feature","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"pull_request","created_at":"2027-01-02T21:00:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
+  *workflows/merge-gate.yaml*created=2027-01-04*)
+    echo '{"total_count":1,"workflow_runs":[{"id":44,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-04T09:00:00Z","updated_at":"2027-01-04T09:10:00Z","status":"in_progress","conclusion":null,"run_attempt":2}]}' ;;
+  *workflows/merge-gate.yaml*created=2026-11-29T*'&event=push&branch=main'*)
+    # Only the main-push lookback request sees main's state before the reported weeks:
+    # LOOKBACK=yes is an outage that began there, no a green push, none no verdict.
+    case ${LOOKBACK:-} in
+      yes)
+        echo '{"total_count":1,"workflow_runs":[{"id":40,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T20:00:00Z","updated_at":"2026-11-29T20:30:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
+      none) echo '{"total_count":0,"workflow_runs":[]}' ;;
+      *) echo '{"total_count":1,"workflow_runs":[{"id":39,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T18:00:00Z","updated_at":"2026-11-29T18:30:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
+    esac ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
   'run download 42 '*)
     mkdir -p "$9/merge-gate-tests-cli-0"
     printf '%s\n' '{"Action":"skip","Package":"p","Test":"TestA"}' '{"Action":"pass","Package":"p","Elapsed":1}' > "$9/merge-gate-tests-cli-0/go-test.jsonl" ;;
-  'api graphql '*)
-    echo '{"data":{"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":101}}}}}' ;;
+  *pullRequests*cursor=null)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":"older"},"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2027-01-03T02:00:00Z"}]}}]}}}}' ;;
+  *pullRequests*cursor=next)
+    echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"stop"},"nodes":[
+      {"number":7,"updatedAt":"2027-01-03T04:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}},
+      {"number":6,"updatedAt":"2026-01-01T00:00:00Z","timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}}' ;;
+  *timelineCursor=older)
+    echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2027-01-03T03:00:00Z","reason":"failed_checks"}]}}}}}' ;;
+  'api graphql '*checkSuite*)
+    if [[ ! -e $RETRY_MARKER ]]; then
+      touch "$RETRY_MARKER"
+      echo '{"partial":'
+      echo 'unexpected EOF' >&2
+      exit 1
+    fi
+    lookback=''
+    if [[ $* == *r39:* ]]; then
+      lookback='"r39":{"databaseId":39,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T18:30:00Z"}]},"check":{"nodes":[{"conclusion":"SUCCESS"}]}}},'
+    fi
+    if [[ $* == *r40:* ]]; then
+      lookback='"r40":{"databaseId":40,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T20:30:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}},'
+    fi
+    echo '{"data":{'"$lookback"'"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+      "r44":{"databaseId":44,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+      "r43":{"databaseId":43,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2027-01-02T21:08:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}}}}' ;;
+  *runs/44/attempts/1)
+    echo '{"id":44,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-04T09:10:00Z"}' ;;
   *runs/42/attempts/1)
-    if [[ $FAIL == yes ]]; then exit 17; fi
-    echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure"}' ;;
+    if [[ $FAIL == yes ]]; then touch "$FAILED"; exit 17; fi
+    echo '{"id":42,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conclusion":"failure","updated_at":"2027-01-03T21:10:00Z"}' ;;
   *workflows/project-metrics.yml*)
-    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":3}'
-    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's attempt 3.
-    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"success","run_attempt":1}'
-    if [[ ${SECOND_RUN:-} == yes ]]; then
+    # With SECOND_RUN=retry, run 55 is retried after run 56 and its attempt 4 holds the highest ID.
+    attempt=3; if [[ ${SECOND_RUN:-} == retry ]]; then attempt=4; fi
+    run55='{"id":55,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"schedule","created_at":"2027-01-04T09:41:00Z","status":"completed","conclusion":"success","run_attempt":'"$attempt"'}'
+    # A newer producer whose attempt 1 holds a higher artifact ID than run 55's
+    # attempt 3. It failed after uploading, so status=success would hide it.
+    run56='{"id":56,"head_branch":"main","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","event":"workflow_dispatch","created_at":"2027-01-04T09:50:00Z","status":"completed","conclusion":"failure","run_attempt":1}'
+    if [[ ${SECOND_RUN:-no} != no && $* != *status=success* ]]; then
       echo '{"total_count":2,"workflow_runs":['"$run56,$run55"']}'
     else
       echo '{"total_count":1,"workflow_runs":['"$run55"']}'
@@ -260,7 +313,14 @@ case "$*" in
     older='{"id":78,"name":"project-metrics-ci-tests-2","expired":false}'
     newer='{"id":79,"name":"project-metrics-ci-tests-3","expired":false}'
     if [[ ${NEWER_FIRST:-} == yes ]]; then pair="$newer,$older"; else pair="$older,$newer"; fi
-    echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}' ;;
+    if [[ ${SECOND_RUN:-} == retry ]]; then
+      echo '{"total_count":4,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"',{"id":81,"name":"project-metrics-ci-tests-4","expired":false}]}'
+    else
+      echo '{"total_count":3,"artifacts":[{"id":77,"name":"project-metrics-ci-tests-1","expired":false},'"$pair"']}'
+    fi ;;
+  'run download 55 '*'-n project-metrics-ci-tests-4 '*)
+    mkdir -p "$9"
+    jq -c '.tests_top = 9' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
   'run download 55 '*'-n project-metrics-ci-tests-1 '*)
     mkdir -p "$9"
     sed 's/2027-01-03/2026-12-30/' "$HARVEST/ci-test-daily.json" > "$9/ci-test-daily.json" ;;
@@ -287,29 +347,45 @@ esac
 		marker := filepath.Join(dir, "called")
 		t.Setenv("UNEXPECTED_CALL", marker)
 		out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
-		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) {
+		if _, err := os.Stat(marker); status == 0 || !os.IsNotExist(err) || !strings.Contains(out, "already holds metrics") {
 			t.Fatalf("collector reached API or accepted used directory: exit %d: %s", status, out)
 		}
 	})
 	for _, tc := range []struct {
-		name, fail, newerFirst, secondRun, row string
+		name, fail, newerFirst, secondRun, row, lookback, restore string
 	}{
-		{"failed request stops collection", "yes", "no", "no", ""},
+		{"failed request stops collection", "yes", "no", "no", "", "no", ""},
 		// Same-day artifacts in both API orders: the highest ID wins either way.
-		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 1 | 1 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
-		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 1 | 1 | 2 / 4 | 0.5 | 2 | 0 | 2 |"},
+		{"high rates are report only, newer artifact last", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
+		{"high rates are report only, newer artifact first", "no", "yes", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 		// Attempt numbers are per run: run 56 attempt 1 (ID 80) beats run 55 attempt 3 (ID 79).
-		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 1 | 1 | 2 / 8 | 0.25 | 2 | 0 | 4 |"},
+		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
+		// A main push that failed in the lookback week is listed only by the main-push lookback request.
+		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | warning | — | 2026-11-30 |"},
+		// With no main verdict before the reported weeks, an outage may predate the first one,
+		// so weeks up to it are incomplete: a breach still warns, but an empty week is not healthy.
+		{"unknown start before the first main verdict", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "none", "| Time to restore main p90 (min) | 180 (incomplete) | 1 | warning | — | 2026-12-28 | — (incomplete) / — (incomplete) / — (incomplete) / 180 (incomplete) |"},
+		// Selection is global: a later retry of the older run 55 (ID 81) beats the newer run 56 (ID 80).
+		{"later retry of an older producer wins", "no", "no", "retry", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 10 | 0.2 | 2 | 0 | 5 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
 			t.Setenv("NEWER_FIRST", tc.newerFirst)
 			t.Setenv("SECOND_RUN", tc.secondRun)
+			t.Setenv("LOOKBACK", tc.lookback)
 			dir := t.TempDir()
+			t.Setenv("RETRY_MARKER", filepath.Join(dir, "retried"))
+			t.Setenv("FAILED", filepath.Join(dir, "failed"))
 			out, status := swapRun(t, "", "bash", "project-metrics.sh", "collect", dir)
 			if tc.fail == "yes" {
 				if status == 0 || !strings.Contains(out, "NVKR-E-VERIFY-FAILED") {
 					t.Fatalf("missing collection error: exit %d: %s", status, out)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "failed")); err != nil {
+					t.Fatalf("collector stopped before the injected failure: %s", out)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "failed.after")); !os.IsNotExist(err) {
+					t.Fatalf("collector made a request after the failed one: %s", out)
 				}
 				return
 			}
@@ -318,6 +394,11 @@ esac
 			}
 			out, status = swapRun(t, "", "bash", "project-metrics.sh", "scorecard", dir)
 			if status != 0 || !strings.Contains(out, tc.row) ||
+				!strings.Contains(out, "| Queue ejection rate | 1 | 1 |") ||
+				!strings.Contains(out, "Queue: 1 failed-check removals") ||
+				!strings.Contains(out, "Main still red: 73 minutes") ||
+				!strings.Contains(out, tc.restore) ||
+				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
 			}
