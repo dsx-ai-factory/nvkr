@@ -1,11 +1,15 @@
 # ADR-35 — Validation results index
 
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
-- **Implementation maturity:** Not implemented. The helper subcommand, the projection, the `metadata` field, the
-  report reference and the relaxed fields on the ValidationResult below do not exist, nor do `validators run --out`
-  and `--metadata`. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+- **Implementation maturity:** Partly implemented. `resultspublish.PublishValidation` publishes a build without a
+  report: the layout, the slug rules, the build name, the header keys and the create-only write protocol of the
+  TestGrid part. The checks of section 3, the report rewrite, the helper subcommand, the decoders, the `metadata`
+  field, the report reference and the relaxed fields on the ValidationResult do not exist, nor do `validators run
+  --out` and `--metadata`. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
   `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
-- **Acceptance-test maturity:** None. The cases under Acceptance evidence are required, not executed.
+- **Acceptance-test maturity:** Contract tests only, against an in-memory store. They cover the build layout, the
+  build name, the header keys and the write protocol of a reportless build, and the checks that function makes. The
+  other cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-17 (package ownership), ADR-24 (validators
