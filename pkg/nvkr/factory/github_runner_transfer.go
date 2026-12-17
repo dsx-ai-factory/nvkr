@@ -53,14 +53,15 @@ func githubPullRunnerCommand(plan *Plan) string {
 	command.WriteString(githubRunnerGuards)
 	fmt.Fprintf(&command, `fetch_failed() { printf '%%s\n' '%s: private runner download failed' >&2; exit %d; }
 untrusted() { printf '%%s\n' '%s: private runner access policy not satisfied' >&2; exit %d; }
-require_tools curl tar base64 mktemp rm awk sleep wc cat
+require_tools curl tar base64 mktemp rm awk sleep wc cat ln mv
 [[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
 [[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
 [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
 manifest=sha256:${BASH_REMATCH[1]}
 binary=${BASH_REMATCH[2]}
 tmp=$(mktemp -d "$RUNNER_TEMP/nvkr-runner.XXXXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
+stage=
+trap 'rm -rf -- "$tmp" ${stage:+"$stage"}' EXIT
 repo=$(printf '%%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 package=${repo#*/}/ci-artifacts
 owner=${GITHUB_REPOSITORY%%/*}
@@ -81,6 +82,21 @@ platform=true
 for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
   [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]] || untrusted
 done
+# Read a header from the final response only; --location dumps every hop.
+header() {
+  awk -v name="$1:" '/^HTTP\// {value = ""}
+    tolower($1) == name {sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t\r]*$/, ""); value = $0}
+    END {print value}' "$tmp/headers"
+}
+# RFC 9110 Retry-After is delay seconds or an HTTP-date. Measure a date
+# against the same response's Date header, falling back to the local clock.
+retry_date() {
+  jq -nr --arg at "$1" --arg date "$(header date)" '
+    def epoch: . as $value |
+      first(("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y") as $format |
+        try ($value | strptime($format) | mktime)) // error("invalid HTTP date");
+    ($at | epoch) - (if $date == "" then now | floor else $date | epoch end) | if . < 0 then 0 else . end'
+}
 get() {
   local auth=$1 output=$2 status delay wait
   shift 2
@@ -98,7 +114,10 @@ get() {
       500|502|503|504) ;;
       *) fetch_failed ;;
     esac
-    wait=$(awk 'tolower($1) == "retry-after:" {sub(/\r$/, "", $2); print $2}' "$tmp/headers")
+    wait=$(header retry-after)
+    if [[ -n "$wait" && ! "$wait" =~ ^[0-9]+$ ]]; then
+      wait=$(retry_date "$wait") || fetch_failed
+    fi
     if [[ -n "$wait" ]]; then
       [[ "$wait" =~ ^[0-9]{1,3}$ ]] || fetch_failed
       if (( 10#$wait > delay )); then delay=$((10#$wait)); fi
@@ -162,22 +181,30 @@ test -s "$tmp/nvkr-exec"
 printf '%%s  %%s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
 [[ ! -e nvkr-exec && ! -L nvkr-exec ]] || fail
 `, cistore.BindingLabel, cistore.SchemaVersion, strings.Join(members, " "))
-	destination := githubHelperDownloadPath(plan)
-	if plan.Environment.GitHubRuntimePlan {
-		for i, member := range githubRuntimeInputPaths() {
-			fmt.Fprintf(&command, "tar -xOf \"$tmp/runner.tar\" %s > \"$tmp/runtime-%d\"\n", member, i)
-		}
+	// Stage and verify beside the destination, then publish with one
+	// same-filesystem link or rename. The EXIT trap removes an unpublished stage.
+	runtime := plan.Environment.GitHubRuntimePlan
+	parent := "."
+	if runtime {
+		parent = ".nvkr"
 		command.WriteString("test ! -L .nvkr\nmkdir -p .nvkr\n")
-		fmt.Fprintf(&command, "mkdir -- %s\nmkdir -p -- %s/%s\n", destination, destination, githubRuntimeExportDirectory)
-		for i, member := range githubRuntimeInputPaths() {
-			fmt.Fprintf(&command, "mv -- \"$tmp/runtime-%d\" %s/%s\n", i, destination, member)
+	}
+	fmt.Fprintf(&command, "stage=$(mktemp -d %s/.nvkr-runner.XXXXXXXX)\n", parent)
+	if runtime {
+		fmt.Fprintf(&command, "mkdir -p -- \"$stage/%s\"\n", githubRuntimeExportDirectory)
+		for _, member := range githubRuntimeInputPaths() {
+			fmt.Fprintf(&command, "tar -xOf \"$tmp/runner.tar\" %[1]s > \"$stage/%[1]s\"\n", member)
 		}
 	}
-	fmt.Fprintf(&command, `set -C
-exec 3> "%[1]s/nvkr-exec" || fail
-if ! cat "$tmp/nvkr-exec" >&3 || ! printf '%%s  %[1]s/nvkr-exec\n' "$binary" | sha256sum -c - >/dev/null; then
-  rm -f -- "%[1]s/nvkr-exec"
-  fail
-fi`, destination)
+	command.WriteString(`cat "$tmp/nvkr-exec" > "$stage/nvkr-exec"
+printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
+`)
+	if runtime {
+		// mv moves the stage into an existing directory, so refuse one first.
+		fmt.Fprintf(&command, "[[ ! -e %[1]s && ! -L %[1]s ]] || fail\nmv -- \"$stage\" %[1]s", githubHelperDownloadPath(plan))
+	} else {
+		// A hard link never replaces an existing path or follows a symlink there.
+		command.WriteString(`ln -- "$stage/nvkr-exec" nvkr-exec || fail`)
+	}
 	return command.String()
 }
