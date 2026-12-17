@@ -196,14 +196,15 @@ Deliver the changes in this order:
    metadata, across the handoff and with no preparation-step state. Only the preparation ID differs, so
    no earlier pin or digest check can refuse first. Assert that the comparison refuses with
    `verify-failed` and names the preparation ID field, that the recording signer is never called, and
-   that the recording publisher receives no signature or signed-root write. Payloads, evidence and the unsigned root that ADR-20 prepares before signing are
-   outside this case. In the control, the layer carries the attempt-1 preparation ID. The recording
-   signer is called once, on the unchanged attempt-1 root digest and the unchanged attempt-1 predicate
-   under the attempt-2 signing invocation, and the publisher receives that signature for that root
-   digest. ADR-20 forbids rewriting the original predicate on retry, so the signing step must not
-   regenerate it at all. Use a recording predicate builder and assert that attempt 2 never calls it,
-   which catches a regeneration that happens to produce identical bytes. Also compare the predicate
-   bytes the recording signer receives with those prepared in attempt 1, so a changed predicate fails
-   the control.
+   that the recording publisher receives no signature or signed-root write. Payloads, evidence and the
+   unsigned root that ADR-20 prepares before signing are outside this case. In the control, the layer
+   carries the attempt-1 preparation ID. The recording signer is called once, on the unchanged attempt-1
+   root digest under the attempt-2 signing invocation, and the publisher receives that signature for
+   that root digest. The production predicate is created by the signing step, not at preparation, and
+   must match its signing invocation (ADR-16). Attempt 1 only prepares, so no earlier predicate exists
+   here. Assert that the predicate the recording signer receives names the attempt-2 signing invocation
+   and the root's Plan digest, and that the signer's subject is the unchanged root digest. ADR-20's rule
+   against rewriting the original predicate applies when an earlier attempt has already signed, which
+   this case does not exercise.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
