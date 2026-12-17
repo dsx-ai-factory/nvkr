@@ -203,8 +203,8 @@ Deliver the changes in this order:
      blob or signature lookup). First assert that the planning trace contains the aggregate and bound
      SBOM reads, so the recorder is on planning's read path. Then assert that no request addresses
      A's or B's output-local root reference. The same recorder, in the Release execution variants
-     above, must record a request for B's output-local root. Both planning expectations record the
-     current limit and change with issue 958.
+     above, must record a request for B's output-local root. The differing-stamp result and absence of
+     output-local root requests record the current limit and change with issue 958.
 
    Test the writer's signing step separately, with no bypass. The signer is a recording double, and
    the publisher is a recording publisher. Prepare and pin a root in attempt 1. The fixture
