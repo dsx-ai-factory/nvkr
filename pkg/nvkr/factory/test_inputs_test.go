@@ -11,9 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
@@ -118,6 +121,92 @@ func TestTestInputsRetainCommonFacts(t *testing.T) {
 	}
 }
 
+func TestPlanProducersMatchNativeSBOMs(t *testing.T) {
+	plan := testInputPlan(t)
+	outputs, legacy, err := PlanProducers(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	children := outputs[1].Children
+	if len(children) != 2 || children[0].Platform != "linux/amd64" || children[1].Platform != "linux/arm64" {
+		t.Fatalf("native children: %+v", children)
+	}
+	for i, child := range children {
+		build := plan.Builds[i+1]
+		docs, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents},
+			build.BuildDigest, map[string]string{"sample": "sha256:" + strings.Repeat("1", 64)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		props := map[string]string{}
+		for _, prop := range docs["sample"].Metadata.Component.Properties {
+			props[prop.Name] = prop.Value
+		}
+		p := child.Producers[0]
+		if p.Component != "sample" || child.BuildDigest != build.BuildDigest || p.Source == nil ||
+			p.Source.Repository != props["nvkr:repo"] || p.Source.Commit != props["nvkr:commit"] ||
+			p.Source.Tree != props["nvkr:treeHash"] || p.SourceTag == "" || p.SourceTag != props["nvkr:tag"] ||
+			p.VersionStamps["NKECTL_VERSION"] != "v1" {
+			t.Fatalf("producer %+v differs from native SBOM %+v", p, props)
+		}
+		p.VersionStamps["NKECTL_VERSION"] = "edited"
+		if legacy.Outputs[1].Producers[0].VersionStamps["NKECTL_VERSION"] != "v1" ||
+			build.ResolvedComponents[0].VersionStamp["NKECTL_VERSION"] != "v1" {
+			t.Fatal("native producer aliases the Plan or historical projection")
+		}
+	}
+}
+
+func TestPlanProducersToolAndMaterial(t *testing.T) {
+	def, env, stack := pinnedToolFactoryInputs(t, nil)
+	plan, err := Compile(t.Context(), def, env, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs, legacy, err := PlanProducers(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := provenance.Description{SchemaVersion: provenance.DescriptionSchemaVersion, Attempt: "fixture",
+		PlanDigest: legacy.Source.PlanDigest, Outputs: outputs}
+	if _, err := d.Marshal(); err != nil {
+		t.Fatal(err)
+	}
+	consumer, tool := outputs[0].Producers[0], outputs[0].Producers[1]
+	if consumer.Materials["recipe"] != tool.Component || tool.ToolDigest != pinnedToolFixturePin.ExecutableDigest ||
+		tool.Source != nil || tool.SourceTag != "" || tool.AcquisitionDigest != "" {
+		t.Fatalf("incorrect producer identities: %+v", outputs)
+	}
+	consumer.Materials["recipe"] = "absent"
+	_, err = d.Marshal()
+	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+}
+
+// Today's compiler applies the same catalog stack to both children. Exercise
+// the historical intersection directly with divergent native inputs and pin
+// the exact bytes consumed by lifecycle's saved-index replay test.
+func TestTestInputsSavedIndex(t *testing.T) {
+	native := func(arch, commit string) testinput.Producer {
+		return testinput.Producer{Component: "controller", VersionStamps: map[string]string{"VERSION": "1", "BUILD": arch},
+			Source: &testinput.Revision{Repository: "https://example.test/controller", Commit: strings.Repeat(commit, 40), Tree: strings.Repeat(commit, 40)}}
+	}
+	p := native("amd64", "a")
+	retainCommonFacts(&p, native("arm64", "b"))
+	record := testinput.Record{SchemaVersion: testinput.SchemaVersion,
+		Source: testinput.Source{Kind: testinput.SourceRun, Attempt: "saved",
+			PlanDigest: "sha256:" + strings.Repeat("c", 64), ContentSubject: "sha256:" + strings.Repeat("b", 64)},
+		Outputs: []testinput.Output{{Name: "nvke-controller", Format: "oci", MultiPlatform: true,
+			BuildDigest: "sha256:" + strings.Repeat("a", 64), Digest: "sha256:" + strings.Repeat("9", 64), Producers: []testinput.Producer{p}}}}
+	raw, err := canonical.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile("../lifecycle/testdata/shared-index.json")
+	if err != nil || !bytes.Equal(raw, bytes.TrimSuffix(saved, []byte("\n"))) {
+		t.Fatalf("saved index projection changed: %s, %v", raw, err)
+	}
+}
+
 func TestTestInputsMemberModes(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -170,12 +259,15 @@ func TestTestInputsDescribeWithoutSuiteAdmission(t *testing.T) {
 	for _, mode := range []string{"acquired", "missing-version", "image", "nix", "no-cli"} {
 		t.Run(mode, func(t *testing.T) {
 			plan := cliTestPlan(t, "amd64", mode, 2)
-			record, err := TestInputs(plan)
+			outputs, record, err := PlanProducers(plan)
 			if err != nil || len(record.Outputs) != 2 {
 				t.Fatalf("projection: %+v, %v", record, err)
 			}
 			for i, out := range record.Outputs {
 				p := out.Producers[0]
+				if native := outputs[i].Producers[0]; canonical.IsDigest(native.AcquisitionDigest) != (mode == "acquired") {
+					t.Fatalf("incorrect acquisition: %+v", native)
+				}
 				if out.Name != plan.Builds[i].Name || out.Platform != plan.Builds[i].Platform ||
 					out.BuildDigest != plan.Builds[i].BuildDigest || out.Digest != "" || p.SubjectDigest != "" ||
 					p.Component != plan.Builds[i].Components[0] || (p.Source == nil) != (mode == "acquired") ||

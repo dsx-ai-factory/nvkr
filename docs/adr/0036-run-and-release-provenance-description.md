@@ -1,9 +1,10 @@
 # ADR-36 — Run and Release provenance description
 
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
-- **Implementation maturity:** Local Runs have a test input record and a checked executable provider.
-  The general description, consumer migration and Release publication proposed here are not implemented.
-- **Acceptance-test maturity:** Local test input contracts only. No hosted Run, Release or suite acceptance claimed.
+- **Implementation maturity:** Local Runs have a producer preview and a provenance lookup on captured
+  diagnostic artifacts. The stored record is still `test-inputs.json`. Consumer migration, v7 Run
+  records and Release publication are not implemented.
+- **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
@@ -77,7 +78,10 @@ and bound the actual bytes read before decoding, for both local Runs and Release
 
 ### 3. Open the Run or Release through lifecycle
 
-`Provenance()` and `Output(name, platform).Producer(component)` are design names, not available APIs.
+For local Runs, `PreparedRun.PreviewProvenance()` describes the planned native builds.
+`CaptureLocalDiagnosticArtifacts` checks the saved Run and returns a handle with `Provenance()` and
+`Output(name, platform)`. The selected output's `Producer(component)` returns detached facts subject
+to §4. Existing capture restrictions still apply. The Release handle remains design only.
 The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
 returns a handle for that identity. Consumers can inspect its description and select an exact producer.
 Existing inspection and export workflows can present these facts. No new command group is needed.

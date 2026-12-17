@@ -4,7 +4,6 @@
 package lifecycle
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
@@ -27,29 +27,33 @@ func (prepared *PreparedRun) TestInputs() (testinput.Record, error) {
 	if prepared == nil || prepared.run == nil || prepared.plan == nil {
 		return testinput.Record{}, e.New(e.CodeUsage, "test inputs require a prepared Run")
 	}
-	return plannedTestInputs(prepared.plan, prepared.run)
+	_, record, err := plannedProducers(prepared.plan, prepared.run)
+	return record, err
 }
 
-func plannedTestInputs(plan *factory.Plan, run *Run) (testinput.Record, error) {
-	record, err := factory.TestInputs(plan)
+func plannedProducers(plan *factory.Plan, run *Run) ([]provenance.Output, testinput.Record, error) {
+	outputs, record, err := factory.PlanProducers(plan)
 	if err != nil {
-		return testinput.Record{}, err
+		return nil, testinput.Record{}, err
 	}
 	if record.Source.PlanDigest != run.PlanDigest {
-		return testinput.Record{}, e.New(e.CodePipelineDrift, "test inputs differ from the prepared Plan")
+		return nil, testinput.Record{}, e.New(e.CodePipelineDrift, "producers differ from the prepared Plan")
 	}
 	record.Source.Attempt = run.Attempt
-	return record, nil
+	return outputs, record, nil
 }
 
 // Both completion and replay have already checked the exact output set. Join
 // only those observations, in frozen slot order, never siblings by Build Digest.
-func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]delivery.BuildSubject) ([]byte, error) {
+func completeTestInputs(plan *factory.Plan, run *Run, subjects map[string][]delivery.BuildSubject, evidence []delivery.PublicationEvidence) ([]byte, error) {
 	if run.Status != RunComplete || run.ContentSubject == "" {
 		return nil, e.New(e.CodeGateUnmet, "test inputs require a complete Run")
 	}
-	record, err := plannedTestInputs(plan, run)
+	outputs, record, err := plannedProducers(plan, run)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkProducerSources(outputs, evidence); err != nil {
 		return nil, err
 	}
 	record.Source.ContentSubject = run.ContentSubject
@@ -100,7 +104,7 @@ func (deps localExecutionDependencies) writeLocalRecords(ctx context.Context, pa
 	if run.Status != RunComplete {
 		return deps.writeRecordState(ctx, path, run)
 	}
-	raw, err := completeTestInputs(plan, run, subjects)
+	raw, err := completeTestInputs(plan, run, subjects, nil)
 	if err != nil {
 		return false, err
 	}
@@ -130,7 +134,7 @@ func readStoredTestInputs(ctx context.Context, root *os.File) ([]byte, error) {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "opening local test inputs")
 	}
 	defer source.Close()
-	raw, err := readLocalMetadataFile(ctx, source, info, factory.MaxPlanBytes+MaxRunRecordBytes)
+	raw, err := readLocalMetadataFile(ctx, source, info, provenance.MaxDescriptionBytes)
 	if ctx.Err() != nil {
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "reading local test inputs")
 	}
@@ -140,7 +144,7 @@ func readStoredTestInputs(ctx context.Context, root *os.File) ([]byte, error) {
 	return raw, nil
 }
 
-func replayTestInputs(inputs *localQualificationInputs, held []delivery.PublicationOutput, stored []byte) ([]byte, error) {
+func replayTestInputs(inputs *localQualificationInputs, held []delivery.PublicationOutput, evidence []delivery.PublicationEvidence) ([]byte, error) {
 	// The original Run omits ordinary platforms and build subjects. Rejoin
 	// them from the checked publication; disks were checked separately.
 	run := inputs.run
@@ -164,12 +168,5 @@ func replayTestInputs(inputs *localQualificationInputs, held []delivery.Publicat
 	if len(held) != 0 {
 		return nil, e.New(e.CodeVerifyFailed, "unexpected held test inputs")
 	}
-	raw, err := completeTestInputs(inputs.plan, &run, subjects)
-	if err != nil {
-		return nil, err
-	}
-	if stored != nil && !bytes.Equal(stored, raw) {
-		return nil, e.New(e.CodePipelineDrift, "stored test inputs differ from the replayed local Run")
-	}
-	return raw, nil
+	return completeTestInputs(inputs.plan, &run, subjects, evidence)
 }
