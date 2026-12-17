@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -130,7 +131,7 @@ func TestAuthenticateRunAdmissionPrecedesProviderIO(t *testing.T) {
 			}
 		})
 	}
-	_, err := g.AuthenticateRun(nil, locator, policy) //nolint:staticcheck // Nil-context admission is part of the public contract.
+	_, err := g.AuthenticateRun(testutil.NilContext(), locator, policy)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -143,7 +143,7 @@ func TestReleaseExportPushFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			prefix := strings.TrimPrefix(server.URL, "http://") + "/project"
-			plan := &Plan{Exports: []ExportPlan{{Name: "install", Push: true}}, Environment: authored.Environment{Publication: &authored.Publication{RepositoryPrefix: prefix, PlainHTTP: true, Anonymous: true}, Signing: cosignSigningProfile()}}
+			plan := &Plan{Exports: []ExportPlan{{Name: "install", Push: true, Spec: exportPushSpecFixture("yaml")}}, Environment: authored.Environment{Publication: &authored.Publication{RepositoryPrefix: prefix, PlainHTTP: true, Anonymous: true}, Signing: cosignSigningProfile()}}
 			export := "install"
 			want := e.CodeVerifyFailed
 			switch mode {
@@ -562,7 +562,7 @@ func TestReleaseExportPushTransportBeforeAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			plan := &Plan{Environment: authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/project", CredentialRef: "github:NVKR_REGISTRY_WRITE"}}, Exports: []ExportPlan{{Name: "install", Push: true}}}
+			plan := &Plan{Environment: authored.Environment{Signing: cosignSigningProfile(), Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/project", CredentialRef: "github:NVKR_REGISTRY_WRITE"}}, Exports: []ExportPlan{{Name: "install", Push: true, Spec: exportPushSpecFixture("yaml")}}}
 			calls := 0
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

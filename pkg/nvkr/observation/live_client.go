@@ -131,11 +131,23 @@ func liveLoggingContext(ctx context.Context) (context.Context, error) {
 	return ctx, nil
 }
 
-func (c *liveClient) get(ctx context.Context, path string, query map[string]string, kind string, out any) error {
+func (c *liveClient) get(ctx context.Context, path string, query map[string]string, kind string, out any) (result error) {
 	ctx, err := liveLoggingContext(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if interrupted := ctx.Err(); interrupted != nil {
+			// ADR-29 preserves an actual budget refusal and denied or missing
+			// responses even when cancellation also interrupts the read.
+			var budget *liveBudgetError
+			var coded *e.Error
+			if errors.As(result, &budget) || (errors.As(result, &coded) && (coded.Code == e.CodeObservationDenied || coded.Code == e.CodeObservationNotFound)) {
+				return
+			}
+			result = e.Wrap(e.CodeTimeout, interrupted, "observation: live read interrupted")
+		}
+	}()
 	c.guard.mu.Lock()
 	c.guard.status = 0
 	c.guard.mu.Unlock()

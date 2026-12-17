@@ -18,9 +18,9 @@
 # The LAST matching pattern wins, so the default is declared first and the
 # trust roots override it below.
 #
-# Most paths resolve to @dsx-ai-factory/nvke-write. Management-cluster inputs have
-# explicit product and maintainer owners below. The path list records trust roots — anything that
-# determines WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
+# Most paths resolve to @dsx-ai-factory/nvke-write. Exceptions below cover
+# management-cluster inputs, validators and the test input contract.
+# Trust roots determine WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
 #
 # Roles are defined in GOVERNANCE.md. The team must hold write access to this
 # repository or GitHub silently ignores the entry.
@@ -56,6 +56,17 @@
 /inputs/testing/                        @dsx-ai-factory/nvke-write
 /inputs/experiments/                    @dsx-ai-factory/nvke-write
 /docs/examples/                         @dsx-ai-factory/nvke-write
+
+# Validator catalog and executor (ADR-24).
+/pkg/nvkr/validation/                   @reebxu459 @depohmel
+/inputs/testing/validator-catalog/      @reebxu459 @depohmel
+
+# Test inputs (ADR-36). Core owns the contract and projection. Validation
+# owns the golden records that the contract test compares against them.
+/pkg/nvkr/testinput/                    @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/factory/test_inputs.go        @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/factory/test_inputs_test.go   @bmcadams1 @njhensley @xdu31
+/pkg/nvkr/validation/testdata/test-inputs/ @reebxu459 @depohmel
 
 # Toolchain pins. A toolchain digest is a build-semantic input (ADR-10 §5) and
 # contaminates every artifact built with it.

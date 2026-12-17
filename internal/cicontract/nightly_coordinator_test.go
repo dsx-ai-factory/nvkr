@@ -7,12 +7,94 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
+
+func TestNightlyFailureSummary(t *testing.T) {
+	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
+	if len(steps) < 2 || steps[len(steps)-1].If != "failure()" {
+		t.Fatal("nightly must end with a failure summary")
+	}
+	test, summary := steps[len(steps)-2], steps[len(steps)-1]
+	const fakeGo = `#!/bin/sh
+case "$*" in
+  *-list*) echo TestEndToEnd ;;
+  *-run*)
+    echo 'Demo phase: native-build-toolchain-coverage'
+    echo 'unrelated build output'
+    echo 'nvkr: [NVKR-E-VERIFY-FAILED] changed contracts' >&2
+    exit 22 ;;
+  *) exit 99 ;;
+esac
+`
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go"), []byte(fakeGo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output, code := runMergeGateStep(t, mergeGateStep{storageWorkflowStep: test}, root, []string{
+		"GITHUB_WORKSPACE=" + root, fmt.Sprintf("NVKR_JOB_DEADLINE=%d", time.Now().Add(3*time.Hour).Unix()),
+	})
+	if code != 22 || !strings.Contains(output, "unrelated build output") {
+		t.Fatalf("nightly lost test failure or output: exit %d, %s", code, output)
+	}
+	path := filepath.Join(root, "summary")
+	output, code = runMergeGateStep(t, mergeGateStep{storageWorkflowStep: summary}, root, []string{"GITHUB_STEP_SUMMARY=" + path})
+	if code != 0 {
+		t.Fatalf("summary exit %d: %s", code, output)
+	}
+	raw, err := os.ReadFile(path)
+	const want = "    Demo phase: native-build-toolchain-coverage\n    nvkr: [NVKR-E-VERIFY-FAILED] changed contracts\n"
+	if err != nil || !strings.Contains(string(raw), want) || strings.Contains(string(raw), "unrelated build output") {
+		t.Fatalf("unexpected failure summary: %q (%v)", raw, err)
+	}
+}
+
+func TestNightlyFailureSummaryLimits(t *testing.T) {
+	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
+	summary := mergeGateStep{storageWorkflowStep: steps[len(steps)-1]}
+	const phase = "Demo phase: "
+	const noLog = "No regular E2E log available. See the failed step.\n"
+	for _, tc := range []struct{ name, log, want string }{
+		{"missing log", "", noLog},
+		{"symlink", phase + "unrelated\n", noLog},
+		{"no matches", "unrelated\n", "No phase or error code recorded. See the test log.\n"},
+		{"last 200", strings.Repeat(phase+"old\n", 100) + strings.Repeat(phase+"new\n", 200),
+			strings.Repeat("    "+phase+"new\n", 200)},
+		{"long line", phase + strings.Repeat("x", 3000), "    " + phase + strings.Repeat("x", 1024-len(phase)) + "\n"},
+		{"literal markup", "NVKR-E-TEST\t\x1b[31m</pre> ```\r\n", "    NVKR-E-TEST  [31m</pre> ``` \n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.log != "" {
+				log := filepath.Join(root, "nightly-e2e.log")
+				if tc.name == "symlink" {
+					if err := os.Symlink("other.log", log); err != nil {
+						t.Fatal(err)
+					}
+					log = filepath.Join(root, "other.log")
+				}
+				if err := os.WriteFile(log, []byte(tc.log), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(root, "summary")
+			if output, code := runMergeGateStep(t, summary, root, []string{"GITHUB_STEP_SUMMARY=" + path}); code != 0 {
+				t.Fatalf("summary exit %d: %s", code, output)
+			}
+			raw, err := os.ReadFile(path)
+			_, body, ok := strings.Cut(string(raw), "\n\n")
+			if err != nil || !ok || body != tc.want {
+				t.Fatalf("unexpected failure summary: %q (%v)", raw, err)
+			}
+		})
+	}
+}
 
 // Keep the nightly's public-runner and non-distribution boundaries explicit.
 func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {

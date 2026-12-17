@@ -64,6 +64,7 @@ func (c *Client) DescribeValidator(ctx context.Context, catalog, id string) (Val
 // evidence: it grants no qualification or release authority.
 type ValidationRequest = validation.Request
 type ValidationBuildRequest = validation.BuildRequest
+type ValidationParameter = validation.ParameterValue
 type ValidationResult = validation.Result
 
 // RunValidators binds selected registrations to an existing or newly built

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -190,4 +191,54 @@ func TestBinaryBundleCaptureRejectsMissingAndSymlinkedMembers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Recomputed OCI descriptors cannot carry layer bytes that differ from the config.
+func TestInspectBinaryBundleRejectsLayerDifferentFromConfig(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("tool-exact\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "bundle")
+	if _, err := BuildBinaryBundle(t.Context(), root, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "tool",
+		Files: []BinaryFileInput{{Name: "tool", Path: source, InstallPath: "/usr/local/bin/tool", Mode: 0o755}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := InspectBinaryBundle(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	var layer bytes.Buffer
+	gz := gzip.NewWriter(&layer)
+	tw := tar.NewWriter(gz)
+	other := []byte("tool-other\n")
+	if err := tw.WriteHeader(&tar.Header{Name: "files/tool", Mode: 0o755, Typeflag: tar.TypeReg, Size: int64(len(other))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	index, manifest := fixtureManifest(t, root)
+	original := index.Manifests[0]
+	oldLayer := manifest.Layers[0].Digest
+	manifest.Layers[0].Digest, manifest.Layers[0].Size = writeFixtureBlob(t, root, layer.Bytes()), int64(layer.Len())
+	writer := layoutWriter{root: root}
+	descriptor, err := writer.addJSONBlob(manifest, MediaOCIManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor.ArtifactType, descriptor.Annotations = original.ArtifactType, original.Annotations
+	index.Manifests[0] = descriptor
+	if _, err := writer.writeIndex(index); err != nil {
+		t.Fatal(err)
+	}
+	for _, digest := range []string{original.Digest, oldLayer} {
+		if err := os.Remove(fixtureBlobPath(root, digest)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err = InspectBinaryBundle(t.Context(), root)
+	assertRegistryCode(t, err, e.CodeVerifyFailed)
 }

@@ -12,7 +12,9 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -28,6 +30,9 @@ type LifecyclePayloadObservation struct {
 	Digest          string
 	SemanticDigest  string
 	Components      []string
+	// Binary bundle subjects come from the same checked producer results
+	// as the observation, never a second read of the workspace.
+	BuildSubjects []delivery.BuildSubject
 }
 
 // ObserveWorkspaceLifecyclePayload observes an ordinary package in a local or
@@ -292,7 +297,12 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 		if bundle.OS+"/"+bundle.Arch != buildPlatform {
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q bundle platform differs from its exact build target", expected.Name)
 		}
+		member, err := imagerBundleMember(plan, expected.Name, buildPlatform, bundle)
+		if err != nil {
+			return LifecyclePayloadObservation{}, err
+		}
 		components = components[:0]
+		var subjects []delivery.BuildSubject
 		delivered := 0
 		for _, entry := range bundle.Entries {
 			if digest, ok := companions[entry.Name]; ok {
@@ -302,11 +312,17 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 				delivered++
 				continue
 			}
-			components = append(components, entry.Name)
-			resultRecord, ok := checkedResults[entry.Name]
-			if !ok || resultRecord.SHA256 != entry.SHA256 || resultRecord.Size != entry.Size {
-				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, entry.Name)
+			name := entry.Name
+			if member != "" && name == member && len(expected.Components) == 1 {
+				// An imager bundle names its one entry after the declared member.
+				name = expected.Components[0]
 			}
+			components = append(components, name)
+			resultRecord, ok := checkedResults[name]
+			if !ok || resultRecord.SHA256 != entry.SHA256 || resultRecord.Size != entry.Size {
+				return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q component %q has no exact producer result", expected.Name, name)
+			}
+			subjects = append(subjects, delivery.BuildSubject{Component: entry.Name, Digest: resultRecord.SHA256})
 		}
 		if !equalFactoryStrings(components, expected.Components) || delivered != len(companions) {
 			return LifecyclePayloadObservation{}, e.New(e.CodeVerifyFailed, "lifecycle output %q members differ from its plan binding", expected.Name)
@@ -315,7 +331,7 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 		if err != nil {
 			return LifecyclePayloadObservation{}, err
 		}
-		return LifecyclePayloadObservation{Digest: descriptor.Digest, SemanticDigest: inspection.SemanticDigest, Components: components}, nil
+		return LifecyclePayloadObservation{Digest: descriptor.Digest, SemanticDigest: inspection.SemanticDigest, Components: components, BuildSubjects: subjects}, nil
 	case PackageAPT:
 		repository, err := delivery.InspectAPTRepository(ctx, artifact.Path)
 		if err != nil {
@@ -397,7 +413,7 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 		if !ok || artifact.Kind != lifecyclePackageKind(expected.Kind) {
 			return nil, e.New(e.CodeReleaseIncomplete, "lifecycle output %q has no typed payload", expected.Name)
 		}
-		visible := make(map[string]Artifact, len(declared)+1)
+		visible := make(map[string]Artifact, prealloc.Hint(len(declared), 1))
 		visible[artifact.ID] = artifact
 		for id := range declared {
 			visible[id] = artifacts[id]
@@ -422,6 +438,35 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 		return nil, err
 	}
 	return outputs, nil
+}
+
+// imagerBundleMember returns the member an imager output declares, after
+// checking the bundle's inspected original binding and its one packaged
+// member. Other outputs return "" and may not carry a binding.
+func imagerBundleMember(plan *Plan, output, platform string, bundle delivery.BinaryBundle) (string, error) {
+	for _, declared := range plan.Definition.Outputs {
+		if declared.Name != output || declared.Imager == nil {
+			continue
+		}
+		if declared.Format != definition.OutputExecutable || declared.Platform != platform || len(declared.Components) != 1 {
+			return "", e.New(e.CodeVerifyFailed, "imager output %q differs from its one declared executable producer", output)
+		}
+		entry, err := bundle.BootMember(definition.BootImager{Output: output, Member: declared.Imager.Member,
+			Profile: declared.Imager.Profile, Platform: platform})
+		if err != nil {
+			return "", err
+		}
+		// Packaging writes exactly this one regular member and no release metadata.
+		if len(bundle.Entries) != 1 || entry.Mode != 0o644 || entry.InstallPath != "/efi/"+entry.Name ||
+			bundle.ReleaseSetDigest != "" || bundle.InventoryDigest != "" {
+			return "", e.New(e.CodeVerifyFailed, "imager output %q bundle differs from its one packaged member", output)
+		}
+		return entry.Name, nil
+	}
+	if bundle.Boot != nil && localBootMockBinding(plan, output) == nil {
+		return "", e.New(e.CodeVerifyFailed, "lifecycle output %q carries an undeclared boot binding", output)
+	}
+	return "", nil
 }
 
 func reproduceLifecyclePackage(ctx context.Context, plan *Plan, artifact Artifact, artifacts map[string]Artifact) (string, error) {

@@ -154,7 +154,7 @@ func TestQualificationGenerationPublishCondition(t *testing.T) {
 	top := decodeQualificationWorkflow(t, bundle.files[policy.QualificationWorkflow])
 	trusted := "github.event_name == 'workflow_run' && github.repository == 'dsx-ai-factory/nvkr' && github.event.workflow_run.head_branch == 'main' && " +
 		"github.event.workflow_run.repository.full_name == github.repository && github.event.workflow_run.head_repository.full_name == github.repository"
-	want := "${{ !cancelled() && " + trusted + //nolint:misspell // GitHub status function uses this exact spelling.
+	want := "${{ !cancelled() && " + trusted +
 		" && github.event.workflow_run.path == '.github/workflows/nvkr-run.yml'" +
 		` && contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)` +
 		` && contains(fromJSON('["failure","startup_failure","success","timed_out"]'), github.event.workflow_run.conclusion) }}`

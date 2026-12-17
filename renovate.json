@@ -15,6 +15,7 @@
     "inputs/catalogs/nvke/machineimage/go.sum",
     ".github/workflows/**",
     ".github/scripts/package*.json",
+    "scripts/demo-m1-local.sh",
     "toolchains/actionlint/go.*",
     "toolchains/govulncheck/go.*",
     "toolchains/tekton-kind/Dockerfile",
@@ -112,6 +113,16 @@
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Refresh the multi-platform registry index used by the local demo.",
+      "managerFilePatterns": ["/^scripts/demo-m1-local\\.sh$/"],
+      "matchStrings": [
+        "# registry:(?<currentValue>\\d+)\\nREGISTRY_IMAGE=\\$\\{REGISTRY_IMAGE:-(?<depName>docker\\.io/library/registry)@(?<currentDigest>sha256:[a-f0-9]{64})\\}"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
     {
       "customType": "regex",
       "description": "Keep the Tekton Docker CLI and daemon versions together; the CLI also appears in the handwritten Dockerfile.",

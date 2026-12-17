@@ -152,6 +152,9 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 				result.Image = producer.ToolchainImage
 			}
 		}
+		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, result.versions())); err != nil {
+			return nil, err
+		}
 		bound.suites = append(bound.suites, result)
 	}
 	return bound, nil
@@ -213,6 +216,15 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		BuildDigest: selected.BuildDigest, Version: producer.ExpectedVersion}, producer, nil
 }
 
+// versions returns each bound input role's version.
+func (s BoundSuite) versions() map[string]string {
+	versions := make(map[string]string, len(s.Inputs))
+	for role, input := range s.Inputs {
+		versions[role] = input.Version
+	}
+	return versions
+}
+
 // Run returns the bound Run's identity.
 func (b *BoundValidation) Run() RunIdentity { return b.identity }
 
@@ -222,6 +234,7 @@ func (b *BoundValidation) Suites() []BoundSuite {
 	for _, suite := range b.suites {
 		suite.Registration = suite.detached()
 		suite.Inputs = maps.Clone(suite.Inputs)
+		suite.ParameterValues = maps.Clone(suite.ParameterValues)
 		result = append(result, suite)
 	}
 	return result

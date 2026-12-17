@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -171,6 +172,9 @@ func TestExecuteNativePartialRecord(t *testing.T) {
 				}
 			}
 			bound, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{NativeOnly: true, AttemptsRoot: ".nvkr/runs"}, deps)
+			if _, statErr := os.Stat(filepath.Join(LocalAttemptDirectory(".nvkr/runs", run.Attempt), testInputsFile)); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("native-only attempt left test inputs: %v", statErr)
+			}
 			if !tc.original {
 				assertCode(t, err, e.CodeInternal)
 				if bound == nil || bound.Status != RunFailed || bound.NativeSelection != nil {

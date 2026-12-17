@@ -14,7 +14,8 @@ cliff=(tools/git-cliff/node_modules/.bin/git-cliff --offline --no-exec --config 
 # Use the same single-quoted release pattern for Git's inventory and git-cliff.
 pattern=$(sed -n "s/^tag_pattern = '\\([^']*\\)'$/\\1/p" cliff.toml)
 [[ -n $pattern ]] || { echo "missing tag_pattern in cliff.toml" >&2; exit 1; }
-git tag --list --sort=refname > "$work/tags"
+# sort -V, unlike --sort=version:refname, ignores versionsort.suffix in Git config.
+git for-each-ref --format='%(refname:strip=2)' refs/tags | sort -V > "$work/tags"
 while IFS= read -r tag; do
     [[ $tag =~ $pattern ]] || continue
     commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
@@ -52,7 +53,7 @@ previous=CHANGELOG.md
 awk '
     function requireTag(tag) {
         if (!(tag in seen) && !missing[tag]++) {
-            print "missing release " tag "; fetch the release tags"
+            print "missing release " tag "; fetch the release tags, or the tag has no conventional commits (git-cliff omits empty releases)"
             failed = 1
         }
     }

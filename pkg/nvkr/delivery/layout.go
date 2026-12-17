@@ -16,10 +16,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
@@ -252,7 +252,7 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 	}
 	defer cleanupStage()
 	writer := layoutWriter{root: stage, plain: root.Release != nil, compatible: root.ociRepresentation == OCINVKRCompatibleV1}
-	descriptors := make([]Descriptor, 0, len(objects)+1)
+	descriptors := make([]Descriptor, 0, prealloc.Hint(len(objects), 1))
 	root.Objects = make([]PublishedObject, 0, len(objects))
 	previous := ""
 	for _, input := range objects {
