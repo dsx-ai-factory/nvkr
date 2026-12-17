@@ -140,8 +140,11 @@ def gate_series($now; $gate; $queue; $open_limit):
       # So does a closed one, for the later weeks it covered.
       | any($closed[]; .week < $w and (.end | week_start) >= $w) as $spanned
       # With no main verdict before the reported weeks, main's state is unknown
-      # until the first one: an outage may have started earlier.
-      | ($eps.first == null or ($eps.first | week_start) >= $w) as $unknown
+      # until the first one: an outage may have started earlier. So may one
+      # that opened at the first verdict, so its week's duration is a minimum.
+      | ($eps.first == null or ($eps.first | week_start) >= $w
+         or any($closed[]; .start == $eps.first and .week == $w)
+         or ($eps.open == $eps.first and ([($eps.open | week_start), $first] | max) == $w)) as $unknown
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
