@@ -173,18 +173,23 @@ Deliver the changes in this order:
    1 and signed in attempt 2, and output B prepared in 2 and signed in 3, assembled in attempt 3. Require
    success, with each aggregate entry keeping its own root reference, invocation IDs and local facts. A
    reader that rejects every aggregate, or that transposes the preparation and signing IDs, fails this
-   case. Build each rejection case below with a test signer under a test trust root that skips the
-   writer's pre-signing checks, so the root authenticates and only the named reader check can refuse
-   it. Each case asserts the refusing check and the field it names, not just the code:
+   case. Build the two reader rejection cases below with a test signer under a test trust root that
+   skips the writer's pre-signing checks, so the root authenticates and only the named reader check can
+   refuse it. Each case asserts the refusing check and the field it names, not just the code:
    - Scope: each aggregate-only field in an output-local document, an output-local document without a
      preparation ID, and an aggregate entry missing each of its three bindings in turn. The schema
      check refuses after authentication with `verify-failed`.
    - Preparation ID: an authenticated output-local root whose signed preparation invocation, and so its
      verified receipt, differs from its `provenance.json` preparation ID. The preparation-ID comparison
      refuses with `verify-failed`; the success case above is the matching control.
-   - Writer: give the normal output-local writer, with no bypass, a description whose preparation ID
-     differs from the invocation it will sign, and a recording signer. Assert that the pre-signing
-     comparison refuses it with `verify-failed`, that the signer is never called and that nothing is
-     pushed. In the success case the same signer is called once.
+
+   Test the writer separately, with the normal output-local writer, no bypass, and a recording signer
+   and publisher. Prepare a root in attempt 1 and sign it in attempt 2. Its `provenance.json` layer
+   carries a preparation ID that differs from the attempt-1 preparation invocation recorded in the
+   metadata the writer will sign. One variant carries the attempt-2 signing ID instead. Assert that the
+   pre-signing comparison refuses with `verify-failed`, that the signer is never called, and that the
+   recording publisher receives no signature or signed-root write. Payloads, evidence and the unsigned
+   root that ADR-20 stages before signing are outside this case. In the control, the layer carries the
+   attempt-1 preparation ID, the signer is called once, and the publisher receives the signature.
 3. Move Release planners and validator Release inputs to the shared lookup. Record external Release
    acceptance separately from contract tests. Hosted Run handoff remains deferred to ADR-24 stage 3.
