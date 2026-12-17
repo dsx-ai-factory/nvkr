@@ -64,7 +64,10 @@ func TestImagerReportOwner(t *testing.T) {
 			o.diskMu.Lock()
 			o.diskClosing = true
 			o.diskMu.Unlock()
-			_, err := o.imagerReport(ctx, plan, "p", efi)
+			report, err := o.imagerReport(ctx, plan, "p", efi)
+			if report != "" {
+				t.Fatal("a closing Run returned a package report")
+			}
 			return err
 		}, e.CodeGateUnmet},
 		{"closing Run retains", func(ctx context.Context, o *LocalRunResult) error {
