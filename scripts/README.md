@@ -136,7 +136,7 @@ Percentiles use the sorted observation at zero-based index
   documents and generated files. A later `fix` or `revert` must replace or
   delete lines from the original commit within the repair window. Git blame
   identifies the last writer of those lines. An insertion alone does not count
-  as a repair. The separate share of fixes and reverts includes insertion-only
+  as a repair, and nor does moving a file: only its edited lines count. The separate share of fixes and reverts includes insertion-only
   changes and needs no waiting period.
   Until the window closes for the whole week, the rate is provisional. A high
   rate can count toward a warning, but a low one cannot clear it.
@@ -148,13 +148,14 @@ Percentiles use the sorted observation at zero-based index
   entered the queue. Conflicts and manual removals appear separately.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
   Time to restore starts at the earliest failed attempt, even after a
-  canceled first attempt, and ends at the next green attempt of the same run or
-  a later push, even if a later rerun is canceled. A failure spanning two weeks
+  canceled first attempt, and ends at the next green attempt to complete on
+  main, from any run, even if a later rerun is canceled. A failure spanning two weeks
   belongs to the week it started. Without an earlier green run in the
   collection window the start is unknown: the week counts it as an unknown
   start, marks the value incomplete and leaves it out of the percentile. That
   week is left unjudged and keeps the last state. The summary lists an open
-  incident separately from completed ones.
+  incident separately from completed ones, as a lower bound when its start is
+  unknown. Canceled pushes count runs with any canceled attempt.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a green push but no sample, the summary marks the week incomplete and

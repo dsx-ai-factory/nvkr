@@ -181,7 +181,7 @@ def overview:
     "Queue: \(.ejections) failed-check removals across \(.removed_prs) pull requests; " +
     "\(.manual_removals) manual removals; \(.conflict_prs) pull requests removed for conflicts."),
   ($weeks[].main_mttr_minutes | select(.open) |
-    "Main still red: \(.open_minutes) minutes\(if .over_limit then " (over limit)" else "" end).");
+    "Main still red: \(if .open_known then "" else "at least " end)\(.open_minutes) minutes\(if .over_limit then " (over limit)" else "" end).");
 
 def reliability:
   "## Merge Gate reliability", "",

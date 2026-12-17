@@ -9,7 +9,8 @@ import (
 )
 
 // The collector reads a bare fixture, never the developer's local main.
-// Two removed hunks in a literal path both blame the same feature.
+// Two removed hunks in a literal path both blame the same feature. A pure
+// rename repairs nothing; a rename with one edited line repairs its feature.
 func metricsHistory(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,6 +51,50 @@ END
 M 100644 inline pkg/example_test.go
 data <<END
 example
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1799010600 +0000
+data <<END
+feat: add d
+END
+M 100644 inline pkg/d.go
+data <<END
+d one
+d two
+d three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1799010900 +0000
+data <<END
+feat: add f
+END
+M 100644 inline pkg/f.go
+data <<END
+f one
+f two
+f three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1799011200 +0000
+data <<END
+fix: move d
+END
+R pkg/d.go pkg/e.go
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1799011800 +0000
+data <<END
+fix: move f and edit one line
+END
+R pkg/f.go pkg/g.go
+M 100644 inline pkg/g.go
+data <<END
+f one
+g two
+f three
 END
 
 done

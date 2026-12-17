@@ -103,8 +103,10 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"one outage", `[$base,$red,$red+{id:3,attempts:[{conclusion:"failure",t:($t+120)}]},$green] | episodes | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$base,$red+{conclusion:"success",done:($t+600),attempts:[{conclusion:"failure",t:$t},{conclusion:"success",t:($t+600)}]}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		{"overlap clamps", `[$base,$red,$green+{attempts:[{conclusion:"success",t:($t-1)}]}] | episodes | .closed[0].minutes`, "0", false},
-		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$base,$red,$green+{first_conclusion:` + canceled + `}];[];60)
+		// A later push goes green before the older failed push is rerun green.
+		{"interleaved rerun and push", `[$base,$red+{conclusion:"success",attempts:[{conclusion:"failure",t:$t},{conclusion:"success",t:($t+3600)}]},
+			$green+{attempts:[{conclusion:"success",t:($t+600)}]}] | episodes | .closed | map(.minutes)`, "[10]", false},
+		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$base,$red,$green+{first_conclusion:` + canceled + `,canceled:true}];[];60)
 			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
 		{"failure after canceled first attempt", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:30:00Z"}
 			| timing({gate:[]};[{conclusion:` + canceled + `,updated_at:"2027-01-04T00:05:00Z"},{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"}])
@@ -117,6 +119,11 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| episodes | [(.closed | map(.minutes)), .open != null]`, "[[],true]", false},
 		{"unknown start excluded", `$weeks | gate_series($t+7200;[$red,$green];[];60)
 			| .[0].main_mttr_minutes | [.n,.value,.unknown_start,.incomplete]`, "[0,null,1,true]", false},
+		{"open with unknown start is a lower bound", `$weeks | gate_series($t+7200;[$red];[];60)
+			| .[0].main_mttr_minutes | [.open_known,.incomplete,.open_minutes]`, "[false,true,120]", false},
+		{"cancellation between attempts", `$weeks | gate_series($t+7200;[$base, ({event:"push",head_branch:"main",jobs:2,id:5,created_at:"2027-01-04T00:00:00Z",run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:50:00Z"}
+			| timing({gate:[]};[{conclusion:"failure",updated_at:"2027-01-04T00:10:00Z"},{conclusion:` + canceled + `,updated_at:"2027-01-04T00:40:00Z"}]))];[];60)
+			| .[1].main_red_rate | [.red_runs,.canceled]`, "[1,1]", false},
 		{"unknown start unjudged", `[{week_start:"a",n:0,value:null,open:false,unknown_start:1,incomplete:true}]
 			| states({min_n:1,empty_is_healthy:true,healthy:{op:"<=",value:30},warning:{op:">",value:120}};"z")
 			| .[0] | [.judged,.state]`, "[false,null]", false},

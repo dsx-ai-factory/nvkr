@@ -162,12 +162,21 @@ pull_requests() {
 
 # Blame only removed parent lines. Multiple -L ranges let git walk a
 # file's history once, even if a repair touched many separate hunks.
+# A renamed path is diffed against its new name, so moving a file
+# repairs nothing and only its edited lines count.
 repair_lines() {
-  local sha path line count expected actual cause
-  local -a ranges
+  local sha path line count expected actual cause meta src dst
+  local -a ranges moved
   while IFS= read -r -d '' sha && IFS= read -r -d '' path; do
-    git -C "$scripts/.." --literal-pathspecs diff --no-ext-diff --no-textconv --no-renames -U0 \
-      "$sha^" "$sha" -- "$path" > "$tmp/diff"
+    git -C "$scripts/.." diff --no-ext-diff --raw -z -M "$sha^" "$sha" > "$tmp/renames"
+    moved=()
+    while IFS= read -r -d '' meta && IFS= read -r -d '' src; do
+      dst=
+      if [[ ${meta##* } == [RC]* ]]; then IFS= read -r -d '' dst; fi
+      if [[ ${meta##* } == R* && $src == "$path" ]]; then moved=("$dst"); fi
+    done < "$tmp/renames"
+    git -C "$scripts/.." --literal-pathspecs diff --no-ext-diff --no-textconv -M -U0 \
+      "$sha^" "$sha" -- "$path" ${moved[@]+"${moved[@]}"} > "$tmp/diff"
     ranges=()
     expected=0
     while IFS= read -r line; do
@@ -179,7 +188,9 @@ repair_lines() {
         fi
       fi
     done < "$tmp/diff"
-    if [[ ${#ranges[@]} == 0 ]]; then
+    if [[ ${#ranges[@]} == 0 && ${#moved[@]} == 1 ]]; then
+      continue
+    elif [[ ${#ranges[@]} == 0 ]]; then
       echo 'expected deleted lines in repair diff' >&2
       return 1
     fi

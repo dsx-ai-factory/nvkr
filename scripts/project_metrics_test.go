@@ -437,7 +437,7 @@ PATH=$ORIGINAL_PATH exec git "$@"
 				!strings.Contains(out, "Queue: 1 failed-check removals") ||
 				!strings.Contains(out, "Main still red: 73 minutes") ||
 				!strings.Contains(out, "| PR cycle p75 (business hours) | 6 | 1 |") ||
-				!strings.Contains(out, "| Share of changes repaired | 0.5 (provisional) | 2 |") ||
+				!strings.Contains(out, "| Share of changes repaired | 0.333 (provisional) | 6 |") ||
 				!strings.Contains(out, "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |") ||
 				!strings.Contains(out, "| Code PR gate p90 (min) | 8 | 1 |") ||
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {

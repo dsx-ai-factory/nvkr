@@ -35,6 +35,7 @@ def timing($suite; $earlier):
       end
     elif .event == "push" and .head_branch == "main" and .jobs > 0 then
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
+      | .canceled = any($earlier[].conclusion, .conclusion; . == "cancelled")
       | .done = (if .run_attempt == 1 then ($suite.gate[0].completedAt // .updated_at)
                  else .updated_at end | timestamp)
       # Completed attempts in order. A canceled attempt neither starts nor ends an outage.
@@ -72,15 +73,16 @@ def queue_point($w; $all):
      manual_removals:([.[]|select(.reason == "manual")]|length),
      conflict_prs:([.[]|select(.reason == "merge_conflict")|.pr]|unique|length)};
 
-# Walk attempts in run creation order across week boundaries. The first
-# failure opens an episode and the next green attempt, even a rerun, closes it.
+# Walk all attempts by completion time across runs and week boundaries, with
+# run creation order breaking ties. The first failure opens an episode and the
+# next green attempt, even a rerun of an older push, closes it.
 # Main may already be red when the window opens: an outage with no earlier
 # green run in the window has an unknown start and no exact duration.
 def episodes:
-  reduce (sort_by(.created_at, .id)[] | .attempts[]) as $a ({closed:[], green:false};
+  reduce ([sort_by(.created_at, .id)[] | .attempts[]] | sort_by(.t)[]) as $a ({closed:[], green:false};
     if $a.conclusion == "success" then
       (if .open != null then
-         .closed += [{start:.open, known, minutes:([0, $a.t - .open] | max | minutes)}]
+         .closed += [{start:.open, known, minutes:($a.t - .open | minutes)}]
        else . end)
       | .open = null | .green = true
     elif .open == null then .open = $a.t | .known = .green
@@ -110,7 +112,7 @@ def gate_series($now; $gate; $queue; $open_limit):
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
       | .merge_queue_pr_ejection_rate = ($events | queue_point($w; $queue))
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
-          canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
+          canceled:([$runs[] | select(.canceled)]|length)}
       | ($restored | map(select(.known))) as $timed_restores
       | .main_mttr_minutes = {week_start:$w, n:($timed_restores|length), open:$open,
           unknown_start:(($restored|length) - ($timed_restores|length)),
@@ -120,4 +122,7 @@ def gate_series($now; $gate; $queue; $open_limit):
           ([0, $now - $eps.open] | max) as $elapsed
           | .main_mttr_minutes.open_minutes = ($elapsed | minutes)
           | .main_mttr_minutes.over_limit = ($elapsed > $open_limit * 60)
+          # Main red since before the window: the open reading is a lower bound.
+          | .main_mttr_minutes.open_known = $eps.known
+          | .main_mttr_minutes.incomplete = (.main_mttr_minutes.incomplete or ($eps.known | not))
         else . end);
