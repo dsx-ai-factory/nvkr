@@ -1,7 +1,7 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Implemented and contract-tested: template rendering, offline JSON/YAML schema
+- **Implementation maturity:** Implemented and contract-tested: YAML and JSON file rendering, offline JSON/YAML schema
   validation, local previews, catalog declaration and pinning, Plan capture and replay, canonical statements,
   signing and verification, generated GitHub export jobs, registry push and bounded OCI bundle discovery.
   See [Acceptance evidence](#acceptance-evidence) for the code and tests.
@@ -73,10 +73,18 @@ a `sha256:` digest and is not an output of the Release is refused. A value count
 equals that output's `ociURL` or `digest` from the table below. `{$from: ...}` values are not checked.
 Wrapping such a location or digest in `$literal` is the only way to keep it. Each exception is visible in review.
 
-The template is read node by node. Each scalar keeps its tag and style, so `1.10`, `on` and `0755` are
+The template is read node by node. YAML output keeps each scalar's tag and style, so `1.10`, `on` and `0755` are
 written as they were. Keys keep the template's order. Anchors, aliases, merge keys and custom tags are
 refused. A key that must start with `$`, such as `$schema`, is written as `$$schema` and comes out as
 `$schema`.
+
+The spec accepts `output: {format: yaml}` or `output: {format: json}`; the spec and its template stay
+written in YAML in either case. Unknown formats fail with `NVKR-E-INVALID-CATALOG`. JSON encodes the
+same typed values used for schema validation: YAML integers, finite representable floats, booleans and
+null become JSON values of those types; quoted numeric-looking strings remain strings. Existing scalar
+precision and representability refusals apply to both formats. JSON keeps the template's key order,
+including nested objects, uses two-space indentation and exactly one trailing newline, and does not
+escape HTML characters. YAML comments are dropped in JSON output. YAML rendering remains unchanged.
 
 For that hypothetical Release, the filled file has this shape:
 
@@ -203,7 +211,9 @@ Only the platform-token profile has a separate push job. A push-only retry reuse
 retained artifact and preserves its signing attempt without signing again. Scoped production and anonymous profiles push in the
 signing job; retrying that job after a push failure signs again under the new attempt.
 
-The signature is an in-toto statement. Its subject is the file and its SHA-256. Its predicate,
+The signature is an in-toto statement. Its subject is `<name>.yaml` or `<name>.json`, selected by the
+spec's output format, and the file's SHA-256. The retained file uses that same name; its bundle appends
+`.sigstore.json`. Its predicate,
 `https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
 the spec and schema. The attempt is the one that ran the export job, not the one that published the Release.
 It is encoded with the canonical codec under the digest family `nvkr.release-export`. The statement goes to
@@ -215,9 +225,10 @@ When push is on, publication after the upload pushes the two files unchanged, ea
 `delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). Each artifact is one untagged
 manifest pushed by digest, with one layer whose media type is also the config media type. That type identifies
 the artifact. The file uses
-`application/vnd.nvkr.release-export.v1+yaml`. The bundle uses the Sigstore bundle type shared with
+`application/vnd.nvkr.release-export.v1+yaml` for YAML or
+`application/vnd.nvkr.release-export.v1+json` for JSON. The bundle uses the Sigstore bundle type shared with
 SBOM attestations, `application/vnd.dev.sigstore.bundle.v0.3+json`. The file's artifact digest depends only on
-the file bytes, so a re-run pushes the same file reference.
+the file bytes and selected media type, so a re-run pushes the same file reference.
 
 The bundle's manifest also has an OCI `subject` that points at the file's manifest. Verify can discover the bundle
 as a referrer of the file. Each signing re-run adds another bundle for the same
@@ -336,11 +347,16 @@ Strict Sigstore v0.3 decoding rejects unknown and
 legacy bundle fields before dispatch, so certificate and payload inspection cannot select another
 bundle format from the one cosign authenticates.
 
-`--file` and `--bundle` each take a local path or a pushed `oci://...@sha256:...` reference. A reference is
-read with `delivery.PullDocumentArtifact`, which checks the media type, the layer digest and the manifest
+`--file` and `--bundle` each take a local path or a pushed `oci://...@sha256:...` reference. A file reference is
+read with `delivery.PullDocumentArtifactMediaTypes`, allowing only the YAML and JSON export media types;
+bundles use the exact bundle media type. These paths check the media type, the layer digest and the manifest
 digest, with the registry read options of `release verify`. A reference without a digest is
 `NVKR-E-UNPINNED-SOURCE`. A pushed bundle must have the file's manifest as its `subject`. The checks after
-that are the same, and the command still grants no Release authority.
+that are the same, and the command still grants no Release authority. Registry file format comes from the
+checked OCI wrapper, never from content sniffing or a local path's extension. For a local file with an OCI
+bundle, verification admits only the two standard file-wrapper identities. The authenticated signed
+subject's extension must match the selected OCI file media type. Local file and bundle pairs need no OCI
+wrapper; both canonical subject extensions are admitted.
 
 `--bundle` may be left out only when `--file` is a reference, and otherwise the command fails with
 `NVKR-E-USAGE`. Verify then lists the file's referrers of the bundle artifact type, with the standard OCI
@@ -438,6 +454,9 @@ they do not establish hosted or external-registry acceptance.
 | Hosted export jobs and exact Release authentication | `pkg/nvkr/factory/github_export.go` and `pkg/nvkr/lifecycle/release_export_hosted.go`: `TestGitHubReleaseExportJobs`, `TestReleaseExportGenerationAdmissionBeforeFetch`, `TestGitHubReleaseExportPlatformPushValidation` and `TestReleaseExportHostedCaller` |
 | Push defaults, unchanged OCI transport and bundle discovery | `pkg/nvkr/factory/release_export_push.go`, `pkg/nvkr/delivery/document_registry.go` and `pkg/nvkr/lifecycle/release_export_verify.go`: `TestReleaseExportPushPlanCapture`, `TestReleaseExportPushFiles`, `TestDocumentFallbackPublicationReadback`, `TestDocumentFallbackPublicationDescriptorBound`, `TestReleaseExportRegistryVerify` and `TestReleaseExportDiscoveryCandidateFailures` |
 | NVKE proposed schema conformance | `pkg/nvkr/releaseexport/nvke_install_test.go`: `TestNVKEVendoredBytes`, `TestReleaseExportNVKEInstallManifest` and `TestNVKEBootstrapSchema` |
+| YAML and JSON output format admission and byte contract | `pkg/nvkr/releaseexport`: `TestReleaseExportOutputFormat`, `TestReleaseExportUnknownFormat`, `TestDecodeSpecRefusals`, `TestRenderJSON`, `TestFillJSONSchemaRefusals` and `TestFillJSONNVKESchema`; existing YAML goldens remain unchanged. `cmd/nvkr`: `TestReleaseExportJSONPreviewCLI` exercises typed schema rejection and preserves existing output on failure |
+| JSON signing subjects and retained hosted paths | `pkg/nvkr/sign`: `TestReleaseExportJSONSubject`; `pkg/nvkr/lifecycle`: JSON case in `TestReleaseExportHostedCaller`; `pkg/nvkr/factory`: `TestGitHubReleaseExportJSONPaths` checks retained-only, inline-push and separate-push generation, determinism and path-drift rejection |
+| JSON OCI transport and local/registry verification | `pkg/nvkr/factory`: `TestReleaseExportPushFormats` and `TestReleaseExportPushFormatAdmission`; `pkg/nvkr/delivery`: `TestDocumentRegistryMediaTypeSelection`; `pkg/nvkr/lifecycle`: `TestReleaseExportJSONVerify` checks local and OCI combinations, referrer API/fallback discovery and media-type mismatch refusal. These use synthetic signing and in-process registries |
 
 Signing tests use fake runners and verifiers. Registry tests use an in-process registry, including bearer
 authentication, subject binding, referrers, redirects and fallback-index repair. Opt-in pinned-cosign tests,
@@ -452,6 +471,8 @@ files and hashes. These fixtures are not published NVKE bundles.
 
 External acceptance requires a recorded hosted Run that signs, uploads and pushes an export, then verifies
 it from its digest-pinned registry reference under an independent consumer policy. Registry authentication,
-GHCR package admission and referrer lookup must be exercised on the selected production registry. NVKE
+GHCR package admission and referrer lookup must be exercised on the selected production registry. Record
+the immutable Run reference, exact inputs, selected registry, exported file and bundle digests, and independent
+verification scope in the PR description and release notes, claiming only the behavior exercised. NVKE
 acceptance also requires its published contract, both bundle outputs for a full manifest, and nvkectl's
 digest checks. Implementation and tests do not change this ADR's proposed decision status.

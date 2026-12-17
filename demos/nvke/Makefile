@@ -25,7 +25,7 @@ test-deps:
 	go mod download
 
 context-roots:
-	go -C ../.. test ./internal/architecture -run '^TestDemoContextRootsMatchExactInventory$$' -count=1
+	go -C ../.. test ./internal/architecture -run '^TestDemoContextRoots$$' -count=1
 
 vet:
 	go vet ./...

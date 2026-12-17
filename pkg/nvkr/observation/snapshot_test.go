@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerrors "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -536,8 +537,7 @@ func TestLoadSnapshotFileContext(t *testing.T) {
 	_, err := LoadSnapshotFile(ctx, path)
 	wantCode(t, err, nvkrerrors.CodeTimeout)
 
-	//nolint:staticcheck // SA1012: the nil context is the case under test.
-	_, err = LoadSnapshotFile(nil, path)
+	_, err = LoadSnapshotFile(testutil.NilContext(), path)
 	wantCode(t, err, nvkrerrors.CodeUsage)
 }
 

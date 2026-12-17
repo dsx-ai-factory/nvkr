@@ -71,8 +71,12 @@ func probeNestedNamespacesWithTimeout(ctx context.Context, runtime string, image
 	name := containerName(ir.Node{ID: "nested-preflight"})
 	args := []string{"run", "--rm", "--name", name, "--platform", image.platform, "--network=none"}
 	args = append(args, buildKitRuntimeArgs(runtime)...)
-	args = append(args, image.subject, "rootlesskit", "unshare", "-Urnm", "sh", "-ec",
-		"mount -t tmpfs tmpfs /tmp; umount /tmp")
+	// A shell inside the container starts rootlesskit. On the one Ubuntu 24.04 host
+	// exercised, which restricts unprivileged user namespaces, the host's AppArmor
+	// profile for rootlesskit applies only then; as the container's first process
+	// rootlesskit is refused.
+	args = append(args, image.subject, "sh", "-ec",
+		"exec rootlesskit unshare -Urnm sh -ec 'mount -t tmpfs tmpfs /tmp; umount /tmp'")
 	run := func(opts RunOptions, args ...string) error {
 		opts.Runtime, opts.preparedImage = runtime, image
 		return runContainerRuntime(opts, args...)

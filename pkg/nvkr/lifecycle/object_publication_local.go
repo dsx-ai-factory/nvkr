@@ -271,13 +271,13 @@ func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *
 		return recordRunFailure(ctx, recordPath, run, closeLocalExecutionResult(result, err), message)
 	}
 	release, ok := result.(interface {
-		ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error)
+		ReferenceReleaseWithSubjects(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, map[string][]delivery.BuildSubject, error)
 	})
 	if !ok {
 		return fail(e.New(e.CodeEngineCapability, "per-output local execution requires its reference release"), "recording failed run attempt")
 	}
 	monitor.SetPhase("observation")
-	observed, inventories, err := release.ReferenceRelease(ctx)
+	observed, inventories, subjects, err := release.ReferenceReleaseWithSubjects(ctx)
 	if err != nil {
 		return fail(err, "authenticating local reference release")
 	}
@@ -293,8 +293,11 @@ func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *
 	if err := result.Close(); err != nil {
 		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
 	}
-	if _, err := deps.writeRecordState(ctx, recordPath, bound); err != nil {
-		return nil, err
+	if settled, err := deps.writeLocalRecords(ctx, recordPath, plan, bound, subjects, nil); err != nil {
+		if settled {
+			return nil, err
+		}
+		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
 	}
 	return bound, nil
 }

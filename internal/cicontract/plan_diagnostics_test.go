@@ -61,7 +61,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 	if job.TimeoutMinutes < 15+steps["plan-identities"].TimeoutMinutes+steps["plan-index"].TimeoutMinutes+steps["upload"].TimeoutMinutes {
 		t.Fatal("diagnostics consume the original drift job budget")
 	}
-	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}" //nolint:misspell // GitHub expression function spelling.
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}"
 	for _, id := range []string{"plan-identities", "plan-index"} {
 		if steps[id].If != afterDrift || steps[id].Shell != "bash" {
 			t.Fatalf("%s must retain failed-check diagnostics and propagate shell pipeline failures", id)
@@ -73,7 +73,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 		t.Fatal("identity report must bind the event baseline through an environment variable")
 	}
 	upload := steps["upload"]
-	const afterIndex = "${{ !cancelled() && steps.plan-index.outcome == 'success' }}" //nolint:misspell // GitHub expression function spelling.
+	const afterIndex = "${{ !cancelled() && steps.plan-index.outcome == 'success' }}"
 	if positions["upload"] <= positions["plan-index"] || upload.If != afterIndex ||
 		upload.Uses != "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" ||
 		upload.With["path"] != "${{ runner.temp }}/plan-store-index.json" ||
@@ -153,7 +153,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 			t.Run("drift "+drift, func(t *testing.T) {
 				in := newMergeGateInputs(map[string]string{
 					"pipeline": "true", "code": "false", "actions": "false", "management": "false",
-					"demo": "false", "notices": "false", "docs": "false",
+					"demo": "false", "notices": "false", "docs": "false", "preflight": "false",
 				}, false)
 				in.results["workflows-regen"] = drift
 				// Apply the workflow's reporting-step failure policy to the job

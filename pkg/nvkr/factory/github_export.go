@@ -149,8 +149,13 @@ func githubExportPermissions(plan *Plan) map[string]string {
 	return permissions
 }
 
-func githubExportUploadPaths(name string) string {
-	return "nvkr-export/" + name + "/" + name + ".yaml\nnvkr-export/" + name + "/" + name + ".yaml.sigstore.json"
+func githubExportUploadPaths(export ExportPlan) (string, error) {
+	spec, err := export.decodedSpec()
+	if err != nil {
+		return "", err
+	}
+	file := "nvkr-export/" + export.Name + "/" + export.Name + spec.FileExtension()
+	return file + "\n" + file + ".sigstore.json", nil
 }
 
 func githubExportCommand(plan *Plan, operation, name string) string {
@@ -212,6 +217,10 @@ func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (g
 	if err != nil {
 		return githubJob{}, err
 	}
+	uploadPaths, err := githubExportUploadPaths(export)
+	if err != nil {
+		return githubJob{}, err
+	}
 	reader, err := githubRegistryEnvironment(plan, NodeVerifyPublication, "release")
 	if err != nil {
 		return githubJob{}, err
@@ -223,7 +232,7 @@ func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (g
 	job.Steps = append(job.Steps,
 		githubStep{Name: "Acquire pinned cosign", Run: githubRunnerCommand(plan, "run-node", "node", "tool/"+plan.Definition.CosignTool)},
 		githubStep{Name: "Verify Release and sign export", Env: reader, Run: githubExportCommand(plan, "release-export", export.Name) + " --reference \"$REFERENCE\" --out " + shellQuote("nvkr-export/"+export.Name)},
-		githubStep{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": githubExportUploadPaths(export.Name), "if-no-files-found": "error", "retention-days": "7"}},
+		githubStep{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": uploadPaths, "if-no-files-found": "error", "retention-days": "7"}},
 	)
 	if githubExportSeparatePush(plan, export) {
 		job.Outputs = githubExportArtifactOutputs()
@@ -397,6 +406,10 @@ func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yaml
 	result := map[*yamlv3.Node]bool{}
 	jobs := githubYAMLField(document.Content[0], "jobs")
 	for _, export := range githubHostedReleaseExports(plan) {
+		uploadPaths, err := githubExportUploadPaths(export)
+		if err != nil {
+			continue
+		}
 		if githubExportSeparatePush(plan, export) {
 			push := githubYAMLField(jobs, githubExportPushJobID(export.Name))
 			if steps := githubYAMLField(push, "steps"); steps != nil {
@@ -419,7 +432,7 @@ func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yaml
 			continue
 		}
 		for _, step := range steps.Content {
-			if githubYAMLValue(step, "id") == githubExportUploadID && githubYAMLValue(githubYAMLField(step, "with"), "path") == githubExportUploadPaths(export.Name) {
+			if githubYAMLValue(step, "id") == githubExportUploadID && githubYAMLValue(githubYAMLField(step, "with"), "path") == uploadPaths {
 				result[step] = true
 			}
 		}

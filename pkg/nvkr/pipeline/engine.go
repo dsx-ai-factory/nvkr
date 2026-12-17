@@ -88,6 +88,9 @@ type RunOptions struct {
 	NativeGo *NativeGoToolchain
 	// NestedBuild binds the explicit imager profile to native namespace admission.
 	NestedBuild *NestedBuildAdmission
+	// CollectImagerInventory requests the same-container mkosi report for an
+	// admitted nested build. The request itself grants no execution authority.
+	CollectImagerInventory bool
 	// RuntimeImage is the original, loaded in-Run image capability selected by
 	// ProducedToolchain. A digest or decoded observation cannot replace it.
 	RuntimeImage *ProducedImage
@@ -114,13 +117,16 @@ const (
 // ArtifactResult records one built artifact and its content digest — the seed for
 // the expected-digests manifest (SRD §6.3).
 type ArtifactResult struct {
-	Runtime        *ProducedRuntimeBinding `json:"runtime,omitempty"`
-	AICRValidation *AICRValidation         `json:"aicrValidation,omitempty"`
-	Component      string                  `json:"component"`
-	OutputType     string                  `json:"outputType"`
-	Qualification  ArtifactQualification   `json:"qualification"`
-	Toolchain      string                  `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
-	RuntimeImage   *ProducedImageBinding   `json:"runtimeImage,omitempty"`
+	// ImagerInventory carries the EFI checksum line and mkosi manifest together.
+	// It describes producer-reported packages, not a scan of the final file.
+	ImagerInventory string                  `json:"imagerInventory,omitempty"`
+	Runtime         *ProducedRuntimeBinding `json:"runtime,omitempty"`
+	AICRValidation  *AICRValidation         `json:"aicrValidation,omitempty"`
+	Component       string                  `json:"component"`
+	OutputType      string                  `json:"outputType"`
+	Qualification   ArtifactQualification   `json:"qualification"`
+	Toolchain       string                  `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
+	RuntimeImage    *ProducedImageBinding   `json:"runtimeImage,omitempty"`
 	// InputDigest identifies the exact post-vendor, post-patch source snapshot that
 	// entered this build. It is observed by the runner, not copied from a declaration.
 	InputDigest string `json:"inputDigest,omitempty"`

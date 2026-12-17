@@ -102,8 +102,8 @@ func TestGitHubRunSummaryResults(t *testing.T) {
 		{"bootstrap failed", "failure skipped", "skipped", "failure", "failure", "Failed", "not run"},
 		{"recovery failed", "success success", "skipped", "failure", "failure", "Failed", "not run"},
 		{"producer skipped", "success skipped", "skipped", "success", "success", "Incomplete (skipped)", "not run"},
-		{"producer canceled", "success cancelled", "skipped", "failure", "failure", "Cancelled", "not run"},      //nolint:misspell // GitHub result enum spelling.
-		{"finalizer canceled", "success success", "cancelled", "cancelled", "failure", "Cancelled", "cancelled"}, //nolint:misspell // GitHub result enum spelling.
+		{"producer canceled", "success cancelled", "skipped", "failure", "failure", "Cancelled", "not run"},
+		{"finalizer canceled", "success success", "cancelled", "cancelled", "failure", "Cancelled", "cancelled"},
 		{"upload failed", "success success", "success", "failure", "failure", "Failed", "completed"},
 		{"upload skipped", "success success", "success", "success", "skipped", "Incomplete (unknown status)", "completed"},
 		{"unknown result", "success invented", "success", "success", "success", "Incomplete (unknown status)", "completed"},
@@ -151,35 +151,35 @@ func TestGitHubCollectedRunSummaryLeafResults(t *testing.T) {
 	}{
 		{
 			name: "complete leaf set", collectors: []string{"success success", "success success success"}, finalize: "success",
-			status: "Completed", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Completed", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "failed leaf despite successful collection", collectors: []string{"success failure", "success success success"}, finalize: "success",
-			status: "Failed", counts: "4 succeeded · 1 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Failed", counts: "4 succeeded · 1 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "skipped leaf despite successful collection", collectors: []string{"success success", "skipped success success"}, finalize: "success",
-			status: "Incomplete (skipped)", counts: "4 succeeded · 0 failed · 0 cancelled · 1 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Incomplete (skipped)", counts: "4 succeeded · 0 failed · 0 cancelled · 1 skipped · 0 unknown",
 		},
 		{
 			name: "missing leaf", collectors: []string{"success success", "", "success success"}, finalize: "success",
-			status: "Incomplete (unknown status)", counts: "4 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Incomplete (unknown status)", counts: "4 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "collector success is not the leaf set", collectors: []string{"success", "success"}, finalize: "success",
-			status: "Incomplete (unknown status)", counts: "2 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Incomplete (unknown status)", counts: "2 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "successful finalizer without leaf results", finalize: "success",
-			status: "Incomplete (unknown status)", counts: "0 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Incomplete (unknown status)", counts: "0 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "failed finalizer after successful leaves", collectors: []string{"success success", "success success success"}, finalize: "failure",
-			status: "Failed", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Failed", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 		{
 			name: "missing finalization after successful leaves", collectors: []string{"success success", "success success success"},
-			status: "Incomplete (unknown status)", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown", //nolint:misspell // GitHub result enum spelling.
+			status: "Incomplete (unknown status)", counts: "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,7 +277,7 @@ func TestGitHubRunRenderedSummaryResults(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					counts := fmt.Sprintf("Upstream jobs: %d succeeded · %d failed · 0 cancelled · %d skipped · 0 unknown.", len(results)-result.failed-result.skipped, result.failed, result.skipped) //nolint:misspell // GitHub result enum spelling.
+					counts := fmt.Sprintf("Upstream jobs: %d succeeded · %d failed · 0 cancelled · %d skipped · 0 unknown.", len(results)-result.failed-result.skipped, result.failed, result.skipped)
 					if !strings.Contains(string(summary), "## NVKR Run result: "+result.status+"\n") || !strings.Contains(string(summary), counts) {
 						t.Fatalf("wrong rendered summary for %d dependencies:\n%s", len(finalizer.Needs), summary)
 					}
@@ -314,8 +314,8 @@ func TestGitHubRunSummariesEscapeDescriptions(t *testing.T) {
 
 func TestGitHubRunSummaryJobCounts(t *testing.T) {
 	for _, tc := range []struct{ name, results, counts string }{
-		{"all successful", "success success success success success", "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown"}, //nolint:misspell // GitHub result enum spelling.
-		{"mixed", "success failure cancelled skipped unexpected", "1 succeeded · 1 failed · 1 cancelled · 1 skipped · 1 unknown"},     //nolint:misspell // GitHub result enum spelling.
+		{"all successful", "success success success success success", "5 succeeded · 0 failed · 0 cancelled · 0 skipped · 0 unknown"},
+		{"mixed", "success failure cancelled skipped unexpected", "1 succeeded · 1 failed · 1 cancelled · 1 skipped · 1 unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sink := filepath.Join(t.TempDir(), "summary.md")

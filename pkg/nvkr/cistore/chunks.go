@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"io"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -28,11 +29,15 @@ const (
 // Production uses maxChunkBytes; smaller sections have the same bounded wire
 // contract and permit focused multi-chunk contract tests.
 func chunkArchive(ctx context.Context, archive io.ReaderAt, size, chunkSize int64) ([]v1.Layer, string, error) {
-	if size <= 0 || size > transportarchive.MaxArchiveBytes || chunkSize <= 0 || chunkSize > maxChunkBytes || (size-1)/chunkSize+1 > maxChunkCount {
+	if size <= 0 || size > transportarchive.MaxArchiveBytes || chunkSize <= 0 || chunkSize > maxChunkBytes {
+		return nil, "", e.New(e.CodeVerifyFailed, "CI carrier archive exceeds its chunk bounds")
+	}
+	lastChunk := (size - 1) / chunkSize
+	if lastChunk >= maxChunkCount {
 		return nil, "", e.New(e.CodeVerifyFailed, "CI carrier archive exceeds its chunk bounds")
 	}
 	whole := sha256.New()
-	layers := make([]v1.Layer, 0, (size-1)/chunkSize+1)
+	layers := make([]v1.Layer, 0, prealloc.Hint(int(lastChunk), 1))
 	buffer := make([]byte, 128<<10)
 	for offset := int64(0); offset < size; {
 		length := min(chunkSize, size-offset)

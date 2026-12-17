@@ -179,7 +179,7 @@ func (l *lab) checkTerminalFailure(ctx context.Context, raw []byte) {
 			var identity struct{ Metadata struct{ Name, UID string } }
 			must(t, json.Unmarshal(created, &identity))
 			if fault == "canceled Run" {
-				l.kube(ctx, nil, "-n", "nvkr", "patch", "pipelinerun", identity.Metadata.Name, "--type=merge", "-p", `{"spec":{"status":"Cancelled"}}`) //nolint:misspell // Preserve the Tekton cancellation status value.
+				l.kube(ctx, nil, "-n", "nvkr", "patch", "pipelinerun", identity.Metadata.Name, "--type=merge", "-p", `{"spec":{"status":"Cancelled"}}`)
 			}
 			l.waitRun(ctx, identity.Metadata.Name, false)
 			provider := l.provider(ctx, identity.Metadata.Name, identity.Metadata.UID, exact, digest)

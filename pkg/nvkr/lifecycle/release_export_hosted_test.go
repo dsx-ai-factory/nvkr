@@ -57,7 +57,7 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 		name string
 		code e.Code
 	}{
-		{name: "good"}, {name: "rerun"}, {name: "composite"}, {name: "credentialed"},
+		{name: "good"}, {name: "json"}, {name: "rerun"}, {name: "composite"}, {name: "credentialed"},
 		{"missing reader user", e.CodeTrustPolicyMissing}, {"missing reader password", e.CodeTrustPolicyMissing}, {"missing reader", e.CodeTrustPolicyMissing},
 		{"foreign workflow", e.CodeUntrustedSigner}, {"definition path", e.CodeUnverifiedRef}, {"environment path", e.CodeUnverifiedRef},
 		{"noncanonical reference", e.CodeVerifyFailed}, {"not GitHub Actions", e.CodeEngineCapability}, {"non GitHub server", e.CodeEngineCapability},
@@ -67,6 +67,22 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := publishingLifecycleExportFixture(t)
+			extension := ".yaml"
+			if tc.name == "json" {
+				extension = ".json"
+				plan.Exports[0].Spec.Data = bytes.Replace(plan.Exports[0].Spec.Data, []byte("format: yaml"), []byte("format: json"), 1)
+				plan.Exports[0].Spec.SHA256 = "sha256:" + sign.ReleaseExportSubjectSHA256(plan.Exports[0].Spec.Data)
+				mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+					pin := lock.ExportFiles["install-spec"]
+					pin.SHA256 = plan.Exports[0].Spec.SHA256
+					lock.ExportFiles["install-spec"] = pin
+				})
+				var err error
+				plan, err = CompileFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			credentialed := tc.name == "credentialed" || strings.HasPrefix(tc.name, "missing reader")
 			if credentialed {
 				plan.Environment.Publication.Anonymous = false
@@ -196,6 +212,9 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 				if statement.Predicate.Run != "https://github.com/example/repo/actions/runs/123" || statement.Predicate.Attempt != attempt || statement.Predicate.Release != reference || statement.Predicate.Spec != plan.Exports[0].Spec.SHA256 || statement.Predicate.Schema != plan.Exports[0].Schema.SHA256 || statement.Subject[0].Digest.SHA256 != sign.ReleaseExportSubjectSHA256(file) {
 					t.Fatalf("wrong signed statement: %+v", statement)
 				}
+				if statement.Subject[0].Name != "install"+extension {
+					t.Fatalf("wrong signed subject name: %s", statement.Subject[0].Name)
+				}
 				signed = append([]byte(nil), file...)
 				if tc.name == "sign failure" {
 					return nil, e.New(e.CodeSignatureInvalid, "synthetic signer failure")
@@ -288,11 +307,11 @@ func TestReleaseExportHostedCaller(t *testing.T) {
 				if signCalls != 1 || consumerCalls != 1 {
 					t.Fatal("expected one verification and signing")
 				}
-				file, err := os.ReadFile(filepath.Join(out, "install.yaml"))
+				file, err := os.ReadFile(filepath.Join(out, "install"+extension))
 				if err != nil || !bytes.Equal(file, signed) {
 					t.Fatalf("file differs: %v", err)
 				}
-				bundle, err := os.ReadFile(filepath.Join(out, "install.yaml.sigstore.json"))
+				bundle, err := os.ReadFile(filepath.Join(out, "install"+extension+".sigstore.json"))
 				if err != nil || string(bundle) != "synthetic bundle" {
 					t.Fatalf("bundle differs: %v", err)
 				}

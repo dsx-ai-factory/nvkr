@@ -440,8 +440,8 @@ This example maps the Release output `controller` to one Pod in `apps`:
 
 `NonApplicable` entries use `OutputName` and a nonempty `Reason`. The profile freezes requirements
 before collection. An optional placement `RequiredIdentityLevel` accepts `index` or `native-manifest`;
-when omitted, either supported identity level can match. A native-manifest requirement leaves an index-only
-observation unverified. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
+`index` and an omitted level both accept an index or native-manifest match. A native-manifest requirement
+leaves an index-only observation unverified. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
 the UID diagnostically; live `--expected-cluster-uid` additionally restricts reads before Nodes
 or Pods and must equal the profile's `ExpectedClusterUID`; it is refused when that profile field is
 empty. Imported scope and target identity stay unverified.
@@ -502,7 +502,7 @@ kubectl, jq, Python 3 and a working container provider. For Podman, set
 `KIND_EXPERIMENTAL_PROVIDER=podman`. Reports remain private and are not uploaded by the workflow.
 The harness does not exercise authenticated Release comparison: that path requires a signed
 `pipeline-attested` Release, signer policy and pinned static cosign on Linux, as described above.
-The harness passed locally on kind on 2026-12-16. No CI pass is recorded yet.
+The harness passed locally on kind and in the hosted workflow ([run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49880145469)) on 2026-12-16.
 
 | Slice | Deliverable | Dependency and acceptance |
 | --- | --- | --- |

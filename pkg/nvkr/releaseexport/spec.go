@@ -46,9 +46,35 @@ type Spec struct {
 	Schema SchemaRef
 
 	schema     SchemaRef
+	format     string
 	template   *yaml.Node
 	outputs    []string
 	ociOutputs []string
+}
+
+// Format returns the output format admitted when the spec was decoded.
+func (spec *Spec) Format() string { return spec.format }
+
+// FileExtension returns the suffix for the admitted output format.
+func (spec *Spec) FileExtension() string {
+	switch spec.format {
+	case "yaml", "json":
+		return "." + spec.format
+	default:
+		return ""
+	}
+}
+
+// MediaType returns the OCI media type for the admitted output format.
+func (spec *Spec) MediaType() string {
+	switch spec.format {
+	case "yaml":
+		return FileMediaType
+	case "json":
+		return JSONFileMediaType
+	default:
+		return ""
+	}
 }
 
 // Outputs returns the sorted unique output names read by $from.
@@ -92,16 +118,18 @@ func DecodeSpec(raw []byte) (*Spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	if format, err := stringScalar(output["format"], "output.format"); err != nil {
+	format, err := stringScalar(output["format"], "output.format")
+	if err != nil {
 		return nil, err
-	} else if format != "yaml" {
-		return nil, invalid("output.format must be %q", "yaml")
+	}
+	if format != "yaml" && format != "json" {
+		return nil, invalid("output.format must be %q or %q", "yaml", "json")
 	}
 	schema, err := decodeSchemaRef(fields["schema"])
 	if err != nil {
 		return nil, err
 	}
-	spec := &Spec{Name: name, Schema: schema, schema: schema, template: fields["template"]}
+	spec := &Spec{Name: name, Schema: schema, schema: schema, format: format, template: fields["template"]}
 	names, locations := make(map[string]bool), make(map[string]bool)
 	if err := validateTemplate(spec.template, false, names, locations); err != nil {
 		return nil, err

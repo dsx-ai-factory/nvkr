@@ -68,7 +68,7 @@ func TestQualificationOutcomeEvent(t *testing.T) {
 			return writeEvent(t, eventFixture(t, func(_, run map[string]any) { run["conclusion"] = "success" }))
 		}, StageProducer, e.CodeVerifyFailed, Source{}},
 		{"canceled producer", func(t *testing.T) string {
-			return writeEvent(t, eventFixture(t, func(_, run map[string]any) { run["conclusion"] = "cancelled" })) //nolint:misspell // GitHub conclusion spelling.
+			return writeEvent(t, eventFixture(t, func(_, run map[string]any) { run["conclusion"] = "cancelled" }))
 		}, StageProducer, e.CodeVerifyFailed, Source{}},
 		{"pull request producer", func(t *testing.T) string {
 			return writeEvent(t, eventFixture(t, func(_, run map[string]any) { run["event"] = "pull_request" }))

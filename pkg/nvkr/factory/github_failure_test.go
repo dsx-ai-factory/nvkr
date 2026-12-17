@@ -21,9 +21,9 @@ func TestGitHubProviderClosurePrioritizesActualFailure(t *testing.T) {
 	}{
 		{"success", map[string]string{"a": "success", "z": "success"}, "restored:success"},
 		{"failure before skipped", map[string]string{"a": "skipped", "z": "failure"}, "job-failed:failure:z"},
-		{"failure before cancellation", map[string]string{"a": "cancelled", "z": "failure"}, "job-failed:failure:z"}, //nolint:misspell // GitHub enum.
+		{"failure before cancellation", map[string]string{"a": "cancelled", "z": "failure"}, "job-failed:failure:z"},
 		{"independent failures ordered by ID", map[string]string{"a": "failure", "z": "failure"}, "job-failed:failure:a"},
-		{"cancellation before skipped", map[string]string{"a": "skipped", "z": "cancelled"}, "job-failed:cancelled:z"}, //nolint:misspell // GitHub enum.
+		{"cancellation before skipped", map[string]string{"a": "skipped", "z": "cancelled"}, "job-failed:cancelled:z"},
 		{"skipped", map[string]string{"a": "success", "z": "skipped"}, "job-failed:skipped:z"},
 		{"missing result", map[string]string{"a": "success"}, "job-failed"},
 		{"unknown result", map[string]string{"a": "success", "z": "unknown"}, "job-failed"},

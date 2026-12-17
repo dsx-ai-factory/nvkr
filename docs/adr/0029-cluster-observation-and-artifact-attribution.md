@@ -3,7 +3,7 @@
 - **Decision status:** Accepted (2026-11-14)
 - **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
 - **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, per-placement identity-level requirement, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Text diagnostics explicitly show each observed digest or its unavailability; its kind remains unknown. A missing derived digest is recorded as a measurement gap without changing list coverage. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
-- **Acceptance-test maturity:** A kind acceptance harness exists in `scripts/test-observe-kind.sh` and `.github/workflows/observe-kind.yml` for live observation, private captured-snapshot import and a controlled image-digest change. It passed locally on kind (Podman provider) on 2026-12-16. It does not exercise authenticated Release comparison, and no CI pass is recorded yet.
+- **Acceptance-test maturity:** A kind acceptance harness exists in `scripts/test-observe-kind.sh` and `.github/workflows/observe-kind.yml` for live observation, private captured-snapshot import and a controlled image-digest change. It passed locally on kind (Podman provider) and in the hosted workflow ([run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49880145469)) on 2026-12-16. It does not exercise authenticated Release comparison.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-13 (build evidence), ADR-16/17 (observation ownership), ADR-18 §3
@@ -302,14 +302,6 @@ when selected. Collection uses that retained target rather than reopening the in
 requirements that depend on Release membership are admitted after authentication. Destination creation
 repeats the path, parent and no-replace checks to reject changes since initial admission.
 The final stdout write is synchronous and cannot be interrupted by the timeout if the reader stops reading.
-
-### Comparison evidence reconciliation
-
-| Evidence | Status |
-| --- | --- |
-| Frozen placement identity level, index and native-child outcomes, and conformance regression cases | Contract tests; no cluster acceptance implied. |
-| Controlled image change on a real cluster with an authenticated baseline and retained private reports | Not recorded; operational acceptance remains pending. |
-| Profile spelling and diagnostic representation | Implementation subject to review; no stable public wire schema is established. |
 
 ## Consequences
 

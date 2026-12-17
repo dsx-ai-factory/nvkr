@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
@@ -278,7 +279,7 @@ func (class darwinPackerExecution) run(ctx context.Context, executable packerExe
 	defer func() {
 		returnedErr = errors.Join(returnedErr, removePrivateTree(temporary))
 	}()
-	environment := make([]string, 0, len(options.Env)+1)
+	environment := make([]string, 0, prealloc.Hint(len(options.Env), 1))
 	for _, value := range options.Env {
 		if !strings.HasPrefix(value, "TMPDIR=") {
 			environment = append(environment, value)
