@@ -172,7 +172,15 @@ components:
     - bash
     - -ec
     - |
+      mkdir -p /src/nvkr-output/bin
+      export PATH="/src/nvkr-output/bin:/src/.nvkr-tools/go/bin:$PATH"
+      (
+        cd /src/os-image
+        GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor GOPROXY=off CGO_ENABLED=0 \
+          go build -trimpath -o /src/nvkr-output/bin/nvke-os ./cmd/nvke-os
+      )
       exec python3 /src/os-image/packer/scripts/compose-image-inputs.py \
+        --version "${NVKR_SOURCE_TAG:?}" \
         --architecture {{.Arch}} \
         --materials-dir /nvkr/inputs/materials \
         --source-files-dir /src/os-image/files \
@@ -188,13 +196,15 @@ components:
       nvke-node-boot: nvke-node-boot
       nvke-node-identity: nvke-node-identity
       nvke-node-sysconfig: nvke-node-sysconfig
-      ovn: nvke-cni-ovn-diagnostic
+      ovn: nvke-cni-ovn
       spire-agent: nvke-spire-agent
     outputType: tarball
     platforms:
     - linux/amd64
     - linux/arm64
     source: nvke-os
+    sourceMetadata:
+      NVKR_SOURCE_TAG: '{{.Tag}}'
     writeDir: nvkr-output
   nvke-kubeadm-distro:
     artifactPath: nvkr-output/nvke-kubeadm-distro.tar
@@ -732,7 +742,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: ceb44489e3aba7b28ca2b7d3f8140ba3d9a2608f5218cdbc17715ce020664595
+  sha256: 2724d664d2dceeea8b8fd34ccfa0878915b73e0c38db4a98b9503ba594e54213
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source

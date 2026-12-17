@@ -36,3 +36,13 @@ GOPROXY=off timeout --kill-after=10s 180s go mod vendor || {
 printf '%s\n' "$pins" | sha256sum --quiet -c - || {
   echo 'agent module pins changed during vendoring' >&2; exit 1;
 }
+# nvke-os publish owns the signed suite. Its module replaces ../agent;
+# protect both modules' source pins while capturing its offline vendor tree.
+cd ../os-image
+pins="$(sha256sum go.mod go.sum ../agent/go.mod ../agent/go.sum)"
+GOPROXY="${proxy}|${proxy}/|${proxy}//,direct" \
+  timeout --kill-after=10s 540s go mod download
+printf '%s\n' "$pins" | sha256sum --quiet -c -
+GOPROXY=off timeout --kill-after=10s 60s go mod verify
+GOPROXY=off timeout --kill-after=10s 180s go mod vendor
+printf '%s\n' "$pins" | sha256sum --quiet -c -

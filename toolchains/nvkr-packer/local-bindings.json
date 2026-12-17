@@ -26,11 +26,11 @@
     "fromRun": true,
     "runtimeProducers": [
       {
-        "buildDigest": "sha256:3f5ad5b68cf98a663c5639063f80a54dd885e7c7dbdb364a9fe312f276b3370f",
+        "buildDigest": "sha256:a592a385910b906cdb1e2a05edad1629a8c0303c24a68c980f49ad440140f13e",
         "component": "nvkr-packer-runtime"
       },
       {
-        "buildDigest": "sha256:4119a5852a7412111ea81ec184c152f2de095790c3ff221057968a8f642f0a86",
+        "buildDigest": "sha256:58843d55771ceabd32b00ae8ef4384d7bad3434682c26a5f14b7e8e2abd8cebc",
         "component": "nvkr-packer-runtime-nightly"
       }
     ]
@@ -58,7 +58,7 @@
     "fromRun": true,
     "runtimeProducers": [
       {
-        "buildDigest": "sha256:a2f58522d0f4b8739348163887fadc83f2c568837d74c8f310794a12ce709af5",
+        "buildDigest": "sha256:2cdf0b8fa3f73d8804966d24b9ec0b067ce88b93db590cd5f2406653f3eaefd6",
         "component": "nvkr-packer-runtime"
       }
     ]
