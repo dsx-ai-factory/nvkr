@@ -158,6 +158,9 @@ func TestDecodeResultAcceptsTheLimitsItAllows(t *testing.T) {
 		{"every key character", func(d map[string]any) { d["metadata"] = map[string]any{"a0._-/z": "v"} }},
 		{"a canceled result without suites", func(d map[string]any) { d["status"], d["suites"] = "canceled", []any{} }},
 		{"a nested report path", func(d map[string]any) { reportOf(d)["path"] = "reports/junit.xml" }},
+		{"a report of stated length zero", func(d map[string]any) { reportOf(d)["byteLength"] = 0 }},
+		{"suite parameters that differ only by case", func(d map[string]any) { suiteOf(d)["parameters"] = map[string]any{"dryRun": "a", "dryrun": "b"} }},
+		{"a metadata value with an ASCII space", func(d map[string]any) { d["metadata"] = map[string]any{"k": "a b"} }},
 		{"a skipped test", func(d map[string]any) {
 			resultsOf(d)["skipped"] = []any{map[string]any{"name": "t", "reason": "r"}}
 			resultsOf(d)["skippedCount"] = 1
@@ -222,6 +225,29 @@ func TestDecodeResultRefuses(t *testing.T) {
 		{"a report digest without its algorithm", func(d map[string]any) { reportOf(d)["digest"] = strings.Repeat("a", 64) }},
 		{"a short report digest", func(d map[string]any) { reportOf(d)["digest"] = "sha256:" + strings.Repeat("a", 63) }},
 		{"a negative report length", func(d map[string]any) { reportOf(d)["byteLength"] = -1 }},
+		{"a report with no length", func(d map[string]any) { delete(reportOf(d), "byteLength") }},
+		{"a second suite whose report states no length", func(d map[string]any) {
+			encoded, err := json.Marshal(suiteOf(d))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var second map[string]any
+			if err := json.Unmarshal(encoded, &second); err != nil {
+				t.Fatal(err)
+			}
+			second["id"] = "nvke/second"
+			delete(second["results"].(map[string]any)["testReport"].(map[string]any), "byteLength")
+			d["suites"] = append(d["suites"].([]any), second)
+		}},
+		{"a report with a null length", func(d map[string]any) { reportOf(d)["byteLength"] = nil }},
+		{"a report whose length is not a number", func(d map[string]any) { reportOf(d)["byteLength"] = sentinel }},
+		{"a metadata value with a bidirectional override", func(d map[string]any) { d["metadata"] = map[string]any{"k": "a\u202e" + sentinel} }},
+		{"a metadata value with a zero-width space", func(d map[string]any) { d["metadata"] = map[string]any{"k": "a\u200b" + sentinel} }},
+		{"a metadata value with a no-break space", func(d map[string]any) { d["metadata"] = map[string]any{"k": "a\u00a0" + sentinel} }},
+		{"a metadata value with a line separator", func(d map[string]any) { d["metadata"] = map[string]any{"k": "a\u2028" + sentinel} }},
+		{"a suite member that matches a field only by case", func(d map[string]any) { suiteOf(d)["ID"] = sentinel }},
+		{"an execution member that matches a field only by case", func(d map[string]any) { executionOf(d)["State"] = sentinel }},
+		{"a report member that matches a field only by case", func(d map[string]any) { reportOf(d)["Path"] = sentinel }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := externalDocument()
@@ -252,6 +278,8 @@ func TestDecodeResultRefusesBytesThatAreNotOneStrictDocument(t *testing.T) {
 		{"a second value", base + " {}"},
 		{"text after the document", base + " x"},
 		{"a repeated top-level member", replace(`"status": "passed"`, `"status": "passed", "status": "failed"`)},
+		{"a repeated member that carries a marker", replace(`"status": "passed"`, `"status": "passed", "`+sentinel+`": 1, "`+sentinel+`": 2`)},
+		{"text after the document that carries a marker", base + " " + sentinel},
 		{"a repeated metadata member", replace(`"target": "e2e`, `"target": "x", "target": "e2e`)},
 		{"a repeated suite member", replace(`"id": "nvke/e2e"`, `"id": "nvke/e2e", "id": "nvke/other"`)},
 		{"a member that matches a field only by case", replace(`"status": "passed",`+"\n  \"suites\"", `"Status": "passed",`+"\n  \"suites\"")},
@@ -262,6 +290,9 @@ func TestDecodeResultRefusesBytesThatAreNotOneStrictDocument(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := DecodeResult([]byte(tc.raw))
 			catalogCode(t, err, e.CodeVerifyFailed)
+			if strings.Contains(err.Error(), sentinel) {
+				t.Fatalf("the refusal repeats a value from the document: %v", err)
+			}
 		})
 	}
 	t.Run("a document over the bound", func(t *testing.T) {

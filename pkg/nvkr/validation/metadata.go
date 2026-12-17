@@ -8,8 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 )
 
 // Metadata limits (ADR-35 section 1). Metadata is a generic map of facts about
@@ -42,8 +43,8 @@ func metadataProblem(metadata map[string]string) string {
 			return "has a value of more than 256 bytes"
 		case !utf8.ValidString(value):
 			return "has a value that is not valid UTF-8"
-		case strings.ContainsFunc(value, unicode.IsControl):
-			return "has a value with a control character"
+		case !safetext.Valid(value, MaxMetadataValueBytes, false):
+			return "has a value with a control or format character or a non-ASCII separator"
 		}
 	}
 	return ""

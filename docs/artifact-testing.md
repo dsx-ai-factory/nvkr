@@ -147,9 +147,9 @@ Selection, parameters, test-environment admission and the refusal to run as root
 any build or Run access, and a refusal or a failed build prints no record.
 
 `--metadata <key>=<value>`, repeatable, records a fact about the run in the result's `metadata` map, for
-example `--metadata target=e2e/forge-gb200`. It splits at the first `=`. At most 16 entries are kept, a key is 1 to
-64 characters from lowercase letters, digits, `.`, `_`, `-` and `/`, and a value is 1 to 256 bytes of text without
-control characters. An entry without `=`, a repeated key, an empty value and any entry over these limits are refused as
+example `--metadata target=e2e/forge-gb200`. It splits at the first `=`. At most 16 entries are accepted, a key is 1 to
+64 characters from lowercase letters, digits, `.`, `_`, `-` and `/`, and a value is 1 to 256 bytes of UTF-8 text with
+no control or format character and no separator other than the ASCII space, the rule a parameter value follows. An entry without `=`, a repeated key, an empty value and any entry over these limits are refused as
 `usage` before any build or Run access, and a refusal does not repeat the value. Metadata carries no authority and
 reaches no suite, and the result prints it in full, so it must not hold a secret. The result has no `metadata` member
 when none was given.

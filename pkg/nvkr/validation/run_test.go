@@ -6,6 +6,7 @@
 package validation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -555,6 +556,36 @@ func TestRunRecordsMetadata(t *testing.T) {
 
 // A record NVKR produces is one DecodeResult reads, with every field NVKR binds
 // on the wire.
+// Suite parameters are data, so a record whose parameter names differ only by case
+// is one that NVKR produces and DecodeResult reads.
+func TestRunResultWithCaseDistinctParametersDecodes(t *testing.T) {
+	root := t.TempDir()
+	raw := shippedContract(t)
+	if !bytes.Contains(raw, []byte("timeout: 30m")) {
+		t.Fatal("shipped contract no longer declares its timeout")
+	}
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"),
+		bytes.Replace(raw, []byte("timeout: 30m"), []byte("timeout: 30m\nparameters:\n  dryRun: {default: a}\n  dryrun: {default: b}"), 1))
+	f := newRunFixture(t)
+	request := f.request("nvke/nvkectl/contract")
+	request.Catalog = root
+	result, err := run(t.Context(), request, f.invocation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Suites[0].Parameters; got["dryRun"] != "a" || got["dryrun"] != "b" {
+		t.Fatalf("parameters %v", got)
+	}
+	encoded, err := canonical.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeResult(encoded)
+	if err != nil || decoded.Result.Suites[0].Parameters["dryrun"] != "b" {
+		t.Fatalf("a record NVKR produced did not decode: %v", err)
+	}
+}
+
 func TestRunResultDecodes(t *testing.T) {
 	f := newRunFixture(t)
 	request := f.request(bothSuites...)

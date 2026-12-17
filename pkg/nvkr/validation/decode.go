@@ -49,11 +49,11 @@ func (d DecodedResult) Presence(path string) Presence { return d.fields[path] }
 
 // DecodeResult reads a version 2 ValidationResult. The bytes need not be canonical,
 // because an executor outside NVKR writes its own, but they must be valid UTF-8
-// with no duplicate member, no member that folds to another and nothing after the
-// document, and every member must be a field the schema knows by its exact name,
-// of its type. The
-// result must be of this version and its enumerations, metadata and report
-// reference must be valid. It checks what a result is. What a result must hold or
+// with no duplicate member name and nothing after the document, and every member
+// must be a field the schema knows by its exact name, of its type. Keys of a map
+// such as a suite's parameters are data, so two that differ only by case are
+// distinct. The result must be of this version and its enumerations, metadata and
+// report reference must be valid, and a report reference must state its length. It checks what a result is. What a result must hold or
 // omit for the executor that produced it is the publisher's table, which reads
 // Presence. Every refusal is a coded error whose text names no value from the
 // document.
@@ -61,8 +61,8 @@ func DecodeResult(raw []byte) (DecodedResult, error) {
 	if len(raw) > MaxResultBytes {
 		return DecodedResult{}, e.New(e.CodeVerifyFailed, "a validation result is larger than %d bytes", MaxResultBytes)
 	}
-	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
-		return DecodedResult{}, err
+	if err := canonical.ValidateJSONDocument(raw); err != nil {
+		return DecodedResult{}, e.New(e.CodeVerifyFailed, "a validation result is not one valid JSON document with distinct member names")
 	}
 	var result Result
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -84,6 +84,12 @@ func DecodeResult(raw []byte) (DecodedResult, error) {
 	walkPresence("", generic, fields)
 	if problem := resultProblem(result); problem != "" {
 		return DecodedResult{}, e.New(e.CodeVerifyFailed, "a validation result %s", problem)
+	}
+	// A length of zero is a valid empty report, so only the wire shows that it was stated.
+	for i, suite := range result.Suites {
+		if suite.Results.TestReport != nil && fields["suites."+strconv.Itoa(i)+".results.testReport.byteLength"] != Value {
+			return DecodedResult{}, e.New(e.CodeVerifyFailed, "a validation result has a suite whose report reference states no length")
+		}
 	}
 	return DecodedResult{Result: result, fields: fields}, nil
 }

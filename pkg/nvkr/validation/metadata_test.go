@@ -60,6 +60,10 @@ func TestParseMetadata(t *testing.T) {
 		{"a value of 256 bytes and one more", []string{"k=" + strings.Repeat("é", 128) + "a"}},
 		{"a control character", []string{"k=v\t" + sentinel}},
 		{"a newline", []string{"k=v\n" + sentinel}},
+		{"a bidirectional override", []string{"k=a\u202e" + sentinel}},
+		{"a zero-width space", []string{"k=a\u200b" + sentinel}},
+		{"a no-break space", []string{"k=a\u00a0" + sentinel}},
+		{"a line separator", []string{"k=a\u2028" + sentinel}},
 		{"invalid UTF-8", []string{"k=v\xff" + sentinel}},
 		{"17 entries", many(17)},
 	} {
