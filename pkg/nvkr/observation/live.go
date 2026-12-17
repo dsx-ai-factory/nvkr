@@ -808,6 +808,8 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 			c.s.Containers = append(c.s.Containers, row)
 			if row.Status != RowObserved {
 				c.gap(GapRuntimeIdentityAbsent, runtimeIdentityAbsentDetail)
+			} else if row.Digest == "" {
+				c.gap(GapRuntimeDigestAbsent, runtimeDigestAbsentDetail)
 			}
 		}
 	}

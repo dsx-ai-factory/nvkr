@@ -120,7 +120,7 @@ func TestLoadSnapshotFileCurrentFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	wantGaps := []Gap{{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}, {Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}
 	if snap.Assertion != Assertion || snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) {
 		t.Fatalf("header = %+v", snap)
 	}
@@ -177,7 +177,7 @@ func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGaps := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+	wantGaps := []Gap{{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}, {Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}
 	if snap.Coverage != CoverageComplete || !slices.Equal(snap.Gaps, wantGaps) || snap.APIVersion != "aicr.run/v1" || snap.Kind != "Snapshot" {
 		t.Fatalf("snapshot = %+v", snap)
 	}
