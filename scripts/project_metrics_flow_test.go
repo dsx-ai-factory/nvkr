@@ -222,6 +222,7 @@ func TestProjectMetricsFlow(t *testing.T) {
 		{"nonnumeric day", `.business_hours.days=["1"]|flow_parameters`, "invalid business", true},
 		{"day past Saturday", `.business_hours.days=[7]|flow_parameters`, "invalid business", true},
 		{"latest start hour", `.business_hours.start_hour_utc=23|flow_parameters|.business_hours.start_hour_utc`, "23", false},
+		{"Sunday and midnight", `.business_hours.days=[0]|.business_hours.start_hour_utc=0|flow_parameters|.business_hours.days[0]`, "0", false},
 		{"minimum validation", `.repair_min_lines=0|flow_parameters`, "repair window", true},
 		{"authored path selection", `["a.go","a_test.go","pkg/testdata/in","docs/a","a.md","a/go.sum","pins.lock.yaml",
 			"scripts/package-lock.json",".gitlab/nvkr-run/a.yml",".github/nvkr-run/a",".github/workflows/nvkr-run.yml",".github/workflows/nvkr-dev-cleanup.yml",
