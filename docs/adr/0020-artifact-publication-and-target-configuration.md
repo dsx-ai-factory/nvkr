@@ -939,10 +939,13 @@ and OIDC signing only in release jobs. The token is supplied to the fixed regist
 container. Its write grant nevertheless lasts for the whole job; verification and assembly in a release-write
 job perform only reads but cannot receive a separately downscoped platform token. This requires zero
 configured registry secrets; namespace, workflow identity, issuer and deployment policy are still admitted
-explicitly. The corresponding GitLab profile uses `CI_JOB_TOKEN` for its own
-project registry and job-scoped OIDC for release signing. This future signed profile is distinct from the
-ordinary unsigned GitLab extension in §2 and does not enable signing there. Tekton continues to require its explicit cluster keys and service-account
-separation; it does not inherit GitHub tokens or keyless identity.
+explicitly. ADR-18 §1's [proposed signed GitLab release profile](0018-pipeline-ir-and-ci-adapter-emission.md#proposed-signed-gitlab-release-profile)
+uses `CI_JOB_TOKEN` for the same-project registry and an audience-bound release-job ID token to authorize
+cosign signing with a remotely held, version-pinned KMS or Vault Transit key. Consumer policy independently
+pins the public key; the signature does not cryptographically bind the GitLab project/ref. The proposal
+is not implemented and does not enable signing in the ordinary unsigned GitLab extension in §2.
+Tekton continues to require its explicit cluster keys and service-account separation; it does not inherit
+GitHub tokens or keyless identity.
 
 For the platform-token destination profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
 access can expose packages to forks of a public source repository; that exposure and the loss of independent

@@ -1,6 +1,7 @@
 # ADR-04 — Signing & verification architecture
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); §5's key-based GitLab consumer-policy extension is proposed
+  for maintainer review (2026-12-17).
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -173,6 +174,23 @@ snapshots the role's mounted private key in private operation storage, strips pr
 disables transparency upload, and re-verifies the exact subject/predicate using the pinned executable and
 selected public key. Its records include the exact public-key byte digest and claim no Fulcio certificate
 or Rekor inclusion. That key policy cannot authorize the distinct qualified lane or replace member checks.
+
+**Proposed GitLab key policy:** ADR-18 §1's [signed GitLab release profile](0018-pipeline-ir-and-ci-adapter-emission.md#proposed-signed-gitlab-release-profile)
+proposes a separate `pipeline-attested` public-key consumer mode for a remotely held KMS or Vault Transit
+key. It is not accepted or implemented and has no real-server signing evidence. The Environment/Plan freeze
+provider URI, immutable key version and public-key fingerprint; consumer policy independently pins the
+public key and permitted role, never learning trust from the artifact or producer. Verify exact signature,
+SLSA and CycloneDX subjects/predicates and complete output/index-child membership under that key. A key
+signature does not cryptographically bind GitLab project/ref or OIDC claims: those depend on the key
+service's JWT role binding and authenticated provider/provenance checks in ADR-18. Consumers must accept
+that limit explicitly. No certificate or public-root fallback is permitted. Rekor use, rotation, revocation
+and old-artifact verification follow the explicit decisions in that proposal; no-log mode, if accepted,
+claims no inclusion or trusted signing time. It does not relax keyless checks. Existing loader,
+Cosign/Sigstore/TUF and credential scrubbing stays mandatory: only the admitted release signer may receive
+an explicitly scoped job token/session through a private channel, never producer or verification processes,
+argv, logs, generated files or records. No private key is exported to the job. Consumer scopes are limited
+to authenticity and artifact-publication; full Release/qualification authority remains separate and refused.
+
 The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
 interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its
 private-Sigstore mode verifies against an operator-selected trusted root bound by digest, with

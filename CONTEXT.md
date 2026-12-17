@@ -321,6 +321,8 @@ _Avoid_: Recursive submodule update, release preparation, source-path authority
 The exact generated files and commit manifest that carry an execution plan to a selected execution engine.
 GitHub uses hosted workflow identity; Tekton uses ADR-18's explicit cluster-authenticated execution and
 independent signer keys. No separate qualified renderer or authored transport-plan model is retained.
+ADR-18 §1 separately proposes a remote-key signed GitLab release profile. It is not implemented; consumers
+would independently pin its public key, while project/ref restrictions depend on the key service's JWT role binding.
 The GitLab ordinary unsigned profile uses explicit native runner policy and authenticates current jobs and
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.

@@ -1,14 +1,15 @@
 # ADR-18 — Pipeline IR & CI-adapter emission (hermetic execution)
 
-- **Decision status:** Accepted (2026-11-14); GitLab extension below accepted by njhensley (2026-12-09).
+- **Decision status:** Accepted (2026-11-14); ordinary unsigned GitLab extension accepted by njhensley
+  (2026-12-09). The signed GitLab release extension in §1 is proposed for maintainer review (2026-12-17).
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token carrier seeding under ADR-20's
   proposed package administration policy.
-- **Implementation maturity:** Implementation and test evidence do not
-  constitute governance ratification.
-- **Acceptance-test maturity:** Green unit tests alone do not
-  establish end-to-end conformance.
+- **Implementation maturity:** The proposed signed GitLab release profile is not implemented.
+  Implementation and test evidence do not constitute governance ratification.
+- **Acceptance-test maturity:** No real-server signing evidence exists for the proposed GitLab profile.
+  Green unit tests alone do not establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-18 in the consolidated NVKR ADR set (added to close the Definition→realized-pipeline gap).
 - **Relates to:** ADR-02 (IR), ADR-10 (builder types), ADR-07 (builder profile / runner-digest pin), ADR-04
@@ -19,8 +20,8 @@
 - **Scope:** Sections 1–7 define shared execution requirements and the deferred qualified provider protocol.
   Qualified CI renderers and their TransportPlan implementation are removed; shared local authority primitives
   remain. Section 1 also defines the bounded ordinary unsigned GitLab profile, accepted by njhensley on
-  2026-12-09. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
-  accepted.
+  2026-12-09, and a separate proposed signed GitLab release profile. Section 8 defines the GitHub Run emitter
+  and event policy. The destination-staging decision is accepted.
 
 ## Context
 
@@ -88,6 +89,92 @@ edges, package membership and terminal-observation gates, and publication/signin
 admitted inputs. Missing, extra or substituted operations, artifacts or edges fail before execution or emission.
 Only the local runner may relocate admitted artifact paths into its selected workspace; a serialized path does
 not grant relocation authority.
+
+#### Proposed: signed GitLab release profile
+
+**Lane and maturity:** Proposed for njhensley's review under
+[#801](https://github.com/dsx-ai-factory/nvkr/issues/801). It is not accepted, not implemented, and has no
+real-server signing evidence. The proposed lane is `pipeline-attested`. Signatures do not grant qualification, full
+Release acceptance, or a SLSA level. The ordinary unsigned profile below still refuses signing. Option E (keep
+refusing) remains the state until this proposal is accepted. Acceptance alone does not enable an unimplemented
+capability.
+
+**Decision proposed on 2026-12-17:** Start with option C: key-based cosign signing using a remotely held KMS or
+Vault Transit key. The private key is never exported to a job. Only protected default-branch release jobs
+authenticate to the key service. They use an explicitly audience-bound GitLab job ID token for short-lived,
+sign-only authority on the selected key version. `CI_JOB_TOKEN` authenticates same-project registry access. The
+configured API reader authenticates provider records. Neither is signing authority. [Cosign's remote-key
+support](https://docs.sigstore.dev/cosign/key_management/overview/) supplies the mechanism. The selected backend,
+algorithm, and pinned executable still need compatibility evidence.
+
+Option C comes first because no private CA or transparency service is available as a dependency for this proposal,
+and it reuses NVKR's existing independently pinned public-key consumer policy. Option B (private Fulcio/Rekor/CT
+trusting the self-managed GitLab issuer) is the planned later upgrade. It requires its own service ownership, trust
+distribution, policy transition, and acceptance evidence. Option A (public Sigstore) does not accept an arbitrary
+self-managed GitLab issuer. [Fulcio's issuer
+configuration](https://github.com/sigstore/fulcio/blob/a804507cf0b2b7fa39975465da034caf4a0d32e3/config/identity/config.yaml)
+lists specific issuers, not general enrollment of self-managed GitLab. Option D is not chosen because it moves
+release authority to another provider and requires an authenticated cross-provider handoff.
+
+**Key and trust boundary:** The Environment and frozen Plan bind the exact provider URI, immutable key version,
+public-key byte fingerprint, selected issuer, audience, and role binding. A mutable key alias alone is
+insufficient. Consumer Verification Policy independently pins the public key and its permitted signing role. It
+never learns trust from the artifact, bundle, producer Environment, or key URI. Key-based and certificate-based
+policies remain separate, with no public-root or keyless fallback.
+
+A valid signature proves that the selected key signed the exact subject or statement. It cannot cryptographically
+bind a GitLab project or ref, nor prove the job's OIDC claims. Those restrictions depend on the key service's JWT
+role binding: verified issuer, audience, token signature and lifetime, exact project, protected default branch and
+branch ref type, admitted pipeline source, and reviewed release-job context. [GitLab's JWT role-binding
+guidance](https://docs.gitlab.com/ci/secrets/hashicorp_vault/#configure-server-roles) illustrates claim
+restrictions; it does not establish a working Transit signing integration. Provider-authenticated Plan, commit,
+configuration, pipeline, and original-job checks remain mandatory. A decoded token, CI variable, or self-reported
+provenance field is no substitute. Refuse the profile if the selected backend cannot enforce release-only
+authorization. Compromising that role binding or an authorized release job can misuse the key. Consumers trust that
+boundary rather than a certificate proving job identity.
+
+**Scope:** Linux only, same-project HTTPS registry, same-project `single-include` layout, protected default branch,
+`push` or `web`, and per-output destination staging and release under ADR-20 §6. Admit only non-disk outputs that
+satisfy their existing capability and evidence gates. Sign and verify each deliverable, executable index and every
+native child, required CycloneDX bundles, subject-bound production provenance, and release roots. Preserve exact
+output/platform/stage membership, pre-root full payload readback, and independent post-sign readback. Native GitLab
+provenance must identify the authenticated builder and invocation; key possession alone does not authenticate those
+assertions. Producers, bootstrap, read-only verification, and finalization jobs receive no signing ID token or
+key-service session. Producer subprocesses keep their credential-free environment. No candidate producer code runs
+in release jobs.
+
+**Refusals:** Refuse tags, merge requests, forks, parent/child or bridge pipelines, additional branches, and
+additional pipeline sources. Refuse disk outputs/evidence, unsupported runtimes, external or anonymous registry
+publication, plain HTTP, object stores, legacy aggregate publication, and qualification. Keep other ordinary
+capability refusals unless explicitly changed here. Missing key/version/fingerprint, independent consumer trust, or
+enforceable role binding refuses profile admission before output. Missing required evidence, wrong or expired
+tokens, service denial or outage, subject/member mismatch, and incomplete jobs fail closed. Remote writes may
+remain after failure, but they grant no successful Run. There is no fallback to unsigned output, another key,
+public Sigstore, or fewer outputs. Generated YAML and every coded refusal require contract coverage.
+
+**Transparency and key lifecycle:** Rekor upload versus an explicit no-log keyed mode is decided in D3 below, not
+by an ambient Cosign default. Freeze the selected mode in Plan and independent consumer policy. If logging is
+required, pin log trust and require verified inclusion; failure cannot switch logging off. A no-log mode claims no
+Rekor inclusion or trusted signing time and does not weaken existing keyless transparency checks. Rotation requires
+a new exact key version/fingerprint and an explicit consumer-policy update. Retain old public keys and required
+evidence for the approved historical-verification lifetime. Disabling a key stops new signing, not verification of
+old signatures. Compromise or revocation requires an explicit consumer rejection or historical cutoff policy.
+Self-reported signing timestamps cannot grandfather artifacts (D7).
+
+**Decision questions** for njhensley:
+
+- **D1:** Accept C first and B later? Which backend, immutable key version, algorithm, and compatibility bar?
+- **D2:** Who owns key custody, JWT role binding, release-job isolation, audit, availability, and recovery?
+- **D3:** Require Rekor upload/inclusion, or an explicit no-log mode? Which log trust and disclosure policy?
+- **D4:** Accept the default-branch, `push`/`web`, same-project `single-include`, and registry limits?
+- **D5:** Is non-disk scope sufficient for #801, including every selected index child and evidence stage?
+- **D6:** Accept per-output staging and fresh pipelines after required-job failure, with ambiguous retries refused?
+- **D7:** How are independent key pins distributed, rotated, and revoked? How long do old artifacts verify, and
+  what trusted time/revocation evidence permits any compromise cutoff?
+- **D8:** Decide ADR-20's unsigned extension separately; does #801 close on design or delivered capability, and
+  what real-server evidence is required before operational acceptance?
+- **D9:** Limit consumers to authenticity and artifact-publication, retaining full Release/qualification refusal?-
+  **D9:** Limit consumers to authenticity and artifact-publication, retaining full Release/qualification refusal?
 
 #### GitLab ordinary unsigned execution contract
 
@@ -524,9 +611,9 @@ evidence checks remain mandatory, including full served-byte readback before rel
 The platform-token profile is the default adopter profile: the source repository's own GHCR namespace, job-scoped
 `GITHUB_TOKEN` with `packages: write` for staging and release writes, and OIDC only in release jobs.
 It requires zero configured registry secrets. ADR-20 owns destination admission, the accepted fork-package
-exposure and the opt-in independent-credential profile. The planned GitLab equivalent uses `CI_JOB_TOKEN`;
-this decision does not add signing to the separate ordinary unsigned GitLab profile above. Tekton retains
-its explicit cluster-key policy.
+exposure and the opt-in independent-credential profile. The [proposed signed GitLab release profile](#proposed-signed-gitlab-release-profile)
+in §1 separates same-project registry tokens from remote-key signing authority; it does not enable signing
+in the ordinary unsigned profile. Tekton retains its explicit cluster-key policy.
 
 Residual helper, source, intermediate and diagnostic edges must either stay with their consumer or use
 digest-addressed destination siblings with exact membership and byte checks. This includes build-only
