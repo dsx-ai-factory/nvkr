@@ -10,9 +10,10 @@ import (
 
 // The collector reads a bare fixture, never the developer's local main.
 // Two removed hunks in a literal path both blame the same feature. Earlier
-// weeks each hold one rename: a pure move repairs nothing, a move with one
-// edited line repairs its feature, and a move onto a deleted directory
-// repairs only the deleted file's feature.
+// weeks hold renames: a pure move repairs nothing, a move with one edited
+// line repairs only the commit that wrote that line, even beside a second
+// rename in the same fix, and a move onto a deleted directory repairs only
+// the deleted file's feature.
 func metricsHistory(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -41,6 +42,17 @@ END
 R pkg/d.go pkg/e.go
 
 commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797332400 +0000
+data <<END
+feat: add b
+END
+M 100644 inline pkg/b.go
+data <<END
+b one
+b two
+END
+
+commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797336000 +0000
 data <<END
 feat: add f
@@ -50,6 +62,19 @@ data <<END
 f one
 f two
 f three
+END
+
+commit refs/remotes/origin/main
+committer Fixture <fixture@example.invalid> 1797337800 +0000
+data <<END
+feat: extend f
+END
+M 100644 inline pkg/f.go
+data <<END
+f one
+f two
+f three
+f four
 END
 
 commit refs/remotes/origin/main
@@ -68,14 +93,16 @@ END
 commit refs/remotes/origin/main
 committer Fixture <fixture@example.invalid> 1797422400 +0000
 data <<END
-fix: move f and edit one line
+fix: move b, move f and edit one line
 END
+R pkg/b.go pkg/c.go
 R pkg/f.go pkg/g.go
 M 100644 inline pkg/g.go
 data <<END
 f one
 g two
 f three
+f four
 END
 
 commit refs/remotes/origin/main
