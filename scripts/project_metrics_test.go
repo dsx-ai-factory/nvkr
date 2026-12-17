@@ -249,12 +249,14 @@ case "$*" in
   *workflows/merge-gate.yaml*created=2027-01-04*)
     echo '{"total_count":1,"workflow_runs":[{"id":44,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2027-01-04T09:00:00Z","updated_at":"2027-01-04T09:10:00Z","status":"in_progress","conclusion":null,"run_attempt":2}]}' ;;
   *workflows/merge-gate.yaml*created=2026-11-29T*'&event=push&branch=main'*)
-    # Only the main-push lookback request sees the outage that began before the reported weeks.
-    if [[ ${LOOKBACK:-} == yes ]]; then
-      echo '{"total_count":1,"workflow_runs":[{"id":40,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T20:00:00Z","updated_at":"2026-11-29T20:30:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}'
-    else
-      echo '{"total_count":0,"workflow_runs":[]}'
-    fi ;;
+    # Only the main-push lookback request sees main's state before the reported weeks:
+    # LOOKBACK=yes is an outage that began there, no a green push, none no verdict.
+    case ${LOOKBACK:-} in
+      yes)
+        echo '{"total_count":1,"workflow_runs":[{"id":40,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T20:00:00Z","updated_at":"2026-11-29T20:30:00Z","status":"completed","conclusion":"failure","run_attempt":1}]}' ;;
+      none) echo '{"total_count":0,"workflow_runs":[]}' ;;
+      *) echo '{"total_count":1,"workflow_runs":[{"id":39,"head_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"push","created_at":"2026-11-29T18:00:00Z","updated_at":"2026-11-29T18:30:00Z","status":"completed","conclusion":"success","run_attempt":1}]}' ;;
+    esac ;;
   *workflows/merge-gate.yaml*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *runs/42/jobs*) echo '{"total_count":1,"jobs":[{"id":11,"name":"tests (cli, 0)","conclusion":"success"}]}' ;;
   'run download 42 '*)
@@ -275,11 +277,14 @@ case "$*" in
       echo 'unexpected EOF' >&2
       exit 1
     fi
-    r40=''
-    if [[ $* == *r40:* ]]; then
-      r40='"r40":{"databaseId":40,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T20:30:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}},'
+    lookback=''
+    if [[ $* == *r39:* ]]; then
+      lookback='"r39":{"databaseId":39,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T18:30:00Z"}]},"check":{"nodes":[{"conclusion":"SUCCESS"}]}}},'
     fi
-    echo '{"data":{'"$r40"'"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
+    if [[ $* == *r40:* ]]; then
+      lookback='"r40":{"databaseId":40,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2026-11-29T20:30:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}},'
+    fi
+    echo '{"data":{'"$lookback"'"r42":{"databaseId":42,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r44":{"databaseId":44,"checkSuite":{"checkRuns":{"totalCount":1},"gate":{"nodes":[]},"check":{"nodes":[]}}},
       "r43":{"databaseId":43,"checkSuite":{"checkRuns":{"totalCount":101},"gate":{"nodes":[{"completedAt":"2027-01-02T21:08:00Z"}]},"check":{"nodes":[{"conclusion":"FAILURE"}]}}}}}' ;;
   *runs/44/attempts/1)
@@ -357,6 +362,9 @@ esac
 		{"highest artifact ID wins across producer runs", "no", "no", "yes", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 8 | 0.25 | 2 | 0 | 4 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 		// A main push that failed in the lookback week is listed only by the main-push lookback request.
 		{"lookback outage carries into the reported weeks", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "yes", "| Time to restore main p90 (min) | — | 0 | warning | — | 2026-11-30 |"},
+		// With no main verdict before the reported weeks, an outage may predate the first one,
+		// so weeks up to it are incomplete: a breach still warns, but an empty week is not healthy.
+		{"unknown start before the first main verdict", "no", "no", "no", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 4 | 0.5 | 2 | 0 | 2 |", "none", "| Time to restore main p90 (min) | 180 (incomplete) | 1 | warning | — | 2026-12-28 | — (incomplete) / — (incomplete) / — (incomplete) / 180 (incomplete) |"},
 		// Selection is global: a later retry of the older run 55 (ID 81) beats the newer run 56 (ID 80).
 		{"later retry of an older producer wins", "no", "no", "retry", "| 2026-12-28 | 1 / 2 | 0.5 | 2 / 10 | 0.2 | 2 | 0 | 5 |", "no", "| Time to restore main p90 (min) | 180 | 1 | warning (changed) | healthy |"},
 	} {

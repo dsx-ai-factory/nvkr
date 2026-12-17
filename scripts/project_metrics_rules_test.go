@@ -67,6 +67,7 @@ func TestProjectMetricsRules(t *testing.T) {
 		{"unrestored not healthy", `[[null,0,{open:true}]] | levels($restore)`, `[null]`},
 		{"empty week inside a closed outage not healthy", `[[null,0,{spanned:true}]] | levels($restore)`, `[null]`},
 		{"fast restore inside a closed outage not healthy", `[[10,1,{spanned:true}]] | levels($restore)`, `[null]`},
+		{"empty week with an unknown start not healthy", `[[null,0,{provisional:true}]] | levels($restore)`, `[null]`},
 		{"slow restore inside a closed outage still breaches", `[[200,1,{spanned:true}]] | levels($restore)`, `["warning"]`},
 		{"open cannot clear", `[[200,1],[5,1,{open:true}]] | levels($restore)`, `["warning","warning"]`},
 		{"open can breach", `[[200,1,{open:true}]] | levels($restore)`, `["warning"]`},
@@ -138,7 +139,9 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		{"one outage", `[$red,$red+{id:3,first_done:($t+120)},$green] | episodes($t+7200) | .closed | map(.minutes)`, "[20]", false},
 		{"rerun restores", `$weeks | gate_series($t+7200;[$red+{conclusion:"success",done:($t+600),restored:($t+600)}];[];60)
 			| .[0] | [.main_red_rate.value,.main_mttr_minutes.value]`, "[1,10]", false},
-		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200)`, `{"closed":[],"open":null}`, false},
+		{"older failure after a newer green", `[$red,$green+{restored:($t-1)}] | episodes($t+7200) | {closed,open}`, `{"closed":[],"open":null}`, false},
+		{"unknown start until the first main verdict", `$weeks | gate_series($t+7200;[$green];[];60) | map(.main_mttr_minutes | .incomplete)`, "[true,true]", false},
+		{"known start after a verdict before the week", `$weeks | gate_series($t+7200;[$red,$green];[];60) | map(.main_mttr_minutes | [.incomplete,.n])`, "[[true,1],[false,0]]", false},
 		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
 		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},

@@ -103,6 +103,7 @@ def episodes($now):
        (select(.restored != null) | {t:.restored, order:$order, red:false})]
   | if any(.[]; .t | type != "number") then error("missing main verdict time") else . end
   | map(select(.t <= $now)) | sort_by(.t, (.red | not))
+  | (.[0].t // null) as $first
   | reduce .[] as $e ({closed:[]};
       if $e.red then
         if .green != null and $e.order < .green then .
@@ -114,7 +115,7 @@ def episodes($now):
             .closed += [{start:.open, end:$e.t, minutes:($e.t - .open | minutes)}] | .open = null | .red = null
           else . end
       end)
-  | {closed, open};
+  | {closed, open, first:$first};
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main
   | ($main | episodes($now)) as $eps
@@ -138,6 +139,9 @@ def gate_series($now; $gate; $queue; $open_limit):
       | ($eps.open != null and ($eps.open | week_start) <= $w) as $open
       # So does a closed one, for the later weeks it covered.
       | any($closed[]; .week < $w and (.end | week_start) >= $w) as $spanned
+      # With no main verdict before the reported weeks, main's state is unknown
+      # until the first one: an outage may have started earlier.
+      | ($eps.first == null or ($eps.first | week_start) >= $w) as $unknown
       | .pr_code_gate_minutes_p90 = {week_start:$w, n:($code|length),
           value:($code | gate_minutes(90)), p50:($code | gate_minutes(50)),
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
@@ -145,7 +149,7 @@ def gate_series($now; $gate; $queue; $open_limit):
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
           canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
       | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open, spanned:$spanned,
-          value:($restored | map(.minutes) | percentile(90))}
+          provisional:$unknown, incomplete:$unknown, value:($restored | map(.minutes) | percentile(90))}
       | if $open then
           ($now - $eps.open) as $elapsed
           | .main_mttr_minutes.open_minutes = ($elapsed | minutes)
@@ -181,7 +185,7 @@ def states($m; $in_progress):
       | (if $m.ratchet != null then compare($m.ratchet; $p.value) else false end) as $worse
       | (if $p.week_start == $in_progress then null
          elif $p.value == null then
-           if $m.empty_is_healthy and $p.n == 0 and ($p.open or $p.spanned | not) then "healthy" else null end
+           if $m.empty_is_healthy and $p.n == 0 and ($p.provisional or $p.open or $p.spanned | not) then "healthy" else null end
          elif $p.n < $m.min_n then null
          elif $breach then "breach"
          elif $p.provisional or $p.open or $p.spanned then null
