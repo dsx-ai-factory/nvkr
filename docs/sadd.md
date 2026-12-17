@@ -566,7 +566,7 @@ ADR-20's repository-linkage policy.
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
-| Run and Release provenance description | `factory` → `lifecycle` | [ADR-36](adr/0036-run-and-release-provenance-description.md) proposes sharing producer facts with SBOMs and binding the description to the signed Release root. Today lifecycle checks a local test input record. Neither description grants access to payloads. |
+| Run and Release provenance description | `factory` → `lifecycle` | For local Runs, the SBOM writer and v1 description share producer facts. Lifecycle checks the local test input record on replay. Binding the description to the signed Release root remains [proposed](adr/0036-run-and-release-provenance-description.md). Neither description grants access to payloads. |
 | Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 

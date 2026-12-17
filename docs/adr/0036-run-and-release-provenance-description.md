@@ -1,9 +1,10 @@
 # ADR-36 — Run and Release provenance description
 
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
-- **Implementation maturity:** Local Runs have a test input record and a checked executable provider.
-  The general description, consumer migration and Release publication proposed here are not implemented.
-- **Acceptance-test maturity:** Local test input contracts only. No hosted Run, Release or suite acceptance claimed.
+- **Implementation maturity:** Local Runs share producer facts with the SBOM writer and expose the v1
+  description for preview and captured diagnostics. They still store `test-inputs.json`. Consumer
+  migration, v7 Run records and Release publication remain proposed.
+- **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
@@ -27,7 +28,7 @@ distinction and make every Release consumer depend on a test interface.
 
 ### 1. Build finalization owns the producing revision
 
-For each component NVKR builds from source, factory derives one revision (repository, commit and tree
+For each component NVKR builds from source, `provenance` derives one revision (repository, commit and tree
 hash) and its source tag from checked, resolved build inputs for the exact output name and native
 platform. The SBOM writer serializes them as `nvkr:repo`, `nvkr:commit`, `nvkr:treeHash` and `nvkr:tag`.
 The provenance description uses the same values. The tag is a label and pins nothing, but consumers that
@@ -77,7 +78,10 @@ and bound the actual bytes read before decoding, for both local Runs and Release
 
 ### 3. Open the Run or Release through lifecycle
 
-`Provenance()` and `Output(name, platform).Producer(component)` are design names, not available APIs.
+For local Runs, `PreparedRun.PreviewProvenance()` describes the planned native builds.
+`CaptureLocalDiagnosticArtifacts` checks the saved Run and returns a handle with `Provenance()` and
+`Output(name, platform)`. The selected output's `Producer(component)` returns detached facts subject
+to §4. Existing capture restrictions still apply. The Release handle remains design only.
 The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
 returns a handle for that identity. Consumers can inspect its description and select an exact producer.
 Existing inspection and export workflows can present these facts. No new command group is needed.
