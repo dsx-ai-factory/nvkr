@@ -119,8 +119,8 @@ Actual disk execution requires the matching host capabilities in the [OS-image g
 
 The explorer's embedded [Run 37736529644](https://github.com/dsx-ai-factory/nvkr/actions/runs/37736529644)
 is a historical, pre-rebrand capture from commit `105bb738521c9dbd7f1326ab15e78a699200f4f1`.
-Its original repository, artifact names, carrier paths and schema identifiers
-remain unchanged. It is not a newly published NVKR release, and the current
+The snapshot omits retired registry references but keeps the original digests,
+artifact names and evidence bindings. It is not a newly published NVKR release, and the current
 strict NVKR readers do not reinterpret its old-namespace records.
 
 Use the explorer's **Pipeline Release** view for a repeatable offline presentation.
@@ -132,6 +132,10 @@ export RELEASE_REF="${NVKR_RELEASE_REF:?Set an actual post-cutover release refer
 bash demos/demo-team-release.sh --reference "$RELEASE_REF" \
   --output nvke-node-image-arm64 --mermaid
 ```
+
+This command and the offline `--layout` command below require the release to contain the
+`nvke-node-image-arm64` output; otherwise `nvkr release browse` stops with `release has no unique output`.
+Omit `--output` to follow that ARM64 disk when present, or the first output if it is absent.
 
 Live browsing needs existing registry credentials for this release. Preflight access before the session.
 For offline browsing of that new release, set its actual producing Run ID and
@@ -178,10 +182,10 @@ an accepted policy; private access can use an inline-auth Docker config via `--r
 See the [release quickstart](../docs/release-quickstart.md#verify-against-an-accepted-policy) for exact flags.
 Keep this optional operation separate from the short metadata-browsing stop.
 
-The macOS Docker route was exercised successfully against this run’s pre-rebrand single-output `nkectl` publication:
-`ghcr.io/dsx-ai-factory/nke-recipes/m2-candidate/releases-nkectl@sha256:768b0ef67a09649465a66ff360eb44e74237a22c66da34bcee961247f06bd4d9`.
-It accepted the exact `main` workflow identity and GitHub OIDC issuer under the scope above. This check
-covers that CLI publication; it does not extend to the combined release or disk payloads.
+The macOS Docker check for Run 37736529644 covered only the now-retired single-output `nkectl` publication root
+at digest `sha256:768b0ef67a09649465a66ff360eb44e74237a22c66da34bcee961247f06bd4d9`.
+The check accepted the exact `main` workflow identity and GitHub OIDC issuer under the scope above.
+It did not cover the combined release or disk payloads.
 
 ## Follow-up routes
 

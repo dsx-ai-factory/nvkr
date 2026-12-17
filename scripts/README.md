@@ -113,7 +113,7 @@ read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, co
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
 
-### Merge Gate reliability
+### Project metrics
 
 With `gh` authenticated for read access to the upstream repository, run
 `make metrics-harvest METRICS_OUT="$(mktemp -d)"` to summarize yesterday's last
@@ -124,6 +124,8 @@ empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
 progress into a fresh directory and refuses one that already holds metrics.
+It needs full Git history and a current `origin/main`. In a fork, fetch the
+upstream branch first and set `METRICS_MAIN_REF=refs/remotes/upstream/main`.
 It reads every retained daily harvest attempt, including those of a producer
 whose latest attempt failed, and keeps the newest per day. Main pushes from the
 week before the first reported Monday seed the outage state only.
@@ -134,6 +136,24 @@ Percentiles use the sorted observation at zero-based index
 `round((n - 1) * p / 100)`. With eight observations, p90 is the seventh.
 Thresholds compare unrounded values; the summary rounds to three decimals.
 
+- Cycle time counts business hours from the first ready-for-review event
+  (or creation if there was none) to merge for pull requests from user
+  accounts. Deleted accounts and bots are excluded. The `days` setting counts
+  from Sunday (0). Windows can extend past midnight and stay fixed in UTC
+  through daylight saving changes. Calendar time starts at creation, including
+  time in draft.
+- The repair rate counts `feat`, `fix`, `refactor`, `perf` and `revert`
+  commits on main that touch authored code. It excludes Go tests, fixtures,
+  documents and generated files. A later `fix` or `revert` must replace or
+  delete lines from the original commit within the repair window. Git blame
+  identifies the last writer of those lines. An insertion alone does not count
+  as a repair, and nor does a rename Git detects: only its edited lines count.
+  A move Git does not pair as a rename, such as one rewritten below its
+  similarity threshold, is a deletion and an addition, so its old lines count
+  as repaired. The separate share of fixes and reverts includes insertion-only
+  changes and needs no waiting period.
+  Until the window closes for the whole week, the rate is provisional. A high
+  rate can count toward a warning, but a low one cannot clear it.
 - Gate time runs from creation to the end of the required `gate` job for
   first-attempt pull request runs with a verdict where `check` was not skipped.
   The summary counts runs missing either named job separately from timed runs;
@@ -158,7 +178,9 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   verdict, in the lookback week or later, is a failure, its outage may have
   started earlier, so its time to restore is a minimum. Such weeks are marked
   incomplete: they can warn but are not judged healthy. A cell that is both
-  incomplete and open shows both.
+  incomplete and open shows both, and an open outage from the first verdict
+  reads "at least N minutes". Canceled pushes count runs with any canceled
+  attempt.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a push with a green attempt by the report time but no sample, the summary
@@ -167,7 +189,9 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
 
 The summary reads its thresholds from
 [thresholds.json](../.github/project-metrics/thresholds.json). The current week
-and small samples keep the last state. A week with no red episode is healthy
+and small samples keep the last state. The `(changed)` marker reflects the
+latest non-provisional week for each measure or a later provisional transition.
+A week with no red episode is healthy
 for restoration time. During burn-in, review state changes in the summary or
 artifact. The workflow sends no notifications and never fails on a metric
 value. Failed requests, malformed data and a whole expected series without

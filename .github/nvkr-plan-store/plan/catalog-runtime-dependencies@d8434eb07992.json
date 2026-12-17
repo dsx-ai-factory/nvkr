@@ -48,6 +48,29 @@
       "sourceDateEpoch": 1797293434,
       "tag": "v0.25.0-rc.5"
     },
+    "seed-postgresql-image": {
+      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324",
+          "arm64": "sha256:772ab753f714afefc07b096906b4961e2bb576938c7d007beaa9b62d80680c48"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry-1.docker.io/library/postgres@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941",
+        "imageParentDigest": "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1797293434,
+      "tag": "v0.25.0-rc.5"
+    },
     "spiffe-csi-image": {
       "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
       "fromSource": false,

@@ -48,6 +48,7 @@ def timing:
         then error("gate ended before run creation") else . end
     elif .event == "push" and .head_branch == "main" and .jobs > 0 then
       .first_conclusion = ($earlier[0].conclusion // .conclusion)
+      | .canceled = any($earlier[].conclusion, .conclusion; . == "cancelled")
       | .done = (if .run_attempt == 1 then ($suite.gate[0].completedAt // .updated_at)
                  else .updated_at end | timestamp)
       | .first_done = (if .run_attempt == 1 then .done else ($earlier[0].updated_at | timestamp) end)
@@ -152,13 +153,15 @@ def gate_series($now; $gate; $queue; $open_limit):
           all_paths_p90:($timed | gate_minutes(90)), untimed:(($prs|length) - ($timed|length))}
       | .merge_queue_pr_ejection_rate = ($queue | queue_point($w))
       | .main_red_rate = {week_start:$w, n:($pushes|length), red_runs:$red, value:ratio($red; $pushes|length),
-          canceled:([$runs[] | select(.first_conclusion == "cancelled" or .conclusion == "cancelled")]|length)}
+          canceled:([$runs[] | select(.canceled)]|length)}
       | .main_mttr_minutes = {week_start:$w, n:($restored|length), open:$open, spanned:$spanned,
           provisional:$unknown, incomplete:$unknown, value:($restored | map(.minutes) | percentile(90))}
       | if $open then
           ($now - $eps.open) as $elapsed
           | .main_mttr_minutes.open_minutes = ($elapsed | minutes)
           | .main_mttr_minutes.over_limit = ($elapsed > $open_limit * 60)
+          # Opened at the first collected verdict: it may have started earlier.
+          | .main_mttr_minutes.open_known = ($eps.open != $eps.first)
         else . end);
 
 def compare($rule; $v):
@@ -175,16 +178,27 @@ def compare($rule; $v):
 def count_value: type == "number" and . >= 0 and floor == .;
 def positive: count_value and . > 0;
 
+# Reject a misspelled field before any default applies.
+def known_fields($allowed):
+  if . == null or (type == "object" and (keys - $allowed) == []) then .
+  elif type == "object" then error("unknown threshold field: \(keys - $allowed | join(", "))")
+  else error("unknown threshold field: expected an object") end;
+
 # Evaluate oldest first. A skipped point preserves both the last judgment
 # and the streak. A provisional value can only increase as repairs arrive.
 def states($m; $in_progress):
-  ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
+  [$m | known_fields(["alerting","calibration","direction","empty_is_healthy","healthy","min_n","ratchet","warning"])
+    | (.healthy, .ratchet | known_fields(["high","low","op","value"])),
+      (.warning | known_fields(["consecutive_weeks","high","low","op","value"]))] as $_
+  | ($m.warning | if has("consecutive_weeks") then .consecutive_weeks else 1 end) as $k
   | if ($m.min_n | positive | not) or ($k | positive | not)
        or ($m | has("empty_is_healthy") and (.empty_is_healthy | type != "boolean"))
     then error("invalid minimum sample or streak rule") else . end
   | reduce .[] as $p ({run:0, out:[]};
       if ($p.n | count_value | not)
+         or ($p | has("value") | not)
          or (if $p.n == 0 then $p.value != null else ($p.value|type) != "number" end)
+         or any("open", "provisional", "spanned"; . as $k | $p | has($k) and (.[$k] | type != "boolean"))
       then error("invalid weekly point") else . end
       | compare($m.healthy; $p.value) as $healthy
       | compare($m.warning; $p.value) as $breach
@@ -222,6 +236,89 @@ def evaluate($metrics; $names):
         then error("invalid week: \($key)") else . end
       | ($points | states($metrics[$key]; $current)) as $judged
       | to_entries | map(.value + {($key):$judged[.key]}));
+
+def flow_parameters:
+  def integer($max): count_value and . <= $max;
+  .business_hours as $b
+  | if ($b.days | type == "array" and length > 0 and length == (unique|length) and all(.[]; integer(6)))
+    and ($b.start_hour_utc | integer(23)) and ($b.hours | integer(24) and . > 0)
+    and (.repair_window_days | positive) and (.repair_min_lines | positive)
+    then . else error("invalid business hours or repair window") end;
+
+# Count the overlap with each business window. A window that opened the
+# previous UTC day may still be running when the PR becomes ready.
+def business_seconds($a; $b; $cfg):
+  [range(($a / 86400 | floor) - 1; ($b / 86400 | floor) + 1) as $d
+    | select($cfg.days | index(($d + 4) % 7))
+    | ($d * 86400 + $cfg.start_hour_utc * 3600) as $open
+    | ([$b, $open + $cfg.hours * 3600] | min) - ([$a, $open] | max)
+    | select(. > 0)] | add // 0;
+
+def merged_prs($start; $now):
+  .nodes[]
+  | if has("mergedAt") then . else error("missing merge time") end
+  | select(.mergedAt != null)
+  | (.mergedAt | timestamp) as $merged
+  | select($start <= $merged and $merged <= $now)
+  # GitHub returns an explicit null for a deleted account.
+  | select((has("author") and .author == null) | not)
+  | if (.author.__typename | IN("User","Bot") | not) then error("unknown PR author") else . end
+  | select(.author.__typename == "User")
+  | (.createdAt | timestamp) as $created
+  | (.ready.nodes | if . == [] then $created
+      elif type == "array" and length == 1 then .[0].createdAt | timestamp
+      else error("invalid ready events") end) as $ready
+  | if $created > $ready or $ready > $merged then error("invalid PR chronology") else
+      {week:($merged|week_start), created:$created, ready:$ready, merged:$merged} end;
+
+def authored_code:
+  (test("(^docs/|\\.md$|_test\\.go$|(^|/)testdata/|(^|/)(pins\\.lock\\.yaml|go\\.sum|package-lock\\.json)$|^\\.github/nvkr-[^/]+/|^\\.gitlab/nvkr-run/|^\\.github/workflows/catalog-refresh\\.yaml$)")
+    or (. != ".github/workflows/nvkr-dev-cleanup.yml" and
+        test("^\\.github/workflows/nvkr-(run|qualify|smoke|dev)([-_.].*)?\\.yml$"))) | not;
+
+# NUL-delimited git log --numstat --no-renames. Only the first two tabs
+# separate fields; tabs and newlines inside a path are literal.
+def changes($start; $now):
+  ltrimstr("\u0000") | split("\u0000\u0000")[] | select(length > 0)
+  | split("\u0000") as $fields
+  | ($fields[0] | capture("^(?<sha>[0-9a-f]{40}) (?<t>[0-9]+) (?<subject>.*)$") // error("invalid git log")) as $c
+  | ($c.t | tonumber) as $t
+  | select($start <= $t and $t <= $now)
+  | ($c.subject | capture("^(?<kind>[a-zA-Z]+)(\\([^)]*\\))?!?: ").kind | ascii_downcase) as $kind
+  | select($kind | IN("feat","fix","refactor","perf","revert"))
+  | [$fields[1:][] | select(length > 0)
+     | (capture("^\\n?(?:[0-9]+|-)\\t(?<del>[0-9]+|-)\\t(?<path>.+)$"; "m") // error("invalid numstat"))
+     | select(.path | authored_code)] as $files
+  | select(($files|length) > 0)
+  | {sha:$c.sha, t:$t, week:($t|week_start), kind:$kind,
+     paths:[$files[] | select(.del != "0" and .del != "-") | .path]};
+
+def repaired($changes; $blame; $params):
+  INDEX($changes[]; .sha) as $by_sha
+  | [$blame[] | $by_sha[.fix] as $fix | $by_sha[.cause] as $cause
+     | if ($fix.kind | IN("fix","revert") | not) or (.lines | positive | not)
+       then error("invalid repair attribution") else . end
+     | select($cause != null and .fix != .cause and .lines >= $params.repair_min_lines)
+     | ($fix.t - $cause.t) as $gap
+     | select($gap >= 0 and $gap <= $params.repair_window_days * 86400)
+     | .cause] | unique;
+
+def flow_series($now; $params; $prs; $changes; $blame):
+  # Compare unrounded; display rounds.
+  def hours($p): percentile($p) | if . != null then . / 3600 else null end;
+  ($params | flow_parameters) as $p
+  | repaired($changes; $blame; $p) as $hits
+  | map(.week_start as $w
+      | ($prs | map(select(.week == $w))) as $merged
+      | ($changes | map(select(.week == $w))) as $commits
+      | ([$commits[].sha | . as $sha | select($hits | index($sha))] | length) as $fixed
+      | ([$commits[] | select(.kind | IN("fix","revert"))] | length) as $fixes
+      | .pr_cycle_hours_p75 = {week_start:$w, n:($merged|length),
+          value:($merged | map(business_seconds(.ready; .merged; $p.business_hours)) | hours(75)),
+          calendar_from_creation_p75:($merged | map(.merged - .created) | hours(75))}
+      | .repair_rate_14d = {week_start:$w, n:($commits|length), repaired:$fixed, window_days:$p.repair_window_days,
+          value:ratio($fixed; $commits|length), fix_revert_share:ratio($fixes; $commits|length),
+          provisional:((($w + "T00:00:00Z"|fromdateiso8601) + (7 + $p.repair_window_days)*86400) > $now)});
 
 def midnight: . + "T00:00:00Z" | fromdateiso8601;
 def weeks:
@@ -352,6 +449,8 @@ def weekly($now; $gate; $harvests; $drop):
           .ci_top_level_tests != null and .ci_top_level_tests * 100 < $prev * (100 - $drop))];
 
 def names: {
+  pr_cycle_hours_p75:"PR cycle p75 (business hours)",
+  repair_rate_14d:"Share of changes repaired",
   pr_code_gate_minutes_p90:"Code PR gate p90 (min)",
   merge_queue_pr_ejection_rate:"Queue ejection rate",
   main_red_rate:"Main first-attempt failure rate",
@@ -360,30 +459,47 @@ def names: {
   ci_skipped_test_share:"Top-level tests skipped"
 };
 
-def report($now; $gate; $harvests; $queue):
+def report($now; $gate; $harvests; $queue; $merged; $changes; $blame):
   . as $cfg
   | if (.alerting.burn_in_weeks | positive | not)
        or (.rules.main_red_open_episode_minutes.value | positive | not)
     then error("invalid reporting rules") else . end
   | weekly($now; $gate; $harvests; .rules.ci_top_level_tests_max_drop_pct.value)
   | gate_series($now; $gate; $queue; $cfg.rules.main_red_open_episode_minutes.value)
+  | flow_series($now; $cfg.parameters; $merged; $changes; $blame)
   | evaluate($cfg.metrics; names)
   | map(.burn_in_weeks = $cfg.alerting.burn_in_weeks);
 
 def display: if . == null then "—" elif type == "number" then (. * 1000 | round) / 1000 | tostring else tostring end;
 def reading:
-  (.value|display) + ([if .incomplete then "incomplete" else empty end, if .open then "open" else empty end]
+  (.value|display) + ([if .incomplete then "incomplete" else empty end, if .open then "open" else empty end,
+      # Restore marks an unknown week both incomplete and provisional; say it once.
+      if .provisional and (.incomplete | not) then "provisional" else empty end]
     | if length > 0 then " (\(join(", ")))" else "" end);
+
+# The latest non-provisional week starts a new reporting period for this
+# measure. A later provisional breach can supersede its transition.
+def summary_transition($key):
+  reduce (.[:-1][][$key]) as $point (null;
+    if $point.changed then $point
+    elif $point.provisional then .
+    else null end);
 
 def overview:
   sort_by(.week_start) as $weeks
   | "## Project metrics", "",
-  "Report only. Burn-in: \($weeks[-1].burn_in_weeks) full weeks. Values are ratios unless marked in minutes.", "",
+  "Report only. Burn-in: \($weeks[-1].burn_in_weeks) full weeks. Values are ratios unless marked in hours or minutes.", "",
   "| Measure | Week of \($weeks[-2].week_start) | n | State | Previous | Judged week | Four full weeks, oldest first | In progress |",
   "| --- | ---: | ---: | --- | --- | --- | --- | ---: |",
   (names | to_entries[] | .key as $key | $weeks[-2][$key] as $p
-   | "| \(.value) | \($p|reading) | \($p.n) | \($p.state|display)\(if $p.changed then " (changed)" else "" end) | " +
-     "\($p.previous_state|display) | \($p.judged_week|display) | \([$weeks[-5:-1][][$key]|reading]|join(" / ")) | \($weeks[-1][$key]|reading) |"),
+   | ($weeks | summary_transition($key)) as $transition
+   | "| \(.value) | \($p|reading) | \($p.n) | \($p.state|display)\(if $transition then " (changed)" else "" end) | " +
+     "\($transition.previous_state // $p.previous_state | display) | \($p.judged_week|display) | " +
+     "\([$weeks[-5:-1][][$key]|reading]|join(" / ")) | \($weeks[-1][$key]|reading) |"),
+  "", ($weeks[-2] | "Creation to merge p75: \(.pr_cycle_hours_p75.calendar_from_creation_p75|display) calendar hours. " +
+    "Repaired within \(.repair_rate_14d.window_days) days: \(.repair_rate_14d.repaired) of \(.repair_rate_14d.n). " +
+    "Fix and revert share: \(.repair_rate_14d.fix_revert_share|display). " +
+    "Provisional weeks can raise a warning but cannot clear one."),
   "", ($weeks[-2].pr_code_gate_minutes_p90 |
     "Last full week: code gate p50 \(.p50|display) min; all paths p90 \(.all_paths_p90|display) min; " +
     "runs missing a named job: \(.untimed); canceled pushes: \($weeks[-2].main_red_rate.canceled)."),
@@ -391,7 +507,7 @@ def overview:
     "Queue: \(.ejections) failed-check removals this week; \(.ejected_prs) of \(.n) entrants later ejected; " +
     "\(.manual_removals) manual removals; \(.conflict_prs) pull requests removed for conflicts."),
   ($weeks[-1].main_mttr_minutes | select(.open) |
-    "Main still red: \(.open_minutes|display) minutes\(if .over_limit then " (over limit)" else "" end).");
+    "Main still red: \(if .open_known then "" else "at least " end)\(.open_minutes|display) minutes\(if .over_limit then " (over limit)" else "" end).");
 
 def reliability:
   "## Merge Gate reliability", "",

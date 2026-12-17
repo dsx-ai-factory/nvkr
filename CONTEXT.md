@@ -235,7 +235,8 @@ The Run's registry reader and publication writer are separate from downstream in
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
 The Run-built runtime route is implemented, with local ARM64 execution evidence;
-the complete management bundle remains unexercised. Seed PostgreSQL awaits NVKE input.
+the complete management bundle remains unexercised. The seed uses NVKE's PostgreSQL chart 0.1.2
+as a separate component from the site's Bitnami chart. The seed bundle is not yet selected.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:

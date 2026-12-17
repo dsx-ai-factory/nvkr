@@ -15,11 +15,10 @@
 # Code owners for NVKR.
 #
 # GitHub requests review from the owner of every path a pull request touches.
-# The LAST matching pattern wins, so the default is declared first and the
-# trust roots override it below.
+# The LAST matching pattern wins, so the default is declared first.
+# Trust roots stay listed so changing the owner of one takes a deliberate edit.
 #
-# Most paths resolve to @dsx-ai-factory/nvke-write. Exceptions below cover
-# management-cluster inputs, validators and the test input contract.
+# All paths resolve to @dsx-ai-factory/nvke-write.
 # Trust roots determine WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
 #
 # Roles are defined in GOVERNANCE.md. The team must hold write access to this
@@ -48,25 +47,12 @@
 /inputs/definitions/                    @dsx-ai-factory/nvke-write
 /inputs/environments/                   @dsx-ai-factory/nvke-write
 /inputs/catalogs/                       @dsx-ai-factory/nvke-write
-# Management tool/layout ownership follows MAINTAINERS.md. Product ownership
-# follows dsx-ai-factory/nvke's CODEOWNERS rules for /controller/deploy/ and
-# /deploy/. NKTP uses the repository write team until its upstream team has access.
+# NKTP uses the repository write team until its upstream team has access.
 /inputs/catalogs/management-clusters/recipes/components/nktp/ @dsx-ai-factory/nvke-write
 /inputs/policies/                       @dsx-ai-factory/nvke-write
 /inputs/testing/                        @dsx-ai-factory/nvke-write
 /inputs/experiments/                    @dsx-ai-factory/nvke-write
 /docs/examples/                         @dsx-ai-factory/nvke-write
-
-# Validator catalog and executor (ADR-24).
-/pkg/nvkr/validation/                   @reebxu459 @depohmel
-/inputs/testing/validator-catalog/      @reebxu459 @depohmel
-
-# Test inputs (ADR-36). Core owns the contract and projection. Validation
-# owns the golden records that the contract test compares against them.
-/pkg/nvkr/testinput/                    @bmcadams1 @njhensley @xdu31
-/pkg/nvkr/factory/test_inputs.go        @bmcadams1 @njhensley @xdu31
-/pkg/nvkr/factory/test_inputs_test.go   @bmcadams1 @njhensley @xdu31
-/pkg/nvkr/validation/testdata/test-inputs/ @reebxu459 @depohmel
 
 # Toolchain pins. A toolchain digest is a build-semantic input (ADR-10 §5) and
 # contaminates every artifact built with it.
@@ -83,11 +69,6 @@
 # The CI contract: `make check` is what CI runs, so a Makefile change changes
 # the gate.
 /Makefile                               @dsx-ai-factory/nvke-write
-/scripts/prepare-management-check-inputs.sh @bmcadams1 @njhensley @xdu31
-/scripts/check-management-*.sh          @bmcadams1 @njhensley @xdu31
-/scripts/generate-management-image-values.sh @bmcadams1 @njhensley @xdu31
-/scripts/management-image-values.jq      @bmcadams1 @njhensley @xdu31
-/scripts/management-render-contracts.jq   @bmcadams1 @njhensley @xdu31
 
 # Dependency surface. CONTRIBUTING names Apache-cleanliness a load-bearing
 # invariant, and it is enforced here by review until a license gate exists.

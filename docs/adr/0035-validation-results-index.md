@@ -3,10 +3,15 @@
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
-  a `v2` result from bytes another executor wrote. The helper subcommand, the projection, the executor table and
-  `validators run --out` do not exist, and `validators run` never writes a report reference yet. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+  a `v2` result from bytes another executor wrote. `resultspublish.PublishValidation` publishes a build without a
+  report: the layout, the slug rules, the build name, the header keys and the create-only write protocol of the
+  TestGrid part. The checks of section 3, the executor table, the report rewrite, the helper subcommand and
+  `validators run --out` do not exist, and `validators run` never writes a report reference yet. The `nvke-qualify`
+  planner emits `nvke-e2e-gotest` targets today, and no planner emits a
   `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
-- **Acceptance-test maturity:** None. The cases under Acceptance evidence are required, not executed.
+- **Acceptance-test maturity:** Contract tests only, against an in-memory store. They cover the build layout, the
+  build name, the header keys and the write protocol of a reportless build, and the checks that function makes. The
+  other cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-17 (package ownership), ADR-24 (validators
@@ -286,7 +291,11 @@ enforce any of this on a workflow it did not generate.
 
 ## Acceptance evidence
 
-None of the following exists. Each is required before this decision can be accepted.
+Each of the following is required before this decision can be accepted. Contract tests against an in-memory store
+exist for the build layout and name, the header keys, the write protocol and the checks of a reportless build:
+a retry after a partial publish writing only the missing objects, a different object at an existing path failing as
+`CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, and the refusal of an empty, overlong or
+non-segment dashboard or tab. Every other case below is required and not executed.
 
 **The contract.**
 

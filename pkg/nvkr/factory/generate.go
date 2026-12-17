@@ -60,6 +60,10 @@ func admitGenerationEnvironment(plan *Plan, engine string) error {
 	if plan != nil && plan.Environment.LocalPublication != nil {
 		return e.New(e.CodeEngineCapability, "%s generation cannot lower Environment.localPublication; use local execution", engine)
 	}
+	if plan != nil && plan.hasImagerReports() {
+		// Each generated step is its own process; none can hold the open Run owner.
+		return e.New(e.CodeEngineCapability, "%s generation cannot carry the imager package report between steps; use local execution", engine)
+	}
 	return nil
 }
 
