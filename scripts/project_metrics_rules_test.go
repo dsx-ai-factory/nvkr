@@ -4,6 +4,7 @@
 package scripts_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,22 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 	out, status := swapRun(t, swapRead(t, "../.github/project-metrics/thresholds.json"), "jq", "-L", ".", "-e", setup)
 	if status != 0 || strings.TrimSpace(out) != "true\ntrue" {
 		t.Fatalf("weekly table did not render all configured limits: %s", out)
+	}
+}
+
+// jq 1.8 aborts compiling a helper that calls another helper across nested
+// includes, so only entry programs may include a module.
+func TestJQModulesDoNotInclude(t *testing.T) {
+	files, err := filepath.Glob("*.jq")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("list jq modules: %v", err)
+	}
+	for _, file := range files {
+		for _, line := range strings.Split(swapRead(t, file), "\n") {
+			if fields := strings.Fields(line); len(fields) > 0 && (fields[0] == "include" || fields[0] == "import") {
+				t.Errorf("%s: %s", file, line)
+			}
+		}
 	}
 }
 
