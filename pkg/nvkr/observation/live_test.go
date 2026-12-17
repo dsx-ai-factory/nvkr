@@ -364,7 +364,7 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 			}
 			for name, result := range map[string]*Snapshot{"live": snap, "import": imported} {
 				wantDigestGap := tc.want == RowObserved && result.Containers[0].Digest == ""
-				if got := slices.Contains(result.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: runtimeDigestAbsentDetail}); got != wantDigestGap {
+				if got := slices.Contains(result.Gaps, Gap{Code: GapRuntimeDigestAbsent, Detail: "container runtime image ID yields no named digest"}); got != wantDigestGap {
 					t.Errorf("%s digest gap = %t, want %t", name, got, wantDigestGap)
 				}
 				var gaps []Gap
@@ -1069,6 +1069,23 @@ func TestLiveClientInterruptedInvalidResponse(t *testing.T) {
 			assertLiveCode(t, err, tc.code)
 		})
 	}
+}
+
+func TestLiveClientCanceledCompleteWrongKind(t *testing.T) {
+	api := newTestLiveAPI(t, "token", nil)
+	o, err := admitLiveOptions(context.Background(), api.opts)
+	assertLiveCode(t, err, "")
+	client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
+	assertLiveCode(t, err, "")
+	defer client.close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client.guard.base = liveTestRT(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"apiVersion":"v1","kind":"Pod"}`))}, nil
+	})
+	err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+	assertLiveCode(t, err, e.CodeFetchFailed)
 }
 
 type liveTestRT func(*http.Request) (*http.Response, error)

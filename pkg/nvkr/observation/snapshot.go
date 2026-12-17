@@ -104,7 +104,7 @@ const (
 )
 
 const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
-const runtimeDigestAbsentDetail = "container runtime digest was not observed"
+const runtimeDigestAbsentDetail = "container runtime image ID yields no named digest"
 
 // Gap states one visible collection gap.
 type Gap struct {
