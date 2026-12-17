@@ -28,16 +28,19 @@ distinction and make every Release consumer depend on a test interface.
 ### 1. Build finalization owns the producing revision
 
 For each component NVKR builds from source, factory derives one revision (repository, commit and tree
-hash) from checked, resolved build inputs for the exact output name and native platform. The SBOM
-writer serializes that value as `nvkr:repo`, `nvkr:commit` and `nvkr:treeHash`. The provenance description
-uses the same value. Neither validation nor Release assembly resolves the revision again.
+hash) and its source tag from checked, resolved build inputs for the exact output name and native
+platform. The SBOM writer serializes them as `nvkr:repo`, `nvkr:commit`, `nvkr:treeHash` and `nvkr:tag`.
+The provenance description uses the same values. The tag is a label and pins nothing, but consumers that
+derive a version from it compare it like the revision (ADR-32 §3). Neither validation nor Release
+assembly resolves the revision again.
 
 Factory also derives each producer's rendered version stamps from those resolved build inputs, per
 output and native platform. The output's observation step records each attributed member's name and
 digest from that native child's checked bytes. Lifecycle keys both facts by output name, native platform
-and child subject. In per-output publication (ADR-20), the output's own route writes them, inside the
-attempt that prepares its output-local root, before that root is signed. Release assembly copies them only
-from the output-local root it authenticated for that output name and never recomputes them.
+and child subject. In per-output publication (ADR-20), each output-local root is itself a v6 root whose
+`provenance.json` describes only its own output. The output's route writes it inside the attempt that
+prepares that root, before signing. Release assembly copies each output's facts only from the output-local
+root it authenticated for that output name and never recomputes them.
 
 Compare both representations wherever they coexist, including during migration. Reject disagreement
 between evidence stages or with the description, including disagreement about whether NVKR built the
@@ -54,7 +57,7 @@ in lane **none (descriptive)**. It is neither a seventh public object nor an aut
 | Scope | Facts available to consumers |
 |---|---|
 | Run or Release | Producing attempt identities, content subject and Plan digest. The digest is an opaque audit link. |
-| Output | Name, format, native platform or index, Build Digest and observed output digest. On publication keep the pinned reference and manifest digest distinct from the release-content identity and any raw disk payload digest. In per-output publication, also the digest-pinned output-local root reference and its preparation and signing invocation IDs. |
+| Output | Name, format, native platform or index, Build Digest and observed output digest. On publication keep the pinned reference and manifest digest distinct from the release-content identity and any raw disk payload digest. In a per-output aggregate only, also the digest-pinned output-local root reference and its preparation and signing invocation IDs, taken from the verified output receipt. An output-local description omits them because they are unknown before its root is signed. |
 | Native child | Platform and exact child subject. Preserve every child under its index, including its own producers and evidence. |
 | Producer | Component, source build or acquisition, revision when known, source tag as a label, rendered version stamps by name, and each attributed member's name and observed digest. |
 | Tools and materials | Selected pinned toolchain or Run-built tool and material identities, separate from observed runtime identities. |
@@ -63,8 +66,9 @@ in lane **none (descriptive)**. It is neither a seventh public object nor an aut
 Reference existing evidence rather than copying documents or signing a second set of claims. This
 description replaces neither the ADR-09 SLSA predicate nor the reproduction provenance index. Suite IDs,
 test-origin roles, execution settings, current permissions, results and verdicts have no place in it.
-Sort collections by their identifying keys. Reject duplicates, unknown fields, unknown versions and
-noncanonical bytes. A changed field set or meaning requires a new version.
+Sort collections by their identifying keys; a member's key within its producer is its name. Reject
+duplicates, unknown fields, unknown versions and noncanonical bytes. A changed field set or meaning
+requires a new version.
 Limit each description to 20 MiB of canonical JSON, the current local test input read limit.
 Writers reject larger documents before publication. Readers check the declared size before allocation
 and bound the actual bytes read before decoding, for both local Runs and Releases.
@@ -151,13 +155,15 @@ Deliver the changes in this order:
    - Move validation binding and image staging to the handle and remove the temporary Plan adapters.
      Exercise both `nvke/nvkectl` suites on existing and build-first Runs. Test native child selection,
      cross-output substitution, staged-byte identity, cancellation and close. Assert the stage and code of
-     each refusal: a missing `versionStamp` selector fails registration loading with `invalid-catalog`,
-     a missing named stamp or member fails binding with `provenance-missing`,
-     and an ambiguous producer or member match fails with `NVKR-E-AMBIGUOUS`. When the preview can detect
-     a refusal, a build-first Run returns it before any build starts or any byte is staged. Keep the ADR-24
-     `v1` cases, including the legacy alias and conflicting stamps.
+     each refusal. A missing `versionStamp` selector fails registration loading with `usage`. At binding,
+     a missing named stamp or member returns `provenance-missing`, and an ambiguous producer or member
+     match returns `NVKR-E-AMBIGUOUS`. The preview carries planned producers and their stamps, so a
+     build-first Run returns stamp and producer refusals before any build starts. Member names come from
+     observation, so member refusals happen after the build and before any byte is staged. Keep the
+     ADR-24 `v1` cases, including the legacy alias and conflicting stamps.
 2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
+   Test matching revisions with different source tags (ADR-32 §3).
    Publish two native children with different stamps and member digests and read both back unchanged.
    Swap two outputs' output-local roots or attempts, including outputs with equal payload digests, and
    require rejection.

@@ -73,22 +73,24 @@ Under the ADR-36 proposal, the next registration version requires `inputs.<role>
 whenever a command or environment binding reads `${inputs.<role>.version}`. For example,
 if the `executable` role declares `versionStamp: NVKECTL_VERSION`, `${inputs.executable.version}`
 expands to that stamp's value alone, even if the producer rendered several stamps. A missing selector
-fails registration loading. A missing named value fails binding.
+fails registration loading with `usage`, like any other invalid registration. A missing named value
+fails binding with `provenance-missing`.
 
 The same version adds `inputs.<role>.member` for a role that stages a member, such as an executable. It
 names one member that the selected producer attributes to the selected native child. The name must match
 exactly; patterns are not allowed. If the role omits `member`, the producer must attribute exactly one
-member. Otherwise binding fails with `NVKR-E-AMBIGUOUS`. A named member that the producer does not
-attribute is `provenance-missing`. ADR-36 rejects duplicate member names within a producer, so an exact
-name matches at most one member.
+member: none is `provenance-missing` and more than one is `NVKR-E-AMBIGUOUS`. A named member that the
+producer does not attribute is `provenance-missing`. ADR-36 §2 keys members by name and rejects
+duplicates within a producer, so an exact name matches at most one member.
 
 `v1` registrations declare neither selector. The replacement binder keeps today's factory selection and
 version rules for them; toolchain admission follows §3. The role must bind one standalone, single-platform
 executable output with one producer, built from source by one of the NVKE CLI components (`nvkectl`,
 `nvkectl-module-tags`, `nvkectl-local-site` or `nvkectl-native-site`), with an attributed executable
-member. `${inputs.<role>.version}` is the `NVKECTL_VERSION` stamp or its legacy alias `NKECTL_VERSION`.
-If both are present they must be equal. An empty value, two different values or the absence of both
-fails binding with `invalid-catalog`. The `v1` example below keeps that meaning.
+member. The binder stages the attributed member named by the role's component, as today.
+`${inputs.<role>.version}` is the `NVKECTL_VERSION` stamp or its legacy alias `NKECTL_VERSION`. If both
+are present they must be equal. An empty value, two different values or the absence of both fails
+binding with `invalid-catalog`. The `v1` example below keeps that meaning.
 
 ### 2. Discover registrations by repository, suite group and suite
 
@@ -146,8 +148,9 @@ composite Runs stay deferred under ADR-26.
 Under [ADR-36](0036-run-and-release-provenance-description.md) (proposed), build-first admission uses
 lifecycle's preview, then binds the completed Run just like an existing Run. Each role selects one output
 by name, format, native platform and component. A role that stages a member also selects one attributed
-member by the §1 `member` rule. A source tag or another stamp cannot replace the selected stamp (§1). The execution provider must admit the
-selected toolchain now, regardless of the producing Run's `toolchainLocal` flag.
+member by the §1 `member` rule. A source tag or another stamp cannot replace the selected stamp (§1).
+The execution provider must admit the selected toolchain now, regardless of the producing Run's
+`toolchainLocal` flag.
 
 In that design, validation reads neither the build Plan nor the producer catalog. It stages bytes through
 the lifecycle handle used for binding and holds it through the final byte check. A future Release input

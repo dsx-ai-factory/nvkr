@@ -111,8 +111,9 @@ native platform and component through that lookup. Conflicting claims fail the r
 derives `version` from the source tag (§6), so the read also compares tags. The description's source tag
 for an output, native platform and component must equal the `nvkr:tag` of every root-bound SBOM stage
 for the same triple, and both must be present or both absent. A mismatch fails the read with
-`verify-failed` even when repository, commit and tree agree. The check needs no payload fetch, and a
-contract test covers matching revisions with different tags. Older roots keep the SBOM rules above. Refuse a target that requires an absent member or named stamp. Never substitute a
+`verify-failed` even when repository, commit and tree agree. The check needs no payload fetch. Its
+contract test must cover matching revisions with different tags (ADR-36 follow-up 2). Older roots keep
+the SBOM rules above. Refuse a target that requires an absent member or named stamp. Never substitute a
 source tag for a rendered stamp or fetch the build Plan from CI. Its digest is only an audit link.
 
 ### 4. Targets name an executor and carry everything it needs
@@ -213,12 +214,13 @@ person supplied, so a planner also refuses to plan a target whose test-origin co
 origin (§6). A target has one origin, so tests from another
 repository are another target.
 
-Binding the origin to the selected component's own source is proposed with ADR-36 and not enforced
-today. The current check (follow-up 10) accepts any source recorded for the output that the named
-component's reference or payload digest names. When that output records sources for two components at
-different commits, it can accept the sibling's revision. Follow-ups 3 and 11 close that gap once ADR-36
-readers exist. Until then a plan's test origin identifies a source of the right output, not necessarily
-of the selected component.
+The rule above is the proposed ADR-36 binding and is not enforced today. The current check (follow-up 10)
+is broader. For a component named by reference or payload digest, it accepts any source of that output,
+so it can accept a sibling component's revision when the output records sources at different commits.
+For a version-only component, it accepts a source of any output that records the version. For an origin
+that names no release component, it accepts any source the release records. Follow-ups 3 and 11 close
+these gaps once ADR-36 readers exist. Until then a plan's test origin is a source the release records,
+not necessarily one of the selected component.
 
 ### 9. Planning is a command of its own
 
