@@ -37,11 +37,12 @@ type WorkloadSelector struct {
 // ExpectedPlacement maps one Release output to one required deployment placement (ADR-19 downstream input).
 // Evaluated independently so surplus at one placement cannot mask a shortfall at another.
 type ExpectedPlacement struct {
-	PlacementID      string // unique within profile
-	OutputName       string // must reference an output in Baseline
-	Selector         WorkloadSelector
-	ExpectedCount    int    // required distinct Pod UIDs; must be >= 1
-	ExpectedPlatform string // optional constraint on observed node platform; never an override
+	PlacementID           string // unique within profile
+	OutputName            string // must reference an output in Baseline
+	Selector              WorkloadSelector
+	ExpectedCount         int                          // required distinct Pod UIDs; must be >= 1
+	ExpectedPlatform      string                       // optional constraint on observed node platform; never an override
+	RequiredIdentityLevel conformance.OCIIdentityLevel // empty accepts index or native; native-manifest requires a measured child
 }
 
 // NonApplicableOutput pre-declares a selected baseline output as explicitly non-applicable (ADR-29 §3).
@@ -111,14 +112,15 @@ type ObservedInstanceComparison struct {
 }
 
 type PlacementComparison struct {
-	PlacementID      string
-	Selector         WorkloadSelector
-	ExpectedPlatform string
-	ExpectedCount    int
-	ObservedCount    int // distinct, unambiguously joined Pod UIDs only
-	Coverage         RequirementCoverage
-	Outcome          ComparisonOutcome
-	Instances        []ObservedInstanceComparison
+	PlacementID           string
+	Selector              WorkloadSelector
+	ExpectedPlatform      string
+	RequiredIdentityLevel conformance.OCIIdentityLevel
+	ExpectedCount         int
+	ObservedCount         int // distinct, unambiguously joined Pod UIDs only
+	Coverage              RequirementCoverage
+	Outcome               ComparisonOutcome
+	Instances             []ObservedInstanceComparison
 	// AmbiguousInstances includes overlapping placements, duplicate/conflicting
 	// identities, missing Pod UIDs and unknown selector joins. Never counted
 	// toward ObservedCount; ambiguity does not establish placement overlap.
