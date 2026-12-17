@@ -578,8 +578,7 @@ func requirementCoverage(s *Snapshot, m *CaptureMetadata, p ExpectedPlacement) R
 		c.Status = "incomplete"
 	}
 	for _, g := range s.Gaps {
-		// Runtime identity gaps are evaluated per row, not as absent list coverage.
-		if g.Code == GapRuntimeIdentityAbsent || g.Code == GapRuntimeDigestAbsent || g.Code == GapTimestampUnparseable {
+		if isRowMeasurementGap(g.Code) || g.Code == GapTimestampUnparseable {
 			continue
 		}
 		if g.Detail == "kube-system namespace" {
