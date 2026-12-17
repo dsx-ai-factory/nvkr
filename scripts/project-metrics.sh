@@ -14,7 +14,7 @@ trap 'echo "[NVKR-E-VERIFY-FAILED] project metrics failed at line $LINENO" >&2' 
 metrics() {
   local filter=$1
   shift
-  jq -L "$scripts" "$@" "include \"project-metrics-gate\"; include \"project-metrics\"; $filter"
+  jq -L "$scripts" "$@" "include \"project-metrics\"; $filter"
 }
 
 # Requests are serial and read-only. Retry a dropped connection once,

@@ -27,7 +27,7 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 }
 
 func TestProjectMetricsRules(t *testing.T) {
-	const setup = `include "project-metrics-rules";
+	const setup = `include "project-metrics";
 		def points: to_entries | map({week_start:("w"+(.key|tostring)), value:.value[0], n:.value[1]} + (.value[2] // {}));
 		def levels($m): points | states($m;"none") | map(.state);
 		{healthy:{op:"<=",value:1},warning:{op:">",value:2,consecutive_weeks:2},min_n:10} as $two
@@ -70,7 +70,7 @@ func TestProjectMetricsRules(t *testing.T) {
 
 func TestProjectMetricsGateSeries(t *testing.T) {
 	const canceled = `"cancelled"` //nolint:misspell // GitHub conclusion enum spelling.
-	const setup = `include "project-metrics-gate"; include "project-metrics-rules";
+	const setup = `include "project-metrics";
 		("2027-01-03T23:55:00Z"|timestamp) as $t
 		| {id:1,created_at:"2027-01-03T23:50:00Z",event:"push",head_branch:"main",jobs:2,
 		   first_conclusion:"timed_out",conclusion:"failure",first_done:$t,done:$t} as $red
