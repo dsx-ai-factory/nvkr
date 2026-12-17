@@ -24,8 +24,10 @@
 #     output the target's cli reference is the product artifact of, and installs it as nvkectl-linux-ARCH. NVKR's executable bundle is not the file layout
 #     NVKE's own nvkectl artifact has, so NVKE's hack/fetch-nvkectl.sh cannot stage it. The pull
 #     checks the payload against the Release's metadata and nothing more: signatures, provenance and
-#     consumer policy are not checked. The result must name the output, kind, platform and digest the
-#     target names, and hold exactly one file, nvkectl, whose bytes hash to what the result reports.
+#     consumer policy are not checked. The result must name the output, kind and digest the target
+#     names. The output is a native executable of the leg's platform holding exactly one file, nvkectl, or an
+#     executable index that requires the leg's platform and holds one file for each platform, at
+#     linux-ARCH/FILE, of which the leg takes its own. The bytes of that file hash to what the result reports.
 #     The version check is NVKE's: when the host is Linux of the leg's architecture, `nvkectl version`
 #     must report "nvkectl VERSION ", and on any other host the digest is the whole check;
 #   - builds the site profiles fixture from the harness checkout. That fixture is NVKE's, not
@@ -217,20 +219,35 @@ pulled=$(timeout --kill-after=30s "$PULL_TIMEOUT" "$nvkr" release pull --referen
   --out "$pull_out" --workspace "$pull_root/workspace" --timeout "$NVKR_PULL_TIMEOUT" --format json --ui plain --no-color) ||
   fail NVKR-E-FETCH-FAILED "could not pull $cli_output from $release_ref" 20
 
-# The pull's own account of what it wrote must match what the plan asked for: the output, its kind, the
-# leg's platform and the digest in the reference, with one file in it.
+# The pull's own account of what it wrote must match what the plan asked for: the output, its kind and the
+# digest in the reference, and the leg's platform. The output is one of two shapes. A native output names the
+# leg's platform and holds one file, nvkectl. An executable index (every platform's native executable under one
+# digest) names no platform of its own, lists the platforms it requires and holds one file for each at
+# linux-ARCH/FILE, and the leg takes the file of its own architecture. Either way the leg ends with exactly one
+# file whose bytes it hashes itself.
 jq -e --arg reference "$release_ref" --arg output "$cli_output" --arg arch "$arch" --arg digest "$cli_digest" --arg out "$pull_out" '
+  def typed: .sha256 | type == "string" and test("^sha256:[0-9a-f]{64}$");
   type == "object"
   and .schemaVersion == "nvkr.dev/release-pull-result/v1"
   and .reference == $reference and .destination == $out
-  and (.output | type == "object" and .name == $output and .kind == "executable"
-       and .os == "linux" and .arch == $arch and .digest == $digest)
   and .payload == "files"
-  and (.files | type == "array" and length == 1 and (.[0] | .path == "nvkectl"
-       and (.sha256 | type == "string" and test("^sha256:[0-9a-f]{64}$"))))' <<<"$pulled" >/dev/null ||
-  fail NVKR-E-VERIFY-FAILED "the pull of $cli_output from $release_ref did not report the linux/$arch executable $cli_digest holding exactly the file nvkectl" 22
-pulled_sha=$(jq -r '.files[0].sha256 | ltrimstr("sha256:")' <<<"$pulled")
-pulled_file=$pull_out/nvkectl
+  and (.output | type == "object" and .name == $output and .kind == "executable" and .digest == $digest)
+  and (
+    (.output.os == "linux" and .output.arch == $arch
+      and (.files | type == "array" and length == 1 and (.[0] | .path == "nvkectl" and typed)))
+    or
+    (((.output.os // null) == null and (.output.arch // null) == null)
+      and (.output.executableIndex.requiredPlatforms | type == "array" and any(.[]; . == "linux/" + $arch))
+      and ((.output.executableIndex.requiredPlatforms | length) as $platforms
+           | .files | type == "array"
+           and length == $platforms
+           and all(.[]; typed and (.path | type == "string" and test("^linux-(amd64|arm64)/[A-Za-z0-9._-]+$")))
+           and ([.[] | select(.path | startswith("linux-" + $arch + "/"))] | length == 1)))
+  )' <<<"$pulled" >/dev/null ||
+  fail NVKR-E-VERIFY-FAILED "the pull of $cli_output from $release_ref did not report the linux/$arch executable $cli_digest as one nvkectl file or as one file for linux-$arch in an executable index" 22
+pulled_path=$(jq -r --arg arch "$arch" '[.files[] | select(.path == "nvkectl" or (.path | startswith("linux-" + $arch + "/")))][0].path' <<<"$pulled")
+pulled_sha=$(jq -r --arg path "$pulled_path" '.files[] | select(.path == $path) | .sha256 | ltrimstr("sha256:")' <<<"$pulled")
+pulled_file=$pull_out/$pulled_path
 [[ -f $pulled_file && ! -L $pulled_file ]] ||
   fail NVKR-E-VERIFY-FAILED "pulling $cli_output left no regular file at $pulled_file" 22
 [[ $(sha256_of "$pulled_file") == "$pulled_sha" ]] ||

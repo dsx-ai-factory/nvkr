@@ -1242,7 +1242,10 @@ description of the file's bytes, not a typed identity.
 Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
 from the plan's Release with `nvkr release pull` using an executable each leg builds from its own checkout with the
 plan job's exact command and refuses to run unless it matches the digest the plan job measured (the executable is not
-passed between jobs as an artifact), and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
+passed between jobs as an artifact), and the node image the plan serves. The Release publishes nvkectl as an
+executable index (ADR-28): the plan's `cli-amd64` and `cli-arm64` components name the same aggregate digest, the pull
+reports the platforms the index requires and writes one file for each, and the leg stages the file of its own
+architecture and hashes it itself. The plan gives a node image's HTTPS `url` and the
 `payloadDigest` of its bytes, which is the digest of the file served, not the digest in its release reference; the
 URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
 how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), read

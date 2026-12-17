@@ -105,6 +105,30 @@ while [[ $# -gt 0 ]]; do
 done
 [[ ${FAKE_NVKR:-ok} != fail ]] || { echo "fake nvkr: pull failed" >&2; exit 1; }
 mkdir -p "$out"
+# An executable index, as the current Release publishes nvkectl: one aggregate digest, no platform of its own,
+# and one file for every platform it requires at linux-ARCH/FILE. Each file says which platform it is for.
+if [[ ${FAKE_LAYOUT:-native} == index ]]; then
+  files='[]'
+  for p in amd64 arm64; do
+    mkdir -p "$out/linux-$p"
+    f=$out/linux-$p/nvkectl-module-tags
+    case ${FAKE_NVKR:-ok}:$p in
+      "nofile:$FAKE_ARCH") ;;
+      "symlink:$FAKE_ARCH") ln -s /etc/hosts "$f" ;;
+      *) printf '#!/usr/bin/env bash\n# arch %s\necho "nvkectl %s (fake)"\n' "$p" "${FAKE_CLI_VERSION:-}" >"$f"; chmod 0755 "$f" ;;
+    esac
+    s=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    if [[ -e $f || -L $f ]]; then
+      s=$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f" 2>/dev/null) | cut -d' ' -f1)
+    fi
+    files=$(jq -c --arg path "linux-$p/nvkectl-module-tags" --arg sha "sha256:$s" '. + [{path: $path, sha256: $sha}]' <<<"$files")
+  done
+  jq -n -c --arg ref "$reference" --arg out "$out" --arg name "$output" --arg digest "$FAKE_CLI_DIGEST" --argjson files "$files" '
+    {schemaVersion: "nvkr.dev/release-pull-result/v1", reference: $ref, destination: $out,
+     output: {name: $name, kind: "executable", digest: $digest, executableIndex: {requiredPlatforms: ["linux/amd64", "linux/arm64"]}},
+     payload: "files", files: $files}' | jq -c "${FAKE_RESULT_EDIT:-.}"
+  exit 0
+fi
 file=$out/nvkectl
 case ${FAKE_NVKR:-ok} in
   nofile) ;;
@@ -396,6 +420,47 @@ func TestHardwareE2EStageInputsNamesTheNodeImageAsNotNvkrBuiltUnlessItIsAnNvkrRe
 				}
 			})
 		}
+	}
+}
+
+// The current Release publishes nvkectl as an executable index: one digest for every platform's executable. The leg
+// stages the file of its own architecture, hashes it itself, and leaves the other platform's file behind.
+func TestHardwareE2EStageInputsStagesTheLegsOwnFileFromAnExecutableIndex(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			r := hardwareE2ENewStageRun(t, arch)
+			r.env = append(r.env, "FAKE_LAYOUT=index")
+			result := r.run()
+			if result.exit != 0 {
+				t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+			}
+			staged := r.inputs + "/nvkectl/nvkectl-linux-" + arch
+			contents := hardwareE2EReadFile(t, staged)
+			if !strings.Contains(contents, "# arch "+arch+"\n") {
+				t.Errorf("the staged nvkectl is not the %s file of the index:\n%s", arch, contents)
+			}
+			other := "arm64"
+			if arch == "arm64" {
+				other = "amd64"
+			}
+			if strings.Contains(contents, "# arch "+other) {
+				t.Errorf("the staged nvkectl carries the %s platform's file", other)
+			}
+			if info, err := os.Stat(staged); err != nil || info.Mode().Perm() != 0o755 {
+				t.Errorf("nvkectl mode = %v (%v), want 755", info, err)
+			}
+			record := hardwareE2EReadStaged(t, r.staged)
+			if want := hardwareE2ESHA256([]byte(contents)); record.Files["nvkectl-linux-"+arch] != want {
+				t.Errorf("files[nvkectl-linux-%s] = %q, want the digest of the staged file %q", arch, record.Files["nvkectl-linux-"+arch], want)
+			}
+			_, _, cli := r.refs()
+			if got := record.PulledByDigest["cli-"+arch]; got != cli {
+				t.Errorf("pulledByDigest[cli-%s] = %q, want the plan's reference %q", arch, got, cli)
+			}
+			if _, err := os.Lstat(r.inputs + "/nvkectl-pull"); err == nil {
+				t.Error("the pull's scratch directory, which holds both platforms' files, was left in the inputs")
+			}
+		})
 	}
 }
 
@@ -855,6 +920,37 @@ func hardwareE2EStageRefusals() []hardwareE2EStageRefusal {
 		runtime("the pull reports a digest that is not typed", 22, "NVKR-E-VERIFY-FAILED", notReported, result(`.files[0].sha256 = "abc"`)),
 		runtime("the pull reports a digest the file does not have", 22, "NVKR-E-VERIFY-FAILED", "does not hash to the sha256 the pull reported", result(`.files[0].sha256 = "sha256:`+hardwareE2EStageDigestF+`"`)),
 	}
+	// The same pull when nvkectl is an executable index, as the current Release publishes it: no platform of its
+	// own, one file for each required platform, and the leg takes the one of its own architecture. The leg here is
+	// amd64, whose file is the first of the two.
+	asIndex := func(filter string) func(*testing.T, *hardwareE2EStageRun) {
+		return hardwareE2EStageEnv("FAKE_LAYOUT=index", "FAKE_RESULT_EDIT="+filter)
+	}
+	indexPull := func(mode string) func(*testing.T, *hardwareE2EStageRun) {
+		return hardwareE2EStageEnv("FAKE_LAYOUT=index", "FAKE_NVKR="+mode)
+	}
+	refusals = append(refusals,
+		runtime("an index that does not require the leg's platform", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.output.executableIndex.requiredPlatforms = ["linux/arm64"]`)),
+		runtime("an index with no file for the leg's platform", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.files = [.files[] | select(.path | startswith("linux-arm64/"))]`)),
+		runtime("an index with two files for the leg's platform", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.files = [.files[0], .files[0]]`)),
+		runtime("an index file path that climbs out of its platform directory", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.files[0].path = "linux-amd64/../../evil"`)),
+		runtime("an index file path in another layout", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.files[0].path = "amd64/nvkectl"`)),
+		runtime("an index that also claims a platform of its own", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.output.os = "linux"`)),
+		runtime("an index with another digest", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.output.digest = "sha256:`+hardwareE2EStageDigestF+`"`)),
+		runtime("an index file digest that is not typed", 22, "NVKR-E-VERIFY-FAILED", notReported,
+			asIndex(`.files[0].sha256 = "abc"`)),
+		runtime("an index file digest the file does not have", 22, "NVKR-E-VERIFY-FAILED", "does not hash to the sha256 the pull reported",
+			asIndex(`.files[0].sha256 = "sha256:`+hardwareE2EStageDigestF+`"`)),
+		runtime("an index pull that leaves no file for the leg", 22, "NVKR-E-VERIFY-FAILED", "left no regular file", indexPull("nofile")),
+		runtime("an index pull that leaves a link for the leg", 22, "NVKR-E-VERIFY-FAILED", "left no regular file", indexPull("symlink")),
+	)
 	for _, flag := range []string{"--harness", "--plan", "--target", "--substitutions", "--nvkr", "--inputs", "--staged"} {
 		refusals = append(refusals, usage("missing "+flag, "hardware-e2e-stage-inputs.sh --harness", hardwareE2EStageSetArgs(func(a []string) []string {
 			return hardwareE2EDropFlag(a, flag, "")

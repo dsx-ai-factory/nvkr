@@ -283,7 +283,9 @@ authenticates the release, and this script does not.
   An `s3-readback` image fetches nothing and records the read-back as not observed by this run.
 - `hardware-e2e-stage-inputs.sh` stages one target: it pulls the controller and capi-provisioned images by the digests the
   target names, pulls nvkectl from the plan's release with `nvkr release pull`, retags the images under a `localhost/`
-  name and saves the archives the suite loads onto the node. It records what it pulled by digest, and records the node
+  name and saves the archives the suite loads onto the node. The release publishes nvkectl as an executable index: both
+  CLI components name its one digest, and the pull writes a file for each platform at `linux-ARCH/FILE`, of which the leg
+  stages its own. A native single-platform output holding one `nvkectl` file is still accepted. It records what it pulled by digest, and records the node
   image as not NVKR-built unless the substitution record shows an NVKR release as its source for that architecture.
 - `hwe2e check-junit` compares a run's JUnit with the specs a Ginkgo dry run selected. The dry run must carry
   the leg's label filter and select a spec from each group the stage registers (site checks from `deployment`, tenant
