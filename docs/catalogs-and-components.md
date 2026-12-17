@@ -84,6 +84,10 @@ exportFiles:
 ```
 
 The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
+The spec and template are written in YAML. Set `output: {format: yaml}` or `output: {format: json}`
+in the spec to select the rendered file format. JSON preserves template key order and typed scalar values,
+uses two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+Signed files use `<name>.yaml` or `<name>.json` with a matching `.sigstore.json` bundle suffix.
 
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
 The spec names the schema pin; the root Definition selects the spec:
@@ -102,7 +106,9 @@ The platform-token profile applies
 publishing repositories and job-token private/internal admission (with exact repository linkage verified for public-visibility destinations and public publishing repositories). A publishing Definition cannot
 name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
 path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
-can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
+can exceed it. The Plan captures these settings. Supported production generation emits export jobs after
+Release publication and verification; development and build-only GitHub Plans retain the captures without
+export jobs. These paths are contract-tested, with no recorded hosted export acceptance Run.
 
 To update the files on their own cadence, declare a separate source for the same repository. Release export
 is proposed under [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-release-export.md) and has not been exercised by a real Run.

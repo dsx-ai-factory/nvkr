@@ -208,3 +208,42 @@ func TestReleaseExportSubjectSHA256(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseExportJSONSubject(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		code e.Code
+	}{
+		{"JSON", "nvke-install.json", ""},
+		{"single character", "a.json", ""},
+		{"maximum stem", strings.Repeat("a", 128) + ".json", ""},
+		{"punctuation", "a.b_c-0.json", ""},
+		{"overlong stem", strings.Repeat("a", 129) + ".json", e.CodeVerifyFailed},
+		{"suffix-like stem", strings.Repeat("a", 124) + ".json.yaml", e.CodeVerifyFailed},
+		{"empty stem", ".json", e.CodeVerifyFailed},
+		{"uppercase suffix", "a.JSON", e.CodeVerifyFailed},
+		{"unknown suffix", "a.toml", e.CodeVerifyFailed},
+		{"path", "path/a.json", e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statement := validReleaseExportStatement()
+			statement.Subject[0].Name = tc.file
+			raw, _, err := statement.Canonical()
+			if tc.code != "" {
+				requireSignCode(t, err, tc.code)
+				if raw != nil {
+					t.Fatal("refused subject returned statement bytes")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := DecodeReleaseExportPayload(raw)
+			if err != nil || !reflect.DeepEqual(decoded, statement) {
+				t.Fatalf("subject round trip: %+v, %v", decoded, err)
+			}
+		})
+	}
+}

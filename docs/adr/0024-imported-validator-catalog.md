@@ -3,9 +3,9 @@
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are proposed and outside that acceptance.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
-  `container-command/v1` executor, `validators run` over registrations and the `go-test-json/v1` result
-  interpreter, which both shipped `nvke/nvkectl` registrations declare; the earlier provisional slice is
-  removed (§9).
+  `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
+  interpreter, which both shipped `nvke/nvkectl` registrations declare, and the `junit-xml/v1` result
+  interpreter; the earlier provisional slice is removed (§9).
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
 - **Deciders:** njhensley
@@ -50,12 +50,15 @@ executor, `container-command/v1`, admits each registration's:
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
 | Credential and network requirements | Logical credentials and their delivery; destinations and ports, declared separately for acquisition and test |
-| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7), and what it requires |
+| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output or a report it writes (§7), and what it requires |
 
 Isolation is executor-owned: the schema has no fields for mounts, devices, privileges, credential values or
 host paths, so a registration cannot weaken it. The baseline is the `container-command/v1` executor's isolated
 command (non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
-inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
+inherited from the container client, offline test phase with the artifact mounted read-only). When the declared
+interpreter reads a report, the test phase also gets a private, empty, writable `/reports` that acquisition never
+mounts, so a report an earlier phase left cannot pass for the suite's; it grants no access the test phase lacked,
+since `/cache` is already writable. Only a new executor version changes that isolation. Arguments of `command` and
 `acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}` and
 `${parameters.<declared name>}`. Each reference is replaced in one pass with the bound text before the container
 starts, without shell evaluation, so substituted text is never expanded again; any other `${` text fails loading.
@@ -232,10 +235,18 @@ omitted when unset. Each suite reports passed, failed or execution error. The ve
 outcome: any exit status other than zero is failed, except 125–127. The container runtime exits with those when
 it cannot launch the command, and a suite's own use of them cannot be told apart, so they are execution errors,
 as are a timeout, cancellation or failed setup. At exit zero, a registration may declare a versioned result
-interpreter that decides between passed and failed from the suite's output, and the result records which
-interpreter interpreted it, even if a later execution error replaces that verdict. The first, `go-test-json/v1`, carries over the earlier CLI result checks: it reads
-`go test -json` events from standard output and fails results that are failed, skipped, empty or incomplete, or
-that have no passing top-level test in each package the registration requires. Interpreters are compiled into NVKR,
+interpreter that decides between passed and failed from the suite's output or a report it writes, and the result records which
+interpreter interpreted it, even if a later execution error replaces that verdict. Two exist. `go-test-json/v1`
+carries over the earlier CLI result checks: it reads `go test -json` events from standard output and fails results
+that are failed, skipped, empty or incomplete, or that have no passing top-level test in each package the
+registration requires. `junit-xml/v1` reads the JUnit XML report the command writes to `/reports` under the file
+name its settings give, such as the report of the specs NVKE's site controller suite selected. It fails a report
+with a failing or erroring test case or a suite counting failures or errors, one with no test case or no passing
+test, and one that is missing or malformed. Ginkgo's suite setup, cleanup and reporting nodes do not count as
+passing tests, but their failures and errors still fail the report. A report over the 256 MiB kept-output bound, or one that cannot be read, is an execution error. It records skipped tests with
+their reasons rather than failing them, because a Ginkgo `Skip` is how such a suite says a check does not apply:
+the narrowing is visible in the result, though not refused. The result keeps the first 64, scrubbed and bounded,
+and their count. Interpreters are compiled into NVKR,
 because each decides what passed means, and are named with a version; a catalog names one but cannot supply
 one. Each owns one settings block under `results`, so a later interpreter brings its own settings rather than
 reusing another's, and a registration may carry only its interpreter's block. Without an interpreter, exit zero

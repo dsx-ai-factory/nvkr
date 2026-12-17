@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # This compiler is a construction input, not the consumer runtime.
-ARG GOLANG_IMAGE
+# Match the management catalog's golang:1.27.5 index for standalone builds.
+ARG GOLANG_IMAGE=docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 FROM ${GOLANG_IMAGE} AS compiler
 WORKDIR /build
 COPY toolchains/management-runtime/main.go ./main.go

@@ -5,7 +5,7 @@ apiVersion: nvkr.dev/catalog/v3
 kind: SourceBuildRegistry
 metadata:
   name: qcow-imager-candidate
-  description: Pinned upstream EFI source and the amd64 nested-build producer; arm64 execution remains excluded.
+  description: Pinned upstream EFI source and native amd64 and arm64 nested-build producers.
 sources:
   qcow-imager:
     repo: https://github.com/NVIDIA/infra-controller.git
@@ -53,6 +53,21 @@ components:
     toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   qcow-imager-arm64:
-    fromSource: false
+    artifactPath: nvkr-output/qcow-imager.efi
+    buildCommand:
+    - sh
+    - -ec
+    - file: scripts/build-imager.sh
+    - qcow-imager
+    - arm64
+    - file: imager/Dockerfile
+    - file: imager/imager.sh
+    - file: imager/arm64.lock
+    buildKitProfile: rootless-nested-build-v1
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: host-package
     platforms: [linux/arm64]
-    exclusionReason: The arm64 package inventory and recipe are not yet admitted.
+    source: qcow-imager
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    writeDir: nvkr-output
