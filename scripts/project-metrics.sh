@@ -165,10 +165,13 @@ pull_requests() {
 # A renamed path is diffed against its new name, so moving a file
 # repairs nothing and only its edited lines count.
 repair_lines() {
-  local sha path line count expected actual cause meta src dst
+  local sha path line count expected actual cause meta src dst listed=
   local -a ranges moved
   while IFS= read -r -d '' sha && IFS= read -r -d '' path; do
-    git -C "$scripts/.." diff --no-ext-diff --raw -z -M "$sha^" "$sha" > "$tmp/renames"
+    if [[ $sha != "$listed" ]]; then
+      git -C "$scripts/.." diff --no-ext-diff --raw -z -M -l0 "$sha^" "$sha" > "$tmp/renames"
+      listed=$sha
+    fi
     moved=()
     while IFS= read -r -d '' meta && IFS= read -r -d '' src; do
       dst=

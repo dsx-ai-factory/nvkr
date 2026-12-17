@@ -106,6 +106,9 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 		// A later push goes green before the older failed push is rerun green.
 		{"interleaved rerun and push", `[$base,$red+{conclusion:"success",attempts:[{conclusion:"failure",t:$t},{conclusion:"success",t:($t+3600)}]},
 			$green+{attempts:[{conclusion:"success",t:($t+600)}]}] | episodes | .closed | map(.minutes)`, "[10]", false},
+		// The fix lands green while the broken push is still running; its late failure is superseded.
+		{"superseded late failure", `[$base,$red+{attempts:[{conclusion:"failure",t:($t+900)}]},$green+{attempts:[{conclusion:"success",t:($t+600)}]}]
+			| episodes | [(.closed | map(.minutes)), .open]`, "[[],null]", false},
 		{"green after cancellation restores only", `$weeks | gate_series($t+7200;[$base,$red,$green+{first_conclusion:` + canceled + `,canceled:true}];[];60)
 			| [.[0].main_mttr_minutes.value, .[1].main_red_rate.n, .[1].main_red_rate.canceled]`, "[20,0,1]", false},
 		{"failure after canceled first attempt", `{event:"push",head_branch:"main",jobs:2,run_attempt:3,conclusion:"success",updated_at:"2027-01-04T00:30:00Z"}

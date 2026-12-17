@@ -74,19 +74,24 @@ def queue_point($w; $all):
      conflict_prs:([.[]|select(.reason == "merge_conflict")|.pr]|unique|length)};
 
 # Walk all attempts by completion time across runs and week boundaries, with
-# run creation order breaking ties. The first failure opens an episode and the
-# next green attempt, even a rerun of an older push, closes it.
+# run creation order breaking ties. Main follows its newest push: an attempt of
+# a run older than one already seen is superseded. The first failure opens an
+# episode and the next green attempt, even a rerun, closes it.
 # Main may already be red when the window opens: an outage with no earlier
 # green run in the window has an unknown start and no exact duration.
 def episodes:
-  reduce ([sort_by(.created_at, .id)[] | .attempts[]] | sort_by(.t)[]) as $a ({closed:[], green:false};
-    if $a.conclusion == "success" then
-      (if .open != null then
-         .closed += [{start:.open, known, minutes:($a.t - .open | minutes)}]
-       else . end)
-      | .open = null | .green = true
-    elif .open == null then .open = $a.t | .known = .green
-    else . end);
+  [sort_by(.created_at, .id) | to_entries[] | .key as $run | .value.attempts[] | .run = $run]
+  | reduce (sort_by(.t)[]) as $a ({closed:[], green:false, latest:-1};
+    if $a.run < .latest then .
+    else .latest = $a.run
+      | if $a.conclusion == "success" then
+          (if .open != null then
+             .closed += [{start:.open, known, minutes:($a.t - .open | minutes)}]
+           else . end)
+          | .open = null | .green = true
+        elif .open == null then .open = $a.t | .known = .green
+        else . end
+    end);
 
 def gate_series($now; $gate; $queue; $open_limit):
   ($gate | map(select(.event == "push" and .head_branch == "main" and .jobs > 0))) as $main

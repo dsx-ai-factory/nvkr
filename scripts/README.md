@@ -136,8 +136,9 @@ Percentiles use the sorted observation at zero-based index
   documents and generated files. A later `fix` or `revert` must replace or
   delete lines from the original commit within the repair window. Git blame
   identifies the last writer of those lines. An insertion alone does not count
-  as a repair, and nor does moving a file: only its edited lines count. The separate share of fixes and reverts includes insertion-only
-  changes and needs no waiting period.
+  as a repair, and nor does moving a file: only its edited lines count. The
+  separate share of fixes and reverts includes insertion-only changes and
+  needs no waiting period.
   Until the window closes for the whole week, the rate is provisional. A high
   rate can count toward a warning, but a low one cannot clear it.
 - Gate time runs from creation to the end of the required `gate` job for
@@ -148,8 +149,9 @@ Percentiles use the sorted observation at zero-based index
   entered the queue. Conflicts and manual removals appear separately.
 - A failed or timed-out first attempt on main counts even if a rerun succeeds.
   Time to restore starts at the earliest failed attempt, even after a
-  canceled first attempt, and ends at the next green attempt to complete on
-  main, from any run, even if a later rerun is canceled. A failure spanning two weeks
+  canceled first attempt, and ends at the next green attempt, even if a later
+  rerun is canceled. Attempts count in completion order, and a result from a
+  push older than one already reported is ignored. A failure spanning two weeks
   belongs to the week it started. Without an earlier green run in the
   collection window the start is unknown: the week counts it as an unknown
   start, marks the value incomplete and leaves it out of the percentile. That
