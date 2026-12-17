@@ -150,6 +150,12 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 		}
 	}
 	testImagerProfileEdit(t, script)
+	if !strings.Contains(script, "--manifest-format=json") ||
+		!strings.Contains(script, "sha256sum qcow-imager.efi\n        cat \"$work/out/qcow-imager.manifest\"") ||
+		!strings.Contains(script, ") >/nvkr/out/qcow-imager.efi.manifest") ||
+		!strings.Contains(dockerfile, "COPY --from=build /nvkr/out/qcow-imager.efi.manifest /qcow-imager.efi.manifest") {
+		t.Fatal("the build must export the EFI checksum and target image manifest together")
+	}
 	// Each RUN instruction, with its continuation lines, ends in the step it runs.
 	step := func(command string) string {
 		match := regexp.MustCompile(`(?m)^RUN ((?:.*\\\n)*.*` + regexp.QuoteMeta(command) + `)`).FindStringSubmatch(dockerfile)

@@ -1,9 +1,10 @@
 # ADR-35 — Validation results index
 
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
-- **Implementation maturity:** Not implemented. The helper subcommand, the projection, the `metadata` field, the
-  report reference and the relaxed fields on the ValidationResult below do not exist, nor do `validators run --out`
-  and `--metadata`. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+- **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
+  field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
+  a `v2` result from bytes another executor wrote. The helper subcommand, the projection, the executor table and
+  `validators run --out` do not exist, and `validators run` never writes a report reference yet. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
   `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** None. The cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)
@@ -50,12 +51,14 @@ inputs, test origin, image, cleanup and report. The record gains no field for a 
 The ValidationResult moves to `nvkr.dev/validation-result/v2`. It gains `metadata`, an optional map of string keys to
 string values that whoever produces a result can use to record facts about the run that the schema does not model. It
 holds at most 16 entries, keys of 1 to 64 characters from lowercase letters, digits, `.`, `_`, `-` and `/`, and values
-of 1 to 256 bytes of valid UTF-8 text without control characters (Unicode category Cc). `validators run` takes each
+of 1 to 256 bytes of valid UTF-8 text with no control character, no Unicode format character and no separator other
+than the ASCII space, the rule a parameter value follows, so that two values printed in one record are held to the
+same display safety. `validators run` takes each
 entry from a repeated `--metadata` flag as `<key>=<value>`, and refuses an entry without `=`, with an empty value or a
 repeated key. `metadata` carries no authority. The publisher reads one key, `target`, and refuses a result whose value
 is absent or differs from the selected target's id, since several targets of one plan can share a suite id. A target
-id that is not a valid metadata value, because it has more than 256 bytes, a control character or invalid UTF-8,
-cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any work. The publisher also
+id that is not a valid metadata value, because it has more than 256 bytes, a control or format character, a
+non-ASCII separator or invalid UTF-8, cannot be carried, so the publisher refuses its target with `CodeUnsupported` before any work. The publisher also
 refuses a result that is not `v2`.
 
 The target's executor decides what the result must hold. `resultspublish` keeps a table of the result fields each
@@ -293,9 +296,10 @@ None of the following exists. Each is required before this decision can be accep
   suite id, is refused. So are a `canceled` result and a result whose suite never started, and a target id that is not
   a valid metadata value, including a short one with an internal tab.
 - `validators run` accepts `--metadata` at 16 entries, 64-character keys and 256-byte values, and refuses one past
-  each, a control character, invalid UTF-8, an empty value, an entry without `=` and a repeated key.
+  each, a control or format character, a non-ASCII separator, invalid UTF-8, an empty value, an entry without `=` and a
+  repeated key.
 - The publisher's decoder accepts a JSON `metadata` map at the same limits, and refuses one past each, a control
-  character, invalid UTF-8, an empty value, a repeated member in the JSON object and a value that is not a string. A
+  or format character, a non-ASCII separator, invalid UTF-8, an empty value, a repeated member in the JSON object and a value that is not a string. A
   result that is not `v2` is refused.
 - An overall status that differs from the suite's status, and a `passed` status with a nonzero exit code, are refused
   for `nvke-e2e-gotest`, and so is a `failed` status with an exit code of zero, while an omitted exit code is

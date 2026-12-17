@@ -2,11 +2,12 @@
 
 The NVKE Definition selects a catalog-pinned Syft executable using `sbomTool: syft`. The scanner
 is acquired as a normal pipeline tool. SBOM steps run offline after artifact observation and consume the exact
-payloads plus their producer records. The implementation is selected by artifact format, not component name.
+payloads plus their producer records. The output format and declared producer determine the inventory method.
 
 | Artifact | Discovery | Scope |
 |---|---|---|
 | CLI executable | Syft reads compiled binary metadata | Embedded Go modules and other recognizable binary packages |
+| Nested qcow-imager EFI executable | mkosi queries the target image's dpkg database during the build | `mkosi-manifest/v1`: Ubuntu package names, versions, architectures and release bound to the EFI digest; no scan of the compressed image |
 | Artifact kind `file`, including executables from pinned-tool producers | Catalog-pinned Syft scans the exact file bytes | `syft-file-payload/v1`: discovered packages bound to the file digest and scanner executable pin; zero discovered packages is permitted |
 | OCI image export | Syft reads the final image filesystem | Installed OS packages and recognizable application dependencies |
 | Helm source archive | NVKR reads standard chart metadata | Source-build stage: bundled charts and declared chart dependencies/locks |

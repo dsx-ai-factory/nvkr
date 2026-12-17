@@ -17,8 +17,22 @@ metrics() {
   jq -L "$scripts" "$@" "include \"project-metrics\"; $filter"
 }
 
+# Requests are serial and read-only. Retry a dropped connection once,
+# discarding any partial pages before passing the response to jq.
+read_api() {
+  if ! gh api "$@" < /dev/null > "$tmp/response" 2> "$tmp/request-error"; then
+    cat "$tmp/request-error" >&2
+    case $(< "$tmp/request-error") in
+      *"unexpected EOF"*|*"connection reset"*|*"i/o timeout"*)
+        gh api "$@" < /dev/null > "$tmp/response" ;;
+      *) return 1 ;;
+    esac
+  fi
+  cat "$tmp/response"
+}
+
 list_runs() {
-  gh api --paginate "$api/workflows/$1/runs?per_page=100&created=$2" |
+  read_api --paginate "$api/workflows/$1/runs?per_page=100&created=$2" |
     metrics 'runs' -sec
 }
 
@@ -33,7 +47,7 @@ harvest() {
     jq -nc --arg day "$day" '{day:$day,run_id:null}'
     return
   fi
-  gh api --paginate "$api/runs/$run/jobs?per_page=100" | metrics 'shards[]' -ser > "$tmp/shards"
+  read_api --paginate "$api/runs/$run/jobs?per_page=100" | metrics 'shards[]' -ser > "$tmp/shards"
   gh run download "$run" -R "$repo" -p 'merge-gate-tests-*' -D "$tmp/streams"
   while read -r shard; do
     streams+=("$tmp/streams/$shard/go-test.jsonl")
@@ -50,45 +64,104 @@ check_suites() {
     query='query {'
     for id in $ids; do
       query+=" r$id:resource(url:\"https://github.com/$repo/actions/runs/$id\"){... on WorkflowRun{databaseId"
-      query+=' checkSuite{checkRuns(first:1){totalCount}}}}'
+      query+=' checkSuite{checkRuns(first:1){totalCount}
+        gate:checkRuns(first:2,filterBy:{checkName:"gate"}){nodes{completedAt}}
+        check:checkRuns(first:2,filterBy:{checkName:"check"}){nodes{conclusion}}}}}'
     done
-    gh api graphql --raw-field "query=$query }" < /dev/null |
-      jq -ec '.data[] | {id:.databaseId, jobs:.checkSuite.checkRuns.totalCount}'
+    read_api graphql --raw-field "query=$query }" |
+      metrics '.data[] | check_suite' -ec
   done
 }
 
 gate_runs() {
   local start end id attempt
-  metrics '$now | run_windows | @tsv' \
-    -nr --argjson now "$now" > "$tmp/windows"
-  while read -r start end; do
-    list_runs merge-gate.yaml "$start..$end" |
-      metrics '.[] | select(.event != "workflow_dispatch" and (.conclusion | verdict))' -c
+  # The lookback week lists main pushes only; it seeds outage state and
+  # falls outside every reported week.
+  { metrics '$now | lookback_windows | @tsv "\(.)\t&event=push&branch=main"' -nr --argjson now "$now"
+    metrics '$now | run_windows | @tsv' -nr --argjson now "$now"; } > "$tmp/windows"
+  while IFS=$'\t' read -r start end filter; do
+    list_runs merge-gate.yaml "$start..$end${filter:-}" |
+      metrics '.[] | select((.event != "workflow_dispatch" and (.conclusion | verdict))
+        or (.event == "push" and .head_branch == "main" and
+            ((.conclusion | IN("timed_out","cancelled")) or .run_attempt > 1)))' -c
   done < "$tmp/windows" > "$tmp/runs"
 
   jq -sr 'map(.id) | range(0; length; 40) as $i | .[$i:$i+40] | join(" ")' "$tmp/runs" |
     check_suites > "$tmp/jobs"
   jq -r '.id as $id | range(1; .run_attempt) | [$id, .] | @tsv' "$tmp/runs" |
     while read -r id attempt; do
-      gh api "$api/runs/$id/attempts/$attempt" < /dev/null |
+      read_api "$api/runs/$id/attempts/$attempt" |
         jq -ec --argjson id "$id" --argjson attempt "$attempt" \
-          'select(.id == $id and .run_attempt == $attempt) | {id,run_attempt,head_sha,conclusion}'
+          'select(.id == $id and .run_attempt == $attempt) | {id,run_attempt,head_sha,conclusion,updated_at}'
     done > "$tmp/attempts"
   metrics 'gate_facts($jobs; $attempts)' -sec --slurpfile jobs "$tmp/jobs" \
     --slurpfile attempts "$tmp/attempts" < "$tmp/runs"
+}
+
+# Page by update time, not creation: a months-old PR can enter the queue
+# today. Page long timelines separately so a busy PR cannot lose removals.
+# Updates can move a PR across a cursor. Read each number once; a PR that
+# moved ahead of the cursor is picked up by the next weekly recomputation.
+queue_events() {
+  local start cursor next number timeline query previous
+  start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
+  timeline='timelineItems(first:100,after:$timelineCursor,
+    itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+      pageInfo{hasNextPage endCursor}
+      nodes{__typename ... on AddedToMergeQueueEvent{createdAt}
+            ... on RemovedFromMergeQueueEvent{createdAt reason}}}'
+  query='query($cursor:String,$timelineCursor:String){
+    repository(owner:"dsx-ai-factory",name:"nvkr"){
+      pullRequests(first:50,after:$cursor,baseRefName:"main",orderBy:{field:UPDATED_AT,direction:DESC}){
+        pageInfo{hasNextPage endCursor} nodes{number updatedAt '"$timeline"'}}}}'
+  cursor=null
+  : > "$tmp/seen"
+  while :; do
+    read_api graphql --raw-field "query=$query" --field "cursor=$cursor" |
+      metrics '.data.repository.pullRequests | connection
+        | if all(.nodes[]; (.number|positive) and (.updatedAt|timestamp)) then .
+          else error("invalid pull request") end
+        | .nodes |= (unique_by(.number) | map(select(.number as $n | $seen | index($n) == null)))' \
+        -ec --slurpfile seen "$tmp/seen" > "$tmp/prs"
+    jq '.nodes[].number' "$tmp/prs" >> "$tmp/seen"
+    metrics '.nodes[] | .number as $pr | .timelineItems | queue_events($pr;$start;$now)' \
+      -c --argjson start "$start" --argjson now "$now" < "$tmp/prs"
+    jq -r '.nodes[] | select(.timelineItems.pageInfo.hasNextPage)
+      | [.number,.timelineItems.pageInfo.endCursor] | @tsv' "$tmp/prs" > "$tmp/overflow"
+    while read -r number next; do
+      while [[ -n $next ]]; do
+        read_api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
+          repository(owner:"dsx-ai-factory",name:"nvkr"){pullRequest(number:$number){'"$timeline"'}}}' \
+          --field "number=$number" --raw-field "timelineCursor=$next" |
+          metrics '.data.repository.pullRequest.timelineItems | connection' -ec > "$tmp/more"
+        metrics 'queue_events($pr;$start;$now)' -c --argjson pr "$number" \
+          --argjson start "$start" --argjson now "$now" < "$tmp/more"
+        previous=$next
+        next=$(jq -r 'select(.pageInfo.hasNextPage) | .pageInfo.endCursor' "$tmp/more")
+        [[ $next != "$previous" ]]
+      done
+    done < "$tmp/overflow"
+    previous=$cursor
+    cursor=$(metrics 'select(.pageInfo.hasNextPage and all(.nodes[]; (.updatedAt|timestamp) >= $start))
+      | .pageInfo.endCursor' -r --argjson start "$start" < "$tmp/prs")
+    [[ $cursor != "$previous" ]]
+    if [[ -z $cursor ]]; then break; fi
+  done
 }
 
 daily_samples() {
   local start end id artifact name
   start=$(metrics '$now | weeks[0]' -nr --argjson now "$now")
   end=$(jq -nr --argjson t "$now" '$t|todateiso8601')
-  # Scope artifact lookups to successful producers on main. The same
+  # Scope artifact lookups to scheduled or dispatched producers on main. The same
   # workflow also runs weekly, so not every producer has a daily artifact.
-  list_runs project-metrics.yml "${start}T00:00:00Z..$end&branch=main&status=success" |
-    jq -er '.[] | select(.head_branch == "main" and .conclusion == "success"
+  # Include producers whose latest attempt failed or is running: an earlier
+  # attempt's artifact can still hold a valid sample.
+  list_runs project-metrics.yml "${start}T00:00:00Z..$end&branch=main" |
+    jq -r '.[] | select(.head_branch == "main"
       and (.event == "schedule" or .event == "workflow_dispatch")) | .id' > "$tmp/producers"
   while read -r id; do
-    gh api --paginate "$api/runs/$id/artifacts?per_page=100" < /dev/null |
+    read_api --paginate "$api/runs/$id/artifacts?per_page=100" |
       metrics 'harvest_artifacts | .[] | [.id,.name] | @tsv' -sr > "$tmp/artifacts"
     while read -r artifact name; do
       gh run download "$id" -R "$repo" -n "$name" -D "$tmp/$id/$artifact" < /dev/null
@@ -101,18 +174,27 @@ daily_samples() {
 }
 
 collect() {
-  local week
+  local week thresholds="$scripts/../.github/project-metrics/thresholds.json"
+  if [[ -e $out/public ]]; then
+    echo "[NVKR-E-USAGE] $out already holds metrics; use a new METRICS_OUT directory" >&2
+    exit 2
+  fi
   mkdir "$out/public"
+  jq -sec 'if length == 1 then .[0] else error("expected one thresholds file") end' \
+    "$thresholds" > "$tmp/config"
   gate_runs > "$tmp/gate.json"
+  queue_events > "$tmp/queue.jsonl"
   daily_samples > "$tmp/daily.json"
-  metrics 'weekly($now; $gate[0]; $daily[0]; .rules.ci_top_level_tests_max_drop_pct.value)[]' \
-    -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile daily "$tmp/daily.json" \
-    < "$scripts/../.github/project-metrics/thresholds.json" > "$tmp/series"
+  metrics 'report($now; $gate[0]; $daily[0]; $queue)[]' \
+    -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile queue "$tmp/queue.jsonl" \
+    --slurpfile daily "$tmp/daily.json" \
+    < "$tmp/config" > "$tmp/series"
   jq -r .week_start "$tmp/series" > "$tmp/weeks"
   while read -r week; do
     jq -e --arg week "$week" 'select(.week_start == $week)' "$tmp/series" > "$out/public/$week.json"
   done < "$tmp/weeks"
-  metrics 'scorecard' -ser < "$tmp/series" > "$out/public/summary.txt"
+  metrics 'scorecard, "", ($config[0] | limits)' -ser --slurpfile config "$tmp/config" \
+    < "$tmp/series" > "$out/public/summary.txt"
 }
 
 if [[ $1 == scorecard ]]; then

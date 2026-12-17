@@ -37,3 +37,4 @@ RUN --network=none --security=insecure \
 
 FROM scratch
 COPY --from=build /nvkr/out/qcow-imager.efi /qcow-imager.efi
+COPY --from=build /nvkr/out/qcow-imager.efi.manifest /qcow-imager.efi.manifest

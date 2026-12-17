@@ -31,6 +31,7 @@ func TestObserveResultChecksAcquiredOCIClosure(t *testing.T) {
 		change func(*testing.T, string, *ir.Node, *ArtifactResult)
 	}{
 		{name: "exact"},
+		{name: "imager inventory on pull", change: func(_ *testing.T, _ string, _ *ir.Node, r *ArtifactResult) { r.ImagerInventory = "unrelated" }},
 		{name: "wrong recorded pin", change: func(_ *testing.T, _ string, _ *ir.Node, r *ArtifactResult) { r.SHA256 = "sha256:" + repeatHex("a") }},
 		{name: "wrong selected pin", change: func(_ *testing.T, _ string, n *ir.Node, r *ArtifactResult) {
 			n.Digest = "sha256:" + repeatHex("a")
@@ -106,6 +107,7 @@ func TestObserveResultChecksExactBuildFile(t *testing.T) {
 		dirty  bool
 	}{
 		{name: "exact"},
+		{name: "imager inventory on ordinary build", change: func(r *ArtifactResult) { r.ImagerInventory = "unrelated" }},
 		{name: "component", change: func(r *ArtifactResult) { r.Component = "sibling" }},
 		{name: "output type", change: func(r *ArtifactResult) { r.OutputType = "oci-image" }},
 		{name: "toolchain", change: func(r *ArtifactResult) { r.Toolchain = "other@sha256:" + repeatHex("a") }},
