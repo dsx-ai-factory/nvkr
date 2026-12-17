@@ -5,6 +5,7 @@ package scripts_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,18 +29,27 @@ func TestProjectMetricsThresholdRendering(t *testing.T) {
 }
 
 // jq 1.8.2 aborts compiling a helper that calls another helper across nested
-// includes, so only entry programs may include a module.
+// includes, so only entry programs may include a module. jq refuses to load an
+// entry program as a module; every file it loads must have no dependencies.
 func TestJQModulesDoNotInclude(t *testing.T) {
 	files, err := filepath.Glob("*.jq")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("list jq modules: %v", err)
+	if err != nil {
+		t.Fatalf("list jq files: %v", err)
 	}
+	var modules []string
 	for _, file := range files {
-		for _, line := range strings.Split(swapRead(t, file), "\n") {
-			if fields := strings.Fields(line); len(fields) > 0 && (fields[0] == "include" || fields[0] == "import") {
-				t.Errorf("%s: %s", file, line)
-			}
+		name := strings.TrimSuffix(file, ".jq")
+		out, status := swapRun(t, "", "jq", "-n", "-c", "-L", ".", "--arg", "m", name, "$m | modulemeta | .deps")
+		switch {
+		case strings.Contains(out, "library should only have function definitions"):
+		case status != 0 || strings.TrimSpace(out) != "[]":
+			t.Errorf("%s: module dependencies: %s", file, out)
+		default:
+			modules = append(modules, name)
 		}
+	}
+	if !slices.Contains(modules, "project-metrics") {
+		t.Fatalf("project-metrics not checked as a module: %v", modules)
 	}
 }
 
