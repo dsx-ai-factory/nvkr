@@ -30,7 +30,9 @@ type Request struct {
 	Selections      []string
 	TestEnvironment string
 	// Parameters supplies run-scoped values by name; each selected suite
-	// receives the names it declares.
+	// receives the names it declares. Values are recorded verbatim in every
+	// selected suite's result, even one that does not run, so they must not
+	// carry secrets.
 	Parameters []ParameterValue
 	// Run is an existing completed local attempt directory.
 	Run string

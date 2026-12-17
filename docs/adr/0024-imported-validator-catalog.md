@@ -78,8 +78,9 @@ and `--data` keeps its producer-catalog meaning. Loading is strict and bounded: 
 duplicate ID, unknown field or invalid document fails the whole catalog, even when unselected. Readers dispatch
 on exact `apiVersion` and `kind` and refuse duplicate keys, nulls, YAML aliases, anchors, merge keys,
 multi-document streams and any value without a JSON type: an unquoted timestamp such as a date, a binary value or
-an application tag such as `!custom`, which YAML would otherwise turn into different or untyped text. These
-refusals name the line and column they found, and a field of the wrong type names the field. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
+an application tag such as `!custom`, which YAML would otherwise turn into different or untyped text. A refusal of a
+YAML value or key names its line and column, and a scalar of the wrong type names its field; a second document,
+an unknown field or a value of the wrong shape names neither. A registration has at most 64 input roles, platforms, capabilities and parameters, and at
 most 256 command arguments and environment bindings.
 
 ```yaml

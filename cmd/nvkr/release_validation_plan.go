@@ -251,34 +251,6 @@ func canonicalOutputPath(path string) (string, error) {
 	}
 }
 
-// verbatimList collects each occurrence of a repeatable flag exactly as given.
-// The standard string-slice flag splits a value at every comma, which would cut a
-// planner value that holds a list, such as two image overrides, into pieces that
-// are not assignments.
-type verbatimList []string
-
-func (v *verbatimList) Set(value string) error {
-	*v = append(*v, value)
-	return nil
-}
-
-func (v *verbatimList) String() string {
-	if v == nil {
-		return ""
-	}
-	return strings.Join(*v, " ")
-}
-
-// verbatimValues returns each occurrence of the named verbatimList flag in the
-// order given, or none when the command declares no such flag.
-func verbatimValues(c *cli.Context, name string) []string {
-	list, ok := c.Generic(name).(*verbatimList)
-	if !ok || list == nil {
-		return nil
-	}
-	return append([]string(nil), *list...)
-}
-
 // parsePlannerVars reads planner.key=value pairs into one map for each planner. A
 // repeated key is an error, so a value is never silently replaced.
 func parsePlannerVars(values []string) (map[string]map[string]string, error) {

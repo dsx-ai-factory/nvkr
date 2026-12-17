@@ -23,8 +23,9 @@ document or a registration whose `id` differs from its path fails the whole cata
 strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
 and merge keys, multi-document streams, and values without a JSON type, such as unquoted YAML
 timestamps like `2026-12-15`, binary values and application tags like `!custom`, fail loading;
-quote a date to keep it as text. The refusal names the line and column of the offending value or
-key, or, for a field of the wrong type such as `default: false`, the field. Discovery neither imports source, probes Docker nor
+quote a date to keep it as text. A refusal of a YAML value or key, such as a timestamp, null, tag or
+duplicate key, names its line and column, and a scalar of the wrong type such as `default: false` names
+its field; the other refusals, such as a second document or an unknown field, name neither. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml
@@ -323,8 +324,10 @@ and a skipped suite node or test case with a blank name is neither counted nor r
 Ginkgo's own `-ginkgo.junit-report` reports every spec its filters excluded as skipped, so a suite
 that filters specs should write a report of only the specs it selected, as NVKE's site controller
 suite does with `-e2e.junit-report`. Under `-ginkgo.dry-run`, Ginkgo reports every selected spec as
-passed without running it, and this interpreter cannot tell that report from a real run's; a
-registration meant to exercise its inputs must not pass the dry-run flag. Like the Go checks, a pass
+passed without running it, and this interpreter cannot tell that report from a real run's. A
+registration that passes the flag from a parameter, as in the example above, leaves the choice to the
+caller and records it in the result's `parameters`, so a consumer that needs a real run must check it
+there; a registration that hard-codes the flag never exercises its inputs. Like the Go checks, a pass
 cannot show that the report covers every test the suite owns.
 
 Whether or not an interpreter ran, a pass also becomes an execution error if the Run is

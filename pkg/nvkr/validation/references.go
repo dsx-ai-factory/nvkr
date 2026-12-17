@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -29,7 +30,7 @@ const (
 // gives each input role's version; a role absent from it, before the version
 // is known, maps to the empty string, the shortest text it can become.
 func suiteReferences(r Registration, parameters, versions map[string]string) map[string]string {
-	references := make(map[string]string, 2*len(r.Inputs)+len(parameters))
+	references := make(map[string]string, prealloc.Hint(len(r.Inputs), len(r.Inputs), len(parameters)))
 	for role, input := range r.Inputs {
 		references["inputs."+role+".path"] = path.Join(inputsPath, role, input.Output)
 		references["inputs."+role+".version"] = versions[role]
