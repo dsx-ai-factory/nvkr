@@ -493,7 +493,7 @@ PATH=$ORIGINAL_PATH exec git "$@"
 				out != swapRead(t, filepath.Join(dir, "public/summary.txt")) {
 				t.Fatalf("scorecard: %s", out)
 			}
-			// One rename per week pins which feature each fix repaired.
+			// Renames in each week pin which feature each fix repaired.
 			for week, want := range map[string]string{
 				"2026-12-07": "[2,0]", // pure move
 				"2026-12-14": "[5,2]", // edited move beside a pure move, an untouched line from another feature, and the file deleted under the later move's destination
