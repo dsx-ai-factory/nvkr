@@ -40,6 +40,9 @@ func renderTekton(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 	if plan == nil || plan.Environment.Tekton == nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton generation requires explicit cluster execution and trust configuration")
 	}
+	if err := admitGenerationEnvironment(plan, EngineTekton); err != nil {
+		return nil, err
+	}
 	settings := plan.Environment.Tekton
 	projection, err := projectTektonExecution(ctx, plan, settings.Platform)
 	if err != nil {

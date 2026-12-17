@@ -19,8 +19,10 @@ import (
 )
 
 // ResultSchemaVersion identifies a ValidationResult. It is a generated record,
-// so it carries schemaVersion and no kind (ADR-01).
-const ResultSchemaVersion = "nvkr.dev/validation-result/v1"
+// so it carries schemaVersion and no kind (ADR-01). Version 2 adds metadata and a
+// suite's report reference, and makes optional the fields that describe what NVKR
+// bound and observed, so an executor outside NVKR can report a result (ADR-35).
+const ResultSchemaVersion = "nvkr.dev/validation-result/v2"
 
 // Request is one validation invocation: ordered selections from one catalog,
 // one test environment, and either an existing completed Run or a Run to build
@@ -34,6 +36,10 @@ type Request struct {
 	// selected suite's result, even one that does not run, so they must not
 	// carry secrets.
 	Parameters []ParameterValue
+	// Metadata is recorded verbatim in the result: facts about the run that the
+	// schema does not model, such as the plan target it ran. It is bounded by
+	// metadataProblem, carries no authority and must not carry secrets.
+	Metadata map[string]string
 	// Run is an existing completed local attempt directory.
 	Run string
 	// Build compiles and builds a new local Run before binding it.
@@ -62,14 +68,17 @@ const (
 // Result is a ValidationResult: one completed Run, the admitted test
 // environment and every selected suite's execution, verdict and cleanup. It is
 // a diagnostic description, not evidence. Fields are added within this version
-// only as optional fields omitted when unset (ADR-01).
+// only as optional fields omitted when unset (ADR-01). A result NVKR produced
+// carries every field. One an executor outside NVKR reported omits what NVKR
+// did not bind: its build.run is null, and it has no test environment (ADR-35).
 type Result struct {
-	SchemaVersion   string                `json:"schemaVersion"`
-	ID              string                `json:"id"`
-	Build           ResultBuild           `json:"build"`
-	TestEnvironment ResultTestEnvironment `json:"testEnvironment"`
-	Status          ResultStatus          `json:"status"`
-	Suites          []ResultSuite         `json:"suites"`
+	SchemaVersion   string                 `json:"schemaVersion"`
+	ID              string                 `json:"id"`
+	Build           ResultBuild            `json:"build"`
+	TestEnvironment *ResultTestEnvironment `json:"testEnvironment,omitempty"`
+	Status          ResultStatus           `json:"status"`
+	Metadata        map[string]string      `json:"metadata,omitempty"`
+	Suites          []ResultSuite          `json:"suites"`
 }
 
 // ResultBuild names the completed Run the suites tested. Run is null when no
@@ -98,14 +107,14 @@ type ResultTestEnvironment struct {
 // when the suite declares none.
 type ResultSuite struct {
 	ID             string            `json:"id"`
-	DocumentDigest string            `json:"documentDigest"`
+	DocumentDigest string            `json:"documentDigest,omitempty"`
 	Parameters     map[string]string `json:"parameters,omitempty"`
 	Execution      ResultExecution   `json:"execution"`
-	Inputs         []ResultInput     `json:"inputs"`
-	TestOrigin     ResultTestOrigin  `json:"testOrigin"`
-	ExecutionImage ResultImage       `json:"executionImage"`
+	Inputs         []ResultInput     `json:"inputs,omitempty"`
+	TestOrigin     *ResultTestOrigin `json:"testOrigin,omitempty"`
+	ExecutionImage *ResultImage      `json:"executionImage,omitempty"`
 	Results        ResultVerdict     `json:"results"`
-	Cleanup        ResultCleanup     `json:"cleanup"`
+	Cleanup        *ResultCleanup    `json:"cleanup,omitempty"`
 }
 
 // ResultExecution is how far a suite ran and how its command ended. Fields
@@ -142,15 +151,28 @@ type ResultImage struct {
 // ResultVerdict is a suite's verdict; Status is null when the suite never ran.
 // Interpreter names the versioned result interpreter that interpreted the
 // output, even when a later execution error replaced its verdict; it is null
-// when none did. Skipped lists the first skipped tests the interpreter
+// when none did, and a result an executor outside NVKR reported omits it.
+// Skipped lists the first skipped tests the interpreter
 // recorded, and SkippedCount how many it found; both are omitted when it
-// recorded none.
+// recorded none. TestReport names the report the suite wrote, and is omitted
+// when it wrote none.
 type ResultVerdict struct {
 	Status       *SuiteStatus        `json:"status"`
 	Reason       string              `json:"reason,omitempty"`
 	Interpreter  *string             `json:"interpreter"`
+	TestReport   *ResultReport       `json:"testReport,omitempty"`
 	Skipped      []ResultSkippedTest `json:"skipped,omitempty"`
 	SkippedCount int                 `json:"skippedCount,omitempty"`
+}
+
+// ResultReport names one report a suite wrote. Path is relative to the reports
+// directory, Digest is sha256:<hex> of the report's exact bytes and ByteLength is
+// their count, so a reader can check the bytes it later receives.
+type ResultReport struct {
+	Format     string `json:"format"`
+	Path       string `json:"path"`
+	Digest     string `json:"digest"`
+	ByteLength int64  `json:"byteLength"`
 }
 
 // ResultSkippedTest is a skipped test and the reason its results gave.
@@ -206,6 +228,9 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if !pathText(request.WorkspaceRoot) {
 		return nil, usage("validation requires a workspace root")
 	}
+	if problem := metadataProblem(request.Metadata); problem != "" {
+		return nil, usage("validation metadata " + problem)
+	}
 	prepared, err := Prepare(ctx, request.Catalog, request.Selections, request.TestEnvironment, request.Parameters)
 	if err != nil {
 		return nil, err
@@ -230,7 +255,8 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	boundRun := ResultRun(bound.Run())
 	result := &Result{SchemaVersion: ResultSchemaVersion, ID: id,
 		Build:           ResultBuild{Run: &boundRun},
-		TestEnvironment: ResultTestEnvironment{Name: prepared.Environment()}}
+		TestEnvironment: &ResultTestEnvironment{Name: prepared.Environment()},
+		Metadata:        maps.Clone(request.Metadata)}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
 	var firstErr error
 	for _, suite := range bound.Suites() {
@@ -278,7 +304,7 @@ func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {
 	status := ResultPassed
 	for _, suite := range suites {
 		switch {
-		case suite.Results.Status == nil || *suite.Results.Status == StatusExecutionError || suite.Cleanup.State == CleanupFailed:
+		case suite.Results.Status == nil || *suite.Results.Status == StatusExecutionError || (suite.Cleanup != nil && suite.Cleanup.State == CleanupFailed):
 			return ResultExecutionError
 		case *suite.Results.Status == StatusFailed:
 			status = ResultFailed
@@ -291,11 +317,11 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 	record := ResultSuite{ID: suite.ID, DocumentDigest: "sha256:" + suite.DocumentSHA256, Parameters: maps.Clone(suite.ParameterValues),
 		Execution: ResultExecution{State: execution.State, ExitCode: execution.ExitCode,
 			StartedAt: timestamp(execution.StartedAt), FinishedAt: timestamp(execution.FinishedAt)},
-		TestOrigin:     ResultTestOrigin{Repository: suite.TestOrigin.Repository, Commit: suite.TestOrigin.Commit, Tree: suite.TestOrigin.Tree},
-		ExecutionImage: ResultImage{Reference: suite.Image},
+		TestOrigin:     &ResultTestOrigin{Repository: suite.TestOrigin.Repository, Commit: suite.TestOrigin.Commit, Tree: suite.TestOrigin.Tree},
+		ExecutionImage: &ResultImage{Reference: suite.Image},
 		// Reasons can quote paths; keep the record valid canonical JSON.
 		Results: ResultVerdict{Reason: strings.ToValidUTF8(execution.Reason, "\uFFFD")},
-		Cleanup: ResultCleanup{State: execution.Cleanup}}
+		Cleanup: &ResultCleanup{State: execution.Cleanup}}
 	if execution.Termination != "" {
 		termination := execution.Termination
 		record.Execution.Termination = &termination

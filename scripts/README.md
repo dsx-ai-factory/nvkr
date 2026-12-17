@@ -113,7 +113,7 @@ read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, co
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
 
-### Merge Gate reliability
+### Project metrics
 
 With `gh` authenticated for read access to the upstream repository, run
 `make metrics-harvest METRICS_OUT="$(mktemp -d)"` to summarize yesterday's last
@@ -123,18 +123,84 @@ without a green push has no sample, not a zero skip rate. `tests_top_fail` and
 empty on a green run and cannot identify which tests failed on earlier attempts.
 
 `make metrics METRICS_OUT=DIR` collects five full UTC weeks and the week in
-progress into a fresh directory. `DIR/public/summary.txt` is the Markdown job
-summary. It pools top-level skips across the sampled days and counts a green
-rerun only if an earlier attempt failed or timed out. If a completed UTC day had
-a green push but no test sample, the summary marks that week's skip share
-incomplete and counts the missing days. This includes days before the first
-harvest. The rates are informational. Failed requests, malformed data and a
-whole series without observations fail collection. `make test-ci-tools`
-exercises the collector without contacting GitHub.
+progress into a fresh directory and refuses one that already holds metrics.
+It needs full Git history and a current `origin/main`. In a fork, fetch the
+upstream branch first and set `METRICS_MAIN_REF=refs/remotes/upstream/main`.
+It reads every retained daily harvest attempt, including those of a producer
+whose latest attempt failed, and keeps the newest per day. Main pushes from the
+week before the first reported Monday seed the outage state only.
+`DIR/public/summary.txt` is the Markdown job
+summary. The weekly job reads Actions and pull request timelines. Each week's
+JSON includes the sample counts and the last week judged for each measure.
+Percentiles use the sorted observation at zero-based index
+`round((n - 1) * p / 100)`. With eight observations, p90 is the seventh.
+Thresholds compare unrounded values; the summary rounds to three decimals.
+
+- Cycle time counts business hours from the first ready-for-review event
+  (or creation if there was none) to merge for pull requests from user
+  accounts. Deleted accounts and bots are excluded. The `days` setting counts
+  from Sunday (0). Windows can extend past midnight and stay fixed in UTC
+  through daylight saving changes. Calendar time starts at creation, including
+  time in draft.
+- The repair rate counts `feat`, `fix`, `refactor`, `perf` and `revert`
+  commits on main that touch authored code. It excludes Go tests, fixtures,
+  documents and generated files. A later `fix` or `revert` must replace or
+  delete lines from the original commit within the repair window. Git blame
+  identifies the last writer of those lines. An insertion alone does not count
+  as a repair, and nor does a rename Git detects: only its edited lines count.
+  A move Git does not pair as a rename, such as one rewritten below its
+  similarity threshold, is a deletion and an addition, so its old lines count
+  as repaired. The separate share of fixes and reverts includes insertion-only
+  changes and needs no waiting period.
+  Until the window closes for the whole week, the rate is provisional. A high
+  rate can count toward a warning, but a low one cannot clear it.
+- Gate time runs from creation to the end of the required `gate` job for
+  first-attempt pull request runs with a verdict where `check` was not skipped.
+  The summary counts runs missing either named job separately from timed runs;
+  a present `check` job with an unknown conclusion fails collection. A gate that
+  finished after the report time is excluded, whether timed or missing `check`;
+  a run missing `gate` counts by its creation time.
+  Queue ejections divide the distinct pull requests that entered the queue in a
+  week and were later removed for failed checks by that week's distinct
+  entrants. Conflicts and manual removals appear separately; a removal with no
+  reason counts in neither.
+- A failed or timed-out first attempt on main counts even if a rerun succeeds.
+  Time to restore starts at that failure and ends at the first green completion
+  of any attempt of the newest failed push or of a later push, ordered by completion time.
+  A failure of a push older than a green one does not reopen main. Verdicts
+  after the report time are ignored. A failure spanning two weeks
+  belongs to the week it started; one that began before the reported weeks
+  and ended inside them belongs to the first reported week. An open incident
+  keeps every week since it began, and a closed one every later week it
+  covered, from being judged healthy; the summary lists an open one once.
+  If no main verdict completed before the first reported Monday, main's state
+  is unknown through the week of the first verdict. If the first collected main
+  verdict, in the lookback week or later, is a failure, its outage may have
+  started earlier, so its time to restore is a minimum. Such weeks are marked
+  incomplete: they can warn but are not judged healthy. A cell that is both
+  incomplete and open shows both, and an open outage from the first verdict
+  reads "at least N minutes". Canceled pushes count runs with any canceled
+  attempt.
+- A green rerun counts only if an earlier attempt failed or timed out. The
+  skip share pools top-level tests across sampled days. If a completed UTC day
+  had a push with a green attempt by the report time but no sample, the summary
+  marks the week incomplete and counts the missing days, including days before
+  the first harvest.
+
+The summary reads its thresholds from
+[thresholds.json](../.github/project-metrics/thresholds.json). The current week
+and small samples keep the last state. The `(changed)` marker reflects the
+latest non-provisional week for each measure or a later provisional transition.
+A week with no red episode is healthy
+for restoration time. During burn-in, review state changes in the summary or
+artifact. The workflow sends no notifications and never fails on a metric
+value. Failed requests, malformed data and a whole expected series without
+observations fail collection. `make test-ci-tools` exercises the collector
+without contacting GitHub.
 
 `make continue-on-error-check GATE_BASE_SHA=BASE` compares the working tree's
-Merge Gate with a local base commit; it requires Mike Farah yq v4. Pull requests cannot increase the number
-of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
+Merge Gate with a local base commit; it requires Mike Farah yq v4. Pull requests
+cannot increase the number of report-only steps. When removing one, lower `merge_gate_continue_on_error_max`
 in [thresholds.json](../.github/project-metrics/thresholds.json) to the remaining count.
 
 ## CLI artifact validation baseline

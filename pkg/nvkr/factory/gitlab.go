@@ -202,6 +202,9 @@ func RenderGitLab(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 }
 
 func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBundle, error) {
+	if err := admitGenerationEnvironment(plan, EngineGitLab); err != nil {
+		return nil, err
+	}
 	if err := ValidateGitLabPlan(ctx, plan); err != nil {
 		return nil, err
 	}

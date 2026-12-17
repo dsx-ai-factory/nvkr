@@ -806,13 +806,9 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 	for _, row := range c.rows {
 		if row != (ContainerImage{}) {
 			c.s.Containers = append(c.s.Containers, row)
-			if row.Status != RowObserved {
-				c.gap(GapRuntimeIdentityAbsent, runtimeIdentityAbsentDetail)
-			} else if row.Digest == "" {
-				c.gap(GapRuntimeDigestAbsent, runtimeDigestAbsentDetail)
-			}
 		}
 	}
+	c.s.addRowGaps()
 	for _, n := range c.nodes {
 		c.s.Live.Nodes = append(c.s.Live.Nodes, n)
 	}

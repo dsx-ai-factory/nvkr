@@ -11,6 +11,7 @@ import (
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validation"
 	"github.com/urfave/cli/v2"
 )
 
@@ -74,6 +75,7 @@ func cmdValidatorsRun() *cli.Command {
 			&cli.StringFlag{Name: "attempt", Usage: "build first: new immutable attempt name"},
 			&cli.StringFlag{Name: "attempts-root", Usage: "build first: attempts root (default: .nvkr/runs)"},
 			&cli.GenericFlag{Name: "parameters", Value: &verbatimList{}, Usage: "run-scoped value as name=value for the selected suites that declare it (repeatable); values are recorded and printed in full, so never pass secrets"},
+			&cli.GenericFlag{Name: "metadata", Value: &verbatimList{}, Usage: "a fact about this run as key=value, repeatable: at most 16 entries, keys of lowercase letters, digits, '.', '_', '-' and '/' up to 64 characters, values of 1 to 256 bytes of UTF-8 text without control or format characters. Values are recorded and printed in full, so never pass secrets"},
 			&cli.StringFlag{Name: "workspace-root", Usage: "parent directory for private suite workspaces (default: .nvkr/validations)"},
 		},
 		Action: func(c *cli.Context) error {
@@ -88,8 +90,12 @@ func cmdValidatorsRun() *cli.Command {
 			if err != nil {
 				return err
 			}
+			metadata, err := validation.ParseMetadata(verbatimValues(c, "metadata"))
+			if err != nil {
+				return err
+			}
 			request := client.ValidationRequest{Catalog: c.String("validator-catalog"), Selections: c.Args().Slice(), TestEnvironment: c.String("test-env"),
-				Parameters: parameters, WorkspaceRoot: workspace, Stdout: c.App.ErrWriter, Stderr: c.App.ErrWriter}
+				Parameters: parameters, Metadata: metadata, WorkspaceRoot: workspace, Stdout: c.App.ErrWriter, Stderr: c.App.ErrWriter}
 			building := c.IsSet("definition") || c.IsSet("environment") || c.IsSet("attempt") || c.IsSet("attempts-root")
 			switch {
 			case c.IsSet("run") && building:
