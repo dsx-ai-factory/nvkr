@@ -371,7 +371,8 @@ def report($now; $gate; $harvests; $queue):
 
 def display: if . == null then "—" elif type == "number" then (. * 1000 | round) / 1000 | tostring else tostring end;
 def reading:
-  (.value|display) + (if .incomplete then " (incomplete)" elif .open then " (open)" else "" end);
+  (.value|display) + ([if .incomplete then "incomplete" else empty end, if .open then "open" else empty end]
+    | if length > 0 then " (\(join(", ")))" else "" end);
 
 def overview:
   sort_by(.week_start) as $weeks

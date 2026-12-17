@@ -151,7 +151,7 @@ Thresholds compare unrounded values; the summary rounds to three decimals.
   is unknown through the week of the first verdict. If that first verdict is a
   failure, its outage may have started earlier, so its time to restore is a
   minimum. Such weeks are marked incomplete: they can warn but are not judged
-  healthy.
+  healthy, and a cell shows every flag that applies.
 - A green rerun counts only if an earlier attempt failed or timed out. The
   skip share pools top-level tests across sampled days. If a completed UTC day
   had a push with a green attempt by the report time but no sample, the summary

@@ -148,6 +148,7 @@ func TestProjectMetricsGateSeries(t *testing.T) {
 			| map(.main_mttr_minutes | [.incomplete,.provisional,.n,.value])`, "[[true,true,1,20]]", false},
 		{"open outage from the first lookback verdict is incomplete", `[{week_start:"2027-01-04"}] | gate_series($t+7200;[$red];[];60)
 			| map(.main_mttr_minutes | [.incomplete,.open])`, "[[true,true]]", false},
+		{"incomplete and open cell", `{value:null,incomplete:true,open:true} | reading`, `"— (incomplete, open)"`, false},
 		{"older green leaves a newer failure open", `[$red+{first_conclusion:"success",restored:($t+600)},$green+{first_conclusion:"failure",first_done:$t,restored:null}]
 			| episodes($t+7200) | [.closed,.open == $t]`, "[[],true]", false},
 		{"missing failure time", `[$red+{first_done:null}] | episodes($t)`, "missing main verdict time", true},
