@@ -230,7 +230,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Frozen image builds must retain the matching composer, whose fixed
 			// binding set predates the three OS configuration packages.
 			switch filepath.Base(path) {
-			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "nvidia-amd64-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
+			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
 				composer := overlay.Components["nvke-image-inputs"].Component
 				if composer == nil {
 					t.Fatal("frozen image overlay must pin its matching composer")
@@ -244,7 +244,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Source-role copies follow the release; frozen copies keep their reviewed pins.
 			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
 			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
-			if filepath.Base(path) == "ubuntu24.json" {
+			if filepath.Base(path) == "ubuntu24.json" || filepath.Base(path) == "nvidia-amd64-kvm.json" {
 				tag, commit, tree, epoch = release.Tag, release.Commit, release.TreeHash, release.SourceDateEpoch
 			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
