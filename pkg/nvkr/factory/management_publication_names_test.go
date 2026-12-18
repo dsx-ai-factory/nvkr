@@ -5,6 +5,7 @@ package factory
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"sigs.k8s.io/yaml"
 )
 
 // These are the admitted producer names copied into publication membership,
@@ -140,4 +142,36 @@ func checkManagementNativeTool(t *testing.T, node ir.Node, platform string) {
 		node.ToolchainProducer.Name != "management-runtime" || node.ToolchainProducer.Platform != platform {
 		t.Fatalf("producer %s lost its native tool/runtime binding: %+v", node.Component, node)
 	}
+	// Both platform pins share the tool name, so bind the lowered executable to
+	// the locked entry for this platform.
+	raw, err := os.ReadFile("../../../inputs/catalogs/management-clusters/pins.lock.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Pins map[string]struct {
+			Tools []struct {
+				Platform         string `json:"platform"`
+				URL              string `json:"url"`
+				ArchiveDigest    string `json:"archiveDigest"`
+				ExecutableDigest string `json:"executableDigest"`
+				ExecutablePath   string `json:"executablePath"`
+			} `json:"tools"`
+		} `json:"pins"`
+	}
+	if err := yaml.Unmarshal(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range lock.Pins["management-aicr"].Tools {
+		if tool.Platform != platform {
+			continue
+		}
+		if node.Digest != tool.ExecutableDigest || node.Artifact != tool.URL || node.ExecutableArchive == nil ||
+			node.ExecutableArchive.Digest != tool.ArchiveDigest || node.ExecutableArchive.Member != tool.ExecutablePath {
+			t.Fatalf("producer %s does not carry the locked %s executable: digest %s, artifact %s, archive %+v",
+				node.Component, platform, node.Digest, node.Artifact, node.ExecutableArchive)
+		}
+		return
+	}
+	t.Fatalf("management-aicr has no locked %s executable", platform)
 }
