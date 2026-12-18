@@ -44,6 +44,64 @@ func TestMetadataEvidenceGraphSeparatesPayloadAndSigningInputs(t *testing.T) {
 	}
 }
 
+func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
+	plan := referenceTestPlan(t)
+	first, sibling := plan.LifecycleOutputs[0], plan.LifecycleOutputs[1]
+	if first.Name == sibling.Name || first.BuildDigest != sibling.BuildDigest {
+		t.Fatal("expected two named outputs of the same build")
+	}
+	nodes, artifacts := planIndex(plan)
+	publisher := NodePublish + "/" + outputPublicationRoute(first.Name)
+	route, ok := preparedEvidenceRoute(plan, nodes[publisher])
+	if !ok {
+		t.Fatal("missing output-local production route")
+	}
+	if err := validateMetadataEvidenceGraph(plan, route, nodes, artifacts); err != nil {
+		t.Fatal(err)
+	}
+	other := outputPublicationRoute(sibling.Name)
+	payload, otherPayload := route.Input, "package/"+outputPublicationPackage(sibling.Name)
+	prepared, otherPrepared := preparedEvidenceMetadataID(route.Name), preparedEvidenceMetadataID(other)
+	attested, otherAttested := attestedEvidenceMetadataID(route.Name), attestedEvidenceMetadataID(other)
+	producer := artifacts[payload].Producer
+	attester := NodeAttestEvidence + "/" + route.Name
+	tool := "tool/" + plan.Definition.CosignTool
+	for _, tc := range []struct {
+		node, edge, substitute string
+		output                 bool
+	}{
+		{producer, payload, otherPayload, true},
+		{producer, prepared, otherPrepared, true},
+		{attester, prepared, otherPrepared, false},
+		{attester, tool, payload, false},
+		{attester, attested, otherAttested, true},
+		{publisher, payload, otherPayload, false},
+		{publisher, attested, otherAttested, false},
+		{publisher, tool, prepared, false},
+	} {
+		for _, change := range []string{"delete", "substitute"} {
+			t.Run(tc.node+"/"+tc.edge+"/"+change, func(t *testing.T) {
+				changed := maps.Clone(nodes)
+				node := changed[tc.node]
+				edges := &node.Inputs
+				if tc.output {
+					edges = &node.Outputs
+				}
+				i := slices.Index(*edges, tc.edge)
+				if i < 0 {
+					t.Fatalf("missing baseline edge %q", tc.edge)
+				}
+				*edges = slices.Delete(slices.Clone(*edges), i, i+1)
+				if change == "substitute" {
+					*edges = uniqueSorted(append(*edges, tc.substitute))
+				}
+				changed[node.ID] = node
+				assertFactoryErrorCode(t, validateMetadataEvidenceGraph(plan, route, changed, artifacts), e.CodePipelineDrift)
+			})
+		}
+	}
+}
+
 func TestMetadataEvidenceGraphRejectsMissingAndPayloadEdges(t *testing.T) {
 	for _, tc := range []struct {
 		name string
