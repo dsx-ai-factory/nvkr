@@ -209,7 +209,7 @@ resume capabilities. The [demo index](demos/README.md) provides bounded generati
 journeys with their prerequisites.
 
 The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
-The maintained release selection is the 73-output [NVKE release composite](inputs/definitions/nvke/README.md), including
+The maintained release selection is the 76-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:

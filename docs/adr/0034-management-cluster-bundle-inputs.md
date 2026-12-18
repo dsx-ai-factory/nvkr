@@ -27,10 +27,9 @@ its bytes. It adds no recipe lifecycle object, installation schema, AICR SDK dep
 
 The designed owner is `inputs/catalogs/management-clusters/`. Its registry and lock own the inventory,
 recipe and bundle producers and the pinned AICR executable. `recipes/` holds one shared external AICR data
-tree; `configs/` holds one AICR config per bundle. The maintained config is `site-capnico`.
-`seed-provisioned` and its Release wiring remain deferred until issue #622 resolves the seed PostgreSQL
-choice and the seed catalog inputs are complete.
-Site-only acceptance pairs the Release Run's AMD64 executable use with a separate ARM64 check-only
+tree; `configs/` holds one AICR config per bundle. The maintained configs are `seed-provisioned`
+and `site-capnico`. Production and nightly select one bundle per config.
+Native-pin acceptance for both configs pairs the Release Run's AMD64 executable use with a separate ARM64 check-only
 diagnostic Run. Each retains its own result and exact executable-pin evidence. The prepared ARM64
 diagnostic resolves, bundles and verifies against the catalog fixture inventory; it grants no Release
 authority and does not prove the production inventory or Run-built runtime path. Record both immutable
@@ -332,17 +331,19 @@ NVKE chose its local `postgresql` chart 0.1.2 for the seed in
 [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622). The site keeps Bitnami 18.5.15.
 A different chart requires a distinct component and
 inventory entry because the shared tree has one component namespace and at most one chart per component.
-The catalog declares seed chart and image producers. The seed recipe, bindings and bundle are still pending.
+The seed recipe binds `seed-postgresql` and `seed-postgresql-image` separately from the site's
+`postgresql` and `postgresql-image`. Both bundles consume the complete management inventory.
 
-Management outputs belong to the production and floating-source nightly release composite once implemented.
-#624 must compare both Plan selections with the product-owned config set from #623: each config must map
+Management outputs belong to the production and floating-source nightly release composite.
+The config-selection test compares both Plan selections with the product-owned config set from #623: each config must map
 to exactly one selected bundle with that config's captured identity. Tests must reject a missing config
 and duplicate config selection even when the duplicates use distinct output names.
 Recipes target exact chart versions; source repins, authored nightly `commitVersion`, recipe versions and
 values move together. The nightly repins from-source producers and preserves the released AICR tool pin.
 Successful nightly rendering would establish resolution against that dispatch's artifacts, not that the
-values install successfully. The catalog, scanner change, schema migration, runtime, inputs and nightly
-wiring are follow-up implementation slices of [#614](https://github.com/dsx-ai-factory/nvkr/issues/614).
+values install successfully. Both the production and nightly Plans select `management-seed-provisioned`
+and `management-site-capnico`. [#614](https://github.com/dsx-ai-factory/nvkr/issues/614) tracks the
+remaining work and evidence.
 
 ## Consequences
 

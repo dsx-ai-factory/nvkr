@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: RecipeMixin
+metadata:
+  name: provider-provisioned
+spec:
+  componentRefs:
+  - name: provisioned
+    type: Helm
+    version: 0.1.0
+    valuesFile: components/provisioned/values.yaml
+    dependencyRefs:
+    - cert-manager

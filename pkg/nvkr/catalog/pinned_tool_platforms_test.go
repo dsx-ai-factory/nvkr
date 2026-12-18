@@ -78,7 +78,7 @@ func TestManagementDescriptionListsNativeToolPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"site-capnico", "site-capnico-recipe"} {
+	for _, name := range []string{"seed-provisioned", "seed-provisioned-recipe", "site-capnico", "site-capnico-recipe"} {
 		t.Run(name, func(t *testing.T) {
 			description, err := cat.Describe(name)
 			if err != nil {

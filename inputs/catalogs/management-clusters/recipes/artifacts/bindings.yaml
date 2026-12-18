@@ -17,6 +17,12 @@ charts:
   postgresql:
     component: postgres
     crdOwnership: retain
+  provisioned-provider-chart:
+    component: provisioned
+    crdOwnership: retain
+  seed-postgresql:
+    component: seed-postgres
+    crdOwnership: retain
   spire:
     component: spire
     crdOwnership: retain
@@ -76,10 +82,18 @@ images:
         repository: "/webhook/image/repository"
         digest: "/webhook/image/digest"
         clearTag: "/webhook/image/tag"
+  cluster-api-provider-provisioned:
+    targets:
+    - component: provisioned
+      valuesFile: components/provisioned/values.yaml
+      write:
+        repository: "/manager/image/repository"
+        digest: "/manager/image/digest"
+        clearTag: "/manager/image/tag"
   controller-profiles:
     targets:
     - component: controller
-      valuesFile: components/controller/site-values.yaml
+      valuesFile: components/controller/values.yaml
       write:
         repository: "/profiles/image/repository"
         digest: "/profiles/image/digest"
@@ -87,7 +101,7 @@ images:
   csi-node-driver-registrar-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-csi-driver/nodeDriverRegistrar/image/repository"
         digest: "/spiffe-csi-driver/nodeDriverRegistrar/image/tag"
@@ -156,7 +170,7 @@ images:
   nvke-controller:
     targets:
     - component: controller
-      valuesFile: components/controller/site-values.yaml
+      valuesFile: components/controller/values.yaml
       write:
         repository: "/image/repository"
         digest: "/image/digest"
@@ -169,65 +183,73 @@ images:
         repository: "/image/repository"
         digest: "/image/digest"
         clearTag: "/image/tag"
+  seed-postgresql-image:
+    targets:
+    - component: seed-postgres
+      valuesFile: components/seed-postgres/values.yaml
+      write:
+        repository: "/image/repository"
+        digest: "/image/digest"
+        clearTag: "/image/tag"
   spiffe-csi-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-csi-driver/image/repository"
         digest: "/spiffe-csi-driver/image/tag"
   spire-agent-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-agent/image/repository"
         digest: "/spire-agent/image/tag"
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/tests/agent/image/repository"
         digest: "/spiffe-oidc-discovery-provider/tests/agent/image/tag"
   spire-bash-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-agent/socketAlternate/image/repository"
         digest: "/spire-agent/socketAlternate/image/tag"
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-agent/fsGroupFix/image/repository"
         digest: "/spire-agent/fsGroupFix/image/tag"
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-server/tests/bash/image/repository"
         digest: "/spire-server/tests/bash/image/tag"
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/tests/bash/image/repository"
         digest: "/spiffe-oidc-discovery-provider/tests/bash/image/tag"
   spire-controller-manager-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-server/controllerManager/image/repository"
         digest: "/spire-server/controllerManager/image/tag"
   spire-oidc-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/image/repository"
         digest: "/spiffe-oidc-discovery-provider/image/tag"
   spire-server-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-server/image/repository"
         digest: "/spire-server/image/tag"
@@ -238,28 +260,28 @@ images:
       write:
         reference: "/opentelemetry-kube-stack/opentelemetry-operator/testFramework/image/repository"
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/tests/busybox/image/repository"
         digest: "/spiffe-oidc-discovery-provider/tests/busybox/image/tag"
   spire-test-step-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/tests/step/image/repository"
         digest: "/spiffe-oidc-discovery-provider/tests/step/image/tag"
   spire-test-toolkit-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spiffe-oidc-discovery-provider/tests/toolkit/image/repository"
         digest: "/spiffe-oidc-discovery-provider/tests/toolkit/image/tag"
   spire-tpm-server-image:
     targets:
     - component: spire
-      valuesFile: components/spire/site-values.yaml
+      valuesFile: components/spire/values.yaml
       write:
         repository: "/spire-server/nodeAttestor/tpmDirect/image/repository"
         digest: "/spire-server/nodeAttestor/tpmDirect/image/tag"

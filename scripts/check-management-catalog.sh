@@ -14,7 +14,7 @@ charts=$(cd -- "$2" && pwd -P)
 catalog_root=${3:-"$script_dir/../inputs/catalogs"}
 catalog_root=$(cd -- "$catalog_root" && pwd -P)
 root="$catalog_root/management-clusters"
-for tool in helm jq yq sha256sum tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
+for tool in helm jq yq sha256sum gzip tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
 expected_version=$(AICR_PIN="${4:-management-aicr}" yq -er '.pins[strenv(AICR_PIN)].tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
 expected_helm=$(yq -r '.pins.helm.tag' "$catalog_root/tools/pins.lock.yaml")
@@ -47,7 +47,7 @@ helm template seed-postgres "$seed_chart" --namespace postgres \
   yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed.json" ||
   fail 'cannot render or decode the seed PostgreSQL chart'
 check_seed_render() {
-  jq -e --arg image "registry.invalid/seed@$seed_probe_digest" '
+  jq -e --arg image "${2:-registry.invalid/seed@$seed_probe_digest}" --arg secret "${3:-seed-probe}" '
     def only: if length == 1 then .[0] else error("expected exactly one match") end;
     def env($name): [.env[] | select(.name == $name)] | only;
     def tcp: .protocol == null or .protocol == "TCP";
@@ -65,8 +65,8 @@ check_seed_render() {
     ($pod.containers | only |
       .image == $image and
       ([.ports[] | select(.name == $port.targetPort)] | only | .containerPort == 5432 and tcp) and
-      (env("POSTGRES_USER").valueFrom.secretKeyRef == {name:"seed-probe", key:"username"}) and
-      (env("POSTGRES_PASSWORD").valueFrom.secretKeyRef == {name:"seed-probe", key:"password"}) and
+      (env("POSTGRES_USER").valueFrom.secretKeyRef == {name:$secret, key:"username"}) and
+      (env("POSTGRES_PASSWORD").valueFrom.secretKeyRef == {name:$secret, key:"password"}) and
       (env("PGDATA").value == "/var/lib/postgresql/data") and
       ([.volumeMounts[] | select(.name == "data")] | only |
         .mountPath == "/var/lib/postgresql/data" and (.readOnly == null or .readOnly == false)))
@@ -101,11 +101,104 @@ reject_seed_mutation 'wrong seed container port' '(pg_port.containerPort) = 5433
 reject_seed_mutation 'UDP seed container' '(pg_port.protocol) = "UDP"'
 reject_seed_mutation 'SCTP seed container' '(pg_port.protocol) = "SCTP"'
 reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
+# The catalog README relies on two more chart facts: the init scripts create the
+# three databases, and an enabled claim becomes the PGDATA directory itself.
+# The second fact is why the seed exports no storage values.
+helm template seed-postgres "$seed_chart" --namespace postgres \
+  --set-string auth.existingSecret=seed-probe,persistence.size=3Gi,persistence.storageClass=seed-probe-class \
+  --set persistence.enabled=true | yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed-pvc.json" ||
+  fail 'cannot render or decode the seed PostgreSQL chart with persistence'
+check_seed_storage() {
+  jq -e '
+    def only: if length == 1 then .[0] else error("expected exactly one match") end;
+    def named($name): [.[] | select(.name == $name)] | only;
+    ([.[] | select(.kind == "PersistentVolumeClaim")] | only) as $claim |
+    ([.[] | select(.kind == "ConfigMap")] | only) as $init |
+    ([.[] | select(.kind == "Deployment")] | only | .spec.template.spec) as $pod |
+    ($pod.containers | only) as $container |
+    ($pod.volumes | named("data")) as $data |
+    ([$pod.volumes[] | select(.configMap.name == $init.metadata.name)] | only) as $scripts |
+    $claim.metadata.namespace == "postgres" and $claim.spec.storageClassName == "seed-probe-class" and
+    $claim.spec.resources.requests.storage == "3Gi" and
+    $data == {name:"data", persistentVolumeClaim:{claimName:$claim.metadata.name}} and
+    ($container.env | named("PGDATA") | .value) == ($container.volumeMounts | named("data") | .mountPath) and
+    ($container.volumeMounts | named($scripts.name) | .mountPath) == "/docker-entrypoint-initdb.d" and
+    ($init.data | keys) == ["init-cwe.sql", "init-temporal.sql"] and
+    ($init.data["init-cwe.sql"] | test("CREATE DATABASE \"cloud-workflow\";")) and
+    ($init.data["init-temporal.sql"] | test("CREATE DATABASE temporal;") and test("CREATE DATABASE temporal_visibility;"))
+  ' "$1" >/dev/null || fail 'seed PostgreSQL storage or init scripts differ from the NVKE chart contract'
+}
+reject_seed_storage() {
+  jq '
+    def container: .[] | select(.kind == "Deployment") | .spec.template.spec.containers[];
+  '"$2" "$scratch/seed-pvc.json" > "$scratch/seed-pvc-negative.json"
+  expect_failure 'seed PostgreSQL storage or init scripts differ' "$1" check_seed_storage "$scratch/seed-pvc-negative.json"
+}
+check_seed_storage "$scratch/seed-pvc.json"
+reject_seed_storage 'seed claim with default size' '(.[] | select(.kind == "PersistentVolumeClaim") | .spec.resources.requests.storage) = "1Gi"'
+reject_seed_storage 'seed extra init script' '(.[] | select(.kind == "ConfigMap") | .data["extra.sql"]) = "SELECT 1;"'
+reject_seed_storage 'seed init without workflow database' '(.[] | select(.kind == "ConfigMap") | .data["init-cwe.sql"]) |=
+  sub("CREATE DATABASE \"cloud-workflow\";"; "")'
+reject_seed_storage 'seed claim without storage class' 'del(.[] | select(.kind == "PersistentVolumeClaim") | .spec.storageClassName)'
+reject_seed_storage 'seed data on emptyDir' '(.[] | select(.kind == "Deployment") | .spec.template.spec.volumes[] |
+  select(.name == "data")) = {name:"data", emptyDir:{}}'
+reject_seed_storage 'seed PGDATA below the mount' '(container | .env[] | select(.name == "PGDATA") | .value) |= . + "/pgdata"'
+reject_seed_storage 'seed init scripts not mounted' '(container | .volumeMounts) |= map(select(.mountPath != "/docker-entrypoint-initdb.d"))'
+reject_seed_storage 'seed init without visibility database' '(.[] | select(.kind == "ConfigMap") | .data["init-temporal.sql"]) |=
+  sub("CREATE DATABASE temporal_visibility;"; "")'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
-[[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'
+[[ ${#configs[@]} == 2 ]] || fail 'expected seed-provisioned and site-capnico configs'
+check_config() {
+  yq -o=json '.' "$1" | jq -e --arg role "$role" --arg provider "$provider" '
+    .spec.recipe.externalOnly == true and .spec.bundle.deployment.deployer == "helm" and
+    .spec.recipe.criteria == {service:$role, platform:$provider}
+  ' >/dev/null || fail "unexpected role/provider or deployer: $name"
+}
 check_component_set() {
   cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
+}
+bound_image() {
+  jq -er --arg name "$1" '.artifacts[] | select(.type == "image" and .name == $name) |
+    (.reference | ltrimstr("oci://")) + "@" + .manifestDigest' "$work/inventory.json"
+}
+check_seed_provider() {
+  jq -e --arg image "$(bound_image cluster-api-provider-provisioned)" '
+    [.[] | select(.kind == "Deployment")] |
+    length == 1 and .[0].metadata.namespace == "provisioned-system" and
+    (.[0].spec.template.spec.containers | map({name,image}) == [{name:"manager",image:$image}])
+  ' "$1" >/dev/null || fail 'provisioned provider manager differs from inventory'
+}
+check_seed_resources() {
+  jq -e 'all(.[]; .kind != "PodMonitor" and .kind != "ServiceMonitor" and .kind != "Secret")' "$1" \
+    >/dev/null || fail 'seed requires existing Secrets and must not depend on NKTP'
+}
+check_seed_temporal() {
+  # Bind each operator Secret reference to its workload, container and env
+  # name, so one workload cannot supply a reference another one lost.
+  jq -e '
+    def store($s): ["temporal-postgresql-\($s)", "password"];
+    [.[] | . as $w | .spec.template.spec? // empty |
+      (.containers + (.initContainers // []))[] | . as $c | (.env // [])[] |
+      select(.valueFrom.secretKeyRef) |
+      ["\($w.kind)/\($w.metadata.name)", $c.name, .name] + [.valueFrom.secretKeyRef | .name, .key]] as $refs |
+    ($refs | sort) == ([
+      (("frontend", "history", "matching", "worker") as $svc |
+        (["TEMPORAL_STORE_PASSWORD", "default"], ["TEMPORAL_VISIBILITY_STORE_PASSWORD", "visibility"]) as [$env, $s] |
+        ["Deployment/temporal-\($svc)", "temporal-\($svc)", $env] + store($s)),
+      (("create", "setup", "update") as $op | ("default", "visibility") as $s |
+        ["Job/temporal-schema-1", "\($op)-\($s)-store", "SQL_PASSWORD"] + store($s))
+    ] | sort) and ([.. | objects | .secretKeyRef? // empty] | length) == ($refs | length)
+  ' "$1" >/dev/null || fail 'seed Temporal must use the operator database Secrets'
+}
+check_payload() {
+  # The pinned Helm deployer carries the input tree and reference files, never
+  # chart archives. Compare all regular entries, including repeated paths.
+  tar -tf "$1" | awk '!/\/$/' | LC_ALL=C sort > "$work/payload-files" || fail 'cannot list bundle payload'
+  cmp "$work/expected-files" "$work/payload-files" || fail 'unexpected bundle payload'
+}
+check_bundled_chart() {
+  cmp "$work/chart.env" "$1" || fail "bundled chart differs from inventory: $component"
 }
 check_component_images() {
   local component=$1 output=$2 options
@@ -151,6 +244,26 @@ for config in "${configs[@]}"; do
   name=$(basename "$config" .yaml)
   work="$scratch/$name"
   mkdir -p "$work/rendered"
+  case "$name" in
+    seed-provisioned)
+      role=nvke-seed provider=provisioned other=capnico database=seed-postgresql
+      provider_chart=provisioned-provider-chart provider_image=cluster-api-provider-provisioned
+      extras=(provisioned seed-postgres) ;;
+    site-capnico)
+      role=nvke-site provider=capnico other=provisioned database=postgresql
+      provider_chart=capnico-chart provider_image=capnico-controller
+      extras=(capnico nktp postgres) ;;
+    *) fail "unsupported config: $name" ;;
+  esac
+  check_config "$config"
+  for mutation in '.spec.recipe.criteria.service = "wrong-role"' \
+    '.spec.recipe.criteria.platform = strenv(OTHER)' \
+    '.spec.bundle.deployment.deployer = "wrong-deployer"' \
+    '.spec.recipe.externalOnly = false'; do
+    OTHER="$other" yq "$mutation" "$config" > "$work/wrong-config.yaml"
+    expect_failure 'unexpected role/provider or deployer' "$mutation" check_config "$work/wrong-config.yaml"
+  done
+  printf '%s\n' cert-manager controller spire spire-crds temporal "${extras[@]}" | LC_ALL=C sort > "$work/expected-components"
   cp -R "$root/recipes" "$work/data"
   cp "$root/testdata/inventory.yaml" "$work/data/artifacts/inventory.yaml"
   # Source-built chart archives can have fresh packaging timestamps. Keep the
@@ -162,9 +275,9 @@ for config in "${configs[@]}"; do
     jq -e --slurpfile inventory "$work/inventory.json" '
       .["management-inventory"].materials as $outputs |
       (($outputs | keys) == ($inventory[0].artifacts | map(.name) | sort)) and
-      all($inventory[0].artifacts[] | select(.type == "image");
-        .reference == ("oci://registry.invalid/images/" + $outputs[.name]))' >/dev/null ||
-    fail 'fixture images must match the Release publication set'
+      all($inventory[0].artifacts[];
+        .reference == ("oci://registry.invalid/" + .type + "s/" + $outputs[.name]))' >/dev/null ||
+    fail 'fixture references must match the Release publication set'
   yq -o=json -I=0 '.' "$work/data/artifacts/bindings.yaml" | jq -r '.charts | to_entries[] | [.key, .value.component] | @tsv' > "$work/chart-map.tsv"
   while IFS=$'\t' read -r artifact component; do
     chart="$charts/$component.tgz"
@@ -179,8 +292,6 @@ for config in "${configs[@]}"; do
   yq -o=yaml -P '.' "$work/inventory.json" > "$work/data/artifacts/inventory.yaml"
   bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/data/artifacts/inventory.yaml"
   "$aicr" recipe --config "$config" --data "$work/data" --external-only --output "$work/recipe.yaml"
-  # Each supported config currently selects the entire reviewed registry.
-  yq -r '.components[].name' "$work/data/registry.yaml" | LC_ALL=C sort > "$work/expected-components"
   yq -r '.componentRefs[].name' "$work/recipe.yaml" | LC_ALL=C sort > "$work/resolved-components"
   check_component_set "$work/resolved-components" resolved
   bash "$script_dir/check-management-dynamic-paths.sh" "$config" "$work/data" "$work/recipe.yaml"
@@ -197,23 +308,50 @@ for config in "${configs[@]}"; do
   [[ $layer =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'invalid OCI layer digest'
   layer_file="$work/layout/blobs/sha256/${layer#sha256:}"
   printf '%s  %s\n' "${layer#sha256:}" "$layer_file" | sha256sum -c - >/dev/null
+  (
+    cd "$work"
+    printf '%s\n' README.md bundle-info.yaml checksums.txt deploy.sh recipe.yaml
+    printf '%s\n' data/registry.yaml data/{artifacts,mixins,overlays}/*.yaml data/components/*/*.yaml
+  ) > "$work/files"
+  # Bound the diagnostic tar before listing or extracting the layer.
+  (ulimit -f 65536 && gzip -dc "$layer_file" > "$work/layer.tar") || fail 'invalid or oversized bundle layer'
   mkdir "$work/verified"
-  tar -xzf "$layer_file" -C "$work/verified"
+  tar -xf "$work/layer.tar" -C "$work/verified"
   "$aicr" verify "$work/verified"
   : > "$work/bundled-components"
   for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
     folder=${values%/values.yaml}
     component=${folder##*/}
     printf '%s\n' "${component#???-}" >> "$work/bundled-components"
+    printf '%s\n' "$component"/{cluster-values.yaml,install.sh,upstream.env,values.yaml} >> "$work/files"
+    crd_count=$(COMPONENT="${component#???-}" yq -er '.[strenv(COMPONENT)].names | length' "$root/testdata/crd-contracts.yaml")
+    if ((crd_count > 0)); then
+      printf '%s/apply-crds.sh\n' "$component" >> "$work/files"
+    fi
   done
   LC_ALL=C sort "$work/bundled-components" > "$work/sorted-bundled-components"
   check_component_set "$work/sorted-bundled-components" bundled
+  LC_ALL=C sort "$work/files" > "$work/expected-files"
+  check_payload "$work/layer.tar"
+  mkdir "$work/charts"
+  cp "$seed_chart" "$work/charts/unexpected.tgz"
+  cp "$work/layer.tar" "$work/vendored.tar"
+  tar -rf "$work/vendored.tar" -C "$work" charts/unexpected.tgz
+  expect_failure 'unexpected bundle payload' 'vendored chart' check_payload "$work/vendored.tar"
   rendered=()
   for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
     folder=${values%/values.yaml}
     component=${folder##*/}
     component=${component#???-}
     namespace=$(COMPONENT="$component" yq -r '.components[] | select(.name == strenv(COMPONENT)) | .helm.defaultNamespace' "$work/data/registry.yaml")
+    artifact=$(awk -v component="$component" '$2 == component {print $1}' "$work/chart-map.tsv")
+    jq -er --arg name "$artifact" '.artifacts[] | select(.name == $name and .type == "chart") |
+      "CHART=\(.reference | @sh)\nREPO=\("" | @sh)\nVERSION=\(.version | @sh)"' "$work/inventory.json" > "$work/chart.env"
+    check_bundled_chart "$folder/upstream.env"
+    if [[ $component == "$provider" ]]; then
+      sed "s|^CHART=.*|CHART='oci://registry.invalid/charts/$other'|" "$folder/upstream.env" > "$work/wrong-chart.env"
+      expect_failure 'bundled chart differs from inventory' 'wrong provider chart' check_bundled_chart "$work/wrong-chart.env"
+    fi
     output="$work/rendered/$component.yaml"
     # cluster-values.yaml restores exported fixture values for this render only.
     helm template "$component" "$charts/$component.tgz" --namespace "$namespace" --include-crds -f "$values" -f "$folder/cluster-values.yaml" > "$output"
@@ -238,18 +376,59 @@ for config in "${configs[@]}"; do
     fi
     rendered+=("$output")
   done
-  for component in controller spire nktp; do
+  for component in controller spire; do
     normalize_render "$work/rendered/$component.yaml" "$work/$component.json"
   done
+  if [[ $role == nvke-seed ]]; then
+    normalize_render "$work/rendered/seed-postgres.yaml" "$work/seed-postgres.json"
+    check_seed_render "$work/seed-postgres.json" "$(bound_image seed-postgresql-image)" nvke-seed-postgresql
+    normalize_render "$work/rendered/provisioned.yaml" "$work/provisioned.json"
+    check_seed_provider "$work/provisioned.json"
+    jq --arg image "$(bound_image capnico-controller)" '
+      (.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image) = $image
+    ' "$work/provisioned.json" > "$work/wrong-provider.json"
+    expect_failure 'provisioned provider manager differs' 'site image on seed' check_seed_provider "$work/wrong-provider.json"
+    yq -o=json -I=0 '.' "${rendered[@]}" | jq -s '.' > "$work/seed-resources.json"
+    check_seed_resources "$work/seed-resources.json"
+    for kind in PodMonitor ServiceMonitor Secret; do
+      jq --arg kind "$kind" '. + [{kind:$kind}]' "$work/seed-resources.json" > "$work/wrong-resources.json"
+      expect_failure 'seed requires existing Secrets' "seed with $kind" check_seed_resources "$work/wrong-resources.json"
+    done
+    jq -e '[.[] | select(.kind == "Deployment") | .spec.template.spec.containers[].env[]? |
+      select(.name == "DB_CONNECTION_STRING") | .valueFrom.secretKeyRef] ==
+      [{name:"nvke-controller-db",key:"database-connection-string"}]' "$work/controller.json" >/dev/null ||
+      fail 'seed controller must use the operator database Secret'
+    yq -o=json -I=0 '.' "$work/rendered/temporal.yaml" | jq -s '.' > "$work/temporal.json"
+    check_seed_temporal "$work/temporal.json"
+    jq '(.[] | select(.kind == "Deployment" and .metadata.name == "temporal-frontend") |
+      .spec.template.spec.containers[].env) |= map(select(.name != "TEMPORAL_STORE_PASSWORD"))
+    ' "$work/temporal.json" > "$work/wrong-temporal.json"
+    expect_failure 'seed Temporal must use the operator database Secrets' 'frontend without default-store password' \
+      check_seed_temporal "$work/wrong-temporal.json"
+    printf '[]\n' > "$work/nktp.json"
+  else
+    normalize_render "$work/rendered/nktp.yaml" "$work/nktp.json"
+  fi
+  jq -e --arg role "$role" '
+    [.[] | .decoded["config.yaml"][]?] |
+    length == 1 and (.[0] | if $role == "nvke-seed" then
+      .supportedInfraProviders == ["infra"] and .nicoControllersEnabled == false and .tracing.enabled == false
+    else .supportedInfraProviders == ["nico","infra"] and .nicoControllersEnabled == true end)
+  ' "$work/controller.json" >/dev/null || fail "wrong controller provider settings: $name"
   jq -n --slurpfile controller "$work/controller.json" --slurpfile spire "$work/spire.json" \
     --slurpfile nktp "$work/nktp.json" --slurpfile defaults "$work/controller-defaults.json" \
     '{controller: $controller[0], spire: $spire[0], nktp: $nktp[0], controller_defaults: $defaults[0]}' > "$work/renders.json"
-  jq -S '.' "$root/testdata/$name-render-contract.json" > "$work/expected-contract.json"
+  # Both roles use the same controller authentication, RBAC and SPIRE identities.
+  # Only the site runs NKTP and the SPIRE OIDC discovery provider.
+  jq -S --arg role "$role" 'if $role == "nvke-seed" then
+    .spire.oidc = [] | .nktp = [] | .nktpOperatorImages = [] | .nktpTestHooks = []
+    else . end' "$root/testdata/site-capnico-render-contract.json" > "$work/expected-contract.json"
   check_render_contract "$work/renders.json"
-  jq -ec 'if type == "array" and length > 0 and
-    all(.[]; (keys == ["label", "mutation"]) and
+  jq -ec --arg role "$role" 'if type == "array" and length > 0 and
+    all(.[]; (keys == ["label", "mutation"] or (keys == ["label", "mutation", "siteOnly"] and .siteOnly == true)) and
       (.label | type == "string" and length > 0) and (.mutation | type == "string" and length > 0)) and
-    (map(.label) | length == (unique | length)) then .[] else error("invalid negative cases") end' \
+    (map(.label) | length == (unique | length)) then .[] | select($role == "nvke-site" or .siteOnly != true)
+    else error("invalid negative cases") end' \
     "$root/testdata/render-negative-cases.json" > "$work/negative-cases.jsonl"
   while IFS= read -r test_case; do
     label=$(jq -r '.label' <<< "$test_case")
@@ -288,23 +467,29 @@ for config in "${configs[@]}"; do
       expect_failure 'CRD source-directory coverage differs' 'partial CRD source match' check_crd_directory "$work/partial-crd-match.yaml" "$expected_crds"
     fi
   done
-  # Keep the exact index digest but point the bundled collector back upstream.
-  jq -e 'first(.[] | select(.kind == "OpenTelemetryCollector")) |
-    .spec.image |= sub("^[^@]+"; "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s")' \
-    "$work/nktp.json" > "$work/upstream-collector.yaml"
-  expect_failure 'rendered image fields are not inventory-bound' 'upstream NKTP repository' check_component_images nktp "$work/upstream-collector.yaml"
+  if [[ $role == nvke-site ]]; then
+    # Keep the exact index digest but point the bundled collector back upstream.
+    jq -e 'first(.[] | select(.kind == "OpenTelemetryCollector")) |
+      .spec.image |= sub("^[^@]+"; "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s")' \
+      "$work/nktp.json" > "$work/upstream-collector.yaml"
+    expect_failure 'rendered image fields are not inventory-bound' 'upstream NKTP repository' check_component_images nktp "$work/upstream-collector.yaml"
+  fi
   sed '$d' "$work/resolved-components" > "$work/missing-component"
   expect_failure 'resolved component set differs' 'missing resolved component' check_component_set "$work/missing-component" resolved
   expect_failure 'CRD ownership conflict' 'duplicate CRD owner' bash "$script_dir/check-management-crds.sh" "${rendered[@]}" "$work/rendered/cert-manager.yaml"
   cp "$work/data/artifacts/inventory.yaml" "$work/wrong-version.yaml"
-  yq -i '(.artifacts[] | select(.name == "postgresql") | .version) = "99.0.0"' "$work/wrong-version.yaml"
+  DATABASE="$database" yq -i '(.artifacts[] | select(.name == strenv(DATABASE)) | .version) = "99.0.0"' "$work/wrong-version.yaml"
   expect_failure 'inventory chart version differs' 'wrong chart version' bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/wrong-version.yaml"
   cp "$config" "$work/unsupported.yaml"
   yq -i '.spec.recipe.criteria.platform = "unsupported-provider"' "$work/unsupported.yaml"
   expect_failure '\[INVALID_REQUEST\] invalid platform type: unsupported-provider exitCode=2' 'unknown provider name' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
+  OTHER="$other" yq -i '.spec.recipe.criteria.platform = strenv(OTHER)' "$work/unsupported.yaml"
+  expect_failure "no recipe provides platform '$other'" 'unsupported role/provider pair' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
   cp -R "$work/data" "$work/missing-binding"
-  yq -i 'del(.charts."capnico-chart", .images."capnico-controller")' "$work/missing-binding/artifacts/bindings.yaml"
-  yq -i '.artifacts |= map(select(.name != "capnico-chart" and .name != "capnico-controller"))' "$work/missing-binding/artifacts/inventory.yaml"
+  CHART="$provider_chart" IMAGE="$provider_image" yq -i \
+    'del(.charts[strenv(CHART)], .images[strenv(IMAGE)])' "$work/missing-binding/artifacts/bindings.yaml"
+  CHART="$provider_chart" IMAGE="$provider_image" yq -i \
+    '.artifacts |= map(select(.name != strenv(CHART) and .name != strenv(IMAGE)))' "$work/missing-binding/artifacts/inventory.yaml"
   expect_failure 'artifact-coverage-required' 'selected component without bindings' "$aicr" recipe --config "$config" --data "$work/missing-binding" --external-only --output "$work/negative-recipe.yaml"
   cp -R "$work/data" "$work/invalid-binding"
   yq -i '.charts."unselected-chart" = {"component": "missing-component", "crdOwnership": "retain"}' "$work/invalid-binding/artifacts/bindings.yaml"

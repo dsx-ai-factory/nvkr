@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:2e7935289286b2d2339fe04e9e3cb8a27e53a0d230a8903fe7d9ae1519065d6c",
+  "components": [
+    "seed-postgresql-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "registry-1.docker.io/library/postgres@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941",
+        "component": "seed-postgresql-image",
+        "digest": "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324",
+        "id": "pull-seed-postgresql-image",
+        "imageParentDigest": "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "version": "0.25.0-rc.6"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-seed-postgresql-image"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "seed-postgresql-image/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "seed-postgresql-image",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:cd78ca58eb75f929698e117a589488ccb2bd45107247fe02400b50ff6c418324",
+          "arm64": "sha256:772ab753f714afefc07b096906b4961e2bb576938c7d007beaa9b62d80680c48"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry-1.docker.io/library/postgres@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941",
+        "imageParentDigest": "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1797379604,
+      "tag": "v0.25.0-rc.6"
+    }
+  ]
+}
