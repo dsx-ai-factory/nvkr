@@ -249,20 +249,29 @@ func TestEmulatedImageAdmission(t *testing.T) {
 		name string
 		// present is the platform a plain inspect reports before and after a pull.
 		present, pulled string
-		// platformFlag is whether this Docker accepts image inspect --platform.
-		platformFlag bool
+		// api is the effective API version; image inspect --platform needs 1.49.
+		api string
+		// variantFails makes image inspect --platform fail on a supported API,
+		// as a timeout would.
+		variantFails bool
 		access       ImageAccess
 		want         e.Code
 		pulls        int
+		// message is text the refusal must, or with "!" must not, contain.
+		message string
 	}{
-		{"older Docker with the platform present", "amd64", "amd64", false, ImageScopedReader, "", 0},
-		{"older Docker with another platform", "arm64", "amd64", false, ImageAnonymous, "", 1},
-		{"newer Docker with another platform", "arm64", "arm64", true, ImageAnonymous, "", 1},
+		{"older Docker with the platform present", "amd64", "amd64", "1.48", false, ImageScopedReader, "", 0, ""},
+		{"older Docker with another platform", "arm64", "amd64", "1.48", false, ImageAnonymous, "", 1, ""},
+		{"newer Docker with another platform", "arm64", "arm64", "1.49", false, ImageAnonymous, "", 1, ""},
 		// Docker 28.0's containerd store keeps both platforms and a plain inspect
-		// prefers the daemon's: the error names the Docker version needed.
-		{"older Docker keeping both platforms", "arm64", "arm64", false, ImageAnonymous, e.CodeEngineCapability, 1},
-		{"another platform on a scoped route", "arm64", "arm64", true, ImageScopedReader, e.CodeEngineCapability, 0},
-		{"absent", "", "amd64", true, ImageAnonymous, "", 1},
+		// prefers the daemon's: the error names the API needed and the effective one.
+		{"older Docker keeping both platforms", "arm64", "arm64", "1.48", false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48"},
+		// On a supported API a failed variant inspect is reported as that, not as the version.
+		{"newer Docker whose variant inspect fails", "arm64", "arm64", "1.49", true, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49"},
+		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, ImageScopedReader, e.CodeEngineCapability, 0, ""},
+		{"absent", "", "amd64", "1.49", false, ImageAnonymous, "", 1, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pulled, flagged := false, 0
@@ -273,10 +282,15 @@ func TestEmulatedImageAdmission(t *testing.T) {
 				case args[0] == "pull":
 					pulls, pulled = append(pulls, line), true
 					return nil, nil
+				case line == "version --format {{.Client.APIVersion}}":
+					return []byte(tc.api + "\n"), nil
 				case strings.HasPrefix(line, "image inspect --platform linux/amd64 "):
 					flagged++
-					if !tc.platformFlag {
+					if tc.api < "1.49" {
 						return nil, errors.New(`"--platform" requires API version 1.49`)
+					}
+					if tc.variantFails {
+						return nil, errors.New("context deadline exceeded")
 					}
 					if pulled {
 						return document("amd64"), nil
@@ -298,8 +312,8 @@ func TestEmulatedImageAdmission(t *testing.T) {
 			if code(err) != tc.want || len(pulls) != tc.pulls {
 				t.Fatalf("err=%v pulls=%q", err, pulls)
 			}
-			if tc.name == "older Docker keeping both platforms" && !strings.Contains(err.Error(), "needs Docker 28.1 (API 1.49)") {
-				t.Fatalf("error does not name the Docker version needed: %v", err)
+			if text, absent := strings.CutPrefix(tc.message, "!"); tc.message != "" && strings.Contains(err.Error(), text) == absent {
+				t.Fatalf("refusal %q and expected text %q", err, tc.message)
 			}
 			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
 				t.Fatalf("pull=%q", pulls[0])
@@ -308,5 +322,33 @@ func TestEmulatedImageAdmission(t *testing.T) {
 				t.Fatal("a plain inspect of the platform should not need --platform")
 			}
 		})
+	}
+}
+
+// apiBelow compares major then minor, and never blames a version it cannot read.
+func TestAPIBelow(t *testing.T) {
+	for _, tc := range []struct {
+		api   string
+		fails bool
+		below bool
+	}{
+		{api: "1.48", below: true},
+		{api: "1.49"},
+		{api: "1.100"},
+		{api: "0.99", below: true},
+		{api: "2.0"},
+		{api: "unknown"},
+		{api: "1"},
+		{fails: true},
+	} {
+		_, below := apiBelow(t.Context(), func(context.Context, ...string) ([]byte, error) {
+			if tc.fails {
+				return nil, errors.New("version unavailable")
+			}
+			return []byte(tc.api + "\n"), nil
+		}, inspectPlatformAPI)
+		if below != tc.below {
+			t.Errorf("api %q (fails %v): below=%v", tc.api, tc.fails, below)
+		}
 	}
 }

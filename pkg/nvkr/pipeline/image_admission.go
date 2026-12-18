@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -188,8 +190,13 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 		if errors.Is(err, errImageVariantMissing) {
 			// The pull succeeded, yet Docker still reports another platform: its
 			// store keeps several, and naming one needs image inspect --platform.
-			return nil, e.Wrap(e.CodeEngineCapability, err,
-				"Docker keeps several platforms of the image; admitting %s needs Docker 28.1 (API 1.49) or later", platform)
+			// Blame the API only when the effective version is below it.
+			if api, below := apiBelow(ctx, output, inspectPlatformAPI); below {
+				return nil, e.Wrap(e.CodeEngineCapability, err,
+					"Docker keeps several platforms of the image; admitting %s needs Docker API %s (Docker 28.1) or later, and the effective API version is %s",
+					platform, inspectPlatformAPI, api)
+			}
+			return nil, e.Wrap(e.CodeEngineCapability, err, "inspecting the %s variant of the pulled image", platform)
 		}
 		if err != nil {
 			return nil, e.Wrap(e.CodeEngineCapability, err, "materialized image is unavailable for %s", platform)
@@ -200,6 +207,31 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 
 // errImageVariantMissing is an image present in Docker only for another platform.
 var errImageVariantMissing = errors.New("image is present only for another platform")
+
+// inspectPlatformAPI is the Docker API version that adds image inspect --platform.
+const inspectPlatformAPI = "1.49"
+
+// apiBelow reports the runtime's effective API version, after negotiation and
+// any DOCKER_API_VERSION override, and whether it is below want. A version it
+// cannot read is not reported as below.
+func apiBelow(ctx context.Context, output imageOutput, want string) (string, bool) {
+	raw, err := output(ctx, "version", "--format", "{{.Client.APIVersion}}")
+	if err != nil {
+		return "", false
+	}
+	api := strings.TrimSpace(string(raw))
+	have, ok := apiVersion(api)
+	needed, _ := apiVersion(want)
+	return api, ok && (have[0] < needed[0] || have[0] == needed[0] && have[1] < needed[1])
+}
+
+// apiVersion parses a major.minor API version.
+func apiVersion(version string) ([2]int, bool) {
+	major, minor, ok := strings.Cut(version, ".")
+	a, errA := strconv.Atoi(major)
+	b, errB := strconv.Atoi(minor)
+	return [2]int{a, b}, ok && errA == nil && errB == nil && a >= 0 && b >= 0
+}
 
 // inspectVariant inspects image for platform. A plain inspect works with every
 // Docker; only when it reports another platform is the variant requested with
@@ -215,10 +247,11 @@ func inspectVariant(ctx context.Context, output imageOutput, image, platform str
 	if json.Unmarshal(raw, &inspection) == nil && inspection.OS+"/"+inspection.Architecture == platform {
 		return raw, nil
 	}
-	if variant, err := output(ctx, "image", "inspect", "--platform", platform, "--format", "{{json .}}", image); err == nil {
-		return variant, nil
+	variant, err := output(ctx, "image", "inspect", "--platform", platform, "--format", "{{json .}}", image)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errImageVariantMissing, err)
 	}
-	return nil, errImageVariantMissing
+	return variant, nil
 }
 
 func inspectAdmittedImage(image, platform, identity string, raw []byte) (*PreparedImage, error) {
