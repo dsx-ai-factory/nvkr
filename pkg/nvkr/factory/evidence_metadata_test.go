@@ -55,7 +55,7 @@ func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 			}
 		}
 	}
-	if first.Name == "" {
+	if first.Name == "" || first.BuildDigest == "" {
 		t.Fatal("expected two named outputs of the same build")
 	}
 	checkMetadataEvidenceEdges(t, plan, first.Name, sibling.Name)
@@ -63,6 +63,11 @@ func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 
 func checkMetadataEvidenceEdges(t *testing.T, plan *Plan, output, sibling string) {
 	t.Helper()
+	for _, selected := range plan.LifecycleOutputs {
+		if selected.Name == output || selected.Name == sibling {
+			t.Logf("output=%s buildDigest=%s", selected.Name, selected.BuildDigest)
+		}
+	}
 	nodes, artifacts := planIndex(plan)
 	publisher := NodePublish + "/" + outputPublicationRoute(output)
 	route, ok := preparedEvidenceRoute(plan, nodes[publisher])
@@ -82,12 +87,22 @@ func checkMetadataEvidenceEdges(t *testing.T, plan *Plan, output, sibling string
 	t.Logf("output=%s package.outputs=%v attest.inputs=%v attest.outputs=%v publish.inputs=%v",
 		output, nodes[producer].Outputs, nodes[attester].Inputs, nodes[attester].Outputs, nodes[publisher].Inputs)
 	t.Run("normalized", func(t *testing.T) {
+		reversed := make(map[string]Node)
+		for _, id := range []string{producer, attester, publisher} {
+			node := nodes[id]
+			node.Inputs, node.Outputs = slices.Clone(node.Inputs), slices.Clone(node.Outputs)
+			slices.Reverse(node.Inputs)
+			slices.Reverse(node.Outputs)
+			reversed[id] = node
+		}
 		changed := maps.Clone(nodes)
-		node := changed[publisher]
-		node.Inputs = slices.Clone(node.Inputs)
-		slices.Reverse(node.Inputs)
-		node.Inputs = uniqueSorted(node.Inputs)
-		changed[publisher] = node
+		for _, node := range mapNodes(reversed) {
+			want := nodes[node.ID]
+			if !slices.Equal(node.Inputs, want.Inputs) || !slices.Equal(node.Outputs, want.Outputs) {
+				t.Fatalf("normalization changed %s edges", node.ID)
+			}
+			changed[node.ID] = node
+		}
 		if err := validateMetadataEvidenceGraph(plan, route, changed, artifacts); err != nil {
 			t.Fatal(err)
 		}

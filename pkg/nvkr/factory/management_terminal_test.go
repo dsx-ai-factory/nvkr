@@ -12,9 +12,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
-// Replay the checked bundle's execute-node call, stopping before payload I/O.
+// Replay the production bundle's execute-node selector, stopping before payload I/O.
 // The job ID and part number can change as the maintained composition evolves.
 func replayManagementTerminal(t *testing.T, plan *Plan, bundle *GeneratedBundle, workflow githubWorkflowDocument) {
+	t.Helper()
 	const output = "management-site-capnico"
 	nodes, artifacts := planIndex(plan)
 	route, ok := preparedEvidenceRoute(plan, nodes[NodePublish+"/"+outputPublicationRoute(output)])
@@ -60,8 +61,8 @@ func replayManagementTerminal(t *testing.T, plan *Plan, bundle *GeneratedBundle,
 	}
 	ids := sortedKeys(visible)
 	t.Logf("node=%s artifacts=%d visible=%d inputIDs=%s", node.ID, len(artifacts), len(ids), pipeline.FileDigest(mustCanonical(t, ids)))
-	if !slices.Equal(ids, node.Inputs) {
-		t.Fatalf("reproduction inputs differ from %s", node.ID)
+	if len(plan.Graph.Artifacts) != len(artifacts) || len(ids) >= len(artifacts) || !slices.Equal(ids, node.Inputs) {
+		t.Fatalf("%s must retain the full Plan and read only its declared inputs", node.ID)
 	}
 	bundleNode := nodes[visible[selected[0].ArtifactID].Producer]
 	if bundleNode.PackageKind != PackageBundle {
@@ -70,12 +71,33 @@ func replayManagementTerminal(t *testing.T, plan *Plan, bundle *GeneratedBundle,
 	if _, err := packageInputs(plan, bundleNode, visible); err != nil {
 		t.Fatal(err)
 	}
-	checkMetadataEvidenceEdges(t, plan, output, "management-nktp")
+	for _, id := range bundleNode.InventoryInputs {
+		if visible[id].ID != id || visible[id] != artifacts[id] {
+			t.Fatalf("missing or substituted inventory input %s", id)
+		}
+	}
+	var acquired Artifact
+	for _, id := range ids {
+		input := visible[id]
+		if input.Kind == "oci-image" && nodes[input.Producer].Kind == NodeAcquire {
+			record := "result/" + input.BuildTarget + "/" + input.Component
+			if visible[record].ID != record || visible[record] != artifacts[record] {
+				t.Fatalf("missing or substituted acquired image result %s", record)
+			}
+			acquired = input
+		}
+	}
+	if acquired.ID == "" {
+		t.Fatal("management inventory has no acquired image to recheck")
+	}
+	// The maintained outputs have distinct Build Digests. The compiled pair in
+	// TestMetadataEvidenceGraphRequiresEachOutputEdge covers equal digests.
+	checkMetadataEvidenceEdges(t, plan, output, "management-seed-provisioned")
 
-	// The failing utility replaced the Plan's artifact index with these inputs
-	// before rechecking an acquired inventory image. That check must fail
-	// during Plan validation, before any image bytes are needed.
-	t.Run("inputs-as-graph", func(t *testing.T) {
+	// Characterize the old failure before image I/O. The full Plan check may
+	// reject another route first. TestBundleInventoryPublicationReproduction
+	// exercises the actual packaging path with image bytes.
+	t.Run("historical-inputs-as-graph", func(t *testing.T) {
 		missing := []string{route.Input, preparedEvidenceMetadataID(route.Name), attestedEvidenceMetadataID(route.Name)}
 		for _, id := range missing {
 			if _, found := visible[id]; found {
@@ -84,16 +106,8 @@ func replayManagementTerminal(t *testing.T, plan *Plan, bundle *GeneratedBundle,
 		}
 		reduced := *plan
 		reduced.Graph.Artifacts = mapArtifacts(visible)
-		for _, id := range ids {
-			input := visible[id]
-			if input.Kind == "oci-image" && nodes[input.Producer].Kind == NodeAcquire {
-				_, err := authenticateAcquiredImagePayload(t.Context(), &reduced, input, visible)
-				t.Logf("output=%s acquired=%s missing=%v error=%v", output, id, missing, err)
-				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-				assertFactoryErrorCode(t, validateMetadataEvidenceGraph(&reduced, route, nodes, visible), e.CodePipelineDrift)
-				return
-			}
-		}
-		t.Fatal("management inventory has no acquired image to recheck")
+		_, err := authenticateAcquiredImagePayload(t.Context(), &reduced, acquired, visible)
+		t.Logf("output=%s acquired=%s missing=%v planError=%v", output, acquired.ID, missing, err)
+		assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 	})
 }
