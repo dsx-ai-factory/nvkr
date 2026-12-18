@@ -110,6 +110,44 @@ esac
 	}
 }
 
+// Exercise the real launch, collection and result handoff. Only the Docker
+// commands are simulated; neither the transport nor the result is prefilled.
+func TestNestedBuildReturnsCollectedInventory(t *testing.T) {
+	runtime, image, dir := imageAdmissionRuntimeFixture(t)
+	node := nestedBuildNode(image)
+	node.ArtifactPath = "out/qcow-imager.efi"
+	const report = "checksum\nmkosi report"
+	writeNestedFixture(t, filepath.Join(dir, "qcow-imager.efi"), "EFI", 0o644)
+	writeNestedFixture(t, filepath.Join(dir, "qcow-imager.efi.manifest"), report, 0o644)
+	writeNestedFixture(t, runtime, fmt.Sprintf(`#!/bin/sh
+case "$1" in
+info) cat %q;;
+version) printf '%%s\n' '{}';;
+image) cat %q;;
+run|start|logs|ps|create|rm) exit 0;;
+volume) if [ "$2" = create ]; then for arg do :; done; printf '%%s\n' "$arg"; fi;;
+cp) case "$2" in
+  -) cat >/dev/null;;
+  *:/src/out/qcow-imager.efi|*:/src/out/qcow-imager.efi.manifest) COPYFILE_DISABLE=1 tar -C %q -cf - "${2##*/}";;
+  *) exit 93;;
+  esac;;
+wait) printf '0\n';;
+*) exit 94;;
+esac
+`, filepath.Join(dir, "daemon"), filepath.Join(dir, "image"), dir), 0o755)
+	admission, err := AdmitNestedBuild(t.Context(), node, runtime, []string{execution.RootlessNestedBuildProfile}, ImageAnonymous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := RunOptions{Ctx: t.Context(), Launch: true, Runtime: runtime, Stdout: io.Discard, Stderr: io.Discard,
+		SourceRoot: filepath.Join(t.TempDir(), "src"), NestedBuild: admission, CollectImagerInventory: true}
+	stageNestedLaunchSource(t, node, opts.SourceRoot)
+	result, err := (Local{}).ExecNode(node, opts)
+	if err != nil || result == nil || result.ImagerInventory != report || result.SHA256 != FileDigest([]byte("EFI")) {
+		t.Fatalf("missing or changed EFI/report pair: %+v, %v", result, err)
+	}
+}
+
 func stageNestedLaunchSource(t *testing.T, node ir.Node, root string) {
 	t.Helper()
 	source := filepath.Join(root, node.SourceDest)

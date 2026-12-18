@@ -38,6 +38,16 @@ nktp:
 postgres:
   retention: none
   names: []
+provisioned:
+  retention: keep-annotation
+  names:
+    - provisionedclusters.infrastructure.cluster.x-k8s.io
+    - provisionedhostclaims.infrastructure.cluster.x-k8s.io
+    - provisionedmachines.infrastructure.cluster.x-k8s.io
+    - provisionedmachinetemplates.infrastructure.cluster.x-k8s.io
+seed-postgres:
+  retention: none
+  names: []
 spire:
   retention: none
   names: []

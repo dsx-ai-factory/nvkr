@@ -161,7 +161,9 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
 - **Platforms agree exactly.** The tool pin's platform must equal the producer's target platform and its
   toolchain platform. There is no emulation, cross-platform fallback or inferred alternative pin. A source
   may carry the complete per-platform `tools` lock set under ADR-22; each concrete producer selects its exact
-  target entry.
+  target entry. A pinned-tool catalog component may declare both native Linux platforms under one name.
+  Resolution captures the complete declared pin set; graph lowering selects one exact target entry before
+  deriving Build identity. The containing Definition binds its named internal runtime to that same platform.
 - **Inputs are exact and read-only.** Only the digest-checked executable, captured authored files and declared materials are staged,
   read-only, at fixed paths. Other members of the tool archive, including companion files, are never staged
   (§6).

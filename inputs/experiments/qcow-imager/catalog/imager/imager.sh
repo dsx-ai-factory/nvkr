@@ -127,8 +127,17 @@ build() {
         --package-cache-directory="$work/package-cache" --extra-tree="$stage" \
         --with-network=no --cache-only=always --cache-directory="$work/cache" \
         --package-directory="$packages" --tools-tree-package-directory="$packages" \
+        --manifest-format=json \
         --root-password= "--remove-files=/etc/ssh/ssh_host_*" build
     install -m 0644 "$work/out/qcow-imager.efi" /nvkr/out/qcow-imager.efi
+    # Only the image's dpkg database belongs in the SBOM. The acquisition
+    # lock also includes packages for the build host and mkosi's tools tree.
+    test -s "$work/out/qcow-imager.manifest"
+    (
+        cd /nvkr/out
+        sha256sum qcow-imager.efi
+        cat "$work/out/qcow-imager.manifest"
+    ) >/nvkr/out/qcow-imager.efi.manifest
     rm -rf "$work"
 }
 

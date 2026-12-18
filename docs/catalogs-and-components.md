@@ -87,6 +87,8 @@ The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
 The spec and template are written in YAML. Set `output: {format: yaml}` or `output: {format: json}`
 in the spec to select the rendered file format. JSON preserves template key order and typed scalar values,
 uses two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+JSON normalizes number spellings (`1.10` becomes `1.1`, `0755` becomes `493`); quote a value whose spelling
+matters, for example `version: "1.10"`.
 Signed files use `<name>.yaml` or `<name>.json` with a matching `.sigstore.json` bundle suffix.
 
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
@@ -479,11 +481,10 @@ records the remaining limits.
 ## Management-bundle inputs
 
 The [management-cluster catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/management-clusters/README.md)
-contains a shared AICR tree with the `site-capnico` config. Its explicit native
+contains a shared AICR tree with `seed-provisioned` and `site-capnico` configs. Its explicit native
 producers emit an inventory, a resolved recipe file and an architecture-neutral
 OCI bundle. Definitions bind the runtime as a Run-built internal tool. The
-catalog guide describes matching inventory, credentials and fixture checks;
-seed content awaits the PostgreSQL choice in issue 622.
+catalog guide describes matching inventory, credentials and fixture checks.
 
 [ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
@@ -561,6 +562,8 @@ versionStamp:
 
 These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
+A `vm-image` producer gets no build environment, so the catalog rejects `versionStamp` on it. Packer
+variables take literal values, not stamp templates.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

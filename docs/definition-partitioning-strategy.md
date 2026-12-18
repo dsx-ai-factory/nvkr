@@ -212,8 +212,9 @@ architecture is similarly an operational choice, not a prerequisite.
 - Each aggregate image retains every declared native child, producer result and evidence slot.
 - Every named output still requires its own evidence join. Equal Build Digests do not permit sibling or
   cross-Run reuse.
-- Keeping NKTP charts and images in one family does not rewrite upstream image references or establish
-  offline installation. The reference-profile image retains its fixture status.
+- The management bundle uses inventory bindings to select published NKTP image indexes. Grouping the
+  chart and images in one family does not establish offline installation. The reference-profile image
+  retains its fixture status.
 
 These constraints are owned by
 [Definition admission](../pkg/nvkr/definition/model.go),

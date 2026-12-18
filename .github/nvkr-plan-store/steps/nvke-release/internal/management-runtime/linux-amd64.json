@@ -1,0 +1,126 @@
+{
+  "buildDigest": "sha256:a3fdd76c71a7d816e1b1d4cbf47afc84cd69345e8586bca1207a33c0bc1d909a",
+  "components": [
+    "management-aicr-runtime"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "out/management-runtime.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-euc",
+          {
+            "file": ".github/nvkr-plan-store/scripts/management-aicr-runtime/build@589419581e6d.sh"
+          }
+        ],
+        "component": "management-aicr-runtime",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796613232"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-management-aicr-runtime",
+        "kind": "build",
+        "needs": [
+          "fetch-source-f7974614f42f7b8e8a802d5e31ffcff4900806f495099eed119d004b169ce7b1"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "sourceCommit": "1fba934ac66427dcb4839d828bcc75173b8c9c82",
+        "sourceDest": "source-f7974614f42f7b8e8a802d5e31ffcff4900806f495099eed119d004b169ce7b1",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "9bd0ae71a63931f8d4890a9e0385b19a87379e8c",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
+        "version": "1fba934ac66427dcb4839d828bcc75173b8c9c82",
+        "workdir": "/src",
+        "writeDir": "out"
+      },
+      {
+        "commit": "1fba934ac66427dcb4839d828bcc75173b8c9c82",
+        "dest": "source-f7974614f42f7b8e8a802d5e31ffcff4900806f495099eed119d004b169ce7b1",
+        "id": "fetch-source-f7974614f42f7b8e8a802d5e31ffcff4900806f495099eed119d004b169ce7b1",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvkr",
+        "treeHash": "9bd0ae71a63931f8d4890a9e0385b19a87379e8c",
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-management-aicr-runtime"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "internal/management-runtime",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "management-aicr-runtime",
+      "artifactPath": "out/management-runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/management-aicr-runtime/build@52f70dc58d48.sh"
+        }
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "1fba934ac66427dcb4839d828bcc75173b8c9c82",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvkr",
+      "sourceDateEpoch": 1796613232,
+      "tag": "1fba934ac66427dcb4839d828bcc75173b8c9c82",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "9bd0ae71a63931f8d4890a9e0385b19a87379e8c",
+      "writeDir": "out"
+    }
+  ]
+}

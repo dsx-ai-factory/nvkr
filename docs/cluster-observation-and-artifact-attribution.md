@@ -439,7 +439,9 @@ This example maps the Release output `controller` to one Pod in `apps`:
 ```
 
 `NonApplicable` entries use `OutputName` and a nonempty `Reason`. The profile freezes requirements
-before collection. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
+before collection. An optional placement `RequiredIdentityLevel` accepts `index` or `native-manifest`;
+`index` and an omitted level both accept an index or native-manifest match. A native-manifest requirement
+leaves an index-only observation unverified. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
 the UID diagnostically; live `--expected-cluster-uid` additionally restricts reads before Nodes
 or Pods and must equal the profile's `ExpectedClusterUID`; it is refused when that profile field is
 empty. Imported scope and target identity stay unverified.
@@ -452,7 +454,9 @@ Capture coverage: complete
 Projection: workload-images/v1
 ```
 
-Source-byte identity, capture time, container rows and gaps follow. Live output additionally
+Source-byte identity, capture time, container rows and gaps follow. Each text row states the observed
+digest or that it is unavailable; an available digest has unknown kind. When an image ID has no derived
+digest, the observation records a measurement gap without changing list coverage. Live output additionally
 shows target, scope, list evidence and Nodes. Comparison adds the selected artifacts and digest
 domains, separate installation/runtime claims and outcomes. JSON contains the projected observation;
 with comparison it contains `Observation` and `Comparison` members. This is a private diagnostic,

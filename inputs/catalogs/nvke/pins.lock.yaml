@@ -106,27 +106,27 @@ artifacts:
     chart:
       name: nktp
       repository: https://helm.ngc.nvidia.com/nvidia
-    derivedFrom: nvke@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
-      amd64: sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80
-      arm64: sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80
-    tag: 0.2.0
-    url: https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.2.0.tgz
+      amd64: sha256:d8bea98bd7642a716fd72fbbd66a479144ba7c6d4baf1cf59d8b84ccbc31119b
+      arm64: sha256:d8bea98bd7642a716fd72fbbd66a479144ba7c6d4baf1cf59d8b84ccbc31119b
+    tag: 0.4.0
+    url: https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.4.0.tgz
   nktp-chart-ngc-native-site:
     chart:
       name: nktp
       repository: https://helm.ngc.nvidia.com/nvidia
-    derivedFrom: nvke-deploy@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke-deploy@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
-      amd64: sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80
-      arm64: sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80
-    tag: 0.2.0
-    url: https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.2.0.tgz
+      amd64: sha256:d8bea98bd7642a716fd72fbbd66a479144ba7c6d4baf1cf59d8b84ccbc31119b
+      arm64: sha256:d8bea98bd7642a716fd72fbbd66a479144ba7c6d4baf1cf59d8b84ccbc31119b
+    tag: 0.4.0
+    url: https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.4.0.tgz
   postgresql-chart:
     chart:
       name: postgresql
       repository: oci://registry-1.docker.io/bitnamicharts
-    derivedFrom: nvke@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17
       arm64: sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17
@@ -136,7 +136,7 @@ artifacts:
     chart:
       name: postgresql
       repository: oci://registry-1.docker.io/bitnamicharts
-    derivedFrom: nvke-deploy@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke-deploy@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17
       arm64: sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17
@@ -146,7 +146,7 @@ artifacts:
     chart:
       name: spire
       repository: https://spiffe.github.io/helm-charts-hardened/
-    derivedFrom: nvke@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:7c32126bb1909076cdf9fd0419dbf9e5b012f152bb09a96a4259917d70581fac
       arm64: sha256:7c32126bb1909076cdf9fd0419dbf9e5b012f152bb09a96a4259917d70581fac
@@ -156,7 +156,7 @@ artifacts:
     chart:
       name: spire
       repository: https://spiffe.github.io/helm-charts-hardened/
-    derivedFrom: nvke-deploy@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke-deploy@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:7c32126bb1909076cdf9fd0419dbf9e5b012f152bb09a96a4259917d70581fac
       arm64: sha256:7c32126bb1909076cdf9fd0419dbf9e5b012f152bb09a96a4259917d70581fac
@@ -166,7 +166,7 @@ artifacts:
     chart:
       name: spire-crds
       repository: https://spiffe.github.io/helm-charts-hardened/
-    derivedFrom: nvke@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:ce982e63fc375e392b014fc99e621a55442ab886052413e9bb052f72d66580a8
       arm64: sha256:ce982e63fc375e392b014fc99e621a55442ab886052413e9bb052f72d66580a8
@@ -176,7 +176,7 @@ artifacts:
     chart:
       name: spire-crds
       repository: https://spiffe.github.io/helm-charts-hardened/
-    derivedFrom: nvke-deploy@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke-deploy@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:ce982e63fc375e392b014fc99e621a55442ab886052413e9bb052f72d66580a8
       arm64: sha256:ce982e63fc375e392b014fc99e621a55442ab886052413e9bb052f72d66580a8
@@ -186,7 +186,7 @@ artifacts:
     chart:
       name: temporal
       repository: https://go.temporal.io/helm-charts
-    derivedFrom: nvke@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37
       arm64: sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37
@@ -196,7 +196,7 @@ artifacts:
     chart:
       name: temporal
       repository: https://go.temporal.io/helm-charts
-    derivedFrom: nvke-deploy@676e67942b206f4ab4fff02ca8f7a3a5d215850a
+    derivedFrom: nvke-deploy@dadd39df3fee99ce9ddd20a119b1a4e040c0968c
     digests:
       amd64: sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37
       arm64: sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37
@@ -270,60 +270,60 @@ pins:
     tag: nktp/v0.4.0
     treeHash: 984a8fcbaefc15e95a45f3a48d517df139c98d77
   nvke:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-cli:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-cli-local-site:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-content:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-controller:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-controller-helm:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-controller-helm-native-site:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-controller-module-tags:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-deploy:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-helm:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-profiles:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-provisioned-provider:
     commit: b3a5d1721227e55843417fd172f32b8da1b1dfb5
     sourceDateEpoch: 1796853640

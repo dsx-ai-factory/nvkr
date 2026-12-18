@@ -107,6 +107,7 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 	}
 	for _, suite := range p.suites {
 		platform := ""
+		versions := map[string]string{}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 			input := suite.Inputs[role]
 			producer, err := planned.Producer(input.Output, input.Component)
@@ -124,6 +125,11 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are planned for different platforms %q and %q", suite.ID, platform, producer.Platform)
 			}
 			platform = producer.Platform
+			versions[role] = producer.ExpectedVersion
+		}
+		// The planned versions are the bound ones, so the launch is checked before building.
+		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, versions)); err != nil {
+			return nil, err
 		}
 	}
 	built, err := planned.Execute(ctx)

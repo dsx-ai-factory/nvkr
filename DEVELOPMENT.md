@@ -43,13 +43,10 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
-On native Linux AMD64 or ARM64, `make ci-check` also runs
-[`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation).
-Hosted runs took about 3 to 4.5 minutes, and over 40 when the Ubuntu snapshot mirror was
-slow. Use Docker with a container-backed Buildx builder and network access to the
-Ubuntu snapshot mirror and upstream release hosts. A failed check keeps its attempt
-directory and tagged toolchain image; a passing one tries to remove them and logs any leftover. On macOS, `make ci-check`
-reports a skip for this check.
+To check nightly build preparation on native Linux AMD64 or ARM64, run
+[`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation)
+separately. It needs a container-backed Docker Buildx builder and network access
+to the Ubuntu snapshot mirror and upstream release hosts.
 
 The management catalog check needs AICR v1.5.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
@@ -212,7 +209,7 @@ resume capabilities. The [demo index](demos/README.md) provides bounded generati
 journeys with their prerequisites.
 
 The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
-The maintained release selection is the 63-output [NVKE release composite](inputs/definitions/nvke/README.md), including
+The maintained release selection is the 76-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:

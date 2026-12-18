@@ -24,9 +24,10 @@ metadata instead.
 
 NVKE's InstallManifest contract is proposed in
 [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4). It is not in NVKE yet.
-The proposal names an `install-seed` bundle and an optional `install-site` bundle. Neither is an NVKR Release
-output today. A real maintained NVKE Release therefore cannot fill this manifest yet. NVKE must publish the
-contract and bundles, and demonstrate that nvkectl checks each pulled bundle against the manifest digest.
+The proposal requires `install-seed` and optionally uses `install-site`. The maintained NVKE Release Plans
+select `management-seed-provisioned` and `management-site-capnico` instead. These management bundles are
+distinct outputs and cannot fill the proposed manifest. NVKE must publish the contract and install bundles,
+and demonstrate that nvkectl checks each pulled bundle against the manifest digest.
 
 ## Decision
 
@@ -39,8 +40,8 @@ means, so ADR-19 §3 holds. The lifecycle stays Definition → Run → Release, 
 ### 1. A template with two directives
 
 An export spec is a YAML file that the deployer owns and keeps in its own repository. NVKR reads it through a
-pin (see section 3). This example follows NVKE's proposed schema. It assumes a Release with an
-`install-seed` output; maintained NVKE Releases do not have that output.
+pin (see section 3). This example follows NVKE's proposed schema. Its lookups require an output named
+`install-seed`; they do not resolve to `management-seed-provisioned`.
 
 ```yaml
 apiVersion: nvkr.dev/release-export/v1
@@ -458,17 +459,6 @@ they do not establish hosted or external-registry acceptance.
 | JSON signing subjects and retained hosted paths | `pkg/nvkr/sign`: `TestReleaseExportJSONSubject`; `pkg/nvkr/lifecycle`: JSON case in `TestReleaseExportHostedCaller`; `pkg/nvkr/factory`: `TestGitHubReleaseExportJSONPaths` checks retained-only, inline-push and separate-push generation, determinism and path-drift rejection |
 | JSON OCI transport and local/registry verification | `pkg/nvkr/factory`: `TestReleaseExportPushFormats` and `TestReleaseExportPushFormatAdmission`; `pkg/nvkr/delivery`: `TestDocumentRegistryMediaTypeSelection`; `pkg/nvkr/lifecycle`: `TestReleaseExportJSONVerify` checks local and OCI combinations, referrer API/fallback discovery and media-type mismatch refusal. These use synthetic signing and in-process registries |
 
-### Issue #605 success criteria
-
-These rows reconcile the issue with the current implementation. The former reconciliation ledger and
-external-run-reference index were retired in #680; this ADR owns the export evidence and its limits.
-
-| Criterion | Status | Evidence or remaining requirement |
-|---|---|---|
-| Hosted Run produces a signed NVKE install manifest accepted for the expected Release and signer | No recorded external acceptance | The tests above cover synthetic facts, fake signing and an in-process registry. Acceptance still needs the NVKE contract and outputs described below, then a hosted Run and independent verification. |
-| Existing signing, SBOM, publication and per-output verification remain intact | Contract coverage exists; external regression acceptance is unestablished | `TestExportPinsPreserveBuildCatalogAndGrants` checks build-catalog and grant isolation; `TestReleaseExportHostedCaller` checks exact Release authentication. The full repository gate must also pass on the candidate revision. |
-| External Run reference records only exercised behavior | Pending the acceptance Run | No export acceptance Run reference is recorded here. Add its immutable reference, exact inputs, selected registry, exported file and bundle digests, and independent verification scope when exercised. |
-
 Signing tests use fake runners and verifiers. Registry tests use an in-process registry, including bearer
 authentication, subject binding, referrers, redirects and fallback-index repair. Opt-in pinned-cosign tests,
 `TestCosignAttestBlobStatementPreservesCanonicalPayload` and
@@ -482,6 +472,8 @@ files and hashes. These fixtures are not published NVKE bundles.
 
 External acceptance requires a recorded hosted Run that signs, uploads and pushes an export, then verifies
 it from its digest-pinned registry reference under an independent consumer policy. Registry authentication,
-GHCR package admission and referrer lookup must be exercised on the selected production registry. NVKE
+GHCR package admission and referrer lookup must be exercised on the selected production registry. Record
+the immutable Run reference, exact inputs, selected registry, exported file and bundle digests, and independent
+verification scope in the PR description and release notes, claiming only the behavior exercised. NVKE
 acceptance also requires its published contract, both bundle outputs for a full manifest, and nvkectl's
 digest checks. Implementation and tests do not change this ADR's proposed decision status.

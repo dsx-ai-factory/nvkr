@@ -96,6 +96,8 @@ applying. Keep independent cohorts and the separately authored commit-only packa
 Export specs and templates are written in YAML. The spec selects `output: {format: yaml}` or
 `output: {format: json}`. JSON preserves template key order and schema-validated scalar types, uses
 two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+JSON normalizes number spellings (`1.10` becomes `1.1`, `0755` becomes `493`); quote a value whose spelling
+matters, for example `version: "1.10"`.
 Signed files use `<name>.yaml` or `<name>.json`; the bundle appends `.sigstore.json`.
 
 Export `push` defaults on only for GitHub production publication with cosign keyless signing to

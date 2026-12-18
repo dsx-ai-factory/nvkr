@@ -127,15 +127,21 @@ func resolvePinnedTool(name string, raw rawComponent, sources map[string]Source,
 	if err := checkToolPin(src.Tool, pin); err != nil {
 		return c, e.Wrap(e.CodeUnpinnedSource, err, "pinned-tool component %q tool %q", name, raw.Tool)
 	}
-	if len(raw.Platforms) != 1 {
-		return c, e.New(e.CodeEngineCapability, "pinned-tool component %q requires one platform", name)
+	c.Tool = raw.Tool
+	for _, platform := range raw.Platforms {
+		tool, err := selectToolPin(pin, platform)
+		if err != nil {
+			return c, err
+		}
+		if len(raw.Platforms) == 1 {
+			c.ToolExecutable = &tool
+		} else {
+			c.ToolExecutables = append(c.ToolExecutables, tool)
+		}
 	}
-	tool, err := selectToolPin(pin, raw.Platforms[0])
-	if err != nil {
+	if err := validatePinnedToolPlatforms(name, c); err != nil {
 		return c, err
 	}
-	c.Tool = raw.Tool
-	c.ToolExecutable = &tool
 	c.ToolArgs = slices.Clone(raw.ToolArgs)
 	c.ToolEnv = cloneStringMap(raw.ToolEnv)
 	c.ToolchainImage = raw.ToolchainImage
@@ -164,16 +170,8 @@ func validatePinnedTool(name string, c Component) error {
 			return e.Wrap(e.CodeInvalidCatalog, err, "pinned-tool component %q has invalid buildRequirements", name)
 		}
 	}
-	if c.Tool == "" || c.ToolExecutable == nil {
-		return e.New(e.CodeUnpinnedSource, "pinned-tool component %q has no resolved tool pin", name)
-	}
-	if err := validateToolPin(*c.ToolExecutable); err != nil {
-		return e.Wrap(e.CodeUnpinnedSource, err, "pinned-tool component %q tool %q", name, c.Tool)
-	}
-	toolPlatform := c.ToolExecutable.Platform
-	if !strings.HasPrefix(toolPlatform, "linux/") || len(c.Platforms) != 1 || c.Platforms[0] != toolPlatform {
-		return e.New(e.CodeEngineCapability,
-			"pinned-tool component %q: tool platform %q must equal its single target platform %v", name, toolPlatform, c.Platforms)
+	if err := validatePinnedToolPlatforms(name, c); err != nil {
+		return err
 	}
 	if c.ToolchainTool != "" {
 		if !pinnedToolSelector.MatchString(c.ToolchainTool) || c.ToolchainImage != "" {

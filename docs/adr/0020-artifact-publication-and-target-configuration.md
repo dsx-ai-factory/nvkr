@@ -1,7 +1,7 @@
 # ADR-20 — Artifact publication & target-registry configuration
 
 - **Decision status:** Accepted (2026-11-14). njhensley accepted the selective boot-asset extension on
-  2026-12-15. The GitLab extension remains proposed for maintainer review.
+  2026-12-15. The GitLab extension and the Release provenance member in §6 remain proposed.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
@@ -1429,6 +1429,63 @@ signature verification nor qualification. Dependency scanning of acquired `raw` 
 Push, sign and pull-back verification are separate effects: later failure may leave bytes or partial evidence in
 the registry. No atomic remote rollback or cross-run resume is claimed. A complete local Run does not establish
 the deferred qualification/manifest acceptance in ADR-16. Retention and recovery require deployment ownership.
+
+#### Proposed Release provenance member
+
+This layout is proposed for signed pipeline-attested Releases and is not implemented. New plain and
+composite roots both use `nvkr.dev/publication-root/v6` (ADR-01 §5). Only composite roots carry the
+composition record. The logical root type remains `application/vnd.nvkr.publication-root.v4` and the
+config media type remains `application/vnd.nvkr.publication-root.config.v4+json`, subject to §4's
+representation rules. Readers dispatch on the config's `schemaVersion`.
+
+The root index still names only the metadata manifest. Its one layer is `provenance.json` with media
+type `application/vnd.nvkr.provenance-description.v1+json`. Only `helm-standard-v1` uses
+`application/octet-stream` for both config and layer. Readers require the exact types for the selected
+profile, the same layer title and the same canonical [ADR-36](0036-run-and-release-provenance-description.md)
+schema. The signed index binds the manifest by digest and thus the config and the layer descriptor
+(title, media type, byte size and SHA-256). Count the layer against the 512 MiB metadata acquisition
+bound and enforce ADR-36 §2's per-document limit before decoding. It is neither a deliverable nor a
+separate referrer.
+
+Before signing and on reading, require the description to match the config's Plan digest, content subject,
+exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition
+bindings. For per-output publication, each output-local root is also a v6 root. Its `provenance.json`
+layer describes only its own output and records its preparation invocation ID. It omits its own root
+reference, which depends on the finished document, and its signing invocation ID, because signing may run
+in a later attempt. In the aggregate description, each output's entry carries that output-local root's
+digest-pinned reference and its preparation and signing invocation IDs. Assembly derives them from the
+verified output receipt. They must equal the output's `publication` binding in the aggregate metadata, and
+the preparation ID must equal the one in the output-local `provenance.json`. Before signing and on
+reading, an output-local root's `provenance.json` preparation ID must equal the preparation invocation in
+its own signed metadata. Assembly takes an output's other facts only from the `provenance.json` of
+the root it authenticated for that output name, joins them in output order and checks them against the
+final evidence selection. Reject an entry whose root or attempt belongs to another output, even when the
+two outputs' payload digests match.
+
+For a per-output v6 Release, the ADR-16 artifact check must also re-check each aggregate entry against
+its output's own signed record. It authenticates the output-local root that the entry references under
+the same policy. The entry's preparation ID and the facts that assembly takes from that root's
+`provenance.json` must equal the root's exactly. The check rejects a differing, missing or extra fact
+with `verify-failed`, naming the output and the field. The root reference and signing invocation ID are
+aggregate-only and compare with the output's `publication` binding instead. A root that cannot be
+fetched or authenticated keeps its existing fetch or trust code. When reading an aggregate Release, the
+comparisons above that need an output-local root belong to this re-check. A reader of an output-local
+root still compares its preparation ID with its own signed metadata. Comparisons within the signed
+aggregate, such as an entry against its `publication` binding, stay with every reader, planning
+included. Release execution runs the ADR-16 artifact check, including this re-check, before any
+selected byte is staged or streamed (ADR-36 §3). Release planning reads only the signed aggregate and
+its bound SBOMs (ADR-32 §3) and opens no output-local root, so an assembly defect that copies a wrong
+fact that passes the aggregate and SBOM checks can reach a plan. ADR-36 §3 states this limit, and
+[issue 958](https://github.com/dsx-ai-factory/nvkr/issues/958) tracks extending the re-check to planning.
+
+Reference production attestations by their deliverable subjects.
+Never include the enclosing root digest or its later signatures in the document. The release-content
+projection is unchanged.
+
+Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
+check cannot fall back to a legacy reader. Existing v4 and composite v5 roots retain their original
+layer-free metadata manifests and signing rules. Root authentication alone never replaces the ADR-16
+artifact check.
 
 ### Disposable signed development publications
 

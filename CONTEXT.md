@@ -234,8 +234,10 @@ and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
-The Run-built runtime route is implemented, with local ARM64 execution evidence;
-the complete management bundle remains unexercised. Seed PostgreSQL awaits NVKE input.
+The Run-built runtime route has local ARM64 execution evidence. Both production and nightly Release
+Plans select `management-seed-provisioned` and `management-site-capnico`. The seed uses NVKE's
+PostgreSQL chart 0.1.2 separately from the site's Bitnami chart. Plan selection does not establish
+publication or installation.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
@@ -507,10 +509,18 @@ _Avoid_: Adapter, strategy, validator
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
 
+**Provenance description**:
+A generated account of each output's producers, native children, members and supporting evidence.
+Local Runs implement v1 and share producer facts with the SBOM writer.
+[ADR-36](docs/adr/0036-run-and-release-provenance-description.md) proposes binding the description
+to a signed Release root. Reading a description does not verify the payload.
+_Avoid_: SLSA predicate, provenance index, artifact receipt
+
 **Test input record**:
-A generated description of one Run's named outputs and their producers. The planned form omits observations.
-Lifecycle checks the completed local form against the replayed Plan and verified bytes. The record grants no
-access to those bytes and carries no qualification authority ([ADR-36](docs/adr/0036-test-input-record.md)).
+Today every complete local Run writes `test-inputs.json` describing its named outputs and their producers.
+The planned form omits observations. Lifecycle checks the completed form against the replayed Plan and
+verified bytes. The record grants no access to those bytes and carries no qualification authority.
+Lifecycle adapts the record in memory without rewriting older Runs. For an index, only shared producer facts survive.
 _Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:
@@ -528,9 +538,9 @@ from the lifecycle Environment and Build identity ([ADR-24 §5](docs/adr/0024-im
 _Avoid_: Environment, runner, provider credentials
 
 **Suite parameter**:
-Proposed: a run-scoped value a suite reads, declared by name in its own validator registration with an optional
-default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks the name and size and records
-the value; the suite owns its meaning. Never a credential
+Implemented; acceptance pending: a run-scoped value a suite reads, declared by name in its own validator
+registration with an optional default and supplied per invocation with `--parameters <name>=<value>`. NVKR checks
+the name, size and printable text and records the value; the suite owns its meaning. Never a credential
 ([ADR-24 §3](docs/adr/0024-imported-validator-catalog.md#3-select-suites-and-bind-them-to-a-completed-run)).
 _Avoid_: Capability, property, environment variable
 
@@ -745,8 +755,9 @@ push jobs; generation reports that limit. Hosted signing requires the admitted p
 and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
 profiles. Hosted keyless signing and push have no recorded external acceptance Run.
 NVKE's InstallManifest contract is proposed in [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4),
-not yet in NVKE. Its `install-seed` and `install-site` bundles are not NVKR Release outputs today, so a real
-maintained NVKE Release cannot fill the file. Schema conformance tests use synthetic Release facts.
+not yet in NVKE. Its `install-seed` and `install-site` bundles are distinct from the management outputs
+`management-seed-provisioned` and `management-site-capnico`. The maintained Release Plans lack the required
+`install-seed` output, so schema conformance tests use synthetic Release facts.
 [ADR-33](docs/adr/0033-release-export.md) owns the decision, syntax, limits and evidence.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 

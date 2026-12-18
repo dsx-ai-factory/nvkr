@@ -58,8 +58,13 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			declaredDisks++
 		}
 	}
+	// Seed PostgreSQL belongs to the release-only management member.
+	const seed = "seed-postgresql-image"
+	if declaredImages[seed] {
+		t.Fatal("standalone NVKE unexpectedly selects seed PostgreSQL")
+	}
 	for component := range runtimeCatalog.Components {
-		if !declaredImages[component] {
+		if !declaredImages[component] && component != seed {
 			t.Fatalf("missing runtime image index for %s", component)
 		}
 	}

@@ -65,6 +65,22 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 	if len(policy.Smoke.NonToolOutputs) == 0 {
 		t.Fatal("maintained candidate fixture has no non-tool outputs")
 	}
+	maintained, err := lifecycle.LoadQualificationPolicy(t.Context(), "../../../inputs/policies/nvke-composite-qualification.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := make(map[string]lifecycle.QualificationNonToolOutput)
+	for _, output := range maintained.Smoke.NonToolOutputs {
+		declared[output.Output] = output
+	}
+	selected := make(map[string]lifecycle.QualificationNonToolOutput)
+	for _, output := range policy.Smoke.NonToolOutputs {
+		selected[output.Output] = output
+	}
+	if !reflect.DeepEqual(selected, declared) {
+		t.Fatalf("maintained candidate fixture differs from authored non-tool membership: selected %#v, declared %#v", selected, declared)
+	}
+
 	return plan, policy
 }
 

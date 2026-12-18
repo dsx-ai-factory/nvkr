@@ -519,8 +519,9 @@ member pins and their 83 payload outputs and declares `aicr-inventory` as the
 84th, composite-owned output.
 Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
 These counts are as approved. Dropping NKTP from the release for NVKE `v0.24.0` later removed the telemetry
-member and its outputs. The maintained release composite now retains five member pins and 62 payload outputs,
-with `aicr-inventory` as the 63rd, and development selects the same 62 payload outputs.
+member and its outputs. The maintained release composite now pins six members, including the management member,
+and selects 76 outputs: 73 member payload outputs plus the composite-owned `aicr-inventory`,
+`management-seed-provisioned` and `management-site-capnico`. Development selects the other five members' 62 payload outputs.
 The inventory is derived separately for each production/nightly publication namespace. Development
 attempt relocation remains unsupported for inventory producers; this exception does not change any
 Environment, signer identity, credential or publication prefix.
