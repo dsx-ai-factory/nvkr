@@ -177,7 +177,7 @@ The NVKE GPU-site product path uses one composite Release built from the family 
 [working Definitions and GPU system matrix](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site)
 list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.25.0-rc.6`, the
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
-PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 63-output
+PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this
 composite description, including those charts, has not been established.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)

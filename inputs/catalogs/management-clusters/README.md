@@ -14,11 +14,13 @@ image is an execution prerequisite.
 
 The shared tree uses the `nvke-core` and `nvke-site` role overlays and the
 `provider-capnico` mixin. `site-capnico` selects their Helm content with
-`--external-only`. Each native architecture has explicit inventory, recipe/file
-and bundle/oci-layout producers. The recipe and bundle producers select
-`management-runtime-amd64` or `management-runtime-arm64` as their internal tool;
-the containing Definition must bind that name to `management-aicr-runtime` on
-the matching platform. Inventory material names refer to sibling output names.
+`--external-only`. The `management-inventory`, `site-capnico-recipe` and
+`site-capnico` producers support both native platforms. The output platform
+selects the exact executable from the shared `management-aicr` pin set.
+Recipe and bundle producers select `management-runtime`; the containing
+Definition binds that name to `management-aicr-runtime` on the same platform.
+Producer names remain unchanged in Release membership and content identity.
+Inventory material names refer to sibling output names.
 
 Management NKTP uses the
 `management-nktp-chart` producer and the eight `management-nktp-*-image` producers

@@ -27,9 +27,22 @@ its bytes. It adds no recipe lifecycle object, installation schema, AICR SDK dep
 
 The designed owner is `inputs/catalogs/management-clusters/`. Its registry and lock own the inventory,
 recipe and bundle producers and the pinned AICR executable. `recipes/` holds one shared external AICR data
-tree; `configs/` holds one AICR config per bundle. Initial configs are `seed-provisioned` and `site-capnico`.
-Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data. Product owners review values, bindings,
-install order and role/provider content. NVKR maintainers own capture, pins and execution contracts.
+tree; `configs/` holds one AICR config per bundle. The maintained config is `site-capnico`.
+`seed-provisioned` and its Release wiring remain deferred until issue #622 resolves the seed PostgreSQL
+choice and the seed catalog inputs are complete.
+Site-only acceptance pairs the Release Run's AMD64 executable use with a separate ARM64 check-only
+diagnostic Run. Each retains its own result and exact executable-pin evidence. The prepared ARM64
+diagnostic resolves, bundles and verifies against the catalog fixture inventory; it grants no Release
+authority and does not prove the production inventory or Run-built runtime path. Record both immutable
+Run references, artifact digests, executable digests and their scopes before claiming native-pin
+acceptance. Preserve the diagnostic artifact before its 90-day retention expires. No paired acceptance
+is recorded yet; ARM64 real-inventory rendering remains unrecorded.
+Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data.
+[CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for recipe
+and config changes, including values, bindings, install order and role/provider content.
+NVKR maintainers own capture, pins and execution contracts. The
+[management-cluster catalog guide](../../inputs/catalogs/management-clusters/README.md) names the NVKE chart
+owners to ask about recipe values, bindings and role/provider content.
 
 The accelerated-cluster catalog rename is separate migration work. This decision creates no input directory,
 producer or output. The shared management tree uses `--external-only`; built-in AICR recipes cannot silently
@@ -214,9 +227,9 @@ AICR nor asserts chart-version compatibility. Maintained configs must not bypass
 
 Both `linux/amd64` and `linux/arm64` must have exact native tool pins and execution routes. The pinned
 executable, toolchain and runner platform must agree. No emulation or cross-platform fallback is admitted.
-There is one architecture-neutral bundle output per config. Each producer names one native execution
-platform; that choice does not select the architecture of the referenced workloads or require duplicate
-bundle outputs. Acceptance must exercise both native tool pins. Each required producer use retains its own
+There is one architecture-neutral bundle output per config. Producer names describe their role and remain
+the same on both platforms; each output selects one native execution platform. That choice does not
+select the architecture of the referenced workloads or require duplicate bundle outputs. Acceptance must exercise both native tool pins. Each required producer use retains its own
 result and evidence; identical inventory bytes do not authorize sibling-result substitution.
 
 Toolchains are built inside the same Run as explicit required internal producers under ADR-19. Their pinned
@@ -302,7 +315,7 @@ Captured values may name Kubernetes Secrets, including image-pull Secrets. Secre
 private keys and registry credential files are excluded from recipes, configs, manifests and bundles.
 Product input authors and reviewers must enforce that exclusion before capture. This is a content-review
 obligation, not a claimed NVKR secret detector or redaction pass: capture preserves exact authored bytes,
-and credential isolation cannot remove a secret already present in those bytes. Product review must inspect
+and credential isolation cannot remove a secret already present in those bytes. Reviewers must inspect
 the complete selected file tree, including configs and values, before it is admitted as maintained content.
 Install-time values and secrets are downstream inputs applied after bundling. Their values and overrides
 are not covered by the signed bundle, and downstream owners validate which overrides they accept.

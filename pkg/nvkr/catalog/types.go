@@ -331,13 +331,15 @@ type Component struct {
 	// only the verified outputs named here.
 	Materials map[string]string `json:"materials,omitempty"`
 	// Tool names the catalog source whose tool pin a pinned-tool producer runs.
-	// ToolExecutable is loader-resolved from that source's lock record; registries
-	// cannot author it. ToolArgs follow the executable and may carry only the typed
-	// tokens RenderToolArgs admits; ToolEnv holds literal variables (ADR-27 §1).
-	Tool           string            `json:"tool,omitempty"`
-	ToolExecutable *ToolPin          `json:"toolExecutable,omitempty"`
-	ToolArgs       []string          `json:"toolArgs,omitempty"`
-	ToolEnv        map[string]string `json:"toolEnv,omitempty"`
+	// ToolExecutable or ToolExecutables is loader-resolved from that source's lock
+	// record; registries cannot author either. Multiple pins are selected by the
+	// output platform before graph lowering. ToolArgs follow the executable and
+	// may carry only the typed tokens RenderToolArgs admits; ToolEnv holds literal variables (ADR-27 §1).
+	Tool            string            `json:"tool,omitempty"`
+	ToolExecutable  *ToolPin          `json:"toolExecutable,omitempty"`
+	ToolExecutables []ToolPin         `json:"toolExecutables,omitempty"`
+	ToolArgs        []string          `json:"toolArgs,omitempty"`
+	ToolEnv         map[string]string `json:"toolEnv,omitempty"`
 	// For direct Packer, ArtifactPath is relative to the private output directory.
 	// Other builders retain their existing workspace-relative interpretation.
 	ArtifactPath  string            `json:"artifactPath,omitempty"`

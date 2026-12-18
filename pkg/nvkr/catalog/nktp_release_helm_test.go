@@ -33,9 +33,9 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 		Images           map[string]struct{ Targets []target }
 		IgnoredArtifacts map[string]yaml.Node `yaml:"ignoredArtifacts"`
 	}
-	raw := management.Components["management-inventory-amd64"].BindingsContent
-	if raw == "" || raw != management.Components["management-inventory-arm64"].BindingsContent {
-		t.Fatal("both management inventories must capture the same artifact bindings")
+	raw := management.Components["management-inventory"].BindingsContent
+	if raw == "" {
+		t.Fatal("management inventory must capture artifact bindings")
 	}
 	if err := yaml.Unmarshal([]byte(raw), &bindings); err != nil {
 		t.Fatal(err)
@@ -110,10 +110,8 @@ func TestManagementNKTPImageIndexes(t *testing.T) {
 					t.Fatalf("%s is missing NKTP writes %q", image, want)
 				}
 				output := tc.prefix + image
-				for _, arch := range []string{"amd64", "arm64"} {
-					if got := management.Components["management-inventory-"+arch].Materials[image]; got != output {
-						t.Fatalf("%s inventory selects %q, want %q", arch, got, output)
-					}
+				if got := management.Components["management-inventory"].Materials[image]; got != output {
+					t.Fatalf("management inventory selects %q, want %q", got, output)
 				}
 				c := producers[output]
 				if !slices.Equal(c.Platforms, []string{"linux/amd64", "linux/arm64"}) ||

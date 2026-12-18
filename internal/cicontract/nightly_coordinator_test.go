@@ -17,15 +17,27 @@ import (
 )
 
 func TestNightlyFailureSummary(t *testing.T) {
-	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
+	jobs := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs
+	for _, name := range []string{"e2e", "nightly-preflight"} {
+		t.Run(name, func(t *testing.T) {
+			checkNightlyFailureSummary(t, jobs[name].Steps)
+		})
+	}
+}
+
+func checkNightlyFailureSummary(t *testing.T, steps []storageWorkflowStep) {
+	t.Helper()
 	if len(steps) < 2 || steps[len(steps)-1].If != "failure()" {
 		t.Fatal("nightly must end with a failure summary")
 	}
 	test, summary := steps[len(steps)-2], steps[len(steps)-1]
-	const fakeGo = `#!/bin/sh
+	if test.If != "" || test.ContinueOnError != nil {
+		t.Fatal("nightly test must run unconditionally and propagate failures")
+	}
+	const fakeTest = `#!/bin/sh
 case "$*" in
   *-list*) echo TestEndToEnd ;;
-  *-run*)
+  *-run*|nightly-preflight)
     echo 'Demo phase: native-build-toolchain-coverage'
     echo 'unrelated build output'
     echo 'nvkr: [NVKR-E-VERIFY-FAILED] changed contracts' >&2
@@ -34,8 +46,10 @@ case "$*" in
 esac
 `
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "go"), []byte(fakeGo), 0o700); err != nil {
-		t.Fatal(err)
+	for _, tool := range []string{"go", "make"} {
+		if err := os.WriteFile(filepath.Join(root, tool), []byte(fakeTest), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	output, code := runMergeGateStep(t, mergeGateStep{storageWorkflowStep: test}, root, []string{
 		"GITHUB_WORKSPACE=" + root, fmt.Sprintf("NVKR_JOB_DEADLINE=%d", time.Now().Add(3*time.Hour).Unix()),
@@ -59,7 +73,7 @@ func TestNightlyFailureSummaryLimits(t *testing.T) {
 	steps := readPrivateStorageWorkflow(t, "nvkr-nightly.yml").Jobs["e2e"].Steps
 	summary := mergeGateStep{storageWorkflowStep: steps[len(steps)-1]}
 	const phase = "Demo phase: "
-	const noLog = "No regular E2E log available. See the failed step.\n"
+	const noLog = "No regular test log available. See the failed step.\n"
 	for _, tc := range []struct{ name, log, want string }{
 		{"missing log", "", noLog},
 		{"symlink", phase + "unrelated\n", noLog},
@@ -72,7 +86,7 @@ func TestNightlyFailureSummaryLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.log != "" {
-				log := filepath.Join(root, "nightly-e2e.log")
+				log := filepath.Join(root, "nightly-test.log")
 				if tc.name == "symlink" {
 					if err := os.Symlink("other.log", log); err != nil {
 						t.Fatal(err)
@@ -111,18 +125,19 @@ func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {
 			CancelInProgress *bool  `json:"cancel-in-progress"`
 		} `json:"concurrency"`
 		Jobs map[string]struct {
-			If             string            `json:"if"`
-			RunsOn         string            `json:"runs-on"`
-			Environment    string            `json:"environment"`
-			Env            map[string]string `json:"env"`
-			TimeoutMinutes int               `json:"timeout-minutes"`
-			Permissions    map[string]string `json:"permissions"`
-			Steps          []struct {
-				Run  string            `json:"run"`
-				Uses string            `json:"uses"`
-				Env  map[string]string `json:"env"`
-				With map[string]any    `json:"with"`
-			} `json:"steps"`
+			Needs           json.RawMessage       `json:"needs"`
+			ContinueOnError any                   `json:"continue-on-error"`
+			If              string                `json:"if"`
+			RunsOn          string                `json:"runs-on"`
+			Environment     string                `json:"environment"`
+			Env             map[string]string     `json:"env"`
+			TimeoutMinutes  int                   `json:"timeout-minutes"`
+			Permissions     map[string]string     `json:"permissions"`
+			Steps           []storageWorkflowStep `json:"steps"`
+			Strategy        struct {
+				FailFast *bool               `json:"fail-fast"`
+				Matrix   map[string][]string `json:"matrix"`
+			} `json:"strategy"`
 		} `json:"jobs"`
 	}
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
@@ -135,8 +150,23 @@ func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {
 	if err := json.Unmarshal(workflow.On["schedule"], &schedule); err != nil || len(schedule) != 1 || schedule[0].Cron != "17 3 * * *" {
 		t.Fatalf("nightly must retain its daily trigger: %v", err)
 	}
-	if len(workflow.On) != 2 || workflow.On["workflow_dispatch"] == nil || len(workflow.Jobs) != 1 || !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {
+	if len(workflow.On) != 2 || workflow.On["workflow_dispatch"] == nil || !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {
 		t.Fatal("nightly must retain ordinary manual dispatch and read-only permissions")
+	}
+	preflight, ok := workflow.Jobs["nightly-preflight"]
+	if !ok || len(workflow.Jobs) != 2 || workflow.Jobs["e2e"].RunsOn != "ubuntu-24.04" {
+		t.Fatal("nightly must run native preflight and the AMD64 E2E")
+	}
+	wantMatrix := map[string][]string{"runner": {"ubuntu-24.04", "ubuntu-24.04-arm"}}
+	if preflight.RunsOn != "${{ matrix.runner }}" || !reflect.DeepEqual(preflight.Strategy.Matrix, wantMatrix) ||
+		preflight.Strategy.FailFast == nil || *preflight.Strategy.FailFast || preflight.TimeoutMinutes != 90 {
+		t.Fatal("preflight needs independent native AMD64 and ARM64 runners with ten minutes beyond the 80-minute test")
+	}
+	if len(preflight.Steps) != 5 || !strings.HasPrefix(preflight.Steps[0].Uses, "actions/checkout@") ||
+		!strings.HasPrefix(preflight.Steps[1].Uses, "actions/setup-go@") || preflight.Steps[1].With["go-version-file"] != ".go-version" ||
+		!strings.HasPrefix(preflight.Steps[2].Uses, "docker/setup-buildx-action@") || preflight.Steps[2].With["driver"] != "docker-container" ||
+		!strings.Contains(preflight.Steps[3].Run, "make nightly-preflight ") {
+		t.Fatal("nightly preflight must use the repository Go version and container-backed Buildx")
 	}
 	if workflow.Concurrency.Group != "nvkr-nightly-${{ github.ref }}" || workflow.Concurrency.CancelInProgress == nil || *workflow.Concurrency.CancelInProgress {
 		t.Fatal("nightly must serialize each branch without canceling its owned cleanup")
@@ -148,8 +178,11 @@ func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {
 		if _, present := job.Env["NVKE_LOCAL_CLONE"]; present {
 			t.Fatalf("job %s must fetch public sources without NVKE prefix rewrites", name)
 		}
-		if job.RunsOn != "ubuntu-24.04" || job.Environment != "" || len(job.Permissions) != 0 || job.TimeoutMinutes <= 135 || job.TimeoutMinutes > 360 {
-			t.Fatalf("job %s must use a bounded public hosted runner without protected NVIDIA environments", name)
+		if job.Needs != nil || job.ContinueOnError != nil || job.Environment != "" || len(job.Permissions) != 0 {
+			t.Fatalf("job %s must run independently, report failures and inherit read-only permissions", name)
+		}
+		if name == "e2e" && (job.TimeoutMinutes <= 135 || job.TimeoutMinutes > 360) {
+			t.Fatal("nightly E2E must retain a bounded deadline with time for cleanup")
 		}
 		if job.If != "github.event_name != 'schedule' || github.repository == 'dsx-ai-factory/nvkr'" {
 			t.Fatal("nightly schedules must run only upstream while forks retain manual dispatch")
@@ -213,6 +246,12 @@ func TestNightlyUsesOnlyHostedBuildAndGoE2E(t *testing.T) {
 				tenant = step.Env["NVKR_NVKE_E2E_TENANT"] == "1"
 			}
 
+		}
+		if name == "nightly-preflight" {
+			if nvkrCheckouts != 1 || nvkeCheckouts != 0 || built {
+				t.Fatal("preflight must use the catalog pins without fetching NVKE main or starting E2E")
+			}
+			continue
 		}
 		if !built || !tenant || !source || !host || !deadline || !kvm || nvkrCheckouts != 1 || nvkeCheckouts != 1 {
 			t.Fatal("nightly must build the frozen main source and run the native site/tenant Go E2E on an admitted hosted runner")

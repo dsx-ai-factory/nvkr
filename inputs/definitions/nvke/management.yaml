@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/definition/v5
+kind: Definition
+metadata:
+  name: nvke-management
+  description: Management NKTP payloads and the native in-Run AICR toolchain.
+catalog:
+  base: ../../catalogs/nvke
+cosignTool: cosign-module-tags
+sbomTool: syft-module-tags
+internalTools:
+- name: management-runtime
+  platform: linux/amd64
+  format: oci
+  catalog:
+    base: ../../catalogs/management-clusters
+  components: [management-aicr-runtime]
+  result: management-aicr-runtime
+outputs:
+- name: management-nktp
+  platform: linux/amd64
+  format: helm-oci
+  components: [management-nktp-chart]
+- name: management-nktp-collector-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-collector-image]
+- name: management-nktp-kube-state-metrics-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-kube-state-metrics-image]
+- name: management-nktp-kubectl-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-kubectl-image]
+- name: management-nktp-lgtm-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-lgtm-image]
+- name: management-nktp-metrics-server-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-metrics-server-image]
+- name: management-nktp-node-exporter-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-node-exporter-image]
+- name: management-nktp-operator-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-operator-image]
+- name: management-nktp-target-allocator-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  components: [management-nktp-target-allocator-image]

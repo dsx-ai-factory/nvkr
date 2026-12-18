@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Management ARM64 check-only diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed commit to check (40 hexadecimal characters)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: management-arm64-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check exact revision and native AICR bundle
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EVIDENCE_ROOT: ${{ runner.temp }}/management-arm64-evidence
+        run: bash scripts/check-management-arm64-diagnostic.sh
+      - name: Retain this Run's diagnostic result and evidence
+        id: diagnostic-evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: management-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/management-arm64-evidence
+          if-no-files-found: error
+          retention-days: 90
