@@ -56,8 +56,9 @@ regenerate those copies and their predecessor bindings after editing their owner
 [ADR-34](../../docs/adr/0034-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
 `management-clusters/recipes/` and one config per bundle to `management-clusters/configs/`. The [catalog guide](management-clusters/README.md) describes the implemented site config
 and its fixture checks. The producer registry and lock stay at that catalog's root;
-a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe
-values, bindings, install order and roles; NVKR maintainers own tool pins and execution contracts.
+a fixture inventory belongs in `testdata/`, outside captured recipe files.
+[CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for changes
+to recipe values, bindings, install order and roles. NVKR maintainers own tool pins and execution contracts.
 
 Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
 `recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
