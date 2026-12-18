@@ -97,7 +97,8 @@ the producer must have exactly one member; none is `provenance-missing` and seve
 A `v2` role may also bind an image, with `format: oci`, a `versionStamp` and no `member`. The suite
 sees it at `${inputs.<role>.path}` as a read-only, single-platform OCI archive that names the image
 `nvkr.invalid/<output>:<version>`. The archive holds the image's exact manifest, and `ctr images import`
-or `docker load` imports it under that name. For an image index, the binder stages the child built for
+imports it under that name. So does `docker load` with Docker's containerd image store; Docker's classic
+image store can't load an OCI archive. For an image index, the binder stages the child built for
 the suite's platform. All inputs of a suite share one declared platform, and an image index alone does
 not choose among several. A version that is not a valid image tag, such as one containing `+`, is refused.
 
