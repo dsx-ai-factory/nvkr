@@ -121,7 +121,17 @@ fetch_source nvke nvke-helm nvke/registry.yaml controller/deploy/charts/controll
 apply_chart_patches nvke-controller-chart
 [[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
 package_chart controller "$source_dir/controller/deploy/charts/controller"
-fetch_source nvke nvke-provisioned-provider nvke/registry.yaml controller/deploy/charts/postgresql
+fetch_source nvke nvke-provisioned-provider nvke/registry.yaml controller/deploy/charts/postgresql \
+  cluster-api-provider-provisioned/deploy/chart cluster-api-provider-provisioned/config cluster-api-provider-provisioned/hack
+provider="$source_dir/cluster-api-provider-provisioned"
+provider_version=$(yq -er '.components."cluster-api-provider-provisioned-chart".sourceRecipe.commitVersion' "$catalog_root/nvke/registry.yaml")
+[[ $provider_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+   $(yq -r '.name' "$provider/deploy/chart/Chart.yaml") == cluster-api-provider-provisioned &&
+   $(yq '.dependencies // [] | length' "$provider/deploy/chart/Chart.yaml") == 0 ]] || fail 'unexpected provisioned provider chart'
+# The upstream packager stages CRDs, RBAC and the manager from config/.
+CHART_VERSION="$provider_version" CHART_APP_VERSION="$source_tag" \
+  timeout --kill-after=10s 120s bash "$provider/hack/package-chart.sh" "$out/downloads"
+cp "$out/downloads/cluster-api-provider-provisioned-$provider_version.tgz" "$out/charts/provisioned.tgz"
 seed_chart="$source_dir/controller/deploy/charts/postgresql"
 seed_version=$(yq -er '.components."seed-postgresql-chart".sourceRecipe.commitVersion' "$catalog_root/nvke/registry.yaml")
 [[ $seed_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'expected an exact seed PostgreSQL commitVersion'

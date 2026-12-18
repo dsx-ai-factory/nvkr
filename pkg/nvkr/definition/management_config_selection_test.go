@@ -35,6 +35,9 @@ func checkManagementConfigSelection(configs map[string][]byte, selected []manage
 		if prior, exists := seen[selection.config]; exists {
 			return fmt.Errorf("outputs %s and %s duplicate config %s", prior, selection.output, selection.config)
 		}
+		if selection.output != "management-"+strings.TrimSuffix(filepath.Base(selection.config), ".yaml") {
+			return fmt.Errorf("output %s selects wrong config %s", selection.output, selection.config)
+		}
 		if !bytes.Equal(data, selection.data) {
 			return fmt.Errorf("output %s captured different bytes for %s", selection.output, selection.config)
 		}
@@ -57,8 +60,8 @@ func checkManagementConfigSelection(configs map[string][]byte, selected []manage
 func TestManagementReleaseConfigSelection(t *testing.T) {
 	root := "../../.."
 	paths, err := filepath.Glob(filepath.Join(root, "inputs/catalogs/management-clusters/configs/*.yaml"))
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("list product configs: %v (%d files)", err, len(paths))
+	if err != nil || len(paths) != 2 {
+		t.Fatalf("expected seed and site configs: %v (%d files)", err, len(paths))
 	}
 	configs := make(map[string][]byte)
 	for _, path := range paths {
@@ -107,6 +110,10 @@ func TestManagementReleaseConfigSelection(t *testing.T) {
 				mutate    func([]managementConfigSelection) []managementConfigSelection
 			}{
 				{"missing config", "missing config", func(s []managementConfigSelection) []managementConfigSelection { return s[1:] }},
+				{"swapped seed and site", "wrong config", func(s []managementConfigSelection) []managementConfigSelection {
+					s[0].output, s[1].output = s[1].output, s[0].output
+					return s
+				}},
 				{"duplicate under distinct output name", "duplicate config", func(s []managementConfigSelection) []managementConfigSelection {
 					duplicate := s[0]
 					duplicate.output += "-other-native"

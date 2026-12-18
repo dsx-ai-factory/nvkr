@@ -41,7 +41,7 @@ func TestManagementSourceRevisionPreservesNativeExecutables(t *testing.T) {
 			if !reflect.DeepEqual(original, after.Catalog.Components[name]) {
 				t.Fatal("nightly source replacement changed native executable pin")
 			}
-			for _, producer := range []string{"site-capnico", "site-capnico-recipe"} {
+			for _, producer := range []string{"seed-provisioned", "seed-provisioned-recipe", "site-capnico", "site-capnico-recipe"} {
 				before, exists := stack.Catalog.Components[producer]
 				if !exists || before.Tool != name {
 					t.Fatalf("%s must exist and use %s", producer, name)

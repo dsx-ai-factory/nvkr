@@ -347,7 +347,7 @@ func TestLaptopManagementDefinitionMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := slices.Collect(maps.Values(cat.Components["management-inventory"].Materials))
-	want = append(want, "site-capnico")
+	want = append(want, "seed-provisioned", "site-capnico")
 	slices.Sort(want)
 	assertLaptopOutputNames(t, doc, want)
 }
@@ -462,6 +462,7 @@ func assertManagementIndexPlatforms(t *testing.T, plan *factory.Plan) {
 		"cert-manager-controller-image":            "cert-manager-controller-image",
 		"cert-manager-startupapicheck-image":       "cert-manager-startupapicheck-image",
 		"cert-manager-webhook-image":               "cert-manager-webhook-image",
+		"cluster-api-provider-provisioned":         "cluster-api-provider-provisioned",
 		"controller-profiles":                      "nvke-nico-reference-profiles",
 		"csi-node-driver-registrar-image":          "csi-node-driver-registrar-image",
 		"management-nktp-collector-image":          "management-nktp-collector-image",
@@ -474,6 +475,7 @@ func assertManagementIndexPlatforms(t *testing.T, plan *factory.Plan) {
 		"management-nktp-target-allocator-image":   "management-nktp-target-allocator-image",
 		"nvke-controller":                          "nvke-controller",
 		"postgresql-image":                         "postgresql-image",
+		"seed-postgresql-image":                    "seed-postgresql-image",
 		"spiffe-csi-image":                         "spiffe-csi-image",
 		"spire-agent-image":                        "spire-agent-image",
 		"spire-bash-image":                         "spire-bash-image",

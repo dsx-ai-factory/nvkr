@@ -19,8 +19,11 @@ import (
 // build subjects, inventory evidence and the signed composition. This test does
 // not execute a producer, sign a Release or claim native runtime acceptance.
 func TestManagementPublicationProducerNames(t *testing.T) {
-	want := []string{"management-inventory", "site-capnico", "site-capnico-recipe"}
-	suffixed := regexp.MustCompile(`"(?:management-(?:aicr|inventory|runtime)|site-capnico(?:-recipe)?)-(?:amd64|arm64)"`)
+	wantByOutput := map[string][]string{
+		"management-seed-provisioned": {"management-inventory", "seed-provisioned", "seed-provisioned-recipe"},
+		"management-site-capnico":     {"management-inventory", "site-capnico", "site-capnico-recipe"},
+	}
+	suffixed := regexp.MustCompile(`"(?:management-(?:aicr|inventory|runtime)|(?:site-capnico|seed-provisioned)(?:-recipe)?)-(?:amd64|arm64)"`)
 	for _, lane := range []string{"nvke", "nvke-nightly"} {
 		t.Run(lane, func(t *testing.T) {
 			plan, err := LoadPlanContext(t.Context(), filepath.Join("../../..", ".github/nvkr-run-"+lane, "plan.json"))
@@ -38,12 +41,13 @@ func TestManagementPublicationProducerNames(t *testing.T) {
 				}
 			}
 			checkNames("signed composition", plan.Composition)
-			found := false
+			found := make(map[string]bool)
 			for _, output := range plan.LifecycleOutputs {
-				if output.Name != "management-site-capnico" {
+				want, ok := wantByOutput[output.Name]
+				if !ok {
 					continue
 				}
-				found = true
+				found[output.Name] = true
 				checkNames("Release output membership", output.Components)
 				if !slices.Equal(output.Components, want) {
 					t.Fatalf("management Release membership = %v, want %v", output.Components, want)
@@ -67,12 +71,12 @@ func TestManagementPublicationProducerNames(t *testing.T) {
 					t.Fatalf("contentSubject lost producer-name binding: %v", err)
 				}
 			}
-			if !found {
+			if len(found) != len(wantByOutput) {
 				t.Fatal("management output absent")
 			}
-			inventory := 0
+			inventory := make(map[string]int)
 			for _, build := range plan.Builds {
-				if build.Name != "management-site-capnico" {
+				if !found[build.Name] {
 					continue
 				}
 				checkNames("build subjects and bundle producer", build.Components)
@@ -80,15 +84,17 @@ func TestManagementPublicationProducerNames(t *testing.T) {
 					checkNames("producer and inventory bindings", node)
 					checkManagementNativeTool(t, node, "linux/amd64")
 					if node.Inventory != nil {
-						inventory++
+						inventory[build.Name]++
 						if node.Component != "management-inventory" {
 							t.Fatalf("inventory evidence component = %q", node.Component)
 						}
 					}
 				}
 			}
-			if inventory != 1 {
-				t.Fatalf("expected one inventory producer, got %d", inventory)
+			for name := range wantByOutput {
+				if inventory[name] != 1 {
+					t.Fatalf("%s: expected one inventory producer, got %d", name, inventory[name])
+				}
 			}
 		})
 	}
@@ -105,23 +111,23 @@ func TestManagementSharedProducersCompileOnARM64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := 0
+	count := make(map[string]int)
 	for _, build := range plan.Builds {
-		if build.Name != "site-capnico" {
+		if build.Name != "site-capnico" && build.Name != "seed-provisioned" {
 			continue
 		}
-		if !slices.Equal(build.Components, []string{"management-inventory", "site-capnico", "site-capnico-recipe"}) {
+		if !slices.Equal(build.Components, []string{"management-inventory", build.Name, build.Name + "-recipe"}) {
 			t.Fatalf("ARM64 uses different producers: %v", build.Components)
 		}
 		for _, node := range build.Graph.Nodes {
 			checkManagementNativeTool(t, node, "linux/arm64")
 			if node.BuilderType == ir.BuilderPinnedTool {
-				count++
+				count[build.Name]++
 			}
 		}
 	}
-	if count != 2 {
-		t.Fatalf("expected recipe and bundle producers, got %d", count)
+	if count["site-capnico"] != 2 || count["seed-provisioned"] != 2 {
+		t.Fatalf("expected recipe and bundle producers for each config, got %v", count)
 	}
 }
 

@@ -19,7 +19,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-management-clusters@2c853150f347.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-management-clusters@c418b87cc113.json"
     },
     {
       "mode": 420,
@@ -815,6 +815,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/management-seed-provisioned/linux-amd64.json"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/management-site-capnico/linux-amd64.json"
     },
     {
@@ -916,6 +920,18 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release/provisioned-provider-chart/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/seed-postgresql-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/seed-postgresql-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release/seed-postgresql/linux-amd64.json"
     },
     {
       "mode": 420,

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: AICRConfig
+spec:
+  recipe:
+    criteria:
+      service: nvke-seed
+      platform: provisioned
+    externalOnly: true
+  bundle:
+    deployment:
+      deployer: helm
+      dynamic:
+      - provisioned:manager.imagePullSecrets
+      - controller:imagePullSecrets
+      - controller:apiAuth.config
+      - controller:secrets.dbSecretName
+      - controller:spiffe.trustDomain
+      - controller:spiffe.controllerSubject
+      - controller:spiffe.capiManagerSubject
+      - controller:spiffe.capiKubeadmControlPlaneManagerSubject
+      - controller:spiffe.capiKubeadmBootstrapManagerSubject
+      - controller:spiffe.capdManagerSubject
+      - seed-postgres:auth.existingSecret
+      - seed-postgres:persistence.enabled
+      - seed-postgres:persistence.size
+      - seed-postgres:persistence.storageClass
+      - spire:global.spire.trustDomain
+      - spire:global.spire.jwtIssuer
+      - spire:spire-server.adminIDs
+      - temporal:server.config.persistence.default.sql.existingSecret
+      - temporal:server.config.persistence.visibility.sql.existingSecret

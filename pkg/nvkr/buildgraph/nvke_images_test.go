@@ -197,7 +197,12 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed PostgreSQL is catalog-only until the management bundle is selected.
+	// The release-only management member supplies the seed image, not the
+	// standalone NVKE Definition. Check its native children against the same lock.
+	management, err := definition.LoadDefinition(t.Context(), filepath.Join(root, "management.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	const seed = "seed-postgresql-image"
 	const parent = "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941"
 	if got := expected[seed]; got.Prebuilt == nil ||
@@ -218,6 +223,8 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		if slices.Contains(output.Components, seed) {
 			t.Fatalf("seed PostgreSQL unexpectedly selected by %s", output.Name)
 		}
+	}
+	for _, output := range slices.Concat(authored.Outputs, management.Outputs) {
 		if len(output.Components) != 1 || expected[output.Components[0]].Prebuilt == nil {
 			continue
 		}
@@ -257,9 +264,6 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		}
 	}
 	for component := range expected {
-		if component == seed {
-			continue
-		}
 		if !seen[component]["linux/amd64"] || !seen[component]["linux/arm64"] {
 			t.Fatalf("missing native image member for %s", component)
 		}

@@ -190,6 +190,11 @@
     "target": "output-management-nktp-target-allocator-image"
   },
   {
+    "input": "package/publication-management-seed-provisioned",
+    "name": "output-management-seed-provisioned",
+    "target": "output-management-seed-provisioned"
+  },
+  {
     "input": "package/publication-management-site-capnico",
     "name": "output-management-site-capnico",
     "target": "output-management-site-capnico"
@@ -288,6 +293,16 @@
     "input": "package/publication-provisioned-provider-chart",
     "name": "output-provisioned-provider-chart",
     "target": "output-provisioned-provider-chart"
+  },
+  {
+    "input": "package/publication-seed-postgresql",
+    "name": "output-seed-postgresql",
+    "target": "output-seed-postgresql"
+  },
+  {
+    "input": "package/publication-seed-postgresql-image",
+    "name": "output-seed-postgresql-image",
+    "target": "output-seed-postgresql-image"
   },
   {
     "input": "package/publication-spiffe-csi-image",

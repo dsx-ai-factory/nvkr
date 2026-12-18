@@ -3,7 +3,7 @@
   "kind": "Definition",
   "metadata": {
     "name": "management-site-capnico-local-arm64",
-    "description": "Site-capnico bundle with native ARM64 recipe execution and complete two-platform image indexes."
+    "description": "Seed and site bundles with native ARM64 recipe execution and complete two-platform image indexes."
   },
   "catalog": {
     "base": "../../catalogs/nvke"
@@ -34,6 +34,15 @@
       "catalog": {
         "base": "../../catalogs/management-clusters"
       }
+    },
+    {
+      "name": "provisioned-provider-chart-runtime",
+      "platform": "linux/arm64",
+      "format": "oci",
+      "components": [
+        "provisioned-provider-chart-runtime"
+      ],
+      "result": "provisioned-provider-chart-runtime"
     }
   ],
   "outputs": [
@@ -138,6 +147,20 @@
       ],
       "format": "oci",
       "name": "cert-manager-webhook-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cluster-api-provider-provisioned"
+      ],
+      "format": "oci",
+      "name": "cluster-api-provider-provisioned",
       "platforms": [
         "linux/amd64",
         "linux/arm64"
@@ -348,6 +371,54 @@
         "linux/amd64",
         "linux/arm64"
       ]
+    },
+    {
+      "name": "provisioned-provider-chart",
+      "platform": "linux/arm64",
+      "format": "helm-oci",
+      "components": [
+        "cluster-api-provider-provisioned-chart"
+      ],
+      "helm": {
+        "images": {
+          "manager": "cluster-api-provider-provisioned"
+        }
+      }
+    },
+    {
+      "name": "seed-postgresql",
+      "platform": "linux/arm64",
+      "format": "helm-oci",
+      "components": [
+        "seed-postgresql-chart"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "seed-postgresql-image"
+      ],
+      "format": "oci",
+      "name": "seed-postgresql-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "name": "seed-provisioned",
+      "format": "bundle-oci",
+      "platform": "linux/arm64",
+      "components": [
+        "management-inventory",
+        "seed-provisioned",
+        "seed-provisioned-recipe"
+      ],
+      "catalog": {
+        "base": "../../catalogs/management-clusters"
+      }
     },
     {
       "name": "site-capnico",
