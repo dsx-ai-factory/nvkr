@@ -118,7 +118,7 @@ func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
 		os, want string
 		status   int
 	}{
-		{"Linux", "-test.timeout=80m", 0},
+		{"Linux", "NVKR_NIGHTLY_PREFLIGHT=1 \"bin/nvke-demo.test\" -test.run '^TestNightlyPreflight$' -test.v -test.timeout=80m", 0},
 		{"Darwin", "ERROR: nightly-preflight", 2},
 	} {
 		t.Run(tc.os, func(t *testing.T) {
