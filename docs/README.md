@@ -177,6 +177,10 @@ implemented.
 proposes one way to look up the producer of a named output without reading the build Plan. Today local
 Runs write and check a test input record, validator binding still uses the Plan and Release planning reads SBOMs.
 
+[ADR-37: Public validation results](adr/0037-public-validation-results.md) proposes the separate public route:
+signed validation evidence bound to a release root, target, suite, run and attempt, verified before it is written to an
+NVKR-owned public bucket that feeds a public TestGrid and an NVKR Pages dashboard. Nothing in it is implemented.
+
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch
 dispatch, separate generated development bundles, artifact downloads and short retention.
