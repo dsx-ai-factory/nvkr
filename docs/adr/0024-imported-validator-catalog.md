@@ -257,6 +257,15 @@ Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a
 repository or version string does not establish a common revision.
 
+Binding also groups a suite's source-built inputs by repository and requires each group to share one commit. The
+test origin is one of those inputs, so its repository is held to its commit; another repository's inputs are held to
+one commit of their own; an acquired input records no source and is not compared. A repository location matches with
+or without a trailing slash or `.git` suffix. When a repository's inputs disagree, every input from it is a source
+mismatch. Mismatches do not stop the suite: `validators run` writes one error per suite, before any suite starts,
+naming each such repository and, for each of its inputs, the role, component and commit, and the suite's result
+lists them in `sourceMismatches`. The suite's verdict, the overall status and the
+exit status still come from the tests, so a pass against mismatched inputs stays visible as one.
+
 ### 5. Admit one TestEnvironment per invocation
 
 A TestEnvironment is a versioned declaration of a provider, capabilities, credential bindings and permitted
@@ -348,8 +357,8 @@ and an optional `testReport`
 on a suite's `results`: a format, a path relative to the reports directory, the digest of the report's exact bytes as
 `sha256:<hex>` and its byte length, omitted when a suite wrote no report. For a suite under `junit-xml/v1` (proposed
 in #826), `path` is the file name its registration declares, and `validators run --out` retains the report beside the
-result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and
-`cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
+result. In `v2`, `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage`,
+`sourceMismatches` (§4) and `cleanup` are optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
 requires. `validation.DecodeResult` reads a `v2` result that something else wrote: it refuses unknown fields, duplicate
 members and members that match a field only by case, checks the enumerations, metadata and report reference, and

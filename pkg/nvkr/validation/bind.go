@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -67,6 +68,19 @@ type BoundSuite struct {
 	Platform   string
 	TestOrigin TestOrigin
 	Image      string
+	// SourceMismatches lists every input of each repository whose source-built
+	// inputs were not all built at one commit. They do not stop the suite: its
+	// result records them beside the verdict.
+	SourceMismatches []SourceMismatch
+}
+
+// SourceMismatch is one input, built from Repository at Commit, of a
+// repository whose inputs to the suite were built at more than one commit.
+type SourceMismatch struct {
+	Repository string
+	Role       string
+	Component  string
+	Commit     string
 }
 
 // BoundInput is one input role bound to an exact named Run output. Digest is
@@ -158,9 +172,49 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, result.versions())); err != nil {
 			return nil, err
 		}
+		result.SourceMismatches = sourceMismatches(chosen)
 		bound.suites = append(bound.suites, result)
 	}
 	return bound, nil
+}
+
+// sourceMismatches groups the inputs NVKR built from source by repository and
+// lists every input of each repository whose inputs were not all built at one
+// commit, ordered by repository and then role. The test origin is one of the
+// inputs, so its repository is covered too. Acquired inputs record no source
+// and are not compared.
+func sourceMismatches(chosen map[string]selectedInput) []SourceMismatch {
+	byRepository := map[string][]string{}
+	for role, input := range chosen {
+		if source := input.producer.Source; source != nil {
+			repository := cleanRepository(source.Repository)
+			byRepository[repository] = append(byRepository[repository], role)
+		}
+	}
+	var mismatches []SourceMismatch
+	for _, repository := range slices.Sorted(maps.Keys(byRepository)) {
+		roles := byRepository[repository]
+		slices.Sort(roles)
+		commits := map[string]bool{}
+		for _, role := range roles {
+			commits[chosen[role].producer.Source.Commit] = true
+		}
+		if len(commits) < 2 {
+			continue
+		}
+		for _, role := range roles {
+			producer := chosen[role].producer
+			mismatches = append(mismatches, SourceMismatch{Repository: producer.Source.Repository, Role: role,
+				Component: producer.Component, Commit: producer.Source.Commit})
+		}
+	}
+	return mismatches
+}
+
+// cleanRepository drops a trailing slash or .git suffix, which catalogs spell
+// either way for the same repository.
+func cleanRepository(repository string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(repository, "/"), ".git")
 }
 
 // bindInput requires the checked Run to hold exactly the native bytes the

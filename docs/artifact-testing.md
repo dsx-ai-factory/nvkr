@@ -224,7 +224,10 @@ became an execution error before its output was interpreted (the output or repor
 limit or could not be read, or the suite was canceled). When the interpreter recorded skipped tests,
 `results.skipped` lists the first 64, each with a `name` and, when the skip gave one, a `reason`,
 both scrubbed of credential-shaped text and cut to 140 bytes, and `results.skippedCount` gives how many there were; both are omitted
-otherwise. The overall `status` is `canceled` when the command was
+otherwise. `sourceMismatches` lists, by `repository`, `role`, `component` and `commit`, every source-built input of a
+repository whose inputs to the suite were not all built at one commit, and is omitted when there is none;
+`validators run` also writes one error naming them before any suite starts. Mismatches do not change the suite's verdict, the overall status or the exit status.
+The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
