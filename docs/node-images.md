@@ -105,6 +105,25 @@ chart and image Debian packages, matching NVKE's package convention. They check 
 exporting their archives. NVKE's local APT publisher uses reprepro, which rejects packages missing
 either field. These packaging checks do not establish a successful native image build.
 
+## Replay the OVN repository import
+
+Run `make verify-ovn-repository` from the repository root as a non-root user on native
+Linux AMD64 or ARM64 with the pinned Go version, Git and local Docker. Allow network
+access for source, toolchain and APT downloads, and space for the image builds under
+Docker and `TMPDIR`. The check uses fresh temporary directories and needs no KVM.
+
+The check selects the host architecture's plain disk in `inputs/definitions/nvke/disks.yaml`,
+builds its OVN chart, image and Debian archive, and builds the selected Packer runtime.
+Inside that runtime, a Go test overlay calls the pinned NVKE publisher's repository
+builder offline. It skips full stream selection, which also requires Calico and kubeadm.
+It requires reprepro to reject a copy of the charts package without `Section`, then
+compares both original packages' control fields and SHA-256 values with the `kubernetes`
+index and the reviewed fixture in `pkg/nvkr/factory/ovn_packages_test.go`.
+
+The log records the selected pins, archive and member hashes, importer results and
+normalized index entries. Run once per native architecture. This checks the maintained
+node-image pair only, not standalone OVN variants, full image composition or a disk boot.
+
 ## Inspect without starting a VM
 
 After [building the CLI](quickstart.md#build-only-the-cli), run from the repository root.
