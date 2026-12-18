@@ -128,6 +128,24 @@ check_seed_resources() {
   jq -e 'all(.[]; .kind != "PodMonitor" and .kind != "ServiceMonitor" and .kind != "Secret")' "$1" \
     >/dev/null || fail 'seed requires existing Secrets and must not depend on NKTP'
 }
+check_seed_temporal() {
+  # Bind each operator Secret reference to its workload, container and env
+  # name, so one workload cannot supply a reference another one lost.
+  jq -e '
+    def store($s): ["temporal-postgresql-\($s)", "password"];
+    [.[] | . as $w | .spec.template.spec? // empty |
+      (.containers + (.initContainers // []))[] | . as $c | (.env // [])[] |
+      select(.valueFrom.secretKeyRef) |
+      ["\($w.kind)/\($w.metadata.name)", $c.name, .name] + [.valueFrom.secretKeyRef | .name, .key]] as $refs |
+    ($refs | sort) == ([
+      (("frontend", "history", "matching", "worker") as $svc |
+        (["TEMPORAL_STORE_PASSWORD", "default"], ["TEMPORAL_VISIBILITY_STORE_PASSWORD", "visibility"]) as [$env, $s] |
+        ["Deployment/temporal-\($svc)", "temporal-\($svc)", $env] + store($s)),
+      (("create", "setup", "update") as $op | ("default", "visibility") as $s |
+        ["Job/temporal-schema-1", "\($op)-\($s)-store", "SQL_PASSWORD"] + store($s))
+    ] | sort) and ([.. | objects | .secretKeyRef? // empty] | length) == ($refs | length)
+  ' "$1" >/dev/null || fail 'seed Temporal must use the operator database Secrets'
+}
 check_payload() {
   # The pinned Helm deployer carries the input tree and reference files, never
   # chart archives. Compare all regular entries, including repeated paths.
@@ -335,10 +353,13 @@ for config in "${configs[@]}"; do
       select(.name == "DB_CONNECTION_STRING") | .valueFrom.secretKeyRef] ==
       [{name:"nvke-controller-db",key:"database-connection-string"}]' "$work/controller.json" >/dev/null ||
       fail 'seed controller must use the operator database Secret'
-    yq -o=json -I=0 '.' "$work/rendered/temporal.yaml" | jq -se '
-      [.. | objects | .secretKeyRef? // empty] | unique_by([.name,.key]) ==
-      [{name:"temporal-postgresql-default",key:"password"},{name:"temporal-postgresql-visibility",key:"password"}]
-    ' >/dev/null || fail 'seed Temporal must use the operator database Secrets'
+    yq -o=json -I=0 '.' "$work/rendered/temporal.yaml" | jq -s '.' > "$work/temporal.json"
+    check_seed_temporal "$work/temporal.json"
+    jq '(.[] | select(.kind == "Deployment" and .metadata.name == "temporal-frontend") |
+      .spec.template.spec.containers[].env) |= map(select(.name != "TEMPORAL_STORE_PASSWORD"))
+    ' "$work/temporal.json" > "$work/wrong-temporal.json"
+    expect_failure 'seed Temporal must use the operator database Secrets' 'frontend without default-store password' \
+      check_seed_temporal "$work/wrong-temporal.json"
     printf '[]\n' > "$work/nktp.json"
   else
     normalize_render "$work/rendered/nktp.yaml" "$work/nktp.json"
