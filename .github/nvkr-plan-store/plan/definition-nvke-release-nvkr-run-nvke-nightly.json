@@ -148,7 +148,7 @@
   ],
   "kind": "Definition",
   "metadata": {
-    "description": "Publish NVKE, its inventories and the site-capnico bundle as one Release.",
+    "description": "Publish NVKE, its inventories and the seed and site management bundles as one Release.",
     "name": "nvke-release"
   },
   "outputs": [
@@ -626,6 +626,19 @@
         "linux/amd64",
         "linux/arm64"
       ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/management-clusters"
+      },
+      "components": [
+        "management-inventory",
+        "seed-provisioned",
+        "seed-provisioned-recipe"
+      ],
+      "format": "bundle-oci",
+      "name": "management-seed-provisioned",
+      "platform": "linux/amd64"
     },
     {
       "catalog": {
@@ -1112,6 +1125,31 @@
       },
       "name": "provisioned-provider-chart",
       "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "seed-postgresql-chart"
+      ],
+      "format": "helm-oci",
+      "name": "seed-postgresql",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "seed-postgresql-image"
+      ],
+      "format": "oci",
+      "name": "seed-postgresql-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {

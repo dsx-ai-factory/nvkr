@@ -36,21 +36,21 @@ spec:
   - name: temporal
     type: Helm
     version: 0.74.0
-    valuesFile: components/temporal/site-values.yaml
+    valuesFile: components/temporal/values.yaml
     dependencyRefs:
     - postgres
     - spire-crds
   - name: spire
     type: Helm
     version: 0.30.1
-    valuesFile: components/spire/site-values.yaml
+    valuesFile: components/spire/values.yaml
     dependencyRefs:
     - cert-manager
     - spire-crds
   - name: controller
     type: Helm
     version: 0.25.0-rc.6
-    valuesFile: components/controller/site-values.yaml
+    valuesFile: components/controller/values.yaml
     dependencyRefs:
     - postgres
     - temporal

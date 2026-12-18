@@ -234,9 +234,10 @@ and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
-The Run-built runtime route is implemented, with local ARM64 execution evidence;
-the complete management bundle remains unexercised. The seed uses NVKE's PostgreSQL chart 0.1.2
-as a separate component from the site's Bitnami chart. The seed bundle is not yet selected.
+The Run-built runtime route has local ARM64 execution evidence. Both production and nightly Release
+Plans select `management-seed-provisioned` and `management-site-capnico`. The seed uses NVKE's
+PostgreSQL chart 0.1.2 separately from the site's Bitnami chart. Plan selection does not establish
+publication or installation.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
@@ -747,8 +748,9 @@ push jobs; generation reports that limit. Hosted signing requires the admitted p
 and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
 profiles. Hosted keyless signing and push have no recorded external acceptance Run.
 NVKE's InstallManifest contract is proposed in [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4),
-not yet in NVKE. Its `install-seed` and `install-site` bundles are not NVKR Release outputs today, so a real
-maintained NVKE Release cannot fill the file. Schema conformance tests use synthetic Release facts.
+not yet in NVKE. Its `install-seed` and `install-site` bundles are distinct from the management outputs
+`management-seed-provisioned` and `management-site-capnico`. The maintained Release Plans lack the required
+`install-seed` output, so schema conformance tests use synthetic Release facts.
 [ADR-33](docs/adr/0033-release-export.md) owns the decision, syntax, limits and evidence.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 

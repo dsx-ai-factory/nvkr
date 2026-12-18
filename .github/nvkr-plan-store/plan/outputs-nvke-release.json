@@ -775,8 +775,19 @@
     "name": "management-nktp-target-allocator-image"
   },
   {
+    "artifactId": "package/management-seed-provisioned",
+    "buildDigest": "sha256:b86d51c68b775b3d0b9c7304638c5e904c64e3d08a7fba2b50ef038aa00a082e",
+    "components": [
+      "management-inventory",
+      "seed-provisioned",
+      "seed-provisioned-recipe"
+    ],
+    "kind": "bundle-oci",
+    "name": "management-seed-provisioned"
+  },
+  {
     "artifactId": "package/management-site-capnico",
-    "buildDigest": "sha256:de9751bbbcbae0562536f3ad897f85bd4563e71ea30be36a22a7b72d78b10759",
+    "buildDigest": "sha256:7e7414199e9c0bf3b4222d518e035ab3765fcabc6fbd0e9b4ab802d8d8d9eb2f",
     "components": [
       "management-inventory",
       "site-capnico",
@@ -1238,6 +1249,50 @@
     ],
     "kind": "helm-oci",
     "name": "provisioned-provider-chart"
+  },
+  {
+    "artifactId": "package/seed-postgresql",
+    "buildDigest": "sha256:cfeab4e6d266c67db058b5182db77659cc1b6d65d78b5405c237b9903444504f",
+    "components": [
+      "seed-postgresql-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "seed-postgresql"
+  },
+  {
+    "artifactId": "package/seed-postgresql-image",
+    "buildDigest": "sha256:0a2d7fb88cad475a2a4f0e3c24d883ec2a2e663589181fa29e2baaaf425c2408",
+    "components": [
+      "seed-postgresql-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/seed-postgresql-image/linux/amd64/seed-postgresql-image",
+          "buildDigest": "sha256:2e7935289286b2d2339fe04e9e3cb8a27e53a0d230a8903fe7d9ae1519065d6c",
+          "buildTarget": "seed-postgresql-image/linux/amd64",
+          "component": "seed-postgresql-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/seed-postgresql-image/linux/amd64/seed-postgresql-image",
+          "sbomArtifactId": "sbom/seed-postgresql-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/seed-postgresql-image/linux/arm64/seed-postgresql-image",
+          "buildDigest": "sha256:af144933607cbcfdda91283f5bcb72fb88552749af554c0bd0e48fe036cc28a5",
+          "buildTarget": "seed-postgresql-image/linux/arm64",
+          "component": "seed-postgresql-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/seed-postgresql-image/linux/arm64/seed-postgresql-image",
+          "sbomArtifactId": "sbom/seed-postgresql-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "seed-postgresql-image"
   },
   {
     "artifactId": "package/spiffe-csi-image",

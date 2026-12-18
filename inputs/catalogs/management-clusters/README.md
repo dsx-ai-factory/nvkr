@@ -1,9 +1,8 @@
 # Management-cluster recipe catalog
 
-This catalog declares the `site-capnico` Helm config and pins AICR v1.5.0 for
+This catalog declares the `seed-provisioned` and `site-capnico` Helm configs and pins AICR v1.5.0 for
 native Linux AMD64 and ARM64. The released executable is an input; its execution
-toolchain must be built inside the Run. Seed PostgreSQL has separate producers;
-the seed recipe and bundle are not selected here yet.
+toolchain must be built inside the Run.
 
 `management-aicr-runtime` declares that internal OCI producer for both Linux
 architectures. It builds the static `/nvkr-runtime` launcher from a pinned NVKR
@@ -12,10 +11,13 @@ Definitions must select its native platform as an internal tool and recipe
 producers must select that tool through `toolchainTool`. No published runtime
 image is an execution prerequisite.
 
-The shared tree uses the `nvke-core` and `nvke-site` role overlays and the
-`provider-capnico` mixin. `site-capnico` selects their Helm content with
-`--external-only`. The `management-inventory`, `site-capnico-recipe` and
-`site-capnico` producers support both native platforms. The output platform
+Both roles extend `nvke-core` and select Helm content with `--external-only`.
+`nvke-seed` uses the `provider-provisioned` mixin and NVKE PostgreSQL.
+`nvke-site` uses `provider-capnico`, Bitnami PostgreSQL and NKTP. The shared
+controller, SPIRE and Temporal values bind images in one place. Seed overrides
+disable site monitoring, tracing, SPIRE OIDC discovery and NICo controllers.
+The `management-inventory`, `<config>-recipe` and `<config>` producers
+support both native platforms. The output platform
 selects the exact executable from the shared `management-aicr` pin set.
 Recipe and bundle producers select `management-runtime`; the containing
 Definition binds that name to `management-aicr-runtime` on the same platform.
@@ -32,7 +34,8 @@ The resulting OCI bundle has no platform field. Its image references use
 two-platform indexes; choosing a native resolver does not narrow those indexes.
 Recipe and bundle producers consume captured catalog files and staged inventory.
 Standalone AICR callers must stage a matching inventory at
-`recipes/artifacts/inventory.yaml` before resolving the config.
+`recipes/artifacts/inventory.yaml` before resolving either config. Include all
+chart and image bindings, even those only selected by the other role.
 
 ## Config checks
 
@@ -50,24 +53,28 @@ make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
 ```
 
 The chart directory contains `COMPONENT.tgz` for each component in
-`recipes/registry.yaml` plus `seed-postgres.tgz` for a separate seed chart check.
+`recipes/registry.yaml`, including `seed-postgres.tgz` and `provisioned.tgz`.
 Before checking any catalog config, the script renders `seed-postgres.tgz` with
 a synthetic image reference and Secret name, without site values. It checks the
 Service and its target port, Secret keys, image, writable `PGDATA` mount and
-default `emptyDir`.
+default `emptyDir`. A second render with persistence enabled checks the claim,
+that `PGDATA` is its mount point, and the init scripts that create the seed
+databases.
 Use AICR v1.5.0 and Helm v4.2.4; both versions are checked.
-Archive and executable
-hashes are verified only by the prepared Linux path. The check resolves,
+Only the prepared Linux path verifies archive and executable hashes. The check resolves,
 bundles and verifies the exact OCI layer, then checks chart versions, binding
 coverage, dynamic paths, rendered images and each chart's CRD contract. The
-resolved recipe and bundle must both contain every component in the registry.
-Negative cases exercise invalid versions, unknown provider names, missing and
-invalid bindings, and conflicting CRD ownership.
+resolved recipe and bundle must contain exactly the components for that role.
+The check compares chart coordinates and versions with the inventory and
+rejects extra payloads such as vendored charts. Negative cases exercise invalid
+versions, mismatched roles and providers, missing and invalid bindings, a site
+image on the seed provider and conflicting CRD ownership.
 
 `testdata/site-capnico-render-contract.json` records the reviewed fixture's
 resource identities, tenant roles and bindings, SPIRE selectors and effective
-configuration, authentication projection, and collector settings. The check
-compares these structures without deduplicating them. A second controller
+configuration, authentication projection, and collector settings. The seed
+shares the identity and authentication checks but expects no OIDC discovery
+or NKTP resources. The check compares these structures without deduplicating them. A second controller
 render clears explicit subjects so Helm exposes the effective trust domain
 after applying `cluster-values.yaml`. Negative cases mutate individual contracts,
 including a one-sided domain override through Helm. Update the fixture only
@@ -88,23 +95,31 @@ NVKE chose its [local chart](https://github.com/dsx-ai-factory/nvke/tree/b3a5d17
 for the seed in [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
 Only the Service address is shared: `postgres-postgresql.postgres.svc.cluster.local:5432`.
 
-| | Planned seed bindings (`seed-postgres`) | Site (`postgres`) |
+| | Seed (`seed-postgres`) | Site (`postgres`) |
 |---|---|---|
 | Chart inventory name | `seed-postgresql` (NVKE 0.1.2) | `postgresql` (Bitnami 18.5.15) |
 | Image inventory name | `seed-postgresql-image` (`library/postgres` 18.6) | `postgresql-image` (`bitnami/postgresql`) |
 | Workload | Deployment | StatefulSet |
 | Secret keys | `username`, `password` | `postgres-password` |
-| Storage | `emptyDir` by default | 40Gi PVC |
+| Storage | `emptyDir` only | 40Gi PVC |
 
 The [packaging diagnostic](../../../testdata/seed-postgresql-chart/README.md)
 uses the same in-Run Helm runtime as the provisioned provider. The catalog check
 compares the chart's default digest with the acquired parent index before any
 image binding. [NVKE later labeled this digest `19.0`](https://github.com/dsx-ai-factory/nvke/blob/f3c5fd6235bb10112db8aa5ad9148d580f742f3e/controller/deploy/charts/postgresql/values.yaml),
 but it still selects PostgreSQL 18.6 on both architectures.
-Seed operators can opt into a PVC at install time through `persistence.enabled`,
-`persistence.size` and `persistence.storageClass`. Without a PVC, deleting the Pod
-loses the databases. NVKR's scope ends at bundle generation. Bootstrap acceptance
-is pending. It requires NVKE to run `bootstrap-with-manifest` against the Release
+Seed operators supply `seed-postgres:auth.existingSecret` in namespace `postgres`
+(`nvke-seed-postgresql` in the fixture). Set `username` to the user configured
+for Temporal and the controller (`postgres` in the fixture). Supply the matching
+password through the Secret, the two Temporal Secrets and the controller's
+connection string. The seed chart initializes `cloud-workflow`, `temporal` and
+`temporal_visibility` on fresh storage. The seed exports no PostgreSQL storage
+values, so its data lives in an `emptyDir` and deleting the Pod loses the
+databases. Do not set `seed-postgres` `persistence.enabled` by hand: the pinned
+chart sets `PGDATA` to the volume mount point, and PostgreSQL refuses a fresh
+volume root that holds `lost+found`. A PVC option waits for an NVKE chart that
+keeps `PGDATA` below the mount. NVKR's scope ends at bundle generation.
+Bootstrap acceptance is pending. It requires NVKE to run `bootstrap-with-manifest` against the Release
 seed bundle on AMD64 and ARM64 and link both results on
 [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
 
@@ -112,9 +127,7 @@ seed bundle on AMD64 and ARM64 and link both results on
 
 - The pinned Temporal 0.74.0 chart has a temporary image-tag exception described
   below; digest support is tracked in [issue 644](https://github.com/dsx-ai-factory/nvkr/issues/644).
-- Provisioned-provider and site-configuration charts are deferred to NVKE.
-  Their bundles remain unavailable until those charts supply the required values
-  interfaces. A raw-manifest substitution cannot satisfy inventory coverage.
+- The site-configuration chart remains deferred to NVKE.
 
 ## Rendered-image checks
 
@@ -174,10 +187,10 @@ three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm'
 
 ## Ownership and credentials
 
-The prepared site PostgreSQL, Temporal and SPIRE values come from
+The site PostgreSQL and shared Temporal and SPIRE values come from
 [NVKE's draft catalog](https://github.com/dsx-ai-factory/nvke/tree/42ce4803d9ce396d875a8ea5e605bb41938a10cd/aicr-catalog),
 with credential references and inventory-filled image fields. They target chart
-versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
+versions 18.5.15, 0.74.0 and 0.30.1 respectively. Only the site selects Bitnami PostgreSQL.
 
 Controller API authentication is enforced (`apiAuth.enabled: true`,
 `permissive: false`). Controller 0.25.0-rc.6 embeds authentication in the mounted
@@ -193,12 +206,15 @@ validates the issuer policy at startup. API
 authorization retains the chart's disabled default and requires a separate
 operator policy to enable.
 
-Operators supply `nktp:global.clusterName` at installation. The chart injects
+Site operators supply `nktp:global.clusterName` at installation. The chart injects
 `K8S_CLUSTER_NAME` directly into its collectors; no `nktp-cluster` ConfigMap is
 required. `management-site` is a fixture name.
 
-Operators create `nvke-postgresql` in namespace `postgres`, with the
-`postgres-password` key, and `temporal-postgresql-default` and
+Site operators create `nvke-postgresql` in namespace `postgres`, with the
+`postgres-password` key. For both roles, supply `controller:secrets.dbSecretName`
+(`nvke-controller-db` in the fixture) in `nke-controller` with the
+`database-connection-string` key, and configure
+`controller:imagePullSecrets` for private images. Create `temporal-postgresql-default` and
 `temporal-postgresql-visibility` in namespace `temporal`, each with a `password`
 key. The Temporal credentials must match PostgreSQL's configured user. The empty
 Temporal password fields suppress chart defaults; no credential value is authored.
@@ -212,8 +228,8 @@ SPIRE reads digest values from its image `tag` fields. Bindings must write those
 fields as digests and keep each image `registry` empty, because the bound
 repository already includes its registry. Helm test hooks remain enabled and
 their images are part of the coverage check. Operators supply the trust domain,
-OIDC issuer address and certificate issuer, and the TPM hashes ConfigMap; the
-example domain and addresses in the site values are not installation defaults.
+JWT issuer and TPM hashes ConfigMap. Site operators also supply the OIDC issuer
+address, certificate issuer and DNS names. Example addresses are not installation defaults.
 Set `controller:spiffe.trustDomain` to the same trust domain, and supply all five
 `controller:spiffe.*Subject` exports with the corresponding namespace-qualified
 SPIFFE IDs. The controller, CAPI managers and CAPD manager use
@@ -237,6 +253,14 @@ ownership alongside cert-manager and SPIRE CRDs. Operators supply NICo credentia
 configure registry pull Secret references through `manager.imagePullSecrets`.
 The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
+
+The seed selects `provisioned-provider-chart` 0.1.0 and binds the
+`cluster-api-provider-provisioned` index to `manager.image.repository` and
+`manager.image.digest`. It accepts `infra` requests only. Supply
+`provisioned:manager.imagePullSecrets` in `provisioned-system`. Install the
+provider once, after cert-manager, Cluster API core and both kubeadm providers
+are ready. The latter three are downstream prerequisites, not installed by
+this bundle. The provider retains its four CRDs on uninstall.
 
 Ask NVKR maintainers about tool pins, producer layout and checks. Ask NVKE chart
 owners (listed in [`dsx-ai-factory/nvke` `CODEOWNERS`](https://github.com/dsx-ai-factory/nvke/blob/main/.github/CODEOWNERS) for `/controller/deploy/` and

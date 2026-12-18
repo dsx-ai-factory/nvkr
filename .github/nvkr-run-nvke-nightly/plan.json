@@ -274,7 +274,12 @@
       "name": "management-nktp-target-allocator-image/linux/arm64"
     },
     {
-      "catalogDigest": "sha256:538f4d75bab57e5bcb4307c09897252743ffc296dd1517dd4f65ee239ccc54c4",
+      "catalogDigest": "sha256:66d1aed86fcb13ab7e59608f754d33264547c4e5f456b72d057e89d650f21345",
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/management-seed-provisioned/linux-amd64.json",
+      "name": "management-seed-provisioned"
+    },
+    {
+      "catalogDigest": "sha256:66d1aed86fcb13ab7e59608f754d33264547c4e5f456b72d057e89d650f21345",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/management-site-capnico/linux-amd64.json",
       "name": "management-site-capnico"
     },
@@ -402,6 +407,21 @@
       "catalogDigest": "sha256:2366e200660ebb1b5a87d41020344ec4b7465be23b6e1723a5a52e431c051ab3",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/provisioned-provider-chart/linux-amd64.json",
       "name": "provisioned-provider-chart"
+    },
+    {
+      "catalogDigest": "sha256:2366e200660ebb1b5a87d41020344ec4b7465be23b6e1723a5a52e431c051ab3",
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/seed-postgresql/linux-amd64.json",
+      "name": "seed-postgresql"
+    },
+    {
+      "catalogDigest": "sha256:e5d93d93c11a2c7f5461ff76c0de45e4b165ee51f3fa170d537a6d49dc5ddb1e",
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/seed-postgresql-image/linux-amd64.json",
+      "name": "seed-postgresql-image/linux/amd64"
+    },
+    {
+      "catalogDigest": "sha256:e5d93d93c11a2c7f5461ff76c0de45e4b165ee51f3fa170d537a6d49dc5ddb1e",
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/seed-postgresql-image/linux-arm64.json",
+      "name": "seed-postgresql-image/linux/arm64"
     },
     {
       "catalogDigest": "sha256:e5d93d93c11a2c7f5461ff76c0de45e4b165ee51f3fa170d537a6d49dc5ddb1e",
@@ -554,7 +574,7 @@
       "name": "internal/capnico-chart-runtime"
     },
     {
-      "catalogDigest": "sha256:538f4d75bab57e5bcb4307c09897252743ffc296dd1517dd4f65ee239ccc54c4",
+      "catalogDigest": "sha256:66d1aed86fcb13ab7e59608f754d33264547c4e5f456b72d057e89d650f21345",
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/internal/management-runtime/linux-amd64.json",
       "name": "internal/management-runtime"
     },
@@ -616,7 +636,7 @@
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-management-clusters@2c853150f347.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-management-clusters@59ab1101b3dd.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
@@ -646,7 +666,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release-nvkr-run-nvke-nightly.json"
   },
-  "definitionDigest": "sha256:8aad880d16acbc919b32053058752be0f4be54def0ff21296237456e57a9a049",
+  "definitionDigest": "sha256:79a60b96587a8dec53a2a8434d3925d1fc52b9bdecfdb449bc09178c5c0916c7",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-nightly-github-nvkr-run-nvke-nightly.json"

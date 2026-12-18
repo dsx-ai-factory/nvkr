@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:58e663c4f4858ff966b0bc1ef757ba538545cbde545c298c1f1fbdafca64e924",
+  "effectiveDefinitionDigest": "sha256:12e5c653f53c401e18f1ffb21a6d7bda4c5af5d464cb38d8136342c95791c509",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -860,7 +860,7 @@
       ],
       "kind": "Definition",
       "metadata": {
-        "description": "Management NKTP payloads and the native in-Run AICR toolchain.",
+        "description": "Seed PostgreSQL, management NKTP payloads and the native in-Run AICR toolchain.",
         "name": "nvke-management"
       },
       "outputs": [
@@ -959,6 +959,28 @@
             "linux/amd64",
             "linux/arm64"
           ]
+        },
+        {
+          "components": [
+            "seed-postgresql-chart"
+          ],
+          "format": "helm-oci",
+          "name": "seed-postgresql",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/runtime-dependencies"
+          },
+          "components": [
+            "seed-postgresql-image"
+          ],
+          "format": "oci",
+          "name": "seed-postgresql-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
         }
       ],
       "sbomTool": "syft-module-tags"
@@ -1029,7 +1051,7 @@
       "name": "nvke-disks-ubuntu24"
     },
     {
-      "digest": "sha256:17c3edf460956a8b7459c67a73c9c46344527baa45bbdccc0921ae1481ca494b",
+      "digest": "sha256:ed0a546592f06daf4551ef3ce38341489990dd45e5cbe71cafd576a427af7c51",
       "name": "nvke-management"
     },
     {
@@ -1038,7 +1060,7 @@
     }
   ],
   "metadata": {
-    "description": "Publish NVKE, its inventories and the site-capnico bundle as one Release.",
+    "description": "Publish NVKE, its inventories and the seed and site management bundles as one Release.",
     "name": "nvke-release"
   },
   "outputs": [
@@ -1190,6 +1212,9 @@
       "output": "management-nktp-target-allocator-image"
     },
     {
+      "output": "management-seed-provisioned"
+    },
+    {
       "output": "management-site-capnico"
     },
     {
@@ -1269,6 +1294,14 @@
       "output": "provisioned-provider-chart"
     },
     {
+      "member": "nvke-management",
+      "output": "seed-postgresql"
+    },
+    {
+      "member": "nvke-management",
+      "output": "seed-postgresql-image"
+    },
+    {
       "member": "nvke-services",
       "output": "spiffe-csi-image"
     },
@@ -1343,6 +1376,19 @@
       ],
       "format": "bundle-oci",
       "name": "aicr-inventory",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/management-clusters"
+      },
+      "components": [
+        "management-inventory",
+        "seed-provisioned",
+        "seed-provisioned-recipe"
+      ],
+      "format": "bundle-oci",
+      "name": "management-seed-provisioned",
       "platform": "linux/amd64"
     },
     {

@@ -34,6 +34,8 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"management-clusters"</code> | <code>"management-aicr"</code> | <code>"acquired"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr-runtime"</code> | <code>"source"</code> |
 | <code>"management-clusters"</code> | <code>"management-inventory"</code> | <code>"release-inventory"</code> |
+| <code>"management-clusters"</code> | <code>"seed-provisioned"</code> | <code>"pinned-tool"</code> |
+| <code>"management-clusters"</code> | <code>"seed-provisioned-recipe"</code> | <code>"pinned-tool"</code> |
 | <code>"management-clusters"</code> | <code>"site-capnico"</code> | <code>"pinned-tool"</code> |
 | <code>"management-clusters"</code> | <code>"site-capnico-recipe"</code> | <code>"pinned-tool"</code> |
 | <code>"nico"</code> | <code>"nico-chart"</code> | <code>"source"</code> |

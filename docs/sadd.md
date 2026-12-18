@@ -113,10 +113,10 @@ are implemented with contract tests. Qualification binds the full composition th
 evidence and the production manifest; explicit policies select production/development pairs and bundle-archive
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
-Production and floating-source nightly use a 73-output release composite that adds publication-bound
-inventories, management NKTP payloads and the architecture-neutral site-capnico bundle to the 62 existing
-member payloads. The management member supplies its native in-Run toolchain. Seed release wiring remains deferred
-until issue #622 and the seed catalog inputs are complete. Development retains the 62-output composite;
+Production and floating-source nightly use a 76-output release composite that adds publication-bound
+inventories, management NKTP, seed PostgreSQL and the architecture-neutral `seed-provisioned` and
+`site-capnico` bundles to the 62 existing member payloads. The management member supplies the native
+in-Run AICR runtime. Development retains the 62-output composite;
 ADR-26 records this explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
