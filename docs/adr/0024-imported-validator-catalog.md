@@ -286,9 +286,9 @@ Four records carry an invocation from input to result:
 The ValidationResult (`nvkr.dev/validation-result/v2`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
 bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
-outcome. Recording a failed build, progress updates and retention come later within `v2`: a failed build's
-record has a null `build.run`, which the first stage already allows, and other additions are optional fields
-omitted when unset. Each suite reports passed, failed or execution error. The verdict starts from the process
+outcome. `--out`, below, also writes it to a file and retains each suite's report. Recording a failed build and
+progress updates come later within `v2`: a failed build's record has a null `build.run`, which the first stage
+already allows, and other additions are optional fields omitted when unset. Each suite reports passed, failed or execution error. The verdict starts from the process
 outcome: any exit status other than zero is failed, except 125–127. The container runtime exits with those when
 it cannot launch the command, and a suite's own use of them cannot be told apart, so they are execution errors,
 as are a timeout, cancellation or failed setup. At exit zero, a registration may declare a versioned result
@@ -328,13 +328,16 @@ record, and `reports/`, a copy of each report under its declared name, so `path`
 `result.json` for a run whose suites failed or had an execution error too. A refusal or a failed build returns no
 record and creates no output directory. After exit 0, a suite whose report cannot be copied is an execution error,
 since its result would name bytes nobody can fetch. After a failing exit status, a report that cannot be read or copied
-is not recorded, the suite stays failed and its reason says why. An existing file is never overwritten. Before any work, `usage` refuses an empty `--out`, two selected suites that declare the same report name
-or names that differ only by case, an output directory that exists, and one that contains or lies inside the
-workspace root, compared after resolving symbolic links and ignoring case so an alias of either directory is refused
-too. The output directory's name must not exist even as a dangling link, and a `..` after a name that does not exist is
-refused, as the filesystem refuses it. Case is compared by lowercasing, so names that a filesystem treats as one only
+is not recorded, the suite stays failed and its reason says why. An existing file is never overwritten. Before any
+work, `usage` refuses an empty `--out`, two selected suites that declare the same report name or names that differ
+only by case, an output directory that exists, and one that contains or lies inside the workspace root, the attempts
+root that holds the Run or the build's new attempt, or the validator catalog. These are compared after resolving
+symbolic links and ignoring case, so an alias of either directory is refused too. A dangling symbolic link anywhere
+in the path of the output directory or of those directories is refused, and so is a `..` after a name that does not
+exist, as the filesystem refuses both. Case is compared by lowercasing, so names that a filesystem treats as one only
 through full Unicode case folding or normalization, such as final and medial sigma or composed and decomposed
-accents, are not compared as one. In `v2`,
+accents, are not compared as one. A report is retained up to the kept output limit, but ADR-35's publisher refuses
+one over its 4 MiB read-back bound. In `v2`,
 `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and `cleanup` are
 optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result

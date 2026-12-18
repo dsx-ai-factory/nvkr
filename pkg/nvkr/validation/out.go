@@ -20,11 +20,17 @@ const (
 	outReportsDir = "reports"
 )
 
-// admitOut refuses an output directory that is not path text, that overlaps the
-// workspace root or that already exists, before any work, and returns its resolved
-// path, which the invocation creates. A previous invocation's files are never
-// overwritten or mixed with this one's.
-func admitOut(out, workspaceRoot string) (resolved string, err error) {
+// managedDirectory is a directory NVKR reads or writes during an invocation, which
+// the output directory must neither contain nor lie inside.
+type managedDirectory struct {
+	name, path string
+}
+
+// admitOut refuses an output directory that is not path text, that has a dangling
+// link in its path, that overlaps a managed directory or that already exists,
+// before any work, and returns its resolved path, which the invocation creates. A
+// previous invocation's files are never overwritten or mixed with this one's.
+func admitOut(out string, managed []managedDirectory) (resolved string, err error) {
 	if !pathText(out) {
 		return "", usage("validation requires a valid output directory")
 	}
@@ -36,16 +42,23 @@ func admitOut(out, workspaceRoot string) (resolved string, err error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return "", e.Wrap(e.CodeUsage, err, "checking the validation output directory")
 	}
+	// A dangling link in the output directory's path is refused, as mkdir -p would
+	// refuse it, rather than followed to create the output at its target.
 	physicalOut, err := physical(out)
 	if err != nil {
 		return "", e.Wrap(e.CodeUsage, err, "resolving the validation output directory")
 	}
-	physicalRoot, err := physical(workspaceRoot)
-	if err != nil {
-		return "", e.Wrap(e.CodeUsage, err, "resolving the validation workspace root")
-	}
-	if overlaps(physicalOut, physicalRoot) {
-		return "", usage("the validation output directory and the workspace root must not contain one another")
+	for _, dir := range managed {
+		if dir.path == "" {
+			continue
+		}
+		physicalDir, err := physical(dir.path)
+		if err != nil {
+			return "", e.Wrap(e.CodeUsage, err, "resolving the validation %s", dir.name)
+		}
+		if overlaps(physicalOut, physicalDir) {
+			return "", usage("the validation output directory and the " + dir.name + " must not contain one another")
+		}
 	}
 	switch _, err := os.Lstat(physicalOut); {
 	case err == nil:
@@ -56,15 +69,13 @@ func admitOut(out, workspaceRoot string) (resolved string, err error) {
 	return physicalOut, nil
 }
 
-// maxPathLinks bounds the dangling links physical follows, as a kernel bounds a
-// lookup, so a loop of links is refused.
-const maxPathLinks = 40
-
 // physical returns the path the filesystem sees: absolute, with the symbolic
 // links of its nearest existing ancestor resolved and the names that do not exist
 // yet appended, so an alias of a directory compares equal to the directory. A '..'
-// is applied after the link before it is resolved, as the filesystem applies it,
-// and a link whose target does not exist yet is followed to that target.
+// is applied after the link before it, as the filesystem applies it. A dangling
+// link anywhere in the path is refused, since a directory below it could not be
+// created or read through it, and following it would let the path reach the
+// output directory unseen.
 func physical(path string) (string, error) {
 	current := path
 	if !filepath.IsAbs(current) {
@@ -74,13 +85,9 @@ func physical(path string) (string, error) {
 		}
 		current = wd + string(filepath.Separator) + current
 	}
-	// A trailing separator makes a lookup traverse a final link, which would hide a
-	// dangling one, so it is dropped.
-	if trimmed := strings.TrimRight(current, string(filepath.Separator)); trimmed != "" {
-		current = trimmed
-	}
+	current = withoutTrailingSeparator(current)
 	var missing []string
-	for links := 0; ; {
+	for {
 		resolved, err := filepath.EvalSymlinks(current)
 		switch {
 		case err == nil:
@@ -89,18 +96,7 @@ func physical(path string) (string, error) {
 			return "", err
 		}
 		if info, lerr := os.Lstat(current); lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
-			if links++; links > maxPathLinks {
-				return "", errors.New("too many symbolic links")
-			}
-			target, err := os.Readlink(current)
-			if err != nil {
-				return "", err
-			}
-			if !filepath.IsAbs(target) {
-				target = parentOf(current) + string(filepath.Separator) + target
-			}
-			current = target
-			continue
+			return "", errors.New("a symbolic link in the path points to a name that does not exist")
 		}
 		parent := parentOf(current)
 		if parent == current {
@@ -116,6 +112,16 @@ func physical(path string) (string, error) {
 		}
 		current = parent
 	}
+}
+
+// withoutTrailingSeparator drops trailing separators, except from the root. A
+// trailing separator makes a lookup traverse a final link, which would hide a
+// dangling one.
+func withoutTrailingSeparator(path string) string {
+	if trimmed := strings.TrimRight(path, string(filepath.Separator)); trimmed != "" {
+		return trimmed
+	}
+	return path
 }
 
 // parentOf drops the last name of an absolute path without cleaning it, so a '..'

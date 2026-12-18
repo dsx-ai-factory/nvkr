@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -163,9 +164,24 @@ func TestRunWritesOutDirectory(t *testing.T) {
 			f.executor.during = writesReport(t, tc.report)
 			request := f.request("nvke/nvkectl/contract")
 			request.Catalog, request.Out = junitCatalog(t), filepath.Join(t.TempDir(), "nested", "out")
+			// A declared parameter and metadata make every field of the record count.
+			contract := filepath.Join(request.Catalog, "nvke/nvkectl/contract.yaml")
+			raw, err := os.ReadFile(contract)
+			if err != nil || !bytes.Contains(raw, []byte("timeout: 30m")) {
+				t.Fatalf("contract %v", err)
+			}
+			writeCatalogFile(t, contract, bytes.Replace(raw, []byte("timeout: 30m"), []byte("timeout: 30m\nparameters:\n  dryRun: {default: a}"), 1))
+			request.Metadata = map[string]string{"target": "e2e/forge-gb200"}
 			result, err := run(t.Context(), request, f.invocation())
 			if tc.status == ResultPassed && err != nil {
 				t.Fatal(err)
+			}
+			if result.Metadata["target"] != "e2e/forge-gb200" || result.Suites[0].Parameters["dryRun"] != "a" {
+				t.Fatalf("record %+v", result)
+			}
+			printed, marshalErr := canonical.Marshal(result)
+			if written, _ := os.ReadFile(filepath.Join(request.Out, "result.json")); marshalErr != nil || string(written) != string(printed)+"\n" {
+				t.Fatalf("result.json is not the printed record plus a newline: %v\n%s", marshalErr, written)
 			}
 			if tc.status == ResultFailed {
 				catalogCode(t, err, e.CodeBuildFailed)
@@ -429,6 +445,15 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 	if err := os.Symlink(workspace, filepath.Join(real, "alias-ws")); err != nil {
 		t.Fatal(err)
 	}
+	// root-a points at "root-b/", whose trailing separator would hide that root-b is
+	// a dangling link to the output directory.
+	chain := t.TempDir()
+	if err := os.Symlink("root-b"+string(filepath.Separator), filepath.Join(chain, "root-a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("out", filepath.Join(chain, "root-b")); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, out, root string
 	}{
@@ -444,6 +469,8 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 		{"a workspace root that is a dangling link to the output directory", filepath.Join(real, "pending-out"), pendingLink},
 		{"a workspace root that is a dangling link to the output directory, with a trailing separator",
 			filepath.Join(real, "pending-out"), pendingLink + string(filepath.Separator)},
+		{"a workspace root whose link target ends in a separator before a dangling link to the output directory",
+			filepath.Join(chain, "out"), filepath.Join(chain, "root-a")},
 		// The filesystem refuses '..' after a name that does not exist, and cleaning it
 		// away would skip the link to the workspace root after it.
 		{"an output directory inside the workspace root, by '..' after a missing name", real + string(filepath.Separator) +
@@ -562,7 +589,8 @@ func TestRunRefusesAnOutputDirectoryThatIsADanglingLink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{link, link + string(filepath.Separator)} {
+	dot := string(filepath.Separator) + "."
+	for _, out := range []string{link, link + string(filepath.Separator), link + dot, link + dot + string(filepath.Separator), link + dot + dot} {
 		f := newRunFixture(t)
 		request := f.request("nvke/nvkectl/contract")
 		request.Out = out
@@ -585,5 +613,78 @@ func TestCreateOutRemovesTheOutputDirectoryWhenReportsFail(t *testing.T) {
 	catalogCode(t, err, e.CodeInternal)
 	if _, statErr := os.Lstat(out); !os.IsNotExist(statErr) {
 		t.Fatalf("the output directory was left behind: %v", statErr)
+	}
+}
+
+// A dangling link above the output directory is refused, as mkdir -p would refuse
+// it, and the output is not created at the link's target.
+func TestRunRefusesADanglingLinkAboveTheOutputDirectory(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone", "elsewhere")
+	latest := filepath.Join(t.TempDir(), "latest")
+	if err := os.Symlink(gone, latest); err != nil {
+		t.Fatal(err)
+	}
+	f := newRunFixture(t)
+	request := f.request("nvke/nvkectl/contract")
+	request.Out = filepath.Join(latest, "run1")
+	result, err := run(t.Context(), request, f.invocation())
+	catalogCode(t, err, e.CodeUsage)
+	if result != nil || len(f.opened) != 0 {
+		t.Fatal("work happened")
+	}
+	if _, err := os.Lstat(filepath.Dir(gone)); !os.IsNotExist(err) {
+		t.Fatalf("the link target was created: %v", err)
+	}
+}
+
+// The output directory must not contain or lie inside a directory the invocation
+// reads or writes: the attempts root, whose listing reads every entry, a build's
+// new attempt, or the validator catalog, whose loading reads every file.
+func TestRunRefusesOutInsideAManagedDirectory(t *testing.T) {
+	attempts := t.TempDir()
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, request *Request)
+	}{
+		{"a direct child of an existing Run's attempts root", func(t *testing.T, request *Request) {
+			request.Run = filepath.Join(attempts, "build-001")
+			request.Out = filepath.Join(attempts, "validation-1")
+		}},
+		{"the attempt a build is about to create", func(t *testing.T, request *Request) {
+			request.Run, request.Build = "", &BuildRequest{Definition: "d.yaml", Environment: "e.yaml", Attempt: "a1", AttemptsRoot: attempts, GeneratorVersion: "test"}
+			request.Out = filepath.Join(attempts, "a1")
+		}},
+		{"a directory inside the validator catalog", func(t *testing.T, request *Request) {
+			request.Out = filepath.Join(request.Catalog, "out")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRunFixture(t)
+			request := f.request("nvke/nvkectl/contract")
+			tc.setup(t, &request)
+			result, err := run(t.Context(), request, f.invocation())
+			catalogCode(t, err, e.CodeUsage)
+			if result != nil || len(f.opened) != 0 || len(f.builds) != 0 || len(f.executed) != 0 {
+				t.Fatalf("work happened: %v %v %v", f.opened, f.builds, f.executed)
+			}
+			if _, statErr := os.Lstat(request.Out); !os.IsNotExist(statErr) {
+				t.Fatalf("a refusal created the output directory: %v", statErr)
+			}
+		})
+	}
+}
+
+// Two suites may declare the same report name when nothing is retained, since
+// only the output directory would give their reports one path.
+func TestRunAllowsASharedReportNameWithoutOut(t *testing.T) {
+	f := newRunFixture(t)
+	f.executor.during = writesReport(t, junitReport(passingCase))
+	request := f.request("nvke/nvkectl/contract", "nvke/nvkectl/othera")
+	request.Catalog = junitCatalog(t, "site.junit.xml")
+	if _, err := run(t.Context(), request, f.invocation()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.executed) != 2 {
+		t.Fatalf("executed %v", f.executed)
 	}
 }

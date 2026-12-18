@@ -16,6 +16,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -242,7 +243,7 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	var out string
 	if request.Out != "" {
 		var err error
-		if out, err = admitOut(request.Out, request.WorkspaceRoot); err != nil {
+		if out, err = admitOut(request.Out, managedDirectories(request)); err != nil {
 			return nil, err
 		}
 	}
@@ -323,6 +324,24 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		}
 	}
 	return result, firstErr
+}
+
+// managedDirectories are the directories an invocation reads or writes besides its
+// output: the workspace root, the validator catalog, and the attempts root that
+// holds the Run, whose listing reads every entry, or the new attempt of a build.
+// An existing Run's attempts root is the directory that holds it, unless that is
+// the working directory, where the attempt directory alone is compared.
+func managedDirectories(request Request) []managedDirectory {
+	attempt := request.Run
+	if request.Build != nil {
+		attempt = lifecycle.LocalAttemptDirectory(request.Build.AttemptsRoot, request.Build.Attempt)
+	}
+	attemptsRoot := filepath.Dir(attempt)
+	if attemptsRoot == "." {
+		attemptsRoot = attempt
+	}
+	return []managedDirectory{{"workspace root", request.WorkspaceRoot}, {"validator catalog", request.Catalog},
+		{"attempts root", attemptsRoot}}
 }
 
 func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {

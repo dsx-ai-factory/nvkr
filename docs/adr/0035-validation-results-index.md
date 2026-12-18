@@ -3,15 +3,18 @@
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
-  a `v2` result from bytes another executor wrote. A suite whose interpreter reads a report gets
+  a `v2` result from bytes another executor wrote. A suite that declares a `junit-xml/v1` report gets
   `results.testReport` in that result, and `validators run --out` writes `result.json` and a copy of each report.
   `resultspublish.PublishValidation` publishes a build without a report: the layout, the slug rules, the build name,
   the header keys and the create-only write protocol of the TestGrid part. The checks of section 3, the executor
-  table, the report rewrite and the helper subcommand do not exist. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
-  `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
-- **Acceptance-test maturity:** Contract tests only, against an in-memory store. They cover the build layout, the
-  build name, the header keys and the write protocol of a reportless build, and the checks that function makes. The
-  other cases under Acceptance evidence are required, not executed.
+  table, the report rewrite and the helper subcommand do not exist. The `nvke-qualify` planner emits
+  `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet (ADR-32). ADR-31's publisher and
+  helper are implemented, and nothing publishes yet.
+- **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the
+  build name, the header keys and the write protocol of a reportless build, and the checks that function makes. With
+  a fake suite executor they cover recording and retaining a report after exit 0 and after a failing exit status, and
+  the `--out` layout and refusals (`report_test.go`). The other cases under Acceptance evidence are required, not
+  executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-17 (package ownership), ADR-24 (validators
@@ -251,7 +254,8 @@ verdict is unaffected, because a publish failure never changes it.
 
 The SDK stays out of the release CLI: `resultspublish` gains the projection, the checks that the plan target and the
 result agree and the result table of section 1, and `cmd/nvkr-results-publish` keeps the store and maps flags.
-`validationplan` owns decoding a plan and `validation` owns decoding a ValidationResult. Neither decoder exists yet.
+`validationplan` owns decoding a plan and `validation` owns decoding a ValidationResult. `validation.DecodeResult`
+exists, and the plan decoder does not exist yet.
 `resultspublish` imports both, which grows its own dependency closure from about 124 packages to about 550, and the
 helper's from about 690 to about 970.
 
@@ -362,7 +366,9 @@ non-segment dashboard or tab. Every other case below is required and not execute
   publishes it until the helper subcommand exists. Until then a `validators` tab shows no test rows. A report is
   recorded after exit 0 and after a failing exit status, where it is retained but not interpreted. A suite whose
   command wrote no report, was stopped by a timeout, cancellation or launch error, or wrote one over the kept output
-  limit records no `testReport`.
+  limit or one that could not be read records no `testReport`. A report is retained up to the kept output limit of
+  256 MiB, but the publisher refuses one over its 4 MiB read-back bound (section 4), so such a report is retained and
+  its build cannot be published.
 - A dashboard that equals a qualification dashboard, together with a tab that equals one of its Definition names, puts
   validation builds in a qualification tab, with `lane: none` beside `pipeline-attested`. Nothing detects this.
 - A job re-run is a new attempt and publishes a new build. It does not complete a build that an earlier attempt left

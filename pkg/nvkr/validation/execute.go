@@ -721,16 +721,22 @@ func recordReport(file *os.File, name string, input interpretedInput) (SuiteRepo
 	sum := sha256.New()
 	var out io.Writer = sum
 	var copyFile *os.File
+	var copied *errorRecordingWriter
 	if input.retain != "" {
 		var err error
 		copyFile, err = os.OpenFile(filepath.Join(input.retain, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return SuiteReport{}, &reportFailure{"retained", err}
 		}
-		out = io.MultiWriter(sum, copyFile)
+		copied = &errorRecordingWriter{w: copyFile}
+		out = io.MultiWriter(sum, copied)
 	}
 	length, err := io.Copy(out, io.LimitReader(file, input.limit))
 	verb := "read"
+	// A failed write of the copy is a failure to retain the report, not to read it.
+	if copied != nil && copied.err != nil {
+		verb = "retained"
+	}
 	if copyFile != nil {
 		if closeErr := copyFile.Close(); err == nil && closeErr != nil {
 			err, verb = closeErr, "retained"
@@ -746,6 +752,21 @@ func recordReport(file *os.File, name string, input interpretedInput) (SuiteRepo
 		return SuiteReport{}, &reportFailure{verb, err}
 	}
 	return SuiteReport{Name: name, Digest: "sha256:" + hex.EncodeToString(sum.Sum(nil)), ByteLength: length}, nil
+}
+
+// errorRecordingWriter remembers the first error its writer returned, so a caller
+// can tell a failed write from a failed read in one copy.
+type errorRecordingWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (r *errorRecordingWriter) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if err != nil && r.err == nil {
+		r.err = err
+	}
+	return n, err
 }
 
 // readReport opens the report a suite declared, reads it once for its digest and
