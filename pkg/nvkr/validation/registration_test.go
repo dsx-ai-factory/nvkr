@@ -174,6 +174,9 @@ func TestRegistrationV2Selectors(t *testing.T) {
 		{"v2-unsafe-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: \"bad\\u0000name\""), false},
 		{"v1-stamp", selector(v1, "versionStamp: NVKECTL_VERSION"), false},
 		{"v1-member", selector(v1, "member: nvkectl"), false},
+		// v1 refuses the selectors by name, so an empty value is refused too.
+		{"v1-empty-stamp", selector(v1, `versionStamp: ""`), false},
+		{"v1-empty-member", selector(v1, `member: ""`), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := registrationFixture(t)

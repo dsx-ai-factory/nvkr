@@ -293,3 +293,42 @@ func TestBuildRefusesMixedPlatformsBeforeBuilding(t *testing.T) {
 		t.Fatalf("mixed-platform suite was built: executed=%d opened=%v", build.executed, opened)
 	}
 }
+
+// A v2 member the completed Run will not attribute is refused before the
+// build. Lifecycle attributes a local Run's executable member only under its
+// component's name, so another name can never bind.
+func TestBuildRefusesAV2MemberTheRunWillNotAttribute(t *testing.T) {
+	for _, tc := range []struct {
+		member string
+		code   e.Code
+	}{
+		{"nvke-tools", ""},
+		{"LICENSE", e.CodeProvenanceMissing},
+	} {
+		t.Run(tc.member, func(t *testing.T) {
+			root := registrationFixture(t)
+			raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+			raw = bytes.Replace(raw, []byte("    component: nvkectl\n    format: executable\n"),
+				[]byte("    component: nvke-tools\n    format: executable\n    versionStamp: BUILD_VERSION\n    member: "+tc.member+"\n"), 1)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			build, planned, opened := fixtureBuild(), []BuildRequest{}, []string{}
+			p := &build.preview.Outputs[0].Producers[0]
+			p.Component, p.VersionStamps = "nvke-tools", map[string]string{"BUILD_VERSION": "v2.0.0"}
+			build.executeErr = e.New(e.CodeBuildFailed, "stop after admission")
+			_, err = prepared.build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(fixtureRun(), &opened))
+			if tc.code == "" {
+				// Admitted: the build ran.
+				catalogCode(t, err, e.CodeBuildFailed)
+				return
+			}
+			catalogCode(t, err, tc.code)
+			if build.executed != 0 {
+				t.Fatalf("refused member was built: executed=%d", build.executed)
+			}
+		})
+	}
+}

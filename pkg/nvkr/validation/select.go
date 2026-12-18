@@ -83,10 +83,12 @@ func selectInput(d provenance.Description, platforms []string, input Registratio
 		use.testOrigin, use.image = true, true
 	}
 	switch {
-	case use.testOrigin && p.Source == nil:
-		// An acquired producer has no source revision, and a historical record
-		// does not say whether it was acquired, so neither can bind.
+	case use.testOrigin && p.Source == nil && (use.v1 || p.AcquisitionDigest != ""):
+		// v1 binds one standalone CLI, whose missing revision means it was
+		// acquired; a historical record keeps no acquisition fact to say so.
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a source build of %q", input.Output, p.Component)
+	case use.testOrigin && p.Source == nil:
+		return selectedInput{}, e.New(e.CodeProvenanceMissing, "output %q has no source revision for %q", input.Output, p.Component)
 	case use.image && p.ToolchainImage == "":
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a pinned toolchain image", input.Output)
 	}

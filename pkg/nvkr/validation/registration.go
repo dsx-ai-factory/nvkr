@@ -16,6 +16,7 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -102,6 +103,26 @@ type RegistrationInput struct {
 	// Member (v2) names the attributed member to stage. Without it the
 	// producer must attribute exactly one member.
 	Member string `json:"member,omitempty" yaml:"member,omitempty"`
+}
+
+// namesInputSelector reports whether a document names versionStamp or member
+// on an input, even with an empty value, which its decoded form cannot show.
+// v1 predates both, so naming either is refused.
+func namesInputSelector(raw []byte) bool {
+	var document struct {
+		Inputs map[string]map[string]any `yaml:"inputs"`
+	}
+	if yaml.Unmarshal(raw, &document) != nil {
+		return false // decodeDocument has already accepted the document
+	}
+	for _, input := range document.Inputs {
+		for _, key := range []string{"versionStamp", "member"} {
+			if _, named := input[key]; named {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // FromInput derives a value from the named input role's producer.
@@ -446,6 +467,9 @@ func loadRegistrationRoot(ctx context.Context, root *catalogRoot) (*Registration
 				}
 				if err := registration.validate(repository + "/" + group + "/" + suite); err != nil {
 					return nil, e.Wrap(e.CodeUsage, err, "registration %q", relative)
+				}
+				if registration.APIVersion == registrationV1 && namesInputSelector(raw) {
+					return nil, e.New(e.CodeUsage, "registration %q: versionStamp and member require %s", relative, registrationV2)
 				}
 				result.entries[registration.ID] = registration
 				result.documents[registration.ID] = blobDigest(raw)
