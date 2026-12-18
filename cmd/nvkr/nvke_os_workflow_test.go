@@ -33,9 +33,13 @@ func TestOSWorkflowBootSmokePublishedRepo(t *testing.T) {
 	if smoke.Run == "" {
 		t.Fatal("missing source-owned boot smoke step")
 	}
+	pythonErr := exec.CommandContext(t.Context(), "python3", "-c", "import sys; sys.exit(sys.version_info < (3, 12))").Run()
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, scenario := range []string{"published tree", "missing archive", "missing tree", "traversal", "oversize"} {
 			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				if scenario != "missing archive" && pythonErr != nil {
+					t.Skip("boot smoke extraction requires Python 3.12 or later")
+				}
 				root := t.TempDir()
 				// Spaces exercise quoting in both extraction and Docker bind arguments.
 				candidate := filepath.Join(root, "candidate workspace")
