@@ -128,7 +128,8 @@ func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			args := []string{"-C", "../.."}
+			// A command-line value overrides an exported DEMO_TEST_BIN, so the expected recipe is fixed.
+			args := []string{"-C", "../..", "DEMO_TEST_BIN=bin/nvke-demo.test"}
 			if tc.os == "Linux" {
 				// Only print the Linux recipe, which would build and start Docker.
 				args = append(args, "-n")
