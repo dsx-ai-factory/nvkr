@@ -62,7 +62,7 @@ func githubPullRunnerCommand(plan *Plan) string {
 untrusted() { printf '%%s\n' '%s: private runner access policy not satisfied' >&2; exit %d; }
 require_tools curl tar base64 mktemp rm awk sleep wc cat ln mv
 [[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
-[[ "${NVKR_CI_PATH:-}" == '%[5]s' ]] || unavailable 'runner destination must be %[5]s'
+[[ "${NVKR_CI_PATH:-}" == %[5]s ]] || unavailable "runner destination must be "%[5]s
 [[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
 [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
 manifest=sha256:${BASH_REMATCH[1]}
@@ -74,7 +74,7 @@ repo=$(printf '%%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 package=${repo#*/}/ci-artifacts
 owner=${GITHUB_REPOSITORY%%/*}
 `, e.CodeFetchFailed, e.ExitCode(e.New(e.CodeFetchFailed, "")), e.CodeTrustPolicyMissing, e.ExitCode(e.New(e.CodeTrustPolicyMissing, "")),
-		githubHelperDownloadPath(plan))
+		shellQuote(githubHelperDownloadPath(plan)))
 	if plan.Environment.GitHubCarrier == "" {
 		command.WriteString(`user=${NVKR_CI_STORAGE_USER:-}
 token=${NVKR_CI_STORAGE_TOKEN:-}

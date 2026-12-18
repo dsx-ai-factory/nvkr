@@ -97,7 +97,7 @@ runs:
         untrusted() { printf '%s\n' 'NVKR-E-TRUST-POLICY-MISSING: private runner access policy not satisfied' >&2; exit 25; }
         require_tools curl tar base64 mktemp rm awk sleep wc cat ln mv
         [[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
-        [[ "${NVKR_CI_PATH:-}" == '.' ]] || unavailable 'runner destination must be .'
+        [[ "${NVKR_CI_PATH:-}" == . ]] || unavailable "runner destination must be ".
         [[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
         [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
         manifest=sha256:${BASH_REMATCH[1]}
