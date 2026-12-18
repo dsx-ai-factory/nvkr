@@ -73,7 +73,15 @@ components:
     - bash
     - -ec
     - |
+      mkdir -p /src/nvkr-output/bin
+      export PATH="/src/nvkr-output/bin:/src/.nvkr-tools/go/bin:$PATH"
+      (
+        cd /src/os-image
+        GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor GOPROXY=off CGO_ENABLED=0 \
+          go build -trimpath -o /src/nvkr-output/bin/nvke-os ./cmd/nvke-os
+      )
       exec python3 /src/os-image/packer/scripts/compose-image-inputs.py \
+        --version "${NVKR_SOURCE_TAG:?}" \
         --architecture {{.Arch}} \
         --materials-dir /nvkr/inputs/materials \
         --source-files-dir /src/os-image/files \
@@ -96,6 +104,8 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke-os
+    sourceMetadata:
+      NVKR_SOURCE_TAG: '{{.Tag}}'
     writeDir: nvkr-output
   nvke-node-boot:
     buildRequirements:
@@ -265,11 +275,11 @@ components:
 kind: CatalogFragment
 sources:
   nvke-node-sysconfig-source:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
   nvke-cni-calico-source:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -279,7 +289,7 @@ sources:
       CNI_DOCKERHUB_MIRROR=mirror.gcr.io make -C os-image/packages/cni-calico bundle nfpm \
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
   nvke-doca-ovs-source:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -299,7 +309,7 @@ sources:
       mkdir os-image/packages/doca-ovs/nvkr-debs
       cp "$bundle_root/debs/"*.deb os-image/packages/doca-ovs/nvkr-debs/
   nvke-kubeadm-distro-source:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -316,7 +326,7 @@ sources:
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
       cp -a "$bundle_root/dist" os-image/packages/kubeadm-distro/dist
   nvke-os:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -361,8 +371,28 @@ sources:
       printf '%s\n' "$pins" | sha256sum --quiet -c - || {
         echo 'agent module pins changed during vendoring' >&2; exit 1;
       }
+      # nvke-os publish owns the signed suite. Its module replaces ../agent;
+      # protect both modules' source pins while capturing its offline vendor tree.
+      cd ../os-image
+      pins="$(sha256sum go.mod go.sum ../agent/go.mod ../agent/go.sum)"
+      GOPROXY="${proxy}|${proxy}/|${proxy}//,direct" \
+        timeout --kill-after=10s 540s go mod download || {
+          status=$?; echo 'os-image module download failed or exceeded 540s' >&2; exit "$status";
+        }
+      printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+        status=$?; echo 'os-image module pins changed during download' >&2; exit "$status";
+      }
+      GOPROXY=off timeout --kill-after=10s 60s go mod verify || {
+        status=$?; echo 'os-image module cache verification failed or exceeded 60s' >&2; exit "$status";
+      }
+      GOPROXY=off timeout --kill-after=10s 180s go mod vendor || {
+        status=$?; echo 'os-image offline vendoring failed or exceeded 180s' >&2; exit "$status";
+      }
+      printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+        status=$?; echo 'os-image module pins changed during vendoring' >&2; exit "$status";
+      }
   nvke-spire-agent-source:
-    constraint: v0.25.0-rc.5
+    constraint: v0.25.0-rc.6
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:

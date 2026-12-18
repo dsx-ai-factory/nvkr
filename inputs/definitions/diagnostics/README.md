@@ -6,9 +6,15 @@ source-owned Packer project. Architecture-dependent build and vendor argv use th
 substitution. The AMD64 disk root and ARM64 execution overlay are explicit producer declarations, not one
 architecture-neutral root.
 
-The source lock selects NVKE `v0.25.0-rc.5` at
-`676e67942b206f4ab4fff02ca8f7a3a5d215850a`. The release tag alone does not establish
+The source lock selects NVKE `v0.25.0-rc.6` at
+`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`. The release tag alone does not establish
 build, runtime or coordinated release acceptance.
+
+The rc.6 signed-repository publisher requires every Kubernetes stream to match its source locks.
+These diagnostic Definitions therefore consume the maintained OVN 2.4.2 package, image and chart
+producers. They retain their diagnostic agent, Calico and kubeadm packaging and their explicit
+native disk execution modes. The older OVN 1.4 diagnostic package producer remains separately
+inspectable but is not selected by these rc.6 disk Definitions.
 
 Local development and CI are parallel supported paths sharing material producers, not substitutes for one another.
 Their Definitions select explicit execution behavior:
