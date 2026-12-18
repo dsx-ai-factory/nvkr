@@ -20,7 +20,7 @@ const QualificationResultsModeTestGridGCS = "testgrid-gcs"
 // and development Environments, and the development cleanup workflow's. They carry
 // other jobs' credentials and deployment policies, so the publish job never shares
 // one. The factory imports this package, so its names are restated here.
-var reservedGitHubEnvironments = []string{"nvkr-arc", "nvkr-dev-arc", "nvkr-dev-cleanup", "nvkr-dev-release", "nvkr-release"}
+var reservedGitHubEnvironments = []string{"nvke-hardware-e2e", "nvkr-arc", "nvkr-dev-arc", "nvkr-dev-cleanup", "nvkr-dev-release", "nvkr-release"}
 
 var (
 	githubEnvironmentNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$`)
