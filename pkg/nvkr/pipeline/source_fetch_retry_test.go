@@ -174,6 +174,8 @@ func TestSourceFetchRetryJoinedErrors(t *testing.T) {
 		wantSameErr bool
 		wantStderr  string
 	}{
+		{"timeout with cleanup", e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "fetch deadline"), e.New(e.CodeFetchFailed, "cleanup failed"), e.CodeFetchFailed, false, ""},
+		{"unavailable with cleanup", e.New(e.CodeUnavailable, "fetch unavailable"), errors.New("cleanup failed"), e.CodeFetchFailed, false, ""},
 		{"uncoded cleanup", errors.New("synthetic fetch failure"), errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, ""},
 		{"stderr present", &exec.ExitError{Stderr: []byte("fatal: early EOF")}, errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, "fatal: early EOF"},
 		{"stderr secret sanitized", &exec.ExitError{Stderr: []byte("fatal: SYNTHETIC_TOKEN")}, errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, "fatal: [redacted]"},
@@ -324,7 +326,7 @@ func TestSourceFetchRetry(t *testing.T) {
 		{"HTTP 200 curl 56 retry", "error: RPC failed; HTTP 200 curl 56 Recv failure: Connection reset by peer", 2, 3, "", false},
 		{"HTTP 200 curl 3 permanent", "error: RPC failed; HTTP 200 curl 3 malformed URL\nfatal: early EOF", 9, 1, e.CodeFetchFailed, false},
 		{"permanent", "fatal: couldn't find remote ref", 9, 1, e.CodeFetchFailed, false},
-		{"exhausted", "fatal: early EOF final-tail", 9, 3, e.CodeFetchFailed, false},
+		{"exhausted", "fatal: early EOF final-tail", 9, 3, e.CodeUnavailable, false},
 		{"redaction", "fatal: couldn't find remote ref https://user:secret@host/x SYNTHETIC_TOKEN Authorization: Bearer hidden", 9, 1, e.CodeFetchFailed, false},
 		{"cancel wait", "Connection reset", 9, 1, e.CodeTimeout, true},
 	} {
@@ -380,7 +382,7 @@ func TestSourceFetchRetry(t *testing.T) {
 				if readErr != nil || string(count) != fmt.Sprint(tt.attempts) {
 					t.Fatalf("attempts=%s error=%v", count, readErr)
 				}
-				if tt.attempts == 3 && !slices.Equal(delays, []time.Duration{2 * time.Second, 6 * time.Second}) {
+				if tt.attempts == 3 && !slices.Equal(delays, []time.Duration{5 * time.Second, 30 * time.Second}) {
 					t.Fatalf("delays=%v", delays)
 				}
 				if tt.name == "permanent" && !strings.Contains(err.Error(), "couldn't find remote ref") {
@@ -444,7 +446,7 @@ func TestSourceFetchRetryAttemptDeadline(t *testing.T) {
 		wantCause  error
 		wantDetail string
 	}{
-		{"attempt deadline", false, e.CodeFetchFailed, context.DeadlineExceeded, "exceeded its time limit"},
+		{"attempt deadline", false, e.CodeTimeout, context.DeadlineExceeded, "exceeded its time limit"},
 		{"parent cancellation", true, e.CodeTimeout, context.Canceled, "canceled"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -494,7 +496,7 @@ func TestSourceFetchLocalRoute(t *testing.T) {
 	}{
 		{"transient", "error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", 2, "", false},
 		{"permanent", "fatal: repository not found", 1, e.CodeFetchFailed, false},
-		{"attempt deadline", "", 1, e.CodeFetchFailed, true},
+		{"attempt deadline", "", 1, e.CodeTimeout, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tools, root := t.TempDir(), t.TempDir()

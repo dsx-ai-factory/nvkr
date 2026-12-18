@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -104,7 +105,7 @@ func resolveImageBindingWith(ctx context.Context, ref string, arches []string, r
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "image pin resolution canceled")
 	}
 	if err != nil {
-		return nil, e.Wrap(e.CodeFetchFailed, err, "resolve native image pins for %s", ref)
+		return nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "resolve native image pins for %s", ref)
 	}
 	if observed != nil {
 		*observed = selection
@@ -150,7 +151,7 @@ func selectPinImageDigestsAndParent(ctx context.Context, ref string, arches []st
 		}
 		manifest, err := v1.ParseIndexManifest(bytes.NewReader(raw))
 		if err != nil {
-			return nil, err
+			return nil, e.Wrap(e.CodeFetchFailed, err, "parsing acquired image index")
 		}
 		media, err := source.index.MediaType()
 		if err != nil {
@@ -235,7 +236,7 @@ func authenticatePinImage(image v1.Image, arch string) (v1.Hash, int64, types.Me
 	}
 	manifest, err := v1.ParseManifest(bytes.NewReader(raw))
 	if err != nil {
-		return v1.Hash{}, 0, "", err
+		return v1.Hash{}, 0, "", e.Wrap(e.CodeFetchFailed, err, "parsing acquired native manifest")
 	}
 	media, err := image.MediaType()
 	if err != nil {
@@ -257,7 +258,7 @@ func authenticatePinImage(image v1.Image, arch string) (v1.Hash, int64, types.Me
 	}
 	parsedConfig, err := v1.ParseConfigFile(bytes.NewReader(config))
 	if err != nil {
-		return v1.Hash{}, 0, "", err
+		return v1.Hash{}, 0, "", e.Wrap(e.CodeFetchFailed, err, "parsing acquired native config")
 	}
 	if !pinNativePlatform(parsedConfig.Platform(), arch) {
 		return v1.Hash{}, 0, "", fmt.Errorf("native image config does not select linux/%s", arch)

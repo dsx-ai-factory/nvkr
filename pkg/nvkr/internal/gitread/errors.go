@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gitread classifies Git's own acquisition diagnostics, never producer output.
+package gitread
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+var sourceFetchQuotedURL = regexp.MustCompile(`(?i)'[a-z][a-z0-9+.-]*://[^'\n]*'`)
+var sourceFetchHTTPStatus = regexp.MustCompile(`(?im)(?:\bthe requested url returned error:[ \t]*|\bhttp(?:/[0-9]+(?:\.[0-9]+)?)?[ \t]+)([0-9]{3})\b`)
+var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*(?:http[ \t]+[0-9]{3}[ \t]+)?curl ([0-9]+)\b([^\r\n]*)`)
+
+var sourceFetchGnuTLSCut = regexp.MustCompile(`(?i)^[ \t]+gnutls recv error \(-110\): the tls connection was non-properly terminated\.[ \t]*$`)
+var sourceFetchOpenSSLCut = regexp.MustCompile(`(?i)^[ \t]+openssl ssl_read: error:[0-9a-f]+:ssl routines::unexpected eof while reading, errno 0[ \t]*$`)
+var sourceFetchTransport = regexp.MustCompile(`(?im)` +
+	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
+	`^(?:fatal|error):[ \t]*early eof\b|` +
+	`^(?:fatal|error|fetch-pack|send-pack):[ \t]*unexpected disconnect\b|` +
+	`^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*(?:operation timed out\b|empty reply from server\b|send failure\b|failed to connect\b|could not resolve host\b|connection (?:reset|timed out)\b|recv failure:[ \t]*connection reset by peer\b)`)
+var sourceFetchHTTP2Reset = regexp.MustCompile(`(?i)\bhttp/2[ \t]+stream[ \t]+[0-9]+[ \t]+was not closed cleanly:[ \t]*(?:internal_error|cancel|refused_stream|enhance_your_calm)\b`)
+
+// Transient recognizes only specific transport failures. Permanent
+// responses take precedence even if another line mentions a transient failure.
+func Transient(stderr string) bool { return diagnosticCode(stderr) != e.CodeFetchFailed }
+
+func diagnosticCode(stderr string) e.Code {
+	// Git can print a remote fatal message verbatim, including embedded newlines.
+	// No subsequent line in that diagnostic can be authenticated as local Git.
+	if strings.Contains(strings.ToLower(stderr), "remote error:") {
+		return e.CodeFetchFailed
+	}
+	lines := strings.Split(strings.ToLower(stderr), "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(strings.TrimSpace(line), "remote:")
+	})
+	s := sourceFetchQuotedURL.ReplaceAllString(strings.Join(lines, "\n"), "url")
+	for _, phrase := range []string{"not our ref", "couldn't find remote ref", "repository not found", "repository url not found", "does not appear to be a git repository", "no space left on device", "disk quota exceeded", "read-only file system", "unsupported protocol", "authentication failed", "permission denied", "credential", "authorization failed", "certificate", "verify", "verification"} {
+		if strings.Contains(s, phrase) {
+			return e.CodeFetchFailed
+		}
+	}
+	transientCurl, timeout := false, false
+	for _, match := range sourceFetchRPCCurl.FindAllStringSubmatch(s, -1) {
+		switch match[1] {
+		case "22":
+			statuses := sourceFetchHTTPStatus.FindAllStringSubmatch(match[0], -1)
+			if len(statuses) == 0 {
+				return e.CodeFetchFailed
+			}
+			for _, status := range statuses {
+				if status[1] != "429" && status[1][0] != '5' {
+					return e.CodeFetchFailed
+				}
+			}
+			transientCurl = true
+		case "92":
+			if !sourceFetchHTTP2Reset.MatchString(match[0]) {
+				return e.CodeFetchFailed
+			}
+			transientCurl = true
+		case "28":
+			transientCurl, timeout = true, true
+		case "18", "52", "55", "56":
+			transientCurl = true
+		case "7":
+			if !sourceFetchGnuTLSCut.MatchString(match[2]) {
+				return e.CodeFetchFailed
+			}
+			transientCurl = true
+		case "35":
+			if !sourceFetchOpenSSLCut.MatchString(match[2]) {
+				return e.CodeFetchFailed
+			}
+			transientCurl = true
+		default:
+			return e.CodeFetchFailed
+		}
+	}
+	transientStatus := false
+	for _, match := range sourceFetchHTTPStatus.FindAllStringSubmatch(s, -1) {
+		status := match[1]
+		if status[0] == '4' && status != "429" {
+			return e.CodeFetchFailed
+		}
+		if status == "429" || status[0] == '5' {
+			transientStatus = true
+		}
+	}
+	if transientStatus || transientCurl || sourceFetchTransport.MatchString(s) {
+		if timeout || strings.Contains(s, "timed out") {
+			return e.CodeTimeout
+		}
+		return e.CodeUnavailable
+	}
+	return e.CodeFetchFailed
+}
+
+// FailureCode classifies a failed Git network operation. Callers must use the
+// permanent fetch code for admission, local storage, cleanup and integrity work.
+func FailureCode(ctx context.Context, err error, stderr string) e.Code {
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return e.CodeTimeout
+	}
+	return diagnosticCode(stderr)
+}

@@ -8,10 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -26,6 +24,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"golang.org/x/sys/unix"
 )
 
@@ -205,11 +204,11 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "fetching release archive"), "acquiring release executable")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "fetching release archive"), "acquiring release executable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", 0, e.New(e.CodeFetchFailed, "release archive returned HTTP %d", response.StatusCode)
+		return "", 0, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "release archive returned HTTP %d", response.StatusCode)
 	}
 	// The existing owner authenticates and freezes the already-open stream. No
 	// archive pathname is published or reopened, including in the output root.
@@ -217,7 +216,7 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 		Label: "release-archive", MaxBytes: maxReleaseBytes,
 	})
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "snapshotting release carrier"), "acquiring release executable")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "snapshotting release carrier"), "acquiring release executable")
 	}
 	defer func() { _ = held.Close() }()
 	if held.Digest() != node.ExecutableArchive.Digest {
@@ -302,36 +301,13 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 	for attempt := 0; ; attempt++ {
 		resp, err := client.Do(req)
 		if err != nil {
-			code := e.CodeFetchFailed
-			var network *net.OpError
-			// A proxyconnect operation can wrap the underlying dial failure.
-			for cause := err; errors.As(cause, &network); cause = network.Err {
-				if network.Op == "dial" {
-					break
-				}
-			}
-			switch {
-			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-				code = e.CodeTimeout
-			case network != nil && network.Op == "dial":
-				code = e.CodeUnavailable
-				if network.Timeout() {
-					code = e.CodeTimeout
-				}
-			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-				code = e.CodeUnavailable
-			}
+			code := registryread.AcquisitionCode(ctx, err)
 			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
 		}
 		if resp.StatusCode == http.StatusOK {
 			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
 			// Observe cancellation during Close before classifying a failed download.
 			_ = resp.Body.Close()
-			var downloadErr *e.Error
-			if errors.As(err, &downloadErr) && downloadErr.Code == e.CodeFetchFailed &&
-				(errors.Is(downloadErr.Err, io.EOF) || errors.Is(downloadErr.Err, io.ErrUnexpectedEOF)) {
-				err = e.Wrap(e.CodeUnavailable, downloadErr.Err, "%s", downloadErr.Msg)
-			}
 			return sum, size, mapCancellation(ctx, err, "downloading "+url)
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
@@ -394,7 +370,7 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 	}
 	size, copyErr := io.CopyBuffer(io.MultiWriter(f, h), pipelineContextReader{ctx: ctx, source: source}, make([]byte, 128<<10))
 	if copyErr != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, copyErr, "downloading %s", location), "downloading "+location)
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, copyErr), copyErr, "downloading %s", location), "downloading "+location)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", location)

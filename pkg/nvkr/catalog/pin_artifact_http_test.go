@@ -68,8 +68,8 @@ func TestCatalogHTTPReadsAreBoundedAndFailClosed(t *testing.T) {
 		{name: "exact limit", body: "1234", status: http.StatusOK},
 		{name: "declared oversize", body: "12345", status: http.StatusOK, code: e.CodeFetchFailed},
 		{name: "streamed oversize", body: "12345", status: http.StatusOK, chunked: true, code: e.CodeFetchFailed},
-		{name: "truncated body", body: "12", status: http.StatusOK, truncated: true, code: e.CodeFetchFailed},
-		{name: "not found", status: http.StatusNotFound, code: e.CodeUnavailable},
+		{name: "truncated body", body: "12", status: http.StatusOK, truncated: true, code: e.CodeUnavailable},
+		{name: "not found", status: http.StatusNotFound, code: e.CodeFetchFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
