@@ -28,8 +28,12 @@ its bytes. It adds no recipe lifecycle object, installation schema, AICR SDK dep
 The designed owner is `inputs/catalogs/management-clusters/`. Its registry and lock own the inventory,
 recipe and bundle producers and the pinned AICR executable. `recipes/` holds one shared external AICR data
 tree; `configs/` holds one AICR config per bundle. Initial configs are `seed-provisioned` and `site-capnico`.
-Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data. Product owners review values, bindings,
-install order and role/provider content. NVKR maintainers own capture, pins and execution contracts.
+Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data.
+[CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for recipe
+and config changes, including values, bindings, install order and role/provider content.
+NVKR maintainers own capture, pins and execution contracts. The
+[management-cluster catalog guide](../../inputs/catalogs/management-clusters/README.md) names the NVKE chart
+owners to ask about recipe values, bindings and role/provider content.
 
 The accelerated-cluster catalog rename is separate migration work. This decision creates no input directory,
 producer or output. The shared management tree uses `--external-only`; built-in AICR recipes cannot silently
@@ -302,7 +306,7 @@ Captured values may name Kubernetes Secrets, including image-pull Secrets. Secre
 private keys and registry credential files are excluded from recipes, configs, manifests and bundles.
 Product input authors and reviewers must enforce that exclusion before capture. This is a content-review
 obligation, not a claimed NVKR secret detector or redaction pass: capture preserves exact authored bytes,
-and credential isolation cannot remove a secret already present in those bytes. Product review must inspect
+and credential isolation cannot remove a secret already present in those bytes. Reviewers must inspect
 the complete selected file tree, including configs and values, before it is admitted as maintained content.
 Install-time values and secrets are downstream inputs applied after bundling. Their values and overrides
 are not covered by the signed bundle, and downstream owners validate which overrides they accept.
