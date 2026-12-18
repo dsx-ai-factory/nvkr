@@ -147,6 +147,54 @@ func TestRegistrationsHeldRootSurvivesDirectoryReplacement(t *testing.T) {
 	}
 }
 
+// v2 adds the versionStamp and member selectors; v1 declares neither, and a v2
+// role whose version is read must name its stamp.
+func TestRegistrationV2Selectors(t *testing.T) {
+	v1 := string(shippedContract(t))
+	v2 := strings.Replace(v1, "validator-registration/v1", "validator-registration/v2", 1)
+	selector := func(raw, field string) string {
+		return strings.Replace(raw, "    format: executable\n", "    format: executable\n    "+field+"\n", 1)
+	}
+	for _, tc := range []struct {
+		name, raw string
+		ok        bool
+	}{
+		{"v2-named-stamp", selector(v2, "versionStamp: NVKECTL_VERSION"), true},
+		{"v2-stamp-and-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: nvkectl"), true},
+		{"v2-version-read-without-stamp", v2, false},
+		{"v2-unread-version-needs-no-stamp", strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), true},
+		{"v2-acquisition-version-read-without-stamp", strings.Replace(strings.Replace(v2,
+			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), false},
+		// The same document with the stamp loads, so the refusal above is the missing stamp.
+		{"v2-acquisition-version-read-with-stamp", selector(strings.Replace(strings.Replace(v2,
+			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), "versionStamp: NVKECTL_VERSION"), true},
+		{"v2-invalid-stamp-name", selector(v2, "versionStamp: NVKECTL VERSION"), false},
+		{"v2-unsafe-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: \"bad\\u0000name\""), false},
+		{"v1-stamp", selector(v1, "versionStamp: NVKECTL_VERSION"), false},
+		{"v1-member", selector(v1, "member: nvkectl"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(tc.raw))
+			catalog, err := LoadRegistrations(t.Context(), root)
+			if !tc.ok {
+				catalogCode(t, err, e.CodeUsage)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range catalog.List() {
+				if entry.ID == "nvke/nvkectl/contract" && entry.APIVersion != registrationV2 {
+					t.Fatalf("loaded %+v", entry)
+				}
+			}
+		})
+	}
+}
+
 func TestRegistrationsStrictDocuments(t *testing.T) {
 	valid := string(shippedContract(t))
 	for _, tc := range []struct{ name, raw string }{
@@ -156,7 +204,7 @@ func TestRegistrationsStrictDocuments(t *testing.T) {
 		{"nested-case-alias", strings.Replace(valid, "acquisition:\n  command:", "acquisition:\n  Command:", 1)},
 		{"duplicate-key", valid + "timeout: 10m\n"},
 		{"old-version", strings.Replace(valid, "nvkr.dev/validator-registration/v1", "nvkr.dev/validator/v1", 1)},
-		{"unknown-version", strings.Replace(valid, "validator-registration/v1", "validator-registration/v2", 1)},
+		{"unknown-version", strings.Replace(valid, "validator-registration/v1", "validator-registration/v3", 1)},
 		{"wrong-kind", strings.Replace(valid, "kind: ValidatorRegistration", "kind: Validator", 1)},
 		{"null", strings.Replace(valid, "timeout: 30m", "timeout: null", 1)},
 		{"type", strings.Replace(valid, "timeout: 30m", "timeout: [30m]", 1)},

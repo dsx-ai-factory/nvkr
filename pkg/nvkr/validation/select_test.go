@@ -84,7 +84,7 @@ func TestSelectInputAppliesV1Rules(t *testing.T) {
 			if tc.input != nil {
 				tc.input(&selected)
 			}
-			chosen, err := selectInput(d, platforms, selected)
+			chosen, err := selectInput(d, platforms, selected, inputUse{v1: true})
 			if tc.code != "" {
 				catalogCode(t, err, tc.code)
 				if tc.name == "index" && !strings.Contains(err.Error(), "multi-platform index") {
@@ -99,17 +99,104 @@ func TestSelectInputAppliesV1Rules(t *testing.T) {
 	}
 }
 
-func TestExecutableMemberIsTheComponentsMember(t *testing.T) {
-	p := fixtureProvenanceOutput().Producers[0]
-	p.Members = append([]provenance.Member{{Name: "LICENSE", Digest: fixtureBuildDigest}}, p.Members...)
-	if digest, err := executableMember(p, "nvkectl"); err != nil || digest != fixtureSubject {
-		t.Fatalf("member %q, %v", digest, err)
+// v2 reads the named stamp alone, binds any component, and requires a source
+// revision only for the test origin and a toolchain image only for the image.
+func TestSelectInputAppliesV2Rules(t *testing.T) {
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	producer := func(d *provenance.Description) *provenance.Producer { return &d.Outputs[0].Producers[0] }
+	for _, tc := range []struct {
+		name    string
+		mutate  func(*provenance.Description)
+		input   func(*RegistrationInput)
+		use     inputUse
+		code    e.Code
+		version string
+	}{
+		{name: "named-stamp", input: func(i *RegistrationInput) { i.VersionStamp = "NVKECTL_VERSION" }, version: "v1.2.3"},
+		{name: "other-stamp-alone", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps["BUILD_VERSION"] = "v9"
+		}, input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, version: "v9"},
+		{name: "no-version-read"},
+		{name: "missing-stamp", input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, code: e.CodeProvenanceMissing},
+		{name: "blank-stamp", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps["BUILD_VERSION"] = " "
+		}, input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, code: e.CodeProvenanceMissing},
+		{name: "legacy-alias-not-implied", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps = map[string]string{"NKECTL_VERSION": "v1.0.0"}
+		}, input: func(i *RegistrationInput) { i.VersionStamp = "NVKECTL_VERSION" }, code: e.CodeProvenanceMissing},
+		{name: "any-component", mutate: func(d *provenance.Description) { producer(d).Component = "containerd" },
+			input: func(i *RegistrationInput) { i.Component = "containerd" }},
+		{name: "shared-output", mutate: func(d *provenance.Description) {
+			d.Outputs[0].Producers = append(d.Outputs[0].Producers, provenance.Producer{Component: "runc"})
+		}},
+		{name: "acquired-input", mutate: func(d *provenance.Description) {
+			producer(d).Source, producer(d).AcquisitionDigest, producer(d).ToolchainImage = nil, fixtureSubject, ""
+		}},
+		{name: "acquired-test-origin", mutate: func(d *provenance.Description) {
+			producer(d).Source, producer(d).AcquisitionDigest = nil, fixtureSubject
+		}, use: inputUse{testOrigin: true}, code: e.CodeEngineCapability},
+		{name: "revision-missing-test-origin", mutate: func(d *provenance.Description) { producer(d).Source = nil },
+			use: inputUse{testOrigin: true}, code: e.CodeProvenanceMissing},
+		{name: "run-built-toolchain-image", mutate: func(d *provenance.Description) {
+			producer(d).ToolchainImage, producer(d).ToolchainBuild = "", fixtureBuildDigest
+		}, use: inputUse{image: true}, code: e.CodeEngineCapability},
+		{name: "index", mutate: func(d *provenance.Description) {
+			out := &d.Outputs[0]
+			out.Children = []provenance.Child{{Platform: out.Platform, BuildDigest: out.BuildDigest, Producers: out.Producers}}
+			out.Platform, out.Producers = "", nil
+		}, code: e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := fixtureRun().provenance
+			input := RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: lifecycle.OutputExecutable}
+			if tc.mutate != nil {
+				tc.mutate(&d)
+			}
+			if tc.input != nil {
+				tc.input(&input)
+			}
+			chosen, err := selectInput(d, platforms, input, tc.use)
+			if tc.code != "" {
+				catalogCode(t, err, tc.code)
+				return
+			}
+			if err != nil || chosen.version != tc.version {
+				t.Fatalf("selected %+v, %v", chosen, err)
+			}
+		})
 	}
-	p.Members = p.Members[:1]
-	_, err := executableMember(p, "nvkectl")
-	catalogCode(t, err, e.CodeProvenanceMissing)
-	if !strings.Contains(err.Error(), `"nvkectl"`) {
-		t.Fatalf("refusal does not name the member: %v", err)
+}
+
+func TestStagedMember(t *testing.T) {
+	license := provenance.Member{Name: "LICENSE", Digest: fixtureBuildDigest}
+	cli := provenance.Member{Name: "nvkectl", Digest: fixtureSubject}
+	for _, tc := range []struct {
+		name    string
+		members []provenance.Member
+		member  string
+		v1      bool
+		want    string
+		code    e.Code
+	}{
+		{name: "v1-component-member", members: []provenance.Member{license, cli}, v1: true, want: "nvkectl"},
+		{name: "v1-ignores-only-member", members: []provenance.Member{license}, v1: true, code: e.CodeProvenanceMissing},
+		{name: "v2-named", members: []provenance.Member{license, cli}, member: "LICENSE", want: "LICENSE"},
+		{name: "v2-named-missing", members: []provenance.Member{cli}, member: "LICENSE", code: e.CodeProvenanceMissing},
+		{name: "v2-only-member", members: []provenance.Member{license}, want: "LICENSE"},
+		{name: "v2-no-member", code: e.CodeProvenanceMissing},
+		{name: "v2-several-members", members: []provenance.Member{license, cli}, code: e.CodeAmbiguous},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := provenance.Producer{Component: "nvkectl", Members: tc.members}
+			name, _, err := stagedMember(p, RegistrationInput{Output: "nvkectl", Member: tc.member}, tc.v1)
+			if tc.code != "" {
+				catalogCode(t, err, tc.code)
+				return
+			}
+			if err != nil || name != tc.want {
+				t.Fatalf("staged %q, %v", name, err)
+			}
+		})
 	}
 }
 
@@ -131,9 +218,9 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 	}
 	for _, suite := range suites {
 		for role, input := range suite.Inputs {
-			chosen, err := selectInput(recorded, suite.Requires.Platforms, input)
+			chosen, err := selectInput(recorded, suite.Requires.Platforms, input, suite.use(role))
 			if err == nil {
-				_, err = executableMember(chosen.producer, chosen.output.Name)
+				_, _, err = stagedMember(chosen.producer, input, suite.use(role).v1)
 			}
 			if err != nil {
 				t.Fatalf("%s %s: %v", suite.ID, role, err)

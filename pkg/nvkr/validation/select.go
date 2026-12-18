@@ -18,19 +18,27 @@ const v1Component = "nvkectl"
 var cliComponents = []string{"nvkectl", "nvkectl-local-site", "nvkectl-module-tags", "nvkectl-native-site"}
 
 // selectedInput is one role's output and producer in a planned or completed
-// Run's provenance description, with the version the v1 rules derive.
+// Run's provenance description, with its version.
 type selectedInput struct {
 	output   provenance.Output
 	producer provenance.Producer
 	version  string
 }
 
-// selectInput applies the v1 registration rules (ADR-24 §1) to one role: one
-// standalone single-platform executable output on a declared platform, with
-// one producer of the declared NVKE CLI component, built from source with a
+// inputUse says which facts a role must supply: the test origin needs a
+// source revision and the execution image a pinned toolchain image.
+type inputUse struct {
+	v1, testOrigin, image bool
+}
+
+// selectInput selects one role's output on a declared platform and its one
+// producer of the declared component. Under v1 (ADR-24 §1) the output is a
+// standalone executable of an NVKE CLI component, built from source with a
 // pinned toolchain image, whose NVKECTL_VERSION or legacy NKECTL_VERSION stamp
-// is its version. Members are checked at binding, after observation.
-func selectInput(d provenance.Description, platforms []string, input RegistrationInput) (selectedInput, error) {
+// is its version. Under v2 the role's versionStamp names the version, and only
+// the facts its use needs are required. Members are checked at binding, after
+// observation.
+func selectInput(d provenance.Description, platforms []string, input RegistrationInput, use inputUse) (selectedInput, error) {
 	var outputs []provenance.Output
 	for _, out := range d.Outputs {
 		if out.Name == input.Output {
@@ -63,25 +71,45 @@ func selectInput(d provenance.Description, platforms []string, input Registratio
 		return selectedInput{}, e.New(e.CodeProvenanceMissing, "output %q has no provenance for component %q", input.Output, input.Component)
 	case len(producers) > 1:
 		return selectedInput{}, e.New(e.CodeAmbiguous, "output %q describes component %q more than once", input.Output, input.Component)
-	case len(out.Producers) != 1:
-		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q is not a standalone executable: it has %d producers", input.Output, len(out.Producers))
 	}
 	p := producers[0]
+	if use.v1 {
+		switch {
+		case len(out.Producers) != 1:
+			return selectedInput{}, e.New(e.CodeEngineCapability, "output %q is not a standalone executable: it has %d producers", input.Output, len(out.Producers))
+		case !slices.Contains(cliComponents, p.Component):
+			return selectedInput{}, e.New(e.CodeEngineCapability, "output %q is built from %q, not an NVKE CLI component", input.Output, p.Component)
+		}
+		use.testOrigin, use.image = true, true
+	}
 	switch {
-	case !slices.Contains(cliComponents, p.Component):
-		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q is built from %q, not an NVKE CLI component", input.Output, p.Component)
-	case p.Source == nil:
+	case use.testOrigin && p.Source == nil:
 		// An acquired producer has no source revision, and a historical record
 		// does not say whether it was acquired, so neither can bind.
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a source build of %q", input.Output, p.Component)
-	case p.ToolchainImage == "":
+	case use.image && p.ToolchainImage == "":
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a pinned toolchain image", input.Output)
 	}
-	version, err := cliVersion(p)
+	version, err := inputVersion(p, input, use.v1)
 	if err != nil {
 		return selectedInput{}, err
 	}
 	return selectedInput{output: out, producer: p, version: version}, nil
+}
+
+// inputVersion is the v1 CLI version, or under v2 the value of the role's
+// versionStamp, if it names one. An absent or blank named stamp is missing.
+func inputVersion(p provenance.Producer, input RegistrationInput, v1 bool) (string, error) {
+	if v1 {
+		return cliVersion(p)
+	}
+	if input.VersionStamp == "" {
+		return "", nil
+	}
+	if value := p.VersionStamps[input.VersionStamp]; strings.TrimSpace(value) != "" {
+		return value, nil
+	}
+	return "", e.New(e.CodeProvenanceMissing, "output %q has no %s stamp for %q", input.Output, input.VersionStamp, p.Component)
 }
 
 // cliVersion is NVKECTL_VERSION or its legacy alias NKECTL_VERSION. Both may be
@@ -104,12 +132,17 @@ func cliVersion(p provenance.Producer) (string, error) {
 	return version, nil
 }
 
-// executableMember returns the digest of the member a v1 role stages: the one
-// its producer attributes under the component's name.
-func executableMember(p provenance.Producer, output string) (string, error) {
-	member, err := p.Member(p.Component)
-	if err != nil {
-		return "", keepCode(err, "output %q", output)
+// stagedMember returns the name and digest of the member a role stages. v1
+// stages the member named by the component. v2 stages the role's named member,
+// or the producer's only member when the role names none.
+func stagedMember(p provenance.Producer, input RegistrationInput, v1 bool) (string, string, error) {
+	name := input.Member
+	if v1 {
+		name = p.Component
 	}
-	return member.Digest, nil
+	member, err := p.Member(name)
+	if err != nil {
+		return "", "", keepCode(err, "output %q", input.Output)
+	}
+	return member.Name, member.Digest, nil
 }

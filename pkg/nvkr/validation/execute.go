@@ -475,7 +475,7 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 			return nil, e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
 		}
 		hash := sha256.New()
-		member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Component, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
+		member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Member, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
 		closeErr := destination.Close()
 		if writeErr != nil {
 			return nil, codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)

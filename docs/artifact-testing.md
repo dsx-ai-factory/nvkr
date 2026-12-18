@@ -72,6 +72,26 @@ not reference `path`, because acquisition runs without inputs; an `environment` 
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
 
+In `v1`, an input is an NVKE CLI executable and `version` is its `NVKECTL_VERSION` stamp, or the
+legacy `NKECTL_VERSION`. `apiVersion: nvkr.dev/validator-registration/v2` binds an executable of any
+component and adds two optional input fields:
+
+```yaml
+inputs:
+  controller:
+    output: nvke-tools
+    component: nvke-tools
+    format: executable
+    versionStamp: BUILD_VERSION   # required when ${inputs.controller.version} is read
+    member: nvke-tools            # optional when the producer has exactly one member
+```
+
+`versionStamp` names the one build stamp that `version` expands to; reading `version` without it fails
+loading, and a missing or blank stamp fails binding as `provenance-missing`. `member` names the member to
+stage. Without it, the producer must have exactly one member; none is `provenance-missing` and several is
+`NVKR-E-AMBIGUOUS`. A local Run names an executable member after its component. In `v2`, only the
+`testOrigin` role must be a source build, and only the `image` role needs a pinned toolchain image.
+
 `parameters` is optional. It declares each run-scoped value the commands read, such as how far a
 suite runs or whether it is a dry run, by name, each with an optional `default`:
 

@@ -115,9 +115,9 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 		platform := ""
 		versions := map[string]string{}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			chosen, err := selectInput(recorded, suite.Requires.Platforms, suite.Inputs[role])
+			chosen, err := selectInput(recorded, suite.Requires.Platforms, suite.Inputs[role], suite.use(role))
 			if err == nil {
-				_, err = executableMember(chosen.producer, chosen.output.Name)
+				_, _, err = stagedMember(chosen.producer, suite.Inputs[role], suite.use(role).v1)
 			}
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)

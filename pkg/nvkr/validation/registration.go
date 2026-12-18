@@ -84,11 +84,24 @@ type Parameter struct {
 // maxParameters bounds the parameters one suite declares, and so the values it records.
 const maxParameters = 64
 
+// Registration API versions. v2 adds the versionStamp and member selectors
+// (ADR-24 §1); v1 keeps its NVKE CLI selection and version rules.
+const (
+	registrationV1 = "nvkr.dev/validator-registration/v1"
+	registrationV2 = "nvkr.dev/validator-registration/v2"
+)
+
 // RegistrationInput names the exact Run output, producer component and format of one input role.
 type RegistrationInput struct {
 	Output    string `json:"output" yaml:"output"`
 	Component string `json:"component" yaml:"component"`
 	Format    string `json:"format" yaml:"format"`
+	// VersionStamp (v2) names the producer's rendered stamp that
+	// ${inputs.<role>.version} expands to. It is required when that is read.
+	VersionStamp string `json:"versionStamp,omitempty" yaml:"versionStamp,omitempty"`
+	// Member (v2) names the attributed member to stage. Without it the
+	// producer must attribute exactly one member.
+	Member string `json:"member,omitempty" yaml:"member,omitempty"`
 }
 
 // FromInput derives a value from the named input role's producer.
@@ -118,7 +131,7 @@ var (
 
 // validate checks one decoded registration against the identity derived from its path.
 func (r *Registration) validate(id string) error {
-	if r.APIVersion != "nvkr.dev/validator-registration/v1" || r.Kind != "ValidatorRegistration" {
+	if (r.APIVersion != registrationV1 && r.APIVersion != registrationV2) || r.Kind != "ValidatorRegistration" {
 		return usage("unsupported registration apiVersion or kind")
 	}
 	if !validID(r.ID) || r.ID != id {
@@ -130,9 +143,19 @@ func (r *Registration) validate(id string) error {
 	if len(r.Inputs) == 0 || len(r.Inputs) > 64 {
 		return usage("registration requires 1..64 input roles")
 	}
-	for role, input := range r.Inputs {
+	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
+		input := r.Inputs[role]
 		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || !validText(input.Component) || !validText(input.Format) {
 			return usage("invalid registration input role")
+		}
+		if r.APIVersion == registrationV1 && (input.VersionStamp != "" || input.Member != "") {
+			return e.New(e.CodeUsage, "input role %q: versionStamp and member require %s", role, registrationV2)
+		}
+		if input.VersionStamp != "" && !environmentName.MatchString(input.VersionStamp) {
+			return e.New(e.CodeUsage, "input role %q versionStamp must be a stamp name", role)
+		}
+		if input.Member != "" && !safetext.Valid(input.Member, 256, false) {
+			return e.New(e.CodeUsage, "input role %q member must be safe text of at most 256 bytes", role)
 		}
 	}
 	if _, ok := r.Inputs[r.TestOrigin.FromInput]; !ok {
@@ -172,6 +195,14 @@ func (r *Registration) validate(id string) error {
 		value := r.Environment[name]
 		if !environmentName.MatchString(name) || !safetext.Valid(value, 4096, true) || !r.validReferences(value) {
 			return e.New(e.CodeUsage, "invalid environment binding %q", name)
+		}
+	}
+	// A v2 version reference expands to one named stamp, so the role must name it.
+	if r.APIVersion == registrationV2 {
+		for _, role := range slices.Sorted(maps.Keys(r.versionReads())) {
+			if r.Inputs[role].VersionStamp == "" {
+				return e.New(e.CodeUsage, "input role %q is read as ${inputs.%s.version} but declares no versionStamp", role, role)
+			}
 		}
 	}
 	if !validList(r.Requires.Platforms, false, func(p string) bool {
@@ -255,20 +286,48 @@ func (r *Registration) validReferences(value string) bool {
 // referencesPath reports whether an already validated value contains an
 // ${inputs.<role>.path} reference.
 func referencesPath(value string) bool {
+	return slices.ContainsFunc(inputReferences(value), func(match []string) bool { return match[2] == "path" })
+}
+
+// inputReferences returns each ${inputs.<role>.path|version} in value as
+// {reference, role, field}.
+func inputReferences(value string) [][]string {
+	var matches [][]string
 	for {
 		start := strings.Index(value, "${")
 		if start < 0 {
-			return false
+			return matches
 		}
 		end := strings.IndexByte(value[start:], '}')
 		if end < 0 {
-			return false
+			return matches
 		}
-		if match := inputReference.FindStringSubmatch(value[start+2 : start+end]); match != nil && match[2] == "path" {
-			return true
+		if match := inputReference.FindStringSubmatch(value[start+2 : start+end]); match != nil {
+			matches = append(matches, match)
 		}
 		value = value[start+end+1:]
 	}
+}
+
+// versionReads returns the input roles whose version a command or
+// environment binding reads.
+func (r *Registration) versionReads() map[string]bool {
+	values := slices.Clone(r.Command)
+	if r.Acquisition != nil {
+		values = append(values, r.Acquisition.Command...)
+	}
+	for _, value := range r.Environment {
+		values = append(values, value)
+	}
+	roles := map[string]bool{}
+	for _, value := range values {
+		for _, match := range inputReferences(value) {
+			if match[2] == "version" {
+				roles[match[1]] = true
+			}
+		}
+	}
+	return roles
 }
 
 func relativeDirectory(dir string) bool {

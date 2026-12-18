@@ -27,9 +27,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 var fixturePayload = []byte("#!/bin/sh\necho nvkectl\n")
@@ -1639,4 +1641,103 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+// A v2 suite binds an executable of any component, reads its version from
+// the named stamp alone, and stages the named member. Lifecycle attributes a
+// local Run's executable member under its component's name.
+func TestExecuteStagesTheNamedV2Member(t *testing.T) {
+	root := registrationFixture(t)
+	raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+	raw = bytes.Replace(raw, []byte("    component: nvkectl\n    format: executable\n"),
+		[]byte("    component: nvke-tools\n    format: executable\n    versionStamp: BUILD_VERSION\n    member: nvke-tools\n"), 1)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, opened := fixtureRun(), []string{}
+	run.payload = fixturePayload
+	run.description.Outputs[0].Components = []string{"nvke-tools"}
+	run.description.Outputs[0].BuildSubjects[0] = delivery.BuildSubject{Component: "nvke-tools", Digest: payloadDigest(fixturePayload)}
+	p := &run.provenance.Outputs[0].Producers[0]
+	p.Component = "nvke-tools"
+	p.VersionStamps = map[string]string{"BUILD_VERSION": "v2.0.0", "NVKECTL_VERSION": "v1.2.3"}
+	p.Members = []provenance.Member{{Name: "LICENSE", Digest: fixtureBuildDigest}, {Name: "nvke-tools", Digest: payloadDigest(fixturePayload)}}
+	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	input := bound.Suites()[0].Inputs["executable"]
+	if input.Member != "nvke-tools" || input.Version != "v2.0.0" || input.Component != "nvke-tools" {
+		t.Fatalf("v2 binding: %+v", input)
+	}
+	fake := &fakeExecutor{t: t}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	if err != nil || result.Status != StatusPassed {
+		t.Fatalf("v2 execution: %+v, %v", result, err)
+	}
+	if len(run.members) != 1 || run.members[0] != "nvkectl nvke-tools linux/arm64" {
+		t.Fatalf("staged %v", run.members)
+	}
+	if version, _ := environmentValue(fake.commands[1].Environment, "NVKECTL_ARTIFACT_VERSION"); version != "v2.0.0" {
+		t.Fatalf("version reference expanded to %q", version)
+	}
+}
+
+// v2 requires a source revision only of the test origin's role and a
+// toolchain image only of the image's role, and stages exactly the bound member.
+func TestV2RolesRequireOnlyTheirFacts(t *testing.T) {
+	root := registrationFixture(t)
+	raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+	raw = bytes.Replace(raw, []byte("    format: executable\n"), []byte("    format: executable\n    versionStamp: NVKECTL_VERSION\n    member: nvkectl-bin\n"+
+		"  tool:\n    output: helper\n    component: helper\n    format: executable\n"), 1)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRun := func() *fakeRun {
+		run := fixtureRun()
+		run.payload = fixturePayload
+		run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+		run.provenance.Outputs[0].Producers[0].Members = []provenance.Member{{Name: "nvkectl-bin", Digest: payloadDigest(fixturePayload)}}
+		helper := fixtureOutput()
+		helper.Name, helper.Components = "helper", []string{"helper"}
+		// The fake streams one payload for every member.
+		helper.BuildSubjects = []delivery.BuildSubject{{Component: "helper", Digest: payloadDigest(fixturePayload)}}
+		run.description.Outputs = append(run.description.Outputs, helper)
+		// The helper is acquired, with no revision or toolchain image.
+		described := fixtureProvenanceOutput()
+		described.Name = "helper"
+		described.Producers = []provenance.Producer{{Component: "helper", AcquisitionDigest: fixtureSubject,
+			Members: []provenance.Member{{Name: "helper", Digest: payloadDigest(fixturePayload)}}}}
+		run.provenance.Outputs = append(run.provenance.Outputs, described)
+		return run
+	}
+	run, opened := newRun(), []string{}
+	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, (&fakeExecutor{t: t}).executor())
+	_ = bound.Close()
+	if err != nil || result.Status != StatusPassed {
+		t.Fatalf("execution: %+v, %v", result, err)
+	}
+	if !slices.Contains(run.members, "nvkectl nvkectl-bin linux/arm64") {
+		t.Fatalf("staged %v", run.members)
+	}
+	// The same acquired producer cannot supply the test origin or the image.
+	for _, field := range []string{"testOrigin", "image"} {
+		changed := bytes.Replace(raw, []byte(field+":\n  fromInput: executable"), []byte(field+":\n  fromInput: tool"), 1)
+		writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), changed)
+		prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(newRun(), &opened))
+		catalogCode(t, err, e.CodeEngineCapability)
+	}
 }

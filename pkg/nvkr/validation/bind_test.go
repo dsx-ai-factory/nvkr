@@ -144,7 +144,7 @@ func TestBindExistingRun(t *testing.T) {
 	}
 	for _, suite := range suites {
 		input := suite.Inputs["executable"]
-		if input != (BoundInput{Output: "nvkectl", Component: "nvkectl", Format: "executable", Platform: "linux/arm64",
+		if input != (BoundInput{Output: "nvkectl", Component: "nvkectl", Format: "executable", Platform: "linux/arm64", Member: "nvkectl",
 			Digest: fixtureSubject, OutputDigest: fixtureOutputDigest,
 			BuildDigest: fixtureBuildDigest, Version: "v1.2.3"}) {
 			t.Fatalf("unexpected binding: %+v", input)

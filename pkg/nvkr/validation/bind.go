@@ -71,10 +71,12 @@ type BoundSuite struct {
 // the declared component's build subject, the bytes under test; OutputDigest
 // identifies the output the Run committed.
 type BoundInput struct {
-	Output       string
-	Component    string
-	Format       string
-	Platform     string
+	Output    string
+	Component string
+	Format    string
+	Platform  string
+	// Member names the attributed member staged; Digest is its digest.
+	Member       string
 	Digest       string
 	OutputDigest string
 	BuildDigest  string
@@ -134,7 +136,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	for _, suite := range p.suites {
 		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(description, described, suite.Requires.Platforms, suite.Inputs[role])
+			input, producer, err := bindInput(description, described, suite.Requires.Platforms, suite.Inputs[role], suite.use(role))
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
@@ -162,7 +164,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 // platform in the checked Run, built from exactly one subject of the declared
 // component, and provenance that selects the same output, producer and member.
 func bindInput(description lifecycle.LocalDiagnosticDescription, described provenance.Description, platforms []string,
-	input RegistrationInput) (BoundInput, provenance.Producer, error) {
+	input RegistrationInput, use inputUse) (BoundInput, provenance.Producer, error) {
 	matches := 0
 	var output int
 	for i := range description.Outputs {
@@ -196,23 +198,29 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, described prove
 	if subjects != 1 {
 		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
 	}
-	chosen, err := selectInput(described, platforms, input)
+	chosen, err := selectInput(described, platforms, input, use)
 	if err != nil {
 		return BoundInput{}, provenance.Producer{}, err
 	}
 	if chosen.output.BuildDigest != selected.BuildDigest || chosen.output.Digest != selected.Digest || chosen.output.Platform != platform {
 		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q differs from its provenance", input.Output)
 	}
-	member, err := executableMember(chosen.producer, input.Output)
+	member, memberDigest, err := stagedMember(chosen.producer, input, use.v1)
 	if err != nil {
 		return BoundInput{}, provenance.Producer{}, err
 	}
-	if member != digest {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q member %q differs from its build subject", input.Output, input.Component)
+	// The staged bytes are the component's build subject.
+	if memberDigest != digest {
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q member %q differs from its build subject", input.Output, member)
 	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
-		Digest: digest, OutputDigest: selected.Digest,
+		Member: member, Digest: digest, OutputDigest: selected.Digest,
 		BuildDigest: selected.BuildDigest, Version: chosen.version}, chosen.producer, nil
+}
+
+// use says which facts the role must supply under the suite's registration version.
+func (s PreparedSuite) use(role string) inputUse {
+	return inputUse{v1: s.APIVersion == registrationV1, testOrigin: role == s.TestOrigin.FromInput, image: role == s.Image.FromInput}
 }
 
 // versions returns each bound input role's version.

@@ -2,9 +2,10 @@
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
-  decider accepts them. Of the ADR-36 changes in §1, §3, §4 and §9, `v1` binding of local Runs through
-  lifecycle's provenance description is implemented; the next registration version's selectors and Release
-  inputs are proposed and not implemented.
+  decider accepts them. Of the ADR-36 changes in §1, §3, §4 and §9, binding `v1` and `v2`
+  executable inputs of local Runs through lifecycle's provenance description is implemented, including the
+  `versionStamp` and `member` selectors; native child selection and Release inputs are proposed and not
+  implemented.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
@@ -69,9 +70,11 @@ starts, without shell evaluation, so substituted text is never expanded again; a
 Optional fields are added to `v1` once the executor can enforce or apply them: `results`, which names a result
 interpreter, and `parameters` exist now; credential and network fields come later, and until then suites
 needing them cannot be registered. An older reader refuses such a field as
-unknown, and changing a field's meaning needs a new API version.
+unknown, and changing a field's meaning needs a new API version. One change within `v1` is not
+backward compatible: readers refuse values without a JSON type (§2), such as an unquoted date, which
+earlier readers accepted as text, so such a registration must quote them.
 
-Under the ADR-36 proposal, the next registration version requires `inputs.<role>.versionStamp`
+Registration `v2` (`nvkr.dev/validator-registration/v2`), from the ADR-36 proposal, requires `inputs.<role>.versionStamp`
 whenever a command or environment binding reads `${inputs.<role>.version}`. For example,
 if the `executable` role declares `versionStamp: NVKECTL_VERSION`, `${inputs.executable.version}`
 expands to that stamp's value alone, even if the producer rendered several stamps. A missing selector
@@ -84,6 +87,11 @@ exactly; patterns are not allowed. If the role omits `member`, the producer must
 member: none is `provenance-missing` and more than one is `NVKR-E-AMBIGUOUS`. A named member that the
 producer does not attribute is `provenance-missing`. ADR-36 §2 keys members by name and rejects
 duplicates within a producer, so an exact name matches at most one member.
+
+A `v2` executable role may bind any component, including one of several producers of its output. Only the
+`testOrigin` role must be a source build with a revision, and only the `image` role needs a pinned toolchain
+image. A blank named stamp counts as missing. Lifecycle stages a local Run's executable member only under its
+component's name, so today `member` can only name the component.
 
 `v1` registrations declare neither selector. The binder applies the CLI-component and version rules
 below to lifecycle's provenance description; toolchain admission follows §3. The role must bind one standalone, single-platform
@@ -160,15 +168,16 @@ requires the ADR-16 artifact check under policy before staging. Neither a valida
 root-authenticated metadata alone suffices. Missing required provenance fails with `provenance-missing`
 before staging.
 
-`v1` registrations already bind this way against local Runs. Binding and build-first select from
-lifecycle's provenance description under the `v1` rules (§1), and the staged member must match the build
-subject. A local Run still stores its producers in the historical test input record, which keeps a
+`v1` and `v2` executable inputs already bind this way against local Runs. Binding and build-first select
+from lifecycle's provenance description under their version's rules (§1), and the staged member must match
+the build subject. A local Run still stores its producers in the historical test input record, which keeps a
 toolchain image only for a hermetic OCI build and an executable member only where the package holds one.
-Build-first therefore selects from what the completed Run will record, so a role that record cannot supply
-is refused before any build. Before staging, the local executor admits the toolchain image for the suite's
-platform: a registry image already in Docker with its pinned bytes for that platform, or else pulled for
-that platform with the caller's Docker configuration, and a measured local image only when present. Docker
-may run that platform under emulation. Suite containers never pull at launch.
+Build-first therefore selects from what the completed Run will record, so a role that record cannot supply,
+including a `member` it will not attribute, is refused before any build. Before staging, the local executor
+admits the toolchain image for the suite's platform: a registry image already in Docker with its pinned bytes
+for that platform, or else pulled for that platform with the caller's Docker configuration, and a measured
+local image only when present. Docker may run that platform under emulation. Suite containers never pull at
+launch.
 
 ```sh
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
@@ -365,7 +374,7 @@ an incomplete Run `gate-unmet`; source
 acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
 `timeout`.
 
-These are the ADR-36 codes. With the next registration version, an ambiguous member selector also returns
+These are the ADR-36 codes. In `v2`, an omitted `member` with several attributed members also returns
 `NVKR-E-AMBIGUOUS`, and a named stamp the producer did not record returns `provenance-missing`.
 
 ## Boundaries
@@ -375,7 +384,7 @@ These are the ADR-36 codes. With the next registration version, an ambiguous mem
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
-| Producer facts and checked bytes | ADR-36 (proposed) | Local binding reads lifecycle's provenance description for `v1` only. Release inputs and the next registration version are not implemented. |
+| Producer facts and checked bytes | ADR-36 (proposed) | Local binding reads lifecycle's provenance description for executable inputs. Image inputs and Release inputs are not implemented. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |
