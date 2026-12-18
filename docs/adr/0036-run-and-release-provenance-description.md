@@ -129,8 +129,8 @@ with the new schema, infer missing child facts or treat historical admission as 
 Checked replay of a legacy record does not derive child facts on its own. The adapter serves only the
 shared facts of the checked projection. A lookup that needs a fact that the projection omits for the selected
 child, such as a stamp or revision that differs between children, returns `provenance-missing` before
-staging. The remedy is a new v7 Run. No current consumer loses access: today's catalog selector already refuses
-an index output.
+staging. The remedy is a new v7 Run. No current consumer loses access: the catalog selector refuses an
+executable index, and binds an image index's child only from the shared facts the adapter serves.
 
 Once local consumers migrate, all three variants use `nvkr.dev/run/v7` for new local Runs (ADR-01 §5).
 Preserve the composition record for composites and the pinned boot inventories for complete selective
@@ -181,9 +181,10 @@ Deliver the changes in this order:
      waits for binding. Once Runs record native provenance, member names come from observation, and member
      refusals happen after the build and before any byte is staged. Keep the
      ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` and `v2` parts,
-     including image staging and native child selection, are done: a `versionStamp` is required wherever its value is read, a named stamp or member the
-     Run will not record is refused before the build, and the observed member's digest is still checked
-     against the build subject at binding.
+     including image staging and native child selection for an image index, are done; an executable
+     index is still refused as `engine-capability`. In both, a `versionStamp` is required wherever its
+     value is read, a named stamp or member the Run will not record is refused before the build, and the
+     observed member's digest is still checked against the build subject at binding.
 2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
    Test matching revisions with different source tags (ADR-32 §3).

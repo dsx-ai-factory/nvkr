@@ -460,8 +460,10 @@ func removeWorkspace(workspace string, containerLeft bool) error {
 	return os.RemoveAll(workspace)
 }
 
-// stageInputs writes each input's checked executable to <dir>/<role>/<output>,
-// read-only, and requires its bytes to be the bound build subject.
+// stageInputs writes each input to <dir>/<role>/<output>, read-only: an
+// executable whose bytes must be the bound build subject, or an image archive
+// that must hold the bound manifest. It returns each file's digest, which the
+// recheck after execution compares.
 func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir string) (map[string]stagedInput, error) {
 	staged := map[string]stagedInput{}
 	for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {

@@ -140,6 +140,7 @@ func TestLocalDiagnosticArtifactsImageArchiveAdmission(t *testing.T) {
 		{"digest name", "cli", "linux/amd64", "nvkr.invalid/cli@sha256:" + strings.Repeat("a", 64), e.CodeUsage},
 		{"uppercase repository", "cli", "linux/amd64", "nvkr.invalid/CLI:v1", e.CodeUsage},
 		{"invalid tag", "cli", "linux/amd64", "nvkr.invalid/cli:v1+build", e.CodeUsage},
+		{"unimportable tag", "cli", "linux/amd64", "nvkr.invalid/cli:-rc1", e.CodeUsage},
 		// The parser rewrites docker.io, so the archive would carry another name.
 		{"rewritten registry", "cli", "linux/amd64", "docker.io/library/cli:v1", e.CodeUsage},
 	} {

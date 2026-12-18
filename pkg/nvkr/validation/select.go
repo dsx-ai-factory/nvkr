@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
-	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // v1Component is the one component a v1 registration declares (ADR-24 §1).
@@ -183,7 +183,7 @@ func selectProducer(out provenance.Output, platform string, input RegistrationIn
 	}
 	// The staged archive names an image by its version tag.
 	if out.Format == lifecycle.OutputOCI {
-		if _, err := name.NewTag(imageArchiveName(input.Output, version), name.StrictValidation); err != nil {
+		if _, err := delivery.ImportableTag(imageArchiveName(input.Output, version)); err != nil {
 			return selectedInput{}, e.New(e.CodeEngineCapability, "output %q %s stamp %q is not a valid image tag", input.Output, *input.VersionStamp, version)
 		}
 	}

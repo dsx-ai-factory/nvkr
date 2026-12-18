@@ -142,6 +142,52 @@ func TestImageIndexChildIsBoundAndStaged(t *testing.T) {
 	}
 }
 
+// A staged archive must hash to the digest its writer reports, and must still
+// hash to it after the suite: otherwise no command starts, or the run fails.
+func TestImageArchiveDigestIsChecked(t *testing.T) {
+	t.Run("writer reports another digest", func(t *testing.T) {
+		run, opened := imageRun(), []string{}
+		run.reportedArchive = payloadDigest([]byte("other archive"))
+		bound, err := imagePrepared(t, controllerStamp).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = bound.Close() })
+		fake := &fakeExecutor{t: t}
+		_, err = bound.execute(t.Context(), bound.Suites()[0].ID, ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+		catalogCode(t, err, e.CodeVerifyFailed)
+		if len(fake.commands) != 0 {
+			t.Fatalf("a command started on an unchecked archive: %d", len(fake.commands))
+		}
+	})
+	t.Run("suite changes the archive", func(t *testing.T) {
+		run, opened := imageRun(), []string{}
+		bound, err := imagePrepared(t, controllerStamp).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = bound.Close() })
+		fake := &fakeExecutor{t: t}
+		fake.during = func(command pipeline.IsolatedCommand) {
+			for _, input := range command.Inputs {
+				if strings.HasSuffix(input.Target, "/controller/nvke-controller") {
+					if err := os.Chmod(input.Source, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(input.Source, []byte("changed archive"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+		result, err := bound.execute(t.Context(), bound.Suites()[0].ID, ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+		catalogCode(t, err, e.CodeVerifyFailed)
+		if result.Status != StatusExecutionError || !strings.Contains(result.Reason, `input "controller" bytes changed`) {
+			t.Fatalf("result %+v", result)
+		}
+	})
+}
+
 func TestImageInputRefusals(t *testing.T) {
 	child := func(r *fakeRun) *delivery.ImageIndexChildBinding {
 		return &r.description.Outputs[1].ImageIndex.Children[1]
@@ -269,7 +315,9 @@ func TestImageInputBuildFirst(t *testing.T) {
 	for _, tc := range []struct {
 		version string
 		code    e.Code
-	}{{"v1.2.3", ""}, {"v1.2.3+build", e.CodeEngineCapability}} {
+	}{{"v1.2.3", ""}, {"1.0_x", ""}, {"v1.2.3+build", e.CodeEngineCapability},
+		// A tag Docker and containerd refuse to import, though it parses as a tag.
+		{"-rc1", e.CodeEngineCapability}, {".1", e.CodeEngineCapability}} {
 		t.Run(tc.version, func(t *testing.T) {
 			run := imageRun()
 			for i := range run.provenance.Outputs[1].Children {

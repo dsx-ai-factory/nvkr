@@ -10,9 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -128,13 +130,30 @@ func ExportPublishedImage(ctx context.Context, root, objectName, reference, plat
 	return exportHeldPublishedImage(ctx, ref, "", platform, out, descriptor, blobs)
 }
 
+// importableTag matches the tag grammar Docker and containerd import under,
+// which, unlike name.StrictValidation, refuses a tag starting with "." or "-".
+var importableTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+
+// ImportableTag parses imageName as a tag reference that Docker and
+// containerd can import under.
+func ImportableTag(imageName string) (name.Tag, error) {
+	tag, err := name.NewTag(imageName, name.StrictValidation)
+	if err != nil {
+		return name.Tag{}, err
+	}
+	if !importableTag.MatchString(tag.TagStr()) {
+		return name.Tag{}, fmt.Errorf("tag %q is not importable", tag.TagStr())
+	}
+	return tag, nil
+}
+
 // admitImageName admits an empty name, or a canonical tag reference in the
 // digest reference's repository.
 func admitImageName(ref name.Digest, imageName string) error {
 	if imageName == "" {
 		return nil
 	}
-	tag, err := name.NewTag(imageName, name.StrictValidation)
+	tag, err := ImportableTag(imageName)
 	if err != nil || tag.Name() != imageName || tag.Context().Name() != ref.Context().Name() {
 		return e.New(e.CodeUsage, "image export name must be a canonical tag reference in the digest reference's repository")
 	}

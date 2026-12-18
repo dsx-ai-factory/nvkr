@@ -65,8 +65,12 @@ func (r *fakeRun) WriteImageArchive(_ context.Context, output, platform, imageNa
 	if err := os.WriteFile(out, r.archive, 0o600); err != nil {
 		return lifecycle.ImageArchiveDescription{}, err
 	}
+	digest := payloadDigest(r.archive)
+	if r.reportedArchive != "" {
+		digest = r.reportedArchive
+	}
 	return lifecycle.ImageArchiveDescription{Output: output, Platform: platform, Name: imageName,
-		ManifestDigest: r.manifests[output+" "+platform], ArchiveDigest: payloadDigest(r.archive), Size: int64(len(r.archive))}, nil
+		ManifestDigest: r.manifests[output+" "+platform], ArchiveDigest: digest, Size: int64(len(r.archive))}, nil
 }
 
 func (r *fakeRun) WriteExecutableMember(_ context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error) {

@@ -383,6 +383,9 @@ func TestPublicationNamedImageExport(t *testing.T) {
 		{"no-tag", repository},
 		{"uppercase-repository", strings.ToUpper(repository) + ":v1.2.3"},
 		{"invalid-tag", repository + ":v1.2.3+build"},
+		// These parse as tags but Docker and containerd refuse to import them.
+		{"tag-starting-with-dash", repository + ":-rc1"},
+		{"tag-starting-with-dot", repository + ":.1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "image.tar")

@@ -48,7 +48,10 @@ type fakeRun struct {
 	archived   []string
 	manifests  map[string]string
 	archiveErr error
-	operations int
+	// reportedArchive, if set, is the archive digest the writer reports
+	// instead of the digest of what it wrote.
+	reportedArchive string
+	operations      int
 	// afterOperation is the held Run's recheck result after an operation.
 	afterOperation error
 }

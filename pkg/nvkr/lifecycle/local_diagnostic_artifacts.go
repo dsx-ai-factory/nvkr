@@ -14,7 +14,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
-	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // LocalDiagnosticDescription describes a complete retained local Run and its held
@@ -264,9 +263,9 @@ func (owner *LocalDiagnosticArtifacts) WriteImageArchive(ctx context.Context, ou
 	if !safetext.Valid(output, 4096, false) || strings.TrimSpace(output) != output || out == "" {
 		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires an explicit output and destination")
 	}
-	tag, err := name.NewTag(imageName, name.StrictValidation)
+	tag, err := delivery.ImportableTag(imageName)
 	if err != nil || tag.Name() != imageName {
-		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires a canonical tag reference")
+		return ImageArchiveDescription{}, e.New(e.CodeUsage, "local image archive requires a canonical, importable tag reference")
 	}
 	operation, done, err := owner.beginOperation(ctx)
 	if err != nil {

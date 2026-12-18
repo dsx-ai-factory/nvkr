@@ -243,18 +243,19 @@ declared platform; an image index supplies its child for that platform. The bind
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, lifecycle's provenance preview must describe every selected input as a
-single-platform output of the declared component, all on one declared platform, with the stamp the
-version comes from, and the Definition must not be composite, whose Runs cannot be bound yet.
+root. Before building, lifecycle's provenance preview must describe every selected input as an
+output of the declared component on one declared platform, either single-platform or, for an image, an
+index with a child for that platform, with the stamp the version comes from, and the Definition must not be composite, whose Runs cannot be bound yet.
 Binding reads the completed Run's provenance description, never its Plan. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
 
-1. Stream each input's executable from the held Run into a private workspace as a read-only
-   file, and require its bytes to be the bound build subject. Each input's output must be a
-   Definition output name, which is always one file name; admission refuses any other before
-   work starts.
+1. Stage each input from the held Run into a private workspace as a read-only file: an
+   executable is streamed and its bytes must be the bound build subject; an image is written as a
+   single-platform OCI archive that must hold the bound manifest, and its archive digest is recorded.
+   Each input's output must be a Definition output name, which is always one file name; admission
+   refuses any other before work starts.
 2. Import the exact test origin (repository, commit and tree) with the existing local source
    policy, and require `workingDirectory` to exist in it.
 3. Run `acquisition.command`, if declared, with network access and without any input
@@ -262,7 +263,7 @@ The package then executes one bound suite at a time, holding the Run open for th
 4. Run `command` with no network, bounded by the registration's `timeout`, with each input
    mounted read-only at `/inputs/<role>/<output>` and, when the interpreter reads a report, an
    empty writable `/reports`.
-5. Rehash every staged input, then remove the workspace.
+5. Rehash every staged input, an image by its archive digest, then remove the workspace.
 
 Both commands run in the bound image as the invoking user's UID and GID, not the image's default
 user, from `/src/<workingDirectory>`. The first element of each command replaces the image's
