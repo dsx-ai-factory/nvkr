@@ -3,7 +3,8 @@
 This directory owns the repository's NVKE, NVSentinel, AICR and NVIDIA Workload Identity inputs. Definitions select named outputs
 from pinned catalog producers; Environments select execution and publication policy. The maintained
 production/nightly candidate starts at [the NVKE release composite](definitions/nvke/nvke-release.composite.yaml),
-which adds the derived inventory to the four NVKE families and GB200 AICR member. Development uses the same
+which adds the site-capnico bundle, management NKTP payloads and inventories to the four NVKE families
+and GB200 AICR member. Development uses the same
 pinned members through the [payload-only composite](definitions/nvke/nvke.composite.yaml). The
 [three maintained bundles](definitions/nvke/README.md#gpu-site-composite) cover those selections.
 
@@ -30,7 +31,7 @@ the move preserves each file's existing format.
 
 | Definition | Environment | Scope |
 |---|---|---|
-| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 63-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the four families, GB200 AICR bundles and package-derived inventory; one Run and one Release |
+| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 73-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the four families, GB200 AICR bundles, the management site-capnico bundle and package-derived inventories; one Run and one Release |
 | [`definitions/nvke/nvke.composite.yaml`](definitions/nvke/nvke.composite.yaml), 62 payload outputs | [`environments/github-development.yaml`](environments/github-development.yaml) | The repository's fixed signed development bundle (`nvkr-dev.yml`) and disposable publication namespace |
 | Same release composite | [`environments/github-nvke-nightly.yaml`](environments/github-nvke-nightly.yaml) | Floating-source signed NVKE candidate (`nvkr-run-nvke-nightly.yml`), manual dispatch |
 | [`definitions/demo/arm64-nvidia-tcg.json`](definitions/demo/arm64-nvidia-tcg.json) | [`environments/local-arm64-tcg.json`](environments/local-arm64-tcg.json) | Local 32-output NVIDIA OVN demo |

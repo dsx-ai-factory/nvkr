@@ -205,6 +205,15 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 			// CompileFiles uses both lifecycle loaders for plain inputs and captures
 			// pinned members for composites, which LoadDefinition alone refuses.
 			plan, err := lifecycle.CompileFiles(t.Context(), "inputs/definitions/"+tc.Definition, "inputs/environments/"+tc.Environment, "test")
+			if tc.Definition == "nvke/management.yaml" {
+				// This composite member is compiled through nvke-release.composite.yaml.
+				coded, ok := errors.AsType[*e.Error](err)
+				if plan != nil || !ok || coded.Code != e.CodeInvalidCatalog ||
+					err.Error() != `[NVKR-E-INVALID-CATALOG] internal tool "management-runtime" has no selected consumer` {
+					t.Fatalf("want standalone management member refusal, got %v", err)
+				}
+				return
+			}
 			if tc.Definition == "demo/tools/darwin-arm64.json" {
 				// The simulator needs CGO, which the unprepared Darwin OCI route refuses.
 				coded, ok := errors.AsType[*e.Error](err)

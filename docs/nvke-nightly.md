@@ -238,10 +238,11 @@ the legacy published-artifact consumer. The maintained signed candidate is the c
 ## Dispatch a complete floating GPU-site candidate
 
 The generated `nvkr-run-nvke-nightly.yml` producer uses the complete
-[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including its derived inventory, with its own
+[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including
+its package-derived inventories and the site-capnico bundle, with its own
 [Environment](../inputs/environments/github-nvke-nightly.yaml). On first dispatch
-it freezes main once for `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
-`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Toolchains, acquired
+it freezes main once for from-source producers in `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
+`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Released executable pins, including AICR, and acquired
 dependencies and the Rancher source remain pinned. Production retains its separate workflow and pins;
 future production releases publish below `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke`. References to any
 releases already published remain unchanged.
@@ -284,3 +285,43 @@ Retain candidate manifests and exact source/material objects for at least the 14
 input/handoff artifact lifetime; authenticated source mirrors may supply retained commits.
 The input snapshot does not archive upstream Git objects. Missing exact inputs fail closed.
 Generation does not create credentials, registry permissions, retention policies or runners.
+
+### Management bundle integration
+
+The release composite selects `management-site-capnico`, produced on AMD64,
+alongside `aicr-inventory`. This architecture-neutral bundle references the complete
+two-platform image indexes. Its
+internal AICR runtime is built within the Run; AICR remains a separately pinned
+executable. ARM64 execution must retain its own result and evidence outside Release
+membership; the AMD64 result does not cover it. The management NKTP chart and its
+eight image outputs are required siblings, not substitutes for the site's other charts.
+
+Production and nightly select the same outputs and dependency closure. Inventories
+bind each lane's publication namespace. Recipes and configs travel as captured
+bytes in the existing compile snapshot; dispatch compilation checks binding names
+and kinds before builds. The pinned AICR resolver checks the selected component
+coverage, and fixed verification checks the bundle before import. A missing
+package, failed resolver or verification step, or incomplete evidence prevents
+the complete Release.
+
+The follow-up **Seed management release wiring** will add
+`management-seed-provisioned` after [issue #622](https://github.com/dsx-ai-factory/nvkr/issues/622)
+resolves the seed PostgreSQL choice and the catalog supplies the provisioned-provider
+chart and seed config. This site-only selection does not satisfy seed acceptance.
+
+Management bundles are reference-only. They carry chart coordinates and versions and
+image-index references, not chart archives or container images. The operator supplies
+install-time values and credentials separately: Helm needs chart-registry read access,
+and node runtimes need image read access. Captured values may name Secrets, but must
+not contain Secret values. Overrides supplied at installation are not covered by the
+signed bundle. NVKE bootstrap integration and verified chart delivery are separate
+downstream work; resolving and verifying a bundle does not test an installation or
+authenticate the chart bytes later fetched by Helm using a version tag.
+
+Acceptance needs a local-publication Run followed by a hosted Run, with immutable
+references and explicit scope recorded against [ADR-34](adr/0034-management-cluster-bundle-inputs.md).
+Both native tool platforms must be exercised, and the resulting bundle and inventory
+members must be verified and pulled. A local `static-unqualified` result cannot
+establish the hosted `pipeline-attested` claim. The qualification-named policy does
+not enable the retired `qualified` lane. No management-cluster execution or
+installation evidence is recorded here.

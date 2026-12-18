@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:b10acc45007d00bb1ec500f6023bc8901c3ac6cc99ff0b8094eaa57a548a3b6b",
+  "components": [
+    "management-nktp-kubectl-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "registry.k8s.io/kubectl:v1.35.11",
+        "component": "management-nktp-kubectl-image",
+        "digest": "sha256:653491a82865f0a0c5259e0300718f5d49dfdfd6afeba10bc8f3498b12d099c0",
+        "id": "pull-management-nktp-kubectl-image",
+        "imageParentDigest": "sha256:b783ca8c6c5009a9967eb0d7f96940dfdeac82cf38eda112993e9bb367503764",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "version": "0.4.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-management-nktp-kubectl-image"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "management-nktp-kubectl-image/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "management-nktp-kubectl-image",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:653491a82865f0a0c5259e0300718f5d49dfdfd6afeba10bc8f3498b12d099c0",
+          "arm64": "sha256:5ad0e27b60f7b03e60e5ead0d2f478a18379c054d0e234161c990ba60371e26a"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry.k8s.io/kubectl:v1.35.11",
+        "imageParentDigest": "sha256:b783ca8c6c5009a9967eb0d7f96940dfdeac82cf38eda112993e9bb367503764"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
+    }
+  ]
+}

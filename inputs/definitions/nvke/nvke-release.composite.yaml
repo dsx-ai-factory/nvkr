@@ -6,7 +6,7 @@ apiVersion: nvkr.dev/composite-definition/v1
 kind: CompositeDefinition
 metadata:
   name: nvke-release
-  description: Publish NVKE and its package-derived inventory as one Release.
+  description: Publish NVKE, its inventories and the site-capnico bundle as one Release.
 members:
   - name: aicr-nvke-gb200
     definition: ../accelerated-clusters/nvke-gb200.yaml
@@ -20,6 +20,9 @@ members:
   - name: nvke-disks-ubuntu24
     definition: disks-ubuntu24.yaml
     digest: sha256:3a27bbba8245e5b899b22ca522c4d08574b1317ec0d0024c70dca87e75900767
+  - name: nvke-management
+    definition: management.yaml
+    digest: sha256:17c3edf460956a8b7459c67a73c9c46344527baa45bbdccc0921ae1481ca494b
   - name: nvke-services
     definition: services.yaml
     digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
@@ -50,3 +53,9 @@ outputs:
     catalog:
       base: ../../catalogs/nvke
     components: [aicr-inventory]
+  - name: management-site-capnico
+    platform: linux/amd64
+    format: bundle-oci
+    catalog:
+      base: ../../catalogs/management-clusters
+    components: [management-inventory, site-capnico, site-capnico-recipe]

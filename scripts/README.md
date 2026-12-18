@@ -24,10 +24,16 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 `make management-catalog-check` verifies pinned tools and chart inputs on native
 Linux, then resolves, bundles, verifies and renders every management config.
-`prepare-management-check-inputs.sh` fills a fresh diagnostic directory from
-catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
+`prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT] [AICR_PIN]` fills a fresh diagnostic directory from
+catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT] [AICR_PIN]` runs the same
 fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
-describes standalone use and the limits of fixture evidence.
+describes standalone use and the limits of fixture evidence. Both helpers default to
+`inputs/catalogs` for the catalog root and `management-aicr` for the AICR pin.
+
+`check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the
+reviewed commit in `EXPECTED_SHA` and a fresh `EVIDENCE_ROOT`. It acquires AICR through
+the ARM64 entry of `management-aicr`, checks its digest and version against that pin, and retains the
+fixture bundle and check results. It never publishes or signs a Release.
 
 `bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
 compares Helm-rendered image fields with an AICR-validated inventory. It requires
@@ -292,7 +298,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 ```
 
 `demo-m1-local.sh` generates and checks its three-output GitHub bundle in a fresh temporary directory,
-whose path it prints for inspection. The repository's committed bundle selects the 63-output NVKE release composite.
+whose path it prints for inspection. The repository's committed bundle selects the 73-output NVKE release composite.
 The local walkthrough publishes to its loopback registry using dry-run signing. Local attempts are immutable and
 `unqualified-local-execution`; plans remain `static-unqualified`. See the
 [M1 walkthrough and acceptance limits](../demos/m1-local.md).
