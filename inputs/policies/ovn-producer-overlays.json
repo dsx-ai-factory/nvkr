@@ -1180,15 +1180,7 @@
             ]
           }
         }
-      },
-      "producers": [
-        {
-          "catalog": "inputs/catalogs/node-images",
-          "components": [
-            "nvke-image-inputs"
-          ]
-        }
-      ]
+      }
     },
     {
       "base": "inputs/catalogs/tools",

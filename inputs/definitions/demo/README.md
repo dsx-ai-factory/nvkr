@@ -81,8 +81,9 @@ require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
 The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.25.0-rc.6` at
-`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
-agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
+`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`. Calico, kubeadm and DOCA OVS select the same release.
+The frozen ARM64 local/TCG agent, image-input and disk overrides retain NVKE `v0.23.0`;
+the AMD64 KVM selection follows the maintained release pins. SPIRE packaging
 selects the same release, which contains the optional IMDS
 input contract. NVKE `v0.25.0-rc.6` declares NKTP 0.4.0 from NGC; the demos record that
 chart's pinned archive as their `nktp` output through the NVKE pin set instead of building one.

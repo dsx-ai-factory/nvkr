@@ -355,7 +355,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 					for _, variable := range node.Env {
 						env[variable.Name] = variable.Value
 					}
-					if env["NVKR_SOURCE_TAG"] != commit || env["SOURCE_DATE_EPOCH"] != strconv.FormatInt(component.SourceDate, 10) {
+					if env["NVKR_SOURCE_TAG"] != commit || env["SOURCE_DATE_EPOCH"] != strconv.FormatInt(fixturePin.SourceDateEpoch, 10) {
 						t.Fatal("compiled composer must use the captured version and buildEnv source epoch")
 					}
 				}
