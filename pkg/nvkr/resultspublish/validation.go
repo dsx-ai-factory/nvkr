@@ -78,7 +78,8 @@ type ValidationBuild struct {
 // Slug turns an id that holds slashes or capitals into one path segment
 // candidate: ASCII letters are lowercased, a literal '-' is kept, each run of
 // other characters outside digits, '.' and '_' becomes one '-', and a leading or
-// trailing '-' is removed, so "a/-/b" is "a---b" and "suite--gpu" is unchanged. The result can still be empty or not alphanumeric at both ends, which
+// trailing '-' is removed, so "a/-/b" is "a---b" and "suite--gpu" is unchanged.
+// The result can still be empty or not alphanumeric at both ends, which
 // PublishValidation refuses.
 func Slug(s string) string {
 	var b strings.Builder
