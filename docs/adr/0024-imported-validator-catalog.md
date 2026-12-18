@@ -330,7 +330,8 @@ record and creates no output directory. A suite whose report cannot be copied, o
 status, is an execution error, since its result would name bytes nobody can fetch, and an existing file is never
 overwritten. Before any work, `usage` refuses an empty `--out`, two selected suites that declare the same report name
 or names that differ only by case, an output directory that exists, and one that contains or lies inside the
-workspace root, compared after resolving symbolic links so an alias of either directory is refused too. In `v2`,
+workspace root, compared after resolving symbolic links and ignoring case so an alias of either directory is refused
+too. In `v2`,
 `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and `cleanup` are
 optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result

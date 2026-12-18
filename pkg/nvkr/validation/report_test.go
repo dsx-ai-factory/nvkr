@@ -403,6 +403,8 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 		{"an output directory inside the workspace root, through a link", filepath.Join(alias, "ws", "out"), workspace},
 		{"a workspace root, through a link, that holds the output directory", filepath.Join(workspace, "out"), filepath.Join(alias, "ws")},
 		{"a workspace root inside the output directory, through a link", filepath.Join(alias, "ws"), filepath.Join(workspace, "inner")},
+		{"an output directory inside the workspace root, by case", filepath.Join(real, "WS", "out"), workspace},
+		{"a workspace root inside the output directory, by case, neither existing", filepath.Join(real, "fresh-out"), filepath.Join(real, "FRESH-OUT", "inner")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunFixture(t)

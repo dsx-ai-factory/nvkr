@@ -165,7 +165,8 @@ or launch error, or whose report was over the kept output limit or unreadable, h
 cannot be copied makes the suite an execution error. `result.json` is written for a run whose suites failed as well.
 A refusal or a failed build writes nothing and creates no output directory. An empty `--out`, two selected suites
 that declare the same report name, an output directory that already exists and one that contains or lies inside
-`--workspace-root`, also through a symbolic link, are refused as `usage` before any work. Without `--out` nothing is
+`--workspace-root`, also through a symbolic link or a name that differs only by case, are refused as `usage` before
+any work. Without `--out` nothing is
 written and the result still names the report. Reports are retained as written, so a suite must not write a secret into one.
 
 Suites run in selection order, and every selected suite runs even after another fails. When the

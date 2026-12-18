@@ -74,7 +74,12 @@ func physical(path string) (string, error) {
 }
 
 // overlaps reports whether one of two physical paths is, or is inside, the other.
+// Names that differ only by case count as one, since the filesystem may not tell
+// them apart and the directories below the existing ancestor do not exist yet to
+// compare by identity. On a case-sensitive filesystem this also refuses two
+// distinct directories whose names differ only by case.
 func overlaps(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
 	inside := func(parent, child string) bool {
 		rel, err := filepath.Rel(parent, child)
 		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
