@@ -100,6 +100,11 @@ project understands that archive and the patched ISO. Its declared manifest proj
 inputs `archive` and `disk-image` without changing their component identities, digests or paths.
 NVKR provides the checked handoff; the source-owned build defines how those formats become a disk.
 
+The maintained node-image OVN producers declare `Section: admin` and `Priority: optional` in their
+chart and image Debian packages, matching NVKE's package convention. They check both fields before
+exporting their archives. NVKE's local APT publisher uses reprepro, which rejects packages missing
+either field. These packaging checks do not establish a successful native image build.
+
 ## Inspect without starting a VM
 
 After [building the CLI](quickstart.md#build-only-the-cli), run from the repository root.

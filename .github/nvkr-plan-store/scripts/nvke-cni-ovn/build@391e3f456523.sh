@@ -4,7 +4,7 @@ readonly out=/src/nvkr-output
 readonly charts="$out/charts"
 readonly images="$out/images"
 readonly image_dir="$images/usr/lib/nvke/cni-ovn/$stream"
-readonly image_name="ovn-images_${stream}_linux_amd64.tgz"
+readonly image_name="ovn-images_${stream}_linux_{{.Arch}}.tgz"
 mkdir -p "$charts/DEBIAN" "$charts/etc/dgx/ovn-kubernetes" "$images/DEBIAN" "$image_dir" "$out/debs"
 tar -xf /nvkr/inputs/materials/ovn-chart -C "$charts/etc/dgx"
 test -f "$charts/etc/dgx/ovn-kubernetes/Chart.yaml"
@@ -61,7 +61,9 @@ for kind in charts images; do
   cat >"$root/DEBIAN/control" <<EOF
 Package: nvke-cni-ovn-$kind-$stream
 Version: $revision
-Architecture: amd64
+Architecture: {{.Arch}}
+Section: admin
+Priority: optional
 Maintainer: NVKE <nke-dev@exchange.nvidia.com>
 Provides: nvke-cni-ovn-$kind, nke-cni-ovn-$kind, nke-cni-ovn-$kind-$stream
 Conflicts: nvke-cni-ovn-$kind, nke-cni-ovn-$kind
@@ -79,7 +81,7 @@ cat >"$images/DEBIAN/postinst" <<'EOF'
 set -euo pipefail
 [ "${1:-}" = configure ] || exit 0
 readonly image_dir=/usr/lib/nvke/cni-ovn/2.4.2
-readonly image_name=ovn-images_2.4.2_linux_amd64.tgz
+readonly image_name=ovn-images_2.4.2_linux_{{.Arch}}.tgz
 if [ -n "${NKE_CTR_BIN:-}" ]; then
   ctr="$(command -v "$NKE_CTR_BIN")" || { echo "OVN import: ctr is not executable: $NKE_CTR_BIN" >&2; exit 1; }
 elif [ -x /usr/local/bin/ctr ]; then
@@ -108,26 +110,29 @@ for kind in charts images; do
   root="$out/$kind"
   find "$root" -print0 | xargs -0 touch -h -d "@$SOURCE_DATE_EPOCH"
   dpkg-deb --root-owner-group --uniform-compression -Zxz -z6 --build "$root" \
-    "$out/debs/nvke-cni-ovn-${kind}-${stream}_${revision}_amd64.deb"
+    "$out/debs/nvke-cni-ovn-${kind}-${stream}_${revision}_{{.Arch}}.deb"
+  package="$out/debs/nvke-cni-ovn-${kind}-${stream}_${revision}_{{.Arch}}.deb"
+  test "$(dpkg-deb --field "$package" Section)" = admin
+  test "$(dpkg-deb --field "$package" Priority)" = optional
 done
 # Inspect the built Debian payload, not just its staging directory.
 (
   set -o pipefail
-  dpkg-deb --fsys-tarfile "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb" \
+  dpkg-deb --fsys-tarfile "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" \
     | tar -xOf - ./etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml \
     | cmp "$charts/etc/dgx/ovn-kubernetes/values-nvke-isolated.yaml" -
 )
 packages=("$out/debs"/*.deb)
 test "${#packages[@]}" -eq 2
-test -f "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_amd64.deb"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_amd64.deb" Package)" = "nvke-cni-ovn-images-$stream"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_amd64.deb" Architecture)" = "amd64"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_amd64.deb" Provides)" = "nvke-cni-ovn-images, nke-cni-ovn-images, nke-cni-ovn-images-$stream"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_amd64.deb" Conflicts)" = "nvke-cni-ovn-images, nke-cni-ovn-images"
-test -f "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb" Package)" = "nvke-cni-ovn-charts-$stream"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb" Architecture)" = "amd64"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb" Provides)" = "nvke-cni-ovn-charts, nke-cni-ovn-charts, nke-cni-ovn-charts-$stream"
-test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_amd64.deb" Conflicts)" = "nvke-cni-ovn-charts, nke-cni-ovn-charts"
+test -f "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb" Package)" = "nvke-cni-ovn-images-$stream"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb" Architecture)" = "{{.Arch}}"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb" Provides)" = "nvke-cni-ovn-images, nke-cni-ovn-images, nke-cni-ovn-images-$stream"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-images-${stream}_${revision}_{{.Arch}}.deb" Conflicts)" = "nvke-cni-ovn-images, nke-cni-ovn-images"
+test -f "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" Package)" = "nvke-cni-ovn-charts-$stream"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" Architecture)" = "{{.Arch}}"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" Provides)" = "nvke-cni-ovn-charts, nke-cni-ovn-charts, nke-cni-ovn-charts-$stream"
+test "$(dpkg-deb --field "$out/debs/nvke-cni-ovn-charts-${stream}_${revision}_{{.Arch}}.deb" Conflicts)" = "nvke-cni-ovn-charts, nke-cni-ovn-charts"
 tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
   --numeric-owner -C "$out/debs" -cf "$out/nvke-cni-ovn.tar" .
