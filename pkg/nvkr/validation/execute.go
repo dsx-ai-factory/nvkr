@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -105,7 +106,8 @@ type SuiteExecution struct {
 	Skipped               []SkippedTest
 	SkippedCount          int
 	// Report names the report the suite wrote, when its interpreter reads one
-	// and the report was read, whatever the verdict.
+	// and the command exited, with status 0 or with a failing status. After a
+	// failing status the report is recorded and retained but not interpreted.
 	Report  *SuiteReport
 	Cleanup CleanupState
 }
@@ -385,6 +387,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		}
 	}
 	verdictErr := processVerdict(runErr, result)
+	failedByExit := verdictErr != nil && result.Status == StatusFailed
 	// Undelivered output never replaces a process failure. After exit 0 it is an
 	// execution error that keeps the observed exit status, and output abandoned
 	// at the deadline or the caller's cancellation is a timeout.
@@ -398,6 +401,23 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	}
 	if verdictErr == nil && suite.Results != nil {
 		verdictErr = interpret(ctx, suite.ID, *suite.Results, interpretedInput{output: output, reports: test.Reports, retain: options.ReportsOut, limit: x.outputLimit}, result)
+	}
+	// A command that exited with a failing status failed by that status, and its
+	// report is not interpreted. It is still recorded and retained, because the
+	// failing tests it names are what a reader of a failed run needs.
+	if failedByExit && suite.Results != nil {
+		if interpreter := resultInterpreters[suite.Results.Interpreter]; interpreter.report != nil {
+			input := interpretedInput{reports: test.Reports, retain: options.ReportsOut, limit: x.outputLimit}
+			file, report, _, reason, err := readReport(suite.ID, interpreter.report(*suite.Results), input)
+			switch {
+			case err != nil:
+				result.Status, result.Reason = StatusExecutionError, result.Reason+", and its "+strings.TrimPrefix(reason, "suite ")
+				verdictErr = err
+			case file != nil:
+				_ = file.Close()
+				result.Report = &report
+			}
+		}
 	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
@@ -727,6 +747,29 @@ func recordReport(file *os.File, name string, input interpretedInput) (SuiteRepo
 	return SuiteReport{Name: name, Digest: "sha256:" + hex.EncodeToString(sum.Sum(nil)), ByteLength: length}, nil
 }
 
+// readReport opens the report a suite declared, reads it once for its digest and
+// length, copying it to input.retain when one is set, and returns it positioned at
+// its start. A report the command did not write is missing, which is not an error.
+// Any other failure returns the reason a result records and a coded error.
+func readReport(id, name string, input interpretedInput) (file *os.File, report SuiteReport, missing bool, reason string, err error) {
+	opened, missing, err := openReport(input.reports, name, input.limit)
+	switch {
+	case missing:
+		return nil, SuiteReport{}, true, "", nil
+	case errors.Is(err, errReportOverLimit):
+		return nil, SuiteReport{}, false, err.Error(), e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
+	case err != nil:
+		return nil, SuiteReport{}, false, "suite report could not be read", e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
+	}
+	report, failure := recordReport(opened, name, input)
+	if failure != nil {
+		_ = opened.Close()
+		return nil, SuiteReport{}, false, "suite report could not be " + failure.verb,
+			e.Wrap(e.CodeBuildFailed, failure.cause, "suite %q report could not be %s", id, failure.verb)
+	}
+	return opened, report, false, "", nil
+}
+
 // interpret lets the declared interpreter decide the verdict of a suite whose
 // command exited 0, from its kept output or the report it names. A report the
 // command did not write fails the suite. Cancellation before or by the end of
@@ -754,28 +797,18 @@ func interpret(ctx context.Context, id string, results Results, input interprete
 		}
 	} else {
 		name := interpreter.report(results)
-		opened, missing, err := openReport(input.reports, name, input.limit)
+		opened, report, missing, reason, err := readReport(id, name, input)
 		switch {
 		case missing:
 			result.Interpreter = results.Interpreter
 			result.Status, result.Reason = StatusFailed, results.Interpreter+": no report "+name
 			return e.New(e.CodeBuildFailed, "suite %q wrote no report %s", id, name)
-		case errors.Is(err, errReportOverLimit):
-			result.Status, result.Reason = StatusExecutionError, err.Error()
-			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
 		case err != nil:
-			result.Status, result.Reason = StatusExecutionError, "suite report could not be read"
-			return e.Wrap(e.CodeBuildFailed, err, "reading suite %q report", id)
+			result.Status, result.Reason = StatusExecutionError, reason
+			return err
 		}
 		// The report was within the limit when checked; it is read no further.
-		file = opened
-		report, failure := recordReport(opened, name, input)
-		if failure != nil {
-			_ = opened.Close()
-			result.Status, result.Reason = StatusExecutionError, "suite report could not be "+failure.verb
-			return e.Wrap(e.CodeBuildFailed, failure.cause, "suite %q report could not be %s", id, failure.verb)
-		}
-		result.Report = &report
+		file, result.Report = opened, &report
 		reader = io.LimitReader(opened, input.limit)
 	}
 	defer func() { _ = file.Close() }()

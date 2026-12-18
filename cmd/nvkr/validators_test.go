@@ -96,6 +96,7 @@ func TestValidatorCommandRefusals(t *testing.T) {
 		{"run-build-without-environment", []string{"run", "--definition", "d.yaml", "--attempt", "a", "nvke/nvkectl/contract"}},
 		{"run-build-without-attempt", []string{"run", "--definition", "d.yaml", "--environment", "e.yaml", "nvke/nvkectl/contract"}},
 		{"run-parameter-without-equals", []string{"run", "--run", ".nvkr/runs/a", "--parameters", "dryRun", "nvke/nvkectl/contract"}},
+		{"run-out-empty", []string{"run", "--run", ".nvkr/runs/a", "--out", "", "nvke/nvkectl/contract"}},
 		{"run-metadata-without-equals", []string{"run", "--run", ".nvkr/runs/a", "--metadata", "target", "nvke/nvkectl/contract"}},
 		{"run-metadata-repeated-key", []string{"run", "--run", ".nvkr/runs/a", "--metadata", "k=a", "--metadata", "k=b", "nvke/nvkectl/contract"}},
 		{"run-metadata-empty-value", []string{"run", "--run", ".nvkr/runs/a", "--metadata", "k=", "nvke/nvkectl/contract"}},

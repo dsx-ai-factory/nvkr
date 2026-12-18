@@ -20,14 +20,22 @@ const (
 	outReportsDir = "reports"
 )
 
-// admitOut refuses an output directory that is not path text or that already
-// exists, before any work. A previous invocation's files are never overwritten
-// or mixed with this one's.
+// admitOut refuses an output directory that is not path text, that overlaps the
+// workspace root or that already exists, before any work. A previous invocation's
+// files are never overwritten or mixed with this one's.
 func admitOut(out, workspaceRoot string) error {
 	if !pathText(out) {
 		return usage("validation requires a valid output directory")
 	}
-	if overlaps(out, workspaceRoot) {
+	physicalOut, err := physical(out)
+	if err != nil {
+		return e.Wrap(e.CodeUsage, err, "resolving the validation output directory")
+	}
+	physicalRoot, err := physical(workspaceRoot)
+	if err != nil {
+		return e.Wrap(e.CodeUsage, err, "resolving the validation workspace root")
+	}
+	if overlaps(physicalOut, physicalRoot) {
 		return usage("the validation output directory and the workspace root must not contain one another")
 	}
 	switch _, err := os.Lstat(out); {
@@ -39,20 +47,39 @@ func admitOut(out, workspaceRoot string) error {
 	return nil
 }
 
-// overlaps reports whether one directory is, or is inside, the other, by their
-// absolute cleaned paths. A path that cannot be made absolute overlaps nothing
-// here, and the creation that follows reports it.
-func overlaps(a, b string) bool {
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
-	if errA != nil || errB != nil {
-		return false
+// physical returns the path the filesystem sees: absolute, with the symbolic
+// links of its nearest existing ancestor resolved and the names that do not exist
+// yet appended, so an alias of a directory compares equal to the directory.
+func physical(path string) (string, error) {
+	current, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		switch {
+		case err == nil:
+			return filepath.Join(append([]string{resolved}, missing...)...), nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		missing = append([]string{filepath.Base(current)}, missing...)
+		current = parent
+	}
+}
+
+// overlaps reports whether one of two physical paths is, or is inside, the other.
+func overlaps(a, b string) bool {
 	inside := func(parent, child string) bool {
 		rel, err := filepath.Rel(parent, child)
 		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 	}
-	return inside(absA, absB) || inside(absB, absA)
+	return inside(a, b) || inside(b, a)
 }
 
 // distinctReports refuses a selection whose suites would write the same report
@@ -78,15 +105,19 @@ func distinctReports(suites []PreparedSuite) error {
 }
 
 // createOut creates the output directory and its reports directory, private to
-// the invoking user.
+// the invoking user. When the reports directory cannot be created, the output
+// directory this call created is removed, so a retry with the same name is not
+// refused as existing.
 func createOut(out, reports string) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 		return e.Wrap(e.CodeInternal, err, "creating the validation output directory")
 	}
-	for _, dir := range []string{out, reports} {
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			return e.Wrap(e.CodeInternal, err, "creating the validation output directory")
-		}
+	if err := os.Mkdir(out, 0o700); err != nil {
+		return e.Wrap(e.CodeInternal, err, "creating the validation output directory")
+	}
+	if err := os.Mkdir(reports, 0o700); err != nil {
+		_ = os.Remove(out)
+		return e.Wrap(e.CodeInternal, err, "creating the validation output directory")
 	}
 	return nil
 }
@@ -99,15 +130,19 @@ func writeOutResult(out string, result *Result) error {
 	if err != nil {
 		return e.Wrap(e.CodeInternal, err, "encoding the validation result")
 	}
-	file, err := os.OpenFile(filepath.Join(out, outResultFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	path := filepath.Join(out, outResultFile)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return e.Wrap(e.CodeInternal, err, "writing the validation result")
 	}
+	// A partial result.json is removed, so no reader takes it for a whole record.
 	if _, err := file.Write(append(raw, '\n')); err != nil {
 		_ = file.Close()
+		_ = os.Remove(path)
 		return e.Wrap(e.CodeInternal, err, "writing the validation result")
 	}
 	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
 		return e.Wrap(e.CodeInternal, err, "writing the validation result")
 	}
 	return nil

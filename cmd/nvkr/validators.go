@@ -95,6 +95,10 @@ func cmdValidatorsRun() *cli.Command {
 			if err != nil {
 				return err
 			}
+			// An unset shell variable must not silently retain nothing.
+			if c.IsSet("out") && c.String("out") == "" {
+				return e.New(e.CodeUsage, "validators run requires a non-empty --out")
+			}
 			request := client.ValidationRequest{Catalog: c.String("validator-catalog"), Selections: c.Args().Slice(), TestEnvironment: c.String("test-env"),
 				Parameters: parameters, Metadata: metadata, Out: c.String("out"), WorkspaceRoot: workspace, Stdout: c.App.ErrWriter, Stderr: c.App.ErrWriter}
 			building := c.IsSet("definition") || c.IsSet("environment") || c.IsSet("attempt") || c.IsSet("attempts-root")

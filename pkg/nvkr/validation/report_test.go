@@ -328,3 +328,129 @@ func TestRunReleasesRunWhenOutCannotBeCreated(t *testing.T) {
 		t.Fatalf("result %v executed %v closes %d", result, f.executed, f.run.closes)
 	}
 }
+
+// A command that exits with a failing status fails by that status. Its report is
+// recorded and retained but not interpreted, so a run whose tests failed names the
+// report that lists them.
+func TestExecuteRecordsReportAfterAFailingExitStatus(t *testing.T) {
+	failing := junitReport(testcase("TestFails", "<failure/>"))
+	for _, tc := range []struct {
+		name   string
+		report bool
+		retain func(t *testing.T) string
+		status SuiteStatus
+		reason string
+		record bool
+	}{
+		{"recorded and retained", true, func(t *testing.T) string { return t.TempDir() }, StatusFailed, "suite command exited with status 1", true},
+		{"recorded without a copy", true, func(*testing.T) string { return "" }, StatusFailed, "suite command exited with status 1", true},
+		{"no report written", false, func(t *testing.T) string { return t.TempDir() }, StatusFailed, "suite command exited with status 1", false},
+		{"a copy that already exists", true, func(t *testing.T) string {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "site.junit.xml"), []byte("earlier"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}, StatusExecutionError, "suite command exited with status 1, and its report could not be retained", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bound, retain := junitFixtureBound(t), tc.retain(t)
+			fake := &fakeExecutor{t: t, results: []error{nil, exitStatus(t, 1)}}
+			if tc.report {
+				fake.during = writesReport(t, failing)
+			}
+			result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), ReportsOut: retain}, fake.executor())
+			catalogCode(t, err, e.CodeBuildFailed)
+			if result.Status != tc.status || result.Reason != tc.reason || result.Interpreter != "" || result.ExitCode == nil || *result.ExitCode != 1 {
+				t.Fatalf("execution %+v", result)
+			}
+			if !tc.record {
+				if result.Report != nil {
+					t.Fatalf("recorded %+v", result.Report)
+				}
+				return
+			}
+			if result.Report == nil || *result.Report != (SuiteReport{Name: "site.junit.xml", Digest: digestOf(failing), ByteLength: int64(len(failing))}) {
+				t.Fatalf("report %+v", result.Report)
+			}
+			if retain == "" {
+				return
+			}
+			if got, err := os.ReadFile(filepath.Join(retain, "site.junit.xml")); err != nil || string(got) != failing {
+				t.Fatalf("retained %q %v", got, err)
+			}
+		})
+	}
+}
+
+// The overlap of the output directory and the workspace root is decided on the
+// paths the filesystem sees, so a symbolic link to either is refused too, and a
+// directory beside the workspace root reached through the same link is accepted.
+func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
+	real := t.TempDir()
+	workspace := filepath.Join(real, "ws")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, out, root string
+	}{
+		{"an output directory inside the workspace root, canonically", filepath.Join(workspace, "out"), workspace},
+		{"an output directory inside the workspace root, through a link", filepath.Join(alias, "ws", "out"), workspace},
+		{"a workspace root, through a link, that holds the output directory", filepath.Join(workspace, "out"), filepath.Join(alias, "ws")},
+		{"a workspace root inside the output directory, through a link", filepath.Join(alias, "ws"), filepath.Join(workspace, "inner")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRunFixture(t)
+			request := f.request("nvke/nvkectl/contract")
+			request.Out, request.WorkspaceRoot = tc.out, tc.root
+			if tc.name == "a workspace root inside the output directory, through a link" {
+				request.Out = filepath.Join(alias, "fresh")
+				request.WorkspaceRoot = filepath.Join(real, "fresh", "inner")
+			}
+			result, err := run(t.Context(), request, f.invocation())
+			catalogCode(t, err, e.CodeUsage)
+			if result != nil || len(f.opened) != 0 || len(f.executed) != 0 {
+				t.Fatalf("work happened: %v %v", f.opened, f.executed)
+			}
+		})
+	}
+	t.Run("a directory beside the workspace root, through a link", func(t *testing.T) {
+		f := newRunFixture(t)
+		request := f.request("nvke/nvkectl/contract")
+		request.Out, request.WorkspaceRoot = filepath.Join(alias, "beside"), workspace
+		if _, err := run(t.Context(), request, f.invocation()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(real, "beside", "result.json")); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A result.json that cannot be written is an error the run returns with its
+// Result, and a file already there is left as it was.
+func TestRunReturnsTheErrorOfWritingTheResult(t *testing.T) {
+	f := newRunFixture(t)
+	request := f.request("nvke/nvkectl/contract")
+	request.Out = filepath.Join(t.TempDir(), "out")
+	f.executor.during = func(command pipeline.IsolatedCommand) {
+		if command.Offline {
+			if err := os.WriteFile(filepath.Join(request.Out, "result.json"), []byte("planted"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	result, err := run(t.Context(), request, f.invocation())
+	catalogCode(t, err, e.CodeInternal)
+	if result == nil || result.Status != ResultPassed {
+		t.Fatalf("result %+v", result)
+	}
+	if got, _ := os.ReadFile(filepath.Join(request.Out, "result.json")); string(got) != "planted" {
+		t.Fatalf("result.json %q", got)
+	}
+}

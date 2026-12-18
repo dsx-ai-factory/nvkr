@@ -359,9 +359,10 @@ non-segment dashboard or tab. Every other case below is required and not execute
 - An `nvke-e2e-gotest` result is written by the executor's job, not by NVKR, so its verdict and times are what the
   job said.
 - A `validators` suite's report is retained by `validators run --out` and named by `results.testReport`, but nothing
-  publishes it until the helper subcommand exists. Until then a `validators` tab shows no test rows. A suite whose
-  report was not read, because the command failed before writing it or the report exceeded the kept output limit,
-  records no `testReport`.
+  publishes it until the helper subcommand exists. Until then a `validators` tab shows no test rows. A report is
+  recorded after exit 0 and after a failing exit status, where it is retained but not interpreted. A suite whose
+  command wrote no report, was stopped by a timeout, cancellation or launch error, or wrote one over the kept output
+  limit records no `testReport`.
 - A dashboard that equals a qualification dashboard, together with a tab that equals one of its Definition names, puts
   validation builds in a qualification tab, with `lane: none` beside `pipeline-attested`. Nothing detects this.
 - A job re-run is a new attempt and publishes a new build. It does not complete a build that an earlier attempt left

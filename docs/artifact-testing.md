@@ -158,12 +158,15 @@ when none was given.
 `result.json`, the same canonical record it prints, and `reports/`, holding a copy of the report each suite's
 `junit-xml/v1` interpreter read, under the file name its registration declares. A suite's
 `results.testReport` then names that file by its path relative to `reports/`, the SHA-256 of its exact bytes and its
-length. The digest covers the bytes the interpreter read, so a suite that failed on its report names it too. A suite
-that wrote no report, or whose report was over the kept output limit or unreadable, has no `testReport`, and a report
-that cannot be copied makes the suite an execution error. `result.json` is written for a failed run as well. Two
-selected suites that declare the same report name, an output directory that already exists and one that contains or
-lies inside `--workspace-root` are refused as `usage` before any work. Without `--out` nothing is written and the
-result still names the report. Reports are retained as written, so a suite must not write a secret into one.
+length. The report is read once the command exits. After exit 0 the interpreter decides from it. After a failing exit
+status the suite has failed by that status, and its report is recorded and retained but not interpreted, so a suite
+whose tests failed names its report too. A suite that wrote no report, that was stopped by a timeout, cancellation
+or launch error, or whose report was over the kept output limit or unreadable, has no `testReport`, and a report that
+cannot be copied makes the suite an execution error. `result.json` is written for a run whose suites failed as well.
+A refusal or a failed build writes nothing and creates no output directory. An empty `--out`, two selected suites
+that declare the same report name, an output directory that already exists and one that contains or lies inside
+`--workspace-root`, also through a symbolic link, are refused as `usage` before any work. Without `--out` nothing is
+written and the result still names the report. Reports are retained as written, so a suite must not write a secret into one.
 
 Suites run in selection order, and every selected suite runs even after another fails. When the
 command is interrupted (SIGINT or SIGTERM), the running suite is stopped and cleaned up and the
