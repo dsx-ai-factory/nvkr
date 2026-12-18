@@ -412,8 +412,10 @@ func githubCITransferTemplates(plan *Plan, actions githubActionRefs) (map[string
 			githubYAMLSet(outputs, "runner-pin", githubYAMLMap("description", githubYAMLString("Private runner manifest and executable SHA-256"), "value", githubYAMLString("${{ steps.pin.outputs.runner-pin }}")))
 		case "bootstrap-download":
 			githubYAMLSet(env, "NVKR_CI_NAME", githubYAMLString("${{ inputs.name }}"))
+			// The pull refuses any path other than the fixed destination it writes.
+			githubYAMLSet(env, "NVKR_CI_PATH", githubYAMLString("${{ inputs.path }}"))
 			steps.Content = []*yamlv3.Node{githubYAMLMap("name", githubYAMLString("Pull and verify private NVKR runner"), "shell", githubYAMLString("bash"), "env", env, "run", githubYAMLString(githubPullRunnerCommand(plan)))}
-			githubYAMLSet(outputs, "download-path", githubYAMLMap("description", githubYAMLString("Verified runner destination"), "value", githubYAMLString("${{ inputs.path }}")))
+			githubYAMLSet(outputs, "download-path", githubYAMLMap("description", githubYAMLString("Verified runner destination"), "value", githubYAMLString(githubHelperDownloadPath(plan))))
 		case "download":
 			githubYAMLSet(env, "NVKR_CI_INDEX", githubYAMLString("${{ steps.directory.outputs.path }}"))
 			githubYAMLSet(env, "NVKR_CI_DESTINATION", githubYAMLString("${{ inputs.path }}"))

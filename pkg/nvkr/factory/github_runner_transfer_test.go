@@ -189,6 +189,9 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"other runner", false, false, false},
 		{"future attempt", false, false, false},
 		{"public package", false, false, false},
+		{"missing package", false, false, false},
+		{"missing package after retry", true, false, false},
+		{"wrong destination", false, false, false},
 		{"linked package", false, false, false},
 		{"public source", true, false, false},
 		{"public link", true, false, false},
@@ -340,6 +343,14 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 			write("curl", `#!/usr/bin/env bash
 set -eu
 read -r auth
+# Each endpoint must receive its own credential; fail without printing either value.
+case "${!#}" in
+  https://api.github.com/repos/*) want="Bearer $NVKR_CI_REPOSITORY_TOKEN" ;;
+  https://api.github.com/*) want="Bearer $WANT_STORAGE" ;;
+  https://ghcr.io/token*) want="Basic $(printf 'user:%s' "$WANT_STORAGE" | base64 | tr -d '\n')" ;;
+  *) want="Bearer registry" ;;
+esac
+[[ "$auth" == "Authorization: $want" ]] || exit 3
 case "${!#}" in
   https://api.github.com/*)
     [[ "$*" == *'Accept: application/vnd.github+json'* && "$*" == *'X-GitHub-Api-Version: 2022-11-28'* ]] || exit 2 ;;
@@ -386,11 +397,22 @@ if [[ "$1" == https://api.github.com/repos/* ]]; then
     timeout) echo 000; exit 28 ;;
   esac
 fi
+if [[ "$1" == https://api.github.com/orgs/* ]]; then
+  echo attempt >> package-attempts
+  case "$SCENARIO" in
+    "missing package") echo 404; exit 22 ;;
+    "missing package after retry")
+      case $(wc -l < package-attempts | tr -d ' ') in
+        1|2|3) echo 503; exit 22 ;;
+        *) echo 404; exit 22 ;;
+      esac ;;
+  esac
+fi
 case "${!#}" in
   https://api.github.com/repos/Org/Repo) cat source ;;
   https://api.github.com/orgs/Org/packages/container/repo%2Fci-artifacts) cat package ;;
   "https://ghcr.io/token?service=ghcr.io&scope=repository:org/repo/ci-artifacts:pull")
-    if [[ "$SCENARIO" == "invalid bearer" ]]; then echo '{"token":"bad\nvalue"}'; else echo '{"token":"fixture"}'; fi ;;
+    if [[ "$SCENARIO" == "invalid bearer" ]]; then echo '{"token":"bad\nvalue"}'; else : > fetched-token; echo '{"token":"registry"}'; fi ;;
   "https://ghcr.io/v2/org/repo/ci-artifacts/manifests/sha256:$MANIFEST") cat manifest ;;
   "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$CONFIG") : > fetched-config; cat config ;;
   "https://ghcr.io/v2/org/repo/ci-artifacts/blobs/sha256:$LAYER") : > fetched-layer; cat layer ;;
@@ -438,6 +460,10 @@ printf 200
 			write("package", pkg)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
+			storage := "reader"
+			if tc.platform {
+				storage = "fixture"
+			}
 			run := func(script, runID, attempt, name, pin string) ([]byte, error) {
 				cmd := exec.CommandContext(ctx, "bash", "-c", script)
 				cmd.Dir = dir
@@ -446,6 +472,7 @@ printf 200
 					"GITHUB_REPOSITORY=Org/Repo", "GITHUB_REPOSITORY_ID=42", "GITHUB_RUN_ID=" + runID, "GITHUB_RUN_ATTEMPT=" + attempt,
 					"NVKR_CI_LOCATOR=locator", "NVKR_CI_NAME=" + name, "NVKR_CI_REPOSITORY_TOKEN=fixture", "NVKR_RUNNER_PIN=" + pin,
 					"NVKR_CI_CARRIER_USER=user", "NVKR_CI_CARRIER_TOKEN=fixture", "NVKR_CI_STORAGE_USER=user", "NVKR_CI_STORAGE_TOKEN=reader",
+					"WANT_STORAGE=" + storage, "NVKR_CI_PATH=" + githubHelperDownloadPath(plan),
 					"MANIFEST=" + manifest, "CONFIG=" + config, "LAYER=" + layer}
 				return cmd.CombinedOutput()
 			}
@@ -489,6 +516,8 @@ printf 200
 				pull = fmt.Sprintf("command() { if [[ $2 == %s ]]; then return 1; fi; builtin command \"$@\"; }\n", tool) + pull
 			case "missing token":
 				pull = "unset NVKR_CI_STORAGE_TOKEN\n" + pull
+			case "wrong destination":
+				pull = "NVKR_CI_PATH=elsewhere\n" + pull
 			case "missing context":
 				pull = "unset GITHUB_ACTIONS\n" + pull
 			case "wrong server":
@@ -580,6 +609,12 @@ printf 200
 			}
 			code := e.CodeVerifyFailed
 			switch tc.name {
+			case "wrong destination":
+				if !bytes.Contains(out, []byte("runner destination must be")) {
+					t.Fatalf("wrong destination not identified: %s", out)
+				}
+				code = e.CodeEngineCapability
+				assertRunnerAbsent(t, filepath.Join(dir, "attempts"))
 			case "missing curl", "missing jq", "missing sha256sum", "missing tar", "missing base64":
 				if !bytes.Contains(out, []byte("missing runner tool: "+strings.TrimPrefix(tc.name, "missing "))) {
 					t.Fatalf("missing capability not identified: %s", out)
@@ -592,6 +627,12 @@ printf 200
 				"source id", "source name", "source owner", "source kind", "package name", "package type", "package owner",
 				"public source", "public link", "public package", "linked package", "invalid link id", "invalid link name", "public link visibility":
 				code = e.CodeTrustPolicyMissing
+			case "missing package", "missing package after retry":
+				code = e.CodeTrustPolicyMissing
+				assertRunnerAbsent(t, filepath.Join(dir, "fetched-token"))
+				if delays, _ := os.ReadFile(filepath.Join(dir, "delays")); tc.name == "missing package after retry" && string(delays) != "2\n4\n8\n" {
+					t.Fatalf("unexpected package retry sequence: %q", delays)
+				}
 			case "invalid config digest", "bad manifest":
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-config"))
 			case "oversized layer", "bad config", "wrong config size":

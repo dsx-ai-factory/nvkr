@@ -62,6 +62,7 @@ func githubPullRunnerCommand(plan *Plan) string {
 untrusted() { printf '%%s\n' '%s: private runner access policy not satisfied' >&2; exit %d; }
 require_tools curl tar base64 mktemp rm awk sleep wc cat ln mv
 [[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
+[[ "${NVKR_CI_PATH:-}" == '%[5]s' ]] || unavailable 'runner destination must be %[5]s'
 [[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
 [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
 manifest=sha256:${BASH_REMATCH[1]}
@@ -72,7 +73,8 @@ trap 'rm -rf -- "$tmp" ${stage:+"$stage"}' EXIT
 repo=$(printf '%%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 package=${repo#*/}/ci-artifacts
 owner=${GITHUB_REPOSITORY%%/*}
-`, e.CodeFetchFailed, e.ExitCode(e.New(e.CodeFetchFailed, "")), e.CodeTrustPolicyMissing, e.ExitCode(e.New(e.CodeTrustPolicyMissing, "")))
+`, e.CodeFetchFailed, e.ExitCode(e.New(e.CodeFetchFailed, "")), e.CodeTrustPolicyMissing, e.ExitCode(e.New(e.CodeTrustPolicyMissing, "")),
+		githubHelperDownloadPath(plan))
 	if plan.Environment.GitHubCarrier == "" {
 		command.WriteString(`user=${NVKR_CI_STORAGE_USER:-}
 token=${NVKR_CI_STORAGE_TOKEN:-}
@@ -112,8 +114,9 @@ retry_date() {
         try ($value | strptime($format) | mktime)] | if length == 0 then error("invalid HTTP date") else .[0] end;
     ($at | epoch) - (if $date == "" then now | floor else $date | epoch end) | if . < 0 then 0 else . end'
 }
+# A caller sets missing to choose the refusal for a 404; the default is a failed download.
 get() {
-  local auth=$1 output=$2 status delay wait
+  local auth=$1 output=$2 status delay wait missing=${missing:-fetch_failed}
   shift 2
   for delay in 2 4 8 0; do
     if status=$(printf 'Authorization: %s\n' "$auth" | curl -q --fail --silent --proto '=https' \
@@ -122,7 +125,9 @@ get() {
       [[ "$status" == 200 ]] || fetch_failed
       return 0
     else
-      [[ $? == 22 && $delay != 0 ]] || fetch_failed
+      [[ $? == 22 ]] || fetch_failed
+      [[ "$status" != 404 ]] || "$missing"
+      [[ $delay != 0 ]] || fetch_failed
     fi
     case "$status" in
       429) delay=$((delay * 30)) ;;
@@ -154,7 +159,8 @@ kind=$(jq -er --arg owner "$owner" --argjson platform "$platform" '
   select((.id | tostring) == env.GITHUB_REPOSITORY_ID and .full_name == env.GITHUB_REPOSITORY and
     .owner.login == $owner and ($platform == false or private)) |
   if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source") || untrusted
-api "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
+# ADR-18: a package the storage credential cannot see is an access refusal, not a transport failure.
+missing=untrusted api "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
 jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" '
   .name == $name and .package_type == "container" and (.owner.login | ascii_downcase) == ($owner | ascii_downcase) and
   (.visibility == "private" or .visibility == "internal") and
