@@ -28,6 +28,14 @@ func admitOut(out, workspaceRoot string) (resolved string, err error) {
 	if !pathText(out) {
 		return "", usage("validation requires a valid output directory")
 	}
+	// The name as given must not exist either, so a dangling link is not followed
+	// to create the output somewhere else.
+	switch _, err := os.Lstat(strings.TrimRight(out, string(filepath.Separator))); {
+	case err == nil:
+		return "", usage("the validation output directory must not exist")
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", e.Wrap(e.CodeUsage, err, "checking the validation output directory")
+	}
 	physicalOut, err := physical(out)
 	if err != nil {
 		return "", e.Wrap(e.CodeUsage, err, "resolving the validation output directory")
@@ -66,6 +74,11 @@ func physical(path string) (string, error) {
 		}
 		current = wd + string(filepath.Separator) + current
 	}
+	// A trailing separator makes a lookup traverse a final link, which would hide a
+	// dangling one, so it is dropped.
+	if trimmed := strings.TrimRight(current, string(filepath.Separator)); trimmed != "" {
+		current = trimmed
+	}
 	var missing []string
 	for links := 0; ; {
 		resolved, err := filepath.EvalSymlinks(current)
@@ -93,6 +106,11 @@ func physical(path string) (string, error) {
 		if parent == current {
 			return "", err
 		}
+		// The filesystem refuses a '..' after a name that does not exist, and cleaning
+		// it away would skip a link before it.
+		if strings.Trim(current[len(parent):], string(filepath.Separator)) == ".." {
+			return "", errors.New("'..' after a name that does not exist")
+		}
 		if name := current[len(parent):]; strings.Trim(name, string(filepath.Separator)) != "" {
 			missing = append([]string{strings.Trim(name, string(filepath.Separator))}, missing...)
 		}
@@ -115,7 +133,10 @@ func parentOf(path string) string {
 // Names that differ only by case count as one, since the filesystem may not tell
 // them apart and the directories below the existing ancestor do not exist yet to
 // compare by identity. On a case-sensitive filesystem this also refuses two
-// distinct directories whose names differ only by case.
+// distinct directories whose names differ only by case. The fold is
+// strings.ToLower: names that a filesystem treats as one only through full Unicode
+// case folding, such as final and medial sigma, or through normalization, such as
+// composed and decomposed accents, are not compared as one.
 func overlaps(a, b string) bool {
 	a, b = strings.ToLower(a), strings.ToLower(b)
 	inside := func(parent, child string) bool {

@@ -426,6 +426,9 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join(real, "pending-out"), pendingLink); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink(workspace, filepath.Join(real, "alias-ws")); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, out, root string
 	}{
@@ -439,6 +442,12 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 		{"an output directory inside the workspace root, by '..' after a link", aliasA + string(filepath.Separator) + ".." +
 			string(filepath.Separator) + "ws" + string(filepath.Separator) + "out", workspace},
 		{"a workspace root that is a dangling link to the output directory", filepath.Join(real, "pending-out"), pendingLink},
+		{"a workspace root that is a dangling link to the output directory, with a trailing separator",
+			filepath.Join(real, "pending-out"), pendingLink + string(filepath.Separator)},
+		// The filesystem refuses '..' after a name that does not exist, and cleaning it
+		// away would skip the link to the workspace root after it.
+		{"an output directory inside the workspace root, by '..' after a missing name", real + string(filepath.Separator) +
+			strings.Join([]string{"missing", "..", "alias-ws", "out"}, string(filepath.Separator)), workspace},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunFixture(t)
@@ -542,5 +551,39 @@ func TestExecuteRecordsNoReportWhenTheCommandDidNotExit(t *testing.T) {
 				t.Fatalf("retained %v %v", entries, err)
 			}
 		})
+	}
+}
+
+// An output directory whose name exists as a dangling link is refused, so the
+// output is never created at the link's target.
+func TestRunRefusesAnOutputDirectoryThatIsADanglingLink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	link := filepath.Join(t.TempDir(), "out")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{link, link + string(filepath.Separator)} {
+		f := newRunFixture(t)
+		request := f.request("nvke/nvkectl/contract")
+		request.Out = out
+		result, err := run(t.Context(), request, f.invocation())
+		catalogCode(t, err, e.CodeUsage)
+		if result != nil || len(f.opened) != 0 {
+			t.Fatalf("work happened for %q", out)
+		}
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			t.Fatalf("the link target was created for %q: %v", out, err)
+		}
+	}
+}
+
+// When the reports directory cannot be created, createOut removes the output
+// directory it made, so a retry with the same name is not refused as existing.
+func TestCreateOutRemovesTheOutputDirectoryWhenReportsFail(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	err := createOut(out, filepath.Join(out, "missing", "reports"))
+	catalogCode(t, err, e.CodeInternal)
+	if _, statErr := os.Lstat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("the output directory was left behind: %v", statErr)
 	}
 }

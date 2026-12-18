@@ -331,7 +331,10 @@ since its result would name bytes nobody can fetch. After a failing exit status,
 is not recorded, the suite stays failed and its reason says why. An existing file is never overwritten. Before any work, `usage` refuses an empty `--out`, two selected suites that declare the same report name
 or names that differ only by case, an output directory that exists, and one that contains or lies inside the
 workspace root, compared after resolving symbolic links and ignoring case so an alias of either directory is refused
-too. In `v2`,
+too. The output directory's name must not exist even as a dangling link, and a `..` after a name that does not exist is
+refused, as the filesystem refuses it. Case is compared by lowercasing, so names that a filesystem treats as one only
+through full Unicode case folding or normalization, such as final and medial sigma or composed and decomposed
+accents, are not compared as one. In `v2`,
 `testEnvironment` and each suite's `documentDigest`, `inputs`, `testOrigin`, `executionImage` and `cleanup` are
 optional, `results.interpreter` may be omitted, and `build.run` is null for a result of an executor that
 binds no Run, such as `nvke-e2e-gotest`. `resultspublish` owns the table of which of these an executor's result
