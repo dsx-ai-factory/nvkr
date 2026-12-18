@@ -4,7 +4,9 @@
 package main
 
 import (
+	"archive/tar"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,157 @@ func TestOSWorkflowUpstreamPushGuard(t *testing.T) {
 	const want = "github.event_name != 'push' || github.repository == 'dsx-ai-factory/nvkr'"
 	if got := osValidationWorkflow(t)["select"].If; got != want {
 		t.Fatalf("selection guard = %q, want %q to skip fork pushes while allowing manual dispatch", got, want)
+	}
+}
+
+func TestOSWorkflowBootSmokePublishedRepo(t *testing.T) {
+	var smoke osWorkflowStep
+	for _, step := range osValidationWorkflow(t)["validate-full"].Steps {
+		if step.Name == "Run source-owned boot smoke" {
+			smoke = step
+		}
+	}
+	if smoke.Run == "" {
+		t.Fatal("missing source-owned boot smoke step")
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"published tree", "missing archive", "missing tree", "traversal", "oversize"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				root := t.TempDir()
+				// Spaces exercise quoting in both extraction and Docker bind arguments.
+				candidate := filepath.Join(root, "candidate workspace")
+				evidence := filepath.Join(candidate, ".nvkr/evidence")
+				if err := os.MkdirAll(evidence, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for name, content := range map[string]string{
+					"attempt-" + arch:                 "fixture-attempt\n",
+					"toolchain-" + arch + ".image-id": "sha256:" + strings.Repeat("a", 64) + "\n",
+				} {
+					if err := os.WriteFile(filepath.Join(evidence, name), []byte(content), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				files := map[string]string{"debs/dists/binary-" + arch + "/Packages": "fixture\n"}
+				// A different attempt must never satisfy the selected attempt.
+				if scenario == "missing archive" {
+					decoy := filepath.Join(candidate, ".nvkr/runs/other-attempt/nvke-node-image-"+arch+"/out/nvke-image-inputs-diagnostic")
+					if err := os.MkdirAll(decoy, 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(decoy, "image-inputs.tar"), nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if scenario != "missing archive" {
+					archive := filepath.Join(candidate, ".nvkr/runs/fixture-attempt/nvke-node-image-"+arch+"/out/nvke-image-inputs-diagnostic/image-inputs.tar")
+					if err := os.MkdirAll(filepath.Dir(archive), 0700); err != nil {
+						t.Fatal(err)
+					}
+					f, err := os.Create(archive)
+					if err != nil {
+						t.Fatal(err)
+					}
+					tw := tar.NewWriter(f)
+					// Match the source composer's explicit directory entries.
+					if scenario != "missing tree" {
+						if err := tw.WriteHeader(&tar.Header{Name: "debs/", Typeflag: tar.TypeDir, Mode: 0755}); err != nil {
+							t.Fatal(err)
+						}
+						for name, content := range files {
+							if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(content))}); err != nil {
+								t.Fatal(err)
+							}
+							if _, err := tw.Write([]byte(content)); err != nil {
+								t.Fatal(err)
+							}
+						}
+						if scenario == "traversal" {
+							if err := tw.WriteHeader(&tar.Header{Name: "debs/../../escape", Mode: 0644}); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+					if err := tw.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if scenario == "oversize" {
+						if err := f.Truncate((8 << 30) + 1); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := f.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tools := filepath.Join(root, "tools")
+				if err := os.Mkdir(tools, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for name, body := range map[string]string{
+					"stat":   "printf '123\\n'\n", // /dev/kvm group lookup, including on macOS.
+					"docker": "printf '%s\\0' \"$@\" >\"$DOCKER_ARGS\"\n",
+				} {
+					if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				argsPath := filepath.Join(root, "docker-args")
+				cmd := exec.CommandContext(t.Context(), "bash", "-c", smoke.Run)
+				cmd.Dir = candidate
+				cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"ARCH="+arch, "GITHUB_WORKSPACE="+root, "DOCKER_ARGS="+argsPath)
+				output, runErr := cmd.CombinedOutput()
+				raw, readErr := os.ReadFile(argsPath)
+				if scenario != "published tree" {
+					if runErr == nil || !os.IsNotExist(readErr) {
+						t.Fatalf("missing bake input must fail before Docker: run=%v, args=%v, output=%s", runErr, readErr, output)
+					}
+					return
+				}
+				if runErr != nil || readErr != nil {
+					t.Fatalf("boot smoke shell: run=%v, args=%v: %s", runErr, readErr, output)
+				}
+				args := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+				joined := "\x00" + strings.Join(args, "\x00") + "\x00"
+				for _, want := range []string{
+					"--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=all",
+					"--security-opt\x00no-new-privileges", "--device\x00/dev/kvm", "--group-add\x00123",
+					"--user\x00" + fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--tmpfs\x00/tmp:rw,nosuid,nodev",
+					"--volume\x00" + root + "/.trusted/nvke:/nvke:ro",
+					"--env\x00ARCH=" + arch,
+					"--env\x00NVKE_PUBLISHED_REPO=/nvke-published-repo",
+				} {
+					if !strings.Contains(joined, "\x00"+want+"\x00") {
+						t.Errorf("boot smoke must retain %q; args=%q", want, args)
+					}
+				}
+				const destination = ",dst=/nvke-published-repo,readonly"
+				var repo string
+				for i, arg := range args {
+					if i > 0 && args[i-1] == "--mount" && strings.HasPrefix(arg, "type=bind,src=") && strings.HasSuffix(arg, destination) {
+						repo = strings.TrimSuffix(strings.TrimPrefix(arg, "type=bind,src="), destination)
+					}
+				}
+				if repo == "" {
+					t.Fatal("boot smoke did not mount the published repository read-only")
+				}
+				for i, arg := range args {
+					if i > 0 && args[i-1] == "--volume" && strings.HasSuffix(arg, ":/work:rw") {
+						work := strings.TrimSuffix(arg, ":/work:rw")
+						if repo == work || strings.HasPrefix(repo, work+string(filepath.Separator)) {
+							t.Fatal("published repository is also exposed through the writable work mount")
+						}
+					}
+				}
+				for name, want := range files {
+					got, err := os.ReadFile(filepath.Join(repo, strings.TrimPrefix(name, "debs/")))
+					if err != nil || string(got) != want {
+						t.Fatalf("mounted repository must contain exact bake input %s: %q, %v", name, got, err)
+					}
+				}
+			})
+		}
 	}
 }
 
