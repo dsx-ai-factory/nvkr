@@ -133,6 +133,14 @@ func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
 				// Only print the Linux recipe, which would build and start Docker.
 				args = append(args, "-n")
 			}
+			// Seed each inherited Make setting so the resets below are exercised.
+			injected := filepath.Join(root, "injected.mk")
+			if err := os.WriteFile(injected, []byte("$(error unexpected include)\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MAKEFILES", injected)
+			t.Setenv("GNUMAKEFLAGS", "-n")
+			t.Setenv("DEMO_TEST_BIN", "bin/injected.test")
 			cmd := exec.CommandContext(ctx, "make", append(args, "nightly-preflight")...)
 			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=", "MAKEFILES=")
 			// Drop a developer override so the dry run prints the Makefile default binary path.
