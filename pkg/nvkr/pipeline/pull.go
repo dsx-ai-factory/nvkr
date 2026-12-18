@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -357,8 +358,11 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 	if err != nil {
 		return "", 0, e.Wrap(e.CodeFetchFailed, err, "creating private download for %s", dest)
 	}
-	closed := false
+	closed, cleaned := false, false
 	defer func() {
+		if cleaned {
+			return
+		}
 		if !closed {
 			_ = f.Close()
 		}
@@ -370,6 +374,13 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 	}
 	size, copyErr := io.CopyBuffer(io.MultiWriter(f, h), pipelineContextReader{ctx: ctx, source: source}, make([]byte, 128<<10))
 	if copyErr != nil {
+		closeErr := f.Close()
+		closed = true
+		unlinkErr := unix.Unlinkat(int(parent.Fd()), temporaryName, 0)
+		cleaned = true
+		if cleanupErr := errors.Join(closeErr, unlinkErr); cleanupErr != nil {
+			return "", 0, e.Wrap(e.CodeFetchFailed, errors.Join(copyErr, cleanupErr), "downloading %s and cleaning up private download", location)
+		}
 		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, copyErr), copyErr, "downloading %s", location), "downloading "+location)
 	}
 	if err := ctx.Err(); err != nil {

@@ -5,6 +5,8 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,11 +15,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
 func TestAcquisitionSourceRetryCodes(t *testing.T) {
@@ -60,13 +64,19 @@ func TestAcquisitionSourceRetryCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			old := sourceFetchAttemptTimeout
-			sourceFetchAttemptTimeout = time.Millisecond
+			if tc.deadline {
+				sourceFetchAttemptTimeout = time.Millisecond
+			}
 			defer func() { sourceFetchAttemptTimeout = old }()
 			err := fetchSourceWithRetry(t.Context(), "commit", "checkout", func(ctx context.Context) error {
 				calls++
 				if tc.deadline {
 					<-ctx.Done()
 					return ctx.Err()
+				}
+				if tc.name == "5xx" {
+					// A response may arrive after scheduling or I/O takes more than 1ms.
+					time.Sleep(5 * time.Millisecond)
 				}
 				return &exec.ExitError{Stderr: []byte(tc.stderr)}
 			}, func(context.Context, time.Duration) error { return nil }, nil, false)
@@ -160,5 +170,70 @@ func TestAcquisitionHTTPSReadCodes(t *testing.T) {
 				t.Fatalf("partial output: %v %v", entries, readErr)
 			}
 		})
+	}
+}
+
+func TestAcquisitionDownloadCleanupPrecedence(t *testing.T) {
+	for _, mode := range []string{"HTTPS", "OCI"} {
+		for _, cleanupFails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cleanupFails=%t", mode, cleanupFails), func(t *testing.T) {
+				root := t.TempDir()
+				body := releaseExecutableRoundTripReader(func([]byte) (int, error) {
+					if cleanupFails {
+						entries, err := os.ReadDir(root)
+						if err != nil || len(entries) != 1 {
+							t.Fatalf("private file: %v %v", entries, err)
+						}
+						temporary := filepath.Join(root, entries[0].Name())
+						if err := os.Rename(temporary, filepath.Join(root, "held")); err != nil {
+							t.Fatal(err)
+						}
+						// A directory at the private name makes Unlinkat(..., 0) fail,
+						// without depending on permission bits or elevated-user behavior.
+						if err := os.Mkdir(temporary, 0700); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return 0, io.ErrUnexpectedEOF
+				})
+				roundTripper := releaseExecutableRoundTripper(func(r *http.Request) (*http.Response, error) {
+					var reader io.Reader = body
+					if r.URL.Path == "/v2/" {
+						reader = strings.NewReader("")
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(reader), Request: r}, nil
+				})
+				var err error
+				var sum string
+				var size int64
+				if mode == "HTTPS" {
+					sum, size, err = downloadVerifyWithRetry(t.Context(), "https://fixture.invalid/file", root, "file", sha256Of(nil), &http.Client{Transport: roundTripper}, func(context.Context, time.Duration) error { t.Fatal("unexpected retry"); return nil })
+				} else {
+					previous := remote.DefaultTransport
+					remote.DefaultTransport = roundTripper
+					defer func() { remote.DefaultTransport = previous }()
+					sum, size, err = downloadOCIBlobVerify(t.Context(), "oci-blob://fixture.invalid/charts/demo@"+sha256Of(nil), root, "file", sha256Of(nil))
+				}
+				want := e.CodeUnavailable
+				if cleanupFails {
+					want = e.CodeFetchFailed
+				}
+				if code(err) != want || !errors.Is(err, io.ErrUnexpectedEOF) || sum != "" || size != 0 {
+					t.Fatalf("sum=%s size=%d code=%s want=%s error=%v", sum, size, code(err), want, err)
+				}
+				if cleanupFails && !errors.Is(err, syscall.EISDIR) && !errors.Is(err, syscall.EPERM) {
+					t.Fatalf("cleanup cause missing: %v", err)
+				}
+				if _, statErr := os.Stat(filepath.Join(root, "file")); !os.IsNotExist(statErr) {
+					t.Fatalf("partial output published: %v", statErr)
+				}
+				if !cleanupFails {
+					entries, readErr := os.ReadDir(root)
+					if readErr != nil || len(entries) != 0 {
+						t.Fatalf("cleanup: %v %v", entries, readErr)
+					}
+				}
+			})
+		}
 	}
 }

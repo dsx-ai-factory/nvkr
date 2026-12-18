@@ -575,3 +575,21 @@ exit 128
 		})
 	}
 }
+
+func TestSourceFetchCanceledCallerCleanupPrecedence(t *testing.T) {
+	for _, cleanup := range []error{errors.New("cleanup failed"), e.New(e.CodeFetchFailed, "cleanup failed")} {
+		t.Run(cleanup.Error(), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			err := fetchSourceWithRetry(ctx, "abc", "checkout", func(context.Context) error {
+				calls++
+				cancel()
+				return errors.Join(context.Canceled, cleanup)
+			}, func(context.Context, time.Duration) error { t.Fatal("unexpected retry"); return nil }, nil, false)
+			if calls != 1 || code(err) != e.CodeFetchFailed || e.ExitCode(err) != 20 || !errors.Is(err, cleanup) || !errors.Is(err, context.Canceled) {
+				t.Fatalf("attempts=%d code=%s error=%v", calls, code(err), err)
+			}
+		})
+	}
+}

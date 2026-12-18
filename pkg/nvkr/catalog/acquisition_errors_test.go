@@ -82,6 +82,10 @@ func TestAcquisitionSourcePinCodes(t *testing.T) {
 		{"OpenSSL curl 56", "error: RPC failed; curl 56 OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0\nfatal: early EOF", e.CodeUnavailable, 30},
 		{"GnuTLS certificate mixed", "error: RPC failed; curl 7 GnuTLS recv error (-110): The TLS connection was non-properly terminated.\nfatal: expected 'packfile'\nfatal: certificate verification failed", e.CodeFetchFailed, 20},
 		{"OpenSSL certificate mixed", "error: RPC failed; curl 35 OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0\nfatal: expected 'packfile'\nfatal: certificate verification failed", e.CodeFetchFailed, 20},
+		{"SSH timeout", "ssh: connect to host fixture.invalid port 22: Connection timed out\nfatal: Could not read from remote repository.", e.CodeTimeout, 31},
+		{"SSH auth", "git@fixture.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.", e.CodeFetchFailed, 20},
+		{"remote progress", "remote: warning: remote error: progress reporter unavailable\nfatal: early EOF", e.CodeUnavailable, 30},
+		{"remote fatal", "remote: fatal: remote error: denied\nfatal: early EOF", e.CodeFetchFailed, 20},
 		{"transport timeout", "fatal: unable to access 'https://fixture.invalid/repo': Operation timed out", e.CodeTimeout, 31},
 		{"auth mixed", "fatal: Authentication failed\nfatal: early EOF", e.CodeFetchFailed, 20},
 		{"404", "fatal: HTTP 404", e.CodeFetchFailed, 20},
@@ -202,6 +206,37 @@ func TestAcquisitionCatalogTransportCodes(t *testing.T) {
 			if len(body) != 0 || e.ExitCode(err) != tc.exit {
 				t.Fatalf("body=%q exit=%d", body, e.ExitCode(err))
 			}
+		})
+	}
+}
+
+func TestAcquisitionPinTreeSSHTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, diagnostic string
+		attempts         int
+		code             e.Code
+		exit             int
+	}{
+		{"timeout", "ssh: connect to host fixture.invalid port 22: Connection timed out\nfatal: Could not read from remote repository.", 3, e.CodeTimeout, 31},
+		{"auth", "git@fixture.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.", 1, e.CodeFetchFailed, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := t.TempDir()
+			t.Setenv("NVKR_TEST_GIT_DIAGNOSTIC", tc.diagnostic)
+			if err := os.WriteFile(filepath.Join(tools, "git"), []byte("#!/bin/sh\nprintf '%s\\n' \"$NVKR_TEST_GIT_DIAGNOSTIC\" >&2\nexit 128\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+			calls, waits := 0, 0
+			tree, err := openPinnedTreeWithRetry(t.Context(), func(ctx context.Context) (pinnedTree, error) {
+				calls++
+				_, err := pinTreeGit(ctx, t.TempDir(), 8192, "fetch", "origin", "commit")
+				return nil, err
+			}, func(context.Context, time.Duration) error { waits++; return nil })
+			if calls != tc.attempts || waits != tc.attempts-1 || e.ExitCode(err) != tc.exit || tree != nil {
+				t.Fatalf("attempts=%d waits=%d exit=%d tree=%v error=%v; want attempts=%d exit=%d", calls, waits, e.ExitCode(err), tree, err, tc.attempts, tc.exit)
+			}
+			assertCatalogContractCode(t, err, tc.code)
 		})
 	}
 }

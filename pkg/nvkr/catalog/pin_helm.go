@@ -322,6 +322,24 @@ func (transport helmTransport) RoundTrip(request *http.Request) (*http.Response,
 		return nil, fmt.Errorf("helm OCI response exceeds size bound")
 	}
 	response.Body = &helmBoundedBody{ReadCloser: response.Body, remaining: maxHelmPackageBytes}
+	if request.Method == http.MethodGet && response.StatusCode == http.StatusOK &&
+		(response.Header.Get("Content-Type") == string(types.OCIImageIndex) || response.Header.Get("Content-Type") == string(types.DockerManifestList)) {
+		// remote.Image parses indexes (including nested children) before returning.
+		// Separate bounded transport reads from parsing complete bytes here, so
+		// parser EOF cannot be mistaken for an interrupted acquisition.
+		body, readErr := io.ReadAll(response.Body)
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		if _, err := v1.ParseIndexManifest(bytes.NewReader(body)); err != nil {
+			return nil, e.Wrap(e.CodeFetchFailed, err, "parsing Helm OCI index")
+		}
+		response.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	return response, nil
 }
 

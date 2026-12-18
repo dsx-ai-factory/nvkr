@@ -22,19 +22,23 @@ var sourceFetchGnuTLSCut = regexp.MustCompile(`(?i)^[ \t]+gnutls recv error \(-1
 var sourceFetchOpenSSLCut = regexp.MustCompile(`(?i)^[ \t]+openssl ssl_read: error:[0-9a-f]+:ssl routines::unexpected eof while reading, errno 0[ \t]*$`)
 var sourceFetchTransport = regexp.MustCompile(`(?im)` +
 	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
+	`^ssh:[ \t]*connect to host [^\r\n]* port [0-9]+:[ \t]*connection timed out\b|` +
 	`^(?:fatal|error):[ \t]*early eof\b|` +
 	`^(?:fatal|error|fetch-pack|send-pack):[ \t]*unexpected disconnect\b|` +
 	`^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*(?:operation timed out\b|empty reply from server\b|send failure\b|failed to connect\b|could not resolve host\b|connection (?:reset|timed out)\b|recv failure:[ \t]*connection reset by peer\b)`)
 var sourceFetchHTTP2Reset = regexp.MustCompile(`(?i)\bhttp/2[ \t]+stream[ \t]+[0-9]+[ \t]+was not closed cleanly:[ \t]*(?:internal_error|cancel|refused_stream|enhance_your_calm)\b`)
+var sourceFetchRemoteFatal = regexp.MustCompile(`(?im)^[ \t]*(?:(?:(?:fatal|error):[ \t]*)?remote error:|remote:[ \t]*(?:(?:fatal|error):|remote error:))`)
 
 // Transient recognizes only specific transport failures. Permanent
 // responses take precedence even if another line mentions a transient failure.
 func Transient(stderr string) bool { return diagnosticCode(stderr) != e.CodeFetchFailed }
 
 func diagnosticCode(stderr string) e.Code {
-	// Git can print a remote fatal message verbatim, including embedded newlines.
-	// No subsequent line in that diagnostic can be authenticated as local Git.
-	if strings.Contains(strings.ToLower(stderr), "remote error:") {
+	// A local remote-error diagnostic or a remote-prefixed fatal/error line
+	// vetoes the whole stream: its payload can spoof local lines with newlines.
+	// Remote progress (including warning prose containing "remote error:") is
+	// discarded below and cannot veto an independent local transport diagnostic.
+	if sourceFetchRemoteFatal.MatchString(stderr) {
 		return e.CodeFetchFailed
 	}
 	lines := strings.Split(strings.ToLower(stderr), "\n")
