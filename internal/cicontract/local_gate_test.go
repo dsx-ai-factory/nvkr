@@ -26,7 +26,7 @@ var (
 	// Jobs only GitHub can run; `make ci-check` does not reproduce them.
 	providerOnlyJobs = []string{"analyze"} // CodeQL analysis and result upload.
 	// Actions that prepare a job without checking anything.
-	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@", "docker/setup-buildx-action@"}
+	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@"}
 	// Actions that run a make target's check through a hosted wrapper, with
 	// the only inputs they may set: another input could narrow the check.
 	targetActions = map[string]struct {

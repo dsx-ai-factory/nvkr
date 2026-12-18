@@ -90,8 +90,17 @@ Existing inspection and export workflows can present these facts. No new command
 |---|---|
 | Build-first admission | Preview planned producers without observations. A preview cannot supply bytes or establish completion. Bind again after a successful build. |
 | Local diagnostic capture | Replay captured inputs with a compatible compiler, check completion and output bytes, and recompute the description. This establishes no Release membership. |
-| Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. |
-| Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. Serve only the selected bytes from that same checked publication. |
+| Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. Read aggregate entries without opening output-local roots. |
+| Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. For a per-output v6 Release, the check includes re-checking each aggregate entry against its output-local root. Serve only the selected bytes from that same checked publication. |
+
+Planning has a bounded limit. It trusts each aggregate entry as signed and does not compare it with the
+output's own `provenance.json`. If assembly copies a wrong fact that passes the aggregate and SBOM
+checks, such as a rendered stamp, planning can return that fact and a plan can name it. Release
+execution's re-check refuses that Release with `verify-failed` before any selected byte is staged or
+streamed, so lifecycle does not stage or stream bytes from that mismatched Release. An executor
+that pulls by a plan's digest without opening the Release through lifecycle does not run the re-check
+(ADR-32 §3–4). Planning and the re-check both read only the Release's own signed records.
+[Issue 958](https://github.com/dsx-ai-factory/nvkr/issues/958) tracks extending the re-check to planning.
 
 The handle streams or stages the selected bytes. Lifecycle holds them through use, owns cancellation and
 cleanup, and refuses access after close. A detached description, path or `verified` flag grants no access.
@@ -177,7 +186,7 @@ Deliver the changes in this order:
    1 and signed in attempt 2, and output B prepared in 2 and signed in 3, assembled in attempt 3. Require
    success, with each aggregate entry keeping its own root reference, invocation IDs and local facts. A
    reader that rejects every aggregate, or that transposes the preparation and signing IDs, fails this
-   case. Build the two reader rejection cases below with a test signer under a test trust root that
+   case. Build the three reader rejection cases below with a test signer under a test trust root that
    skips the writer's pre-signing checks, so the root authenticates and only the named reader check can
    refuse it. Each case asserts the refusing check and the field it names, not just the code:
    - Scope: each aggregate-only field in an output-local document, an output-local document without a
@@ -186,6 +195,20 @@ Deliver the changes in this order:
    - Preparation ID: an authenticated output-local root whose signed preparation invocation, and so its
      verified receipt, differs from its `provenance.json` preparation ID. The preparation-ID comparison
      refuses with `verify-failed`; the success case above is the matching control.
+   - Entry facts: a Release with outputs A and B and every root reference, invocation ID and other
+     binding intact, in three variants. B's local record has two named stamps. B's aggregate entry
+     changes one stamp's value, omits one stamp, or adds a third. Request only output A. Release
+     execution's re-check refuses with `verify-failed`, names B and the differing, omitted or added
+     stamp, and stages or streams no byte of A, so a re-check of only the selected output fails this
+     case. The control is the success case above run through Release execution, with B carrying the
+     same two named stamps in both records. Also run the differing-stamp variant through Release
+     planning for B's producer: it returns the aggregate's stamp, reading the signed aggregate and its
+     bound SBOMs (§3). Run planning with a cold cache and record every registry request (manifest,
+     blob or signature lookup). First assert that the planning trace contains the aggregate and bound
+     SBOM reads, so the recorder is on planning's read path. Then assert that no request addresses
+     A's or B's output-local root reference. The same recorder, in the Release execution variants
+     above, must record a request for B's output-local root. The differing-stamp result and absence of
+     output-local root requests record the current limit and change with issue 958.
 
    Test the writer's signing step separately, with no bypass. The signer is a recording double, and
    the publisher is a recording publisher. Prepare and pin a root in attempt 1. The fixture
