@@ -44,6 +44,7 @@ type localDiagnosticArtifactState struct {
 	raw        string
 	plan       string
 	testInputs string
+	provenance string
 	capture    *localQualificationCapture
 	context    context.Context
 	cancel     context.CancelFunc
@@ -71,6 +72,7 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 		EnvironmentDigest: inputs.run.EnvironmentDigest, ContentSubject: inputs.run.ContentSubject,
 		CatalogDigest: inputs.plan.CatalogDigest, OrdinaryRoot: capture.ordinaryRoot,
 		Outputs: []delivery.PublicationOutput{}}
+	var evidence []delivery.PublicationEvidence
 	if capture.ordinary != nil {
 		// Delivery requires a locator to derive references. This private placeholder
 		// is not published or exposed as a usable registry location.
@@ -79,12 +81,17 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 			return nil, errors.Join(readErr, capture.Close())
 		}
 		description.Outputs = ordinary.Outputs
+		evidence = ordinary.Evidence
 		for i := range description.Outputs {
 			description.Outputs[i].Reference = ""
 			description.Outputs[i].Publication = nil
 		}
 	}
-	record, err := replayTestInputs(inputs, description.Outputs, stored)
+	record, err := replayTestInputs(inputs, description.Outputs, evidence)
+	if err != nil {
+		return nil, errors.Join(err, capture.Close())
+	}
+	facts, err := adaptRunProvenance(inputs.run.SchemaVersion, record, stored, description.Outputs)
 	if err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
@@ -101,7 +108,8 @@ func CaptureLocalDiagnosticArtifacts(ctx context.Context, attemptDirectory strin
 	}
 	operationContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &LocalDiagnosticArtifacts{state: &localDiagnosticArtifactState{
-		raw: string(raw), plan: string(plan), testInputs: string(record), capture: capture, context: operationContext, cancel: cancel,
+		raw: string(raw), plan: string(plan), testInputs: string(record), provenance: string(facts),
+		capture: capture, context: operationContext, cancel: cancel,
 	}}, nil
 }
 

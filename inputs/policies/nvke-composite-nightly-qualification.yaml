@@ -28,10 +28,46 @@ smoke:
     helm-operator: helm-version
     kubectl-operator: kubectl-client-version-json
     nvkectl-module-tags: nvkectl-version-json
-  # These exact OCI outputs are deployment images, outside loose-executable smoke.
+  # These exact bundle archives and deployment images are outside loose-executable smoke.
   # Their signatures, provenance and membership remain required; any authored embedded metadata is checked strictly.
   # Helm and disk outputs have their own fixed non-tool format rule and are not listed here.
   nonToolOutputs:
+    - output: management-site-capnico
+      kind: bundle-oci
+      components: [management-inventory, site-capnico, site-capnico-recipe]
+      reason: bundle-archive
+    - output: management-nktp-collector-image
+      kind: oci
+      components: [management-nktp-collector-image]
+      reason: deployment-image
+    - output: management-nktp-kube-state-metrics-image
+      kind: oci
+      components: [management-nktp-kube-state-metrics-image]
+      reason: deployment-image
+    - output: management-nktp-kubectl-image
+      kind: oci
+      components: [management-nktp-kubectl-image]
+      reason: deployment-image
+    - output: management-nktp-lgtm-image
+      kind: oci
+      components: [management-nktp-lgtm-image]
+      reason: deployment-image
+    - output: management-nktp-metrics-server-image
+      kind: oci
+      components: [management-nktp-metrics-server-image]
+      reason: deployment-image
+    - output: management-nktp-node-exporter-image
+      kind: oci
+      components: [management-nktp-node-exporter-image]
+      reason: deployment-image
+    - output: management-nktp-operator-image
+      kind: oci
+      components: [management-nktp-operator-image]
+      reason: deployment-image
+    - output: management-nktp-target-allocator-image
+      kind: oci
+      components: [management-nktp-target-allocator-image]
+      reason: deployment-image
     - output: spire-test-busybox-image
       kind: oci
       components: [spire-test-busybox-image]

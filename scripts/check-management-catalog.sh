@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
 trap 'fail "management catalog check failed at line $LINENO"' ERR
-[[ $# -ge 2 && $# -le 3 ]] || fail 'usage: check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT]'
+[[ $# -ge 2 && $# -le 4 ]] || fail 'usage: check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT] [AICR_PIN]'
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 aicr=$(cd -- "$(dirname -- "$1")" && printf '%s/%s' "$PWD" "$(basename -- "$1")")
 charts=$(cd -- "$2" && pwd -P)
@@ -15,33 +15,105 @@ catalog_root=${3:-"$script_dir/../inputs/catalogs"}
 catalog_root=$(cd -- "$catalog_root" && pwd -P)
 root="$catalog_root/management-clusters"
 for tool in helm jq yq sha256sum tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
-expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
+expected_version=$(AICR_PIN="${4:-management-aicr}" yq -er '.pins[strenv(AICR_PIN)].tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
 expected_helm=$(yq -r '.pins.helm.tag' "$catalog_root/tools/pins.lock.yaml")
 [[ $(helm version --template '{{.Version}}') == "$expected_helm" ]] || fail 'Helm release differs from the catalog pin'
-bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
 printf 'management check diagnostics: %s\n' "$scratch"
 export KUBECONFIG=/dev/null
-shopt -s nullglob
-configs=("$root"/configs/*.yaml)
-[[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'
 expect_failure() {
   local pattern=$1 label=$2
   shift 2
   if ( "$@" ) > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
   grep -Eq "$pattern" "$scratch/negative.log" || { cat "$scratch/negative.log" >&2; fail "unexpected failure: $label"; }
 }
+# Check the packaged defaults before any inventory binding can replace them.
+seed_chart="$charts/seed-postgres.tgz"
+[[ -f $seed_chart ]] || fail 'missing chart archive for seed-postgres'
+seed_version=$(yq -er '.components."seed-postgresql-chart".sourceRecipe.commitVersion' "$catalog_root/nvke/registry.yaml")
+helm show chart "$seed_chart" | yq -o=json '.' | jq -e --arg version "$seed_version" '
+  .name == "postgresql" and .version == $version and ((.dependencies // []) == [])
+' >/dev/null || fail "expected dependency-free postgresql $seed_version"
+seed_parent=$(yq -er '.artifacts."seed-postgresql-image".imageParentDigest' "$catalog_root/runtime-dependencies/pins.lock.yaml")
+seed_digest=$(helm show values "$seed_chart" --jsonpath '{.image.digest}')
+[[ $seed_parent =~ ^sha256:[a-f0-9]{64}$ && $seed_digest == "$seed_parent" ]] ||
+  fail 'seed PostgreSQL chart default differs from the locked seed-postgresql-image parent'
+# Probe the packaged NVKE chart directly, without the site's Bitnami values.
+# Distinct synthetic coordinates catch a chart that ignores either image override.
+seed_probe_digest="sha256:$(printf '%064d' 1)"
+helm template seed-postgres "$seed_chart" --namespace postgres \
+  --set-string auth.existingSecret=seed-probe,image.repository=registry.invalid/seed,image.digest="$seed_probe_digest",image.tag= |
+  yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed.json" ||
+  fail 'cannot render or decode the seed PostgreSQL chart'
+check_seed_render() {
+  jq -e --arg image "registry.invalid/seed@$seed_probe_digest" '
+    def only: if length == 1 then .[0] else error("expected exactly one match") end;
+    def env($name): [.env[] | select(.name == $name)] | only;
+    def tcp: .protocol == null or .protocol == "TCP";
+    ([.[] | select(.kind == "Service")] | only) as $service |
+    ($service.spec.ports | only) as $port |
+    ([.[] | select(.kind == "Deployment")] | only) as $deployment |
+    $deployment.spec.template.spec as $pod |
+    all(.[]; .kind != "Secret" and .kind != "StatefulSet" and .kind != "PersistentVolumeClaim") and
+    $service.metadata.namespace == "postgres" and $service.metadata.name == "postgres-postgresql" and
+    ($port | .port == 5432 and .targetPort == "postgresql" and tcp) and
+    $deployment.metadata.namespace == "postgres" and
+    ($service.spec.selector | type == "object" and length > 0 and
+      all(to_entries[]; $deployment.spec.template.metadata.labels[.key] == .value)) and
+    ([$pod.volumes[] | select(.name == "data")] | only | . == {name:"data", emptyDir:{sizeLimit:"1Gi"}}) and
+    ($pod.containers | only |
+      .image == $image and
+      ([.ports[] | select(.name == $port.targetPort)] | only | .containerPort == 5432 and tcp) and
+      (env("POSTGRES_USER").valueFrom.secretKeyRef == {name:"seed-probe", key:"username"}) and
+      (env("POSTGRES_PASSWORD").valueFrom.secretKeyRef == {name:"seed-probe", key:"password"}) and
+      (env("PGDATA").value == "/var/lib/postgresql/data") and
+      ([.volumeMounts[] | select(.name == "data")] | only |
+        .mountPath == "/var/lib/postgresql/data" and (.readOnly == null or .readOnly == false)))
+  ' "$1" >/dev/null || fail 'seed PostgreSQL render differs from the NVKE chart contract'
+}
+mutate_seed_render() {
+  jq -e '
+    def service_port: .[] | select(.kind == "Service") | .spec.ports[];
+    def container: .[] | select(.kind == "Deployment") | .spec.template.spec.containers[];
+    def pg_port: container | .ports[] | select(.name == "postgresql");
+    def data_mount: container | .volumeMounts[] | select(.name == "data");
+  '"$1" "$scratch/seed.json"
+}
+reject_seed_mutation() {
+  mutate_seed_render "$2" > "$scratch/seed-negative.json"
+  expect_failure 'seed PostgreSQL render differs' "$1" check_seed_render "$scratch/seed-negative.json"
+}
+# Check the real render first, then change one contract at a time on fresh copies.
+check_seed_render "$scratch/seed.json"
+mutate_seed_render '(service_port.protocol) = "TCP" | (pg_port.protocol) = "TCP" | (data_mount.readOnly) = false' \
+  > "$scratch/seed-explicit.json"
+check_seed_render "$scratch/seed-explicit.json"
+mutate_seed_render 'del(service_port.protocol, pg_port.protocol, data_mount.readOnly)' > "$scratch/seed-defaults.json"
+check_seed_render "$scratch/seed-defaults.json"
+reject_seed_mutation 'renamed seed target and matching port' \
+  '(service_port.targetPort) = "other" | (pg_port.name) = "other"'
+reject_seed_mutation 'missing seed target port' 'del(service_port.targetPort)'
+reject_seed_mutation 'UDP seed Service' '(service_port.protocol) = "UDP"'
+reject_seed_mutation 'SCTP seed Service' '(service_port.protocol) = "SCTP"'
+reject_seed_mutation 'unresolved seed port name' '(pg_port.name) = "other"'
+reject_seed_mutation 'wrong seed container port' '(pg_port.containerPort) = 5433'
+reject_seed_mutation 'UDP seed container' '(pg_port.protocol) = "UDP"'
+reject_seed_mutation 'SCTP seed container' '(pg_port.protocol) = "SCTP"'
+reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
+shopt -s nullglob
+configs=("$root"/configs/*.yaml)
+[[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'
 check_component_set() {
   cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
 }
 check_component_images() {
-  local component=$1 output=$2 inventory options
-  inventory="$work/data/artifacts/inventory.yaml"
-  [[ $component != nktp ]] || inventory="$work/data/components/nktp/pinned-images.yaml"
+  local component=$1 output=$2 options
+  # Every component uses the same publication set. Only Temporal's three
+  # chart-bound tags are exempt until https://github.com/dsx-ai-factory/nvkr/issues/644.
   options=()
   [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
-  bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$inventory" "$output"
+  bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$work/data/artifacts/inventory.yaml" "$output"
 }
 check_crd_directory() {
   # Source comments can cover several YAML documents. Require every CRD to be
@@ -71,7 +143,8 @@ normalize_render() {
   done < "$work/payloads.tsv"
 }
 check_render_contract() {
-  jq -S -f "$script_dir/management-render-contracts.jq" "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
+  jq -S --slurpfile inventory "$work/inventory.json" -f "$script_dir/management-render-contracts.jq" \
+    "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
   cmp "$work/expected-contract.json" "$work/actual-contract.json" || fail 'rendered fixture contract differs'
 }
 for config in "${configs[@]}"; do
@@ -83,6 +156,15 @@ for config in "${configs[@]}"; do
   # Source-built chart archives can have fresh packaging timestamps. Keep the
   # fixture's synthetic OCI subjects, but bind each render to its actual archive.
   yq -o=json -I=0 '.' "$work/data/artifacts/inventory.yaml" > "$work/inventory.json"
+  # Derive the allowed fixture repositories from the published output names,
+  # not the inventory aliases. The shared producer must not admit an upstream copy.
+  yq -o=json -I=0 '.components' "$root/registry.yaml" |
+    jq -e --slurpfile inventory "$work/inventory.json" '
+      .["management-inventory"].materials as $outputs |
+      (($outputs | keys) == ($inventory[0].artifacts | map(.name) | sort)) and
+      all($inventory[0].artifacts[] | select(.type == "image");
+        .reference == ("oci://registry.invalid/images/" + $outputs[.name]))' >/dev/null ||
+    fail 'fixture images must match the Release publication set'
   yq -o=json -I=0 '.' "$work/data/artifacts/bindings.yaml" | jq -r '.charts | to_entries[] | [.key, .value.component] | @tsv' > "$work/chart-map.tsv"
   while IFS=$'\t' read -r artifact component; do
     chart="$charts/$component.tgz"
@@ -206,12 +288,11 @@ for config in "${configs[@]}"; do
       expect_failure 'CRD source-directory coverage differs' 'partial CRD source match' check_crd_directory "$work/partial-crd-match.yaml" "$expected_crds"
     fi
   done
-  # An inventory alongside another chart must not grant NKTP's exception.
-  cp "$work/data/components/nktp/pinned-images.yaml" "$work/data/components/controller/pinned-images.yaml"
-  image=$(yq -r '[.artifacts[] | select(.type == "image")][0] | .reference + "@" + .manifestDigest' "$work/data/components/controller/pinned-images.yaml")
-  image=${image#oci://}
-  printf 'apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - name: negative\n    image: %s\n' "$image" > "$work/sidecar-only-image.yaml"
-  expect_failure 'rendered image fields are not inventory-bound' 'non-NKTP sidecar inventory' check_component_images controller "$work/sidecar-only-image.yaml"
+  # Keep the exact index digest but point the bundled collector back upstream.
+  jq -e 'first(.[] | select(.kind == "OpenTelemetryCollector")) |
+    .spec.image |= sub("^[^@]+"; "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s")' \
+    "$work/nktp.json" > "$work/upstream-collector.yaml"
+  expect_failure 'rendered image fields are not inventory-bound' 'upstream NKTP repository' check_component_images nktp "$work/upstream-collector.yaml"
   sed '$d' "$work/resolved-components" > "$work/missing-component"
   expect_failure 'resolved component set differs' 'missing resolved component' check_component_set "$work/missing-component" resolved
   expect_failure 'CRD ownership conflict' 'duplicate CRD owner' bash "$script_dir/check-management-crds.sh" "${rendered[@]}" "$work/rendered/cert-manager.yaml"

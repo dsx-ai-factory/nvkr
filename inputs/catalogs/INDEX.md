@@ -33,12 +33,9 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"local-path-provisioner"</code> | <code>"local-path-provisioner-image"</code> | <code>"acquired"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr"</code> | <code>"acquired"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr-runtime"</code> | <code>"source"</code> |
-| <code>"management-clusters"</code> | <code>"management-inventory-amd64"</code> | <code>"release-inventory"</code> |
-| <code>"management-clusters"</code> | <code>"management-inventory-arm64"</code> | <code>"release-inventory"</code> |
-| <code>"management-clusters"</code> | <code>"site-capnico-amd64"</code> | <code>"pinned-tool"</code> |
-| <code>"management-clusters"</code> | <code>"site-capnico-arm64"</code> | <code>"pinned-tool"</code> |
-| <code>"management-clusters"</code> | <code>"site-capnico-recipe-amd64"</code> | <code>"pinned-tool"</code> |
-| <code>"management-clusters"</code> | <code>"site-capnico-recipe-arm64"</code> | <code>"pinned-tool"</code> |
+| <code>"management-clusters"</code> | <code>"management-inventory"</code> | <code>"release-inventory"</code> |
+| <code>"management-clusters"</code> | <code>"site-capnico"</code> | <code>"pinned-tool"</code> |
+| <code>"management-clusters"</code> | <code>"site-capnico-recipe"</code> | <code>"pinned-tool"</code> |
 | <code>"nico"</code> | <code>"nico-chart"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-core-image"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-flow-chart"</code> | <code>"source"</code> |
@@ -122,6 +119,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"postgresql-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"postgresql-chart-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"provisioned-provider-chart-runtime"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"seed-postgresql-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"spire-chart"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-chart-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"spire-crds-chart"</code> | <code>"acquired"</code> |
@@ -188,6 +186,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"ovn/upstream"</code> | <code>"ovn-kubernetes-chart"</code> | <code>"source"</code> |
 | <code>"runtime-dependencies"</code> | <code>"csi-node-driver-registrar-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"postgresql-image"</code> | <code>"acquired"</code> |
+| <code>"runtime-dependencies"</code> | <code>"seed-postgresql-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spiffe-csi-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-agent-image"</code> | <code>"acquired"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-bash-image"</code> | <code>"acquired"</code> |

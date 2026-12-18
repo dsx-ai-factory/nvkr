@@ -23,7 +23,7 @@ outputs:
   - dsx-imds-node-attestor-agent
   - nvke-agent-diagnostic
   - nvke-cni-calico-diagnostic
-  - nvke-cni-ovn-diagnostic
+  - nvke-cni-ovn
   - nvke-doca-ovs
   - nvke-image-inputs-diagnostic
   - nvke-kubeadm-distro-diagnostic
@@ -33,8 +33,8 @@ outputs:
   - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
-  - ovn-kube-ubuntu-diagnostic
-  - ovn-kubernetes-chart-diagnostic
+  - ovn-kube-ubuntu
+  - ovn-kubernetes-chart
   - ubuntu-installer-iso-amd64
   format: disk-image
   name: nvke-node-image-amd64
@@ -42,7 +42,6 @@ outputs:
   runtimeTools:
     nvke-agent-diagnostic: nvke-node-image-amd64-runtime
     nvke-cni-calico-diagnostic: nvke-node-image-amd64-runtime
-    nvke-cni-ovn-diagnostic: nvke-node-image-amd64-runtime
     nvke-doca-ovs: nvke-node-image-amd64-runtime
     nvke-image-inputs-diagnostic: nvke-node-image-amd64-runtime
     nvke-node-boot: nvke-node-image-amd64-runtime
@@ -52,4 +51,3 @@ outputs:
     nvke-node-image-amd64-diagnostic: nvke-node-image-amd64-runtime
     nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
     nvke-spire-agent: nvke-node-image-amd64-runtime
-    ovn-kubernetes-chart-diagnostic: nvke-node-image-amd64-runtime

@@ -39,10 +39,6 @@ third-party notices drift, generated-workflow drift, the Fern docs check and the
 to the public NVKE source, and the docs check needs Node and the Fern CLI. CodeQL and the DCO App run only on
 GitHub. A test in `internal/cicontract` fails when the Makefile's `CI_CHECKS` list and the make targets the
 merge gate runs differ, so add a new hosted check to both.
-On Linux the [nightly preflight](docs/nvke-nightly.md#reproduce-build-preparation)
-also needs a container-backed Docker Buildx builder and network access to Ubuntu
-snapshots and release hosts. It leaves a local image and attempt directory.
-`make ci-check` skips this step on macOS.
 
 On a pull request the merge gate runs only the checks whose inputs changed; `make ci-check` runs all of
 them. Run `make ci-check` before opening a PR; without NVKE access, run `make check` and `make build` and say
@@ -153,16 +149,14 @@ as any other change. An automated review cannot replace that approval.
 
 ### Review
 
-- **Who reviews.** GitHub requests review from the code owners of the paths you touch.
-  [`.github/CODEOWNERS`](.github/CODEOWNERS) defaults to the `@dsx-ai-factory/nvke-write` team. Management catalog paths, including
-  its registry and lock, have explicit maintainer and product owners; follow their path rules. The
-  [maintainers](MAINTAINERS.md) handle the review, requests for changes and the merge decision under
+- **Who reviews.** [`.github/CODEOWNERS`](.github/CODEOWNERS) routes review requests for all paths to
+  the `@dsx-ai-factory/nvke-write` team. The [maintainers](MAINTAINERS.md) handle the review,
+  requests for changes and the merge decision under
   [GOVERNANCE.md](GOVERNANCE.md). The branch rules on `main` require one approving review from a code owner and a
   green `gate` check before a merge.
 - **Merge queue.** Once an administrator enables the queue for `main`, a maintainer
   explicitly adds an approved PR to it. The queue runs `gate` on the combined commit
-  with every check category enabled except nightly preflight. That check runs
-  on PRs that change its inputs and on manual gate dispatches. Do not enable
+  with every check category enabled, as on a push to `main`. Do not enable
   auto-merge by default; queue entry remains deliberate.
 - **What to expect.** A non-trivial change stays open for at least five business days so that any maintainer can
   raise a blocking objection (lazy consensus, [GOVERNANCE.md](GOVERNANCE.md#decision-making)). A draft pull request
@@ -198,8 +192,8 @@ These values serialize queue builds and merge one PR at a time; the timeout allo
 runner scheduling plus the full gate. This is an administrator follow-up, not a
 setting applied by the workflow. Verify the first queued PR by checking that its
 workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
-and that the queued entry merges. Confirm that each selected job succeeds and its
-skip companion is skipped, with the reverse for nightly preflight. Retain the
+and that the queued entry merges. Confirm that every check succeeds and its
+skip companion is skipped. Retain the
 Run URL and group SHA; a green PR or push run alone does not verify the queue path.
 See [GitHub's ruleset settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 

@@ -5,13 +5,124 @@ package catalog
 
 import (
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"go.yaml.in/yaml/v3"
 )
+
+func TestManagementNKTPImageIndexes(t *testing.T) {
+	const root = "../../../inputs/catalogs/"
+	management, err := LoadContext(t.Context(), Dir(root+"management-clusters"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type target struct {
+		Component  string
+		ValuesFile string `yaml:"valuesFile"`
+		Write      map[string]string
+	}
+	var bindings struct {
+		Images           map[string]struct{ Targets []target }
+		IgnoredArtifacts map[string]yaml.Node `yaml:"ignoredArtifacts"`
+	}
+	raw := management.Components["management-inventory"].BindingsContent
+	if raw == "" {
+		t.Fatal("management inventory must capture artifact bindings")
+	}
+	if err := yaml.Unmarshal([]byte(raw), &bindings); err != nil {
+		t.Fatal(err)
+	}
+	// Pin each image to the exact NKTP values it writes, so swapped or misdirected
+	// bindings fail here and not only in the Linux render check.
+	const stack = "/opentelemetry-kube-stack/"
+	ref := func(path string) map[string]string { return map[string]string{"reference": path} }
+	writes := map[string][]map[string]string{
+		"nktp-collector-image":          {ref("/otelcol_image/repository"), ref(stack + "opentelemetry-operator/manager/collectorImage/repository")},
+		"nktp-kube-state-metrics-image": {ref("/kube-state-metrics/image/repository")},
+		"nktp-kubectl-image": {{
+			"repository": stack + "cleanupJob/image/repository",
+			"digest":     stack + "cleanupJob/image/digest",
+			"clearTag":   stack + "cleanupJob/image/tag",
+		}, ref("/namespace/labeling/image/repository")},
+		"nktp-lgtm-image":             {ref("/otel-lgtm/image/repository")},
+		"nktp-metrics-server-image":   {ref("/metrics-server/image/repository")},
+		"nktp-node-exporter-image":    {ref("/node-exporter/image/repository")},
+		"nktp-operator-image":         {ref(stack + "opentelemetry-operator/manager/image/repository")},
+		"nktp-target-allocator-image": {ref("/targetallocator_image/repository"), ref(stack + "opentelemetry-operator/manager/targetAllocatorImage/repository")},
+		"spire-test-busybox-image":    {ref(stack + "opentelemetry-operator/testFramework/image/repository")},
+	}
+	for _, tc := range []struct {
+		catalog, prefix string
+		images          []string
+	}{
+		{"nvke", "management-", []string{
+			"nktp-collector-image", "nktp-kube-state-metrics-image", "nktp-kubectl-image",
+			"nktp-lgtm-image", "nktp-metrics-server-image", "nktp-node-exporter-image",
+			"nktp-operator-image", "nktp-target-allocator-image",
+		}},
+		{"runtime-dependencies", "", []string{"spire-test-busybox-image"}},
+	} {
+		entries, err := InventoryContext(t.Context(), root+tc.catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		producers := make(map[string]ComponentDescription)
+		for _, entry := range entries {
+			if entry.Path == "." {
+				for _, producer := range entry.Components {
+					producers[producer.Name] = producer
+				}
+			}
+		}
+		for _, image := range tc.images {
+			t.Run(image, func(t *testing.T) {
+				if _, ignored := bindings.IgnoredArtifacts[image]; ignored {
+					t.Fatalf("%s must not be ignored", image)
+				}
+				// Targets are independent, so compare writes as a multiset by contents:
+				// each actual write consumes one equal expected write.
+				want := slices.Clone(writes[image])
+				if len(want) == 0 {
+					t.Fatalf("%s has no expected NKTP writes", image)
+				}
+				for _, target := range bindings.Images[image].Targets {
+					if target.Component != "nktp" {
+						continue
+					}
+					if target.ValuesFile != "components/nktp/site-values.yaml" {
+						t.Fatalf("%s writes NKTP values file %q", image, target.ValuesFile)
+					}
+					i := slices.IndexFunc(want, func(write map[string]string) bool { return maps.Equal(write, target.Write) })
+					if i < 0 {
+						t.Fatalf("%s has unexpected or repeated NKTP write %q", image, target.Write)
+					}
+					want = slices.Delete(want, i, i+1)
+				}
+				if len(want) > 0 {
+					t.Fatalf("%s is missing NKTP writes %q", image, want)
+				}
+				output := tc.prefix + image
+				if got := management.Components["management-inventory"].Materials[image]; got != output {
+					t.Fatalf("management inventory selects %q, want %q", got, output)
+				}
+				c := producers[output]
+				if !slices.Equal(c.Platforms, []string{"linux/amd64", "linux/arm64"}) ||
+					c.Acquisition == nil || !canonical.IsDigest(c.Acquisition.ImageParentDigest) ||
+					!canonical.IsDigest(c.Acquisition.Digests["amd64"]) || !canonical.IsDigest(c.Acquisition.Digests["arm64"]) {
+					t.Fatalf("%s requires a pinned two-platform image index", output)
+				}
+			})
+		}
+	}
+}
 
 // Exercise the authored release vendor/build pair without acquiring sources or
 // tools. Acquisition and checksum stubs do not prove upstream byte integrity.

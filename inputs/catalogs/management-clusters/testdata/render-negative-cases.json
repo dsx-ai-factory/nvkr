@@ -84,6 +84,46 @@
     "mutation": ".controller += [.controller[] | select(.kind == \"Deployment\")]"
   },
   {
+    "label": "missing NKTP operator test hooks",
+    "mutation": ".nktp |= map(select(.metadata.annotations[\"helm.sh/hook\"] != \"test\"))"
+  },
+  {
+    "label": "NKTP operator test Pod uses another published image",
+    "mutation": "(.nktp[] | select(.kind == \"Pod\" and .metadata.name == \"nktp-operator-metrics-test\") | .spec.containers[0].image) = first(.nktp[] | select(.kind == \"OpenTelemetryCollector\") | .spec.image)"
+  },
+  {
+    "label": "NKTP operator manager uses the collector image",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .image) = first(.nktp[] | select(.kind == \"OpenTelemetryCollector\") | .spec.image)"
+  },
+  {
+    "label": "NKTP operator uses another namespace",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .metadata.namespace) = \"other\""
+  },
+  {
+    "label": "NKTP operator collector and target allocator images swapped",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= map(if startswith(\"--collector-image=\") then sub(\"^--collector-image=\"; \"--target-allocator-image=\") else sub(\"^--target-allocator-image=\"; \"--collector-image=\") end)"
+  },
+  {
+    "label": "NKTP operator collector image argument omitted",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= map(select(startswith(\"--collector-image=\") | not))"
+  },
+  {
+    "label": "NKTP operator target allocator image argument repeated",
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= (. + map(select(startswith(\"--target-allocator-image=\"))))"
+  },
+  {
+    "label": "collector uses the target allocator image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.image = .targetAllocator.image)"
+  },
+  {
+    "label": "target allocator uses the collector image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.targetAllocator.image = .image)"
+  },
+  {
+    "label": "collector sidecar uses the target allocator image",
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.initContainers[0].image = .targetAllocator.image)"
+  },
+  {
     "label": "lost collector",
     "mutation": ".nktp |= map(select(.metadata.name != \"nktp-gateway-logs\"))"
   },

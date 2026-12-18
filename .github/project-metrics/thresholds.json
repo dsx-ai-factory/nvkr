@@ -1,5 +1,79 @@
 {
+  "alerting": {
+    "burn_in_weeks": 4
+  },
+  "parameters": {
+    "business_hours": {"days": [1, 2, 3, 4, 5], "start_hour_utc": 15, "hours": 12},
+    "repair_window_days": 14,
+    "repair_min_lines": 1
+  },
+  "metrics": {
+    "pr_cycle_hours_p75": {
+      "direction": "band",
+      "healthy": {"op": "between", "low": 2, "high": 12},
+      "warning": {"op": ">", "value": 24, "consecutive_weeks": 2},
+      "min_n": 10,
+      "alerting": "transition"
+    },
+    "repair_rate_14d": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.35},
+      "warning": {"op": ">", "value": 0.5, "consecutive_weeks": 2},
+      "min_n": 10,
+      "alerting": "transition",
+      "calibration": "Provisional. Revisit after burn-in."
+    },
+    "pr_code_gate_minutes_p90": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 10},
+      "warning": {"op": ">", "value": 15},
+      "min_n": 20,
+      "alerting": "transition"
+    },
+    "merge_queue_pr_ejection_rate": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.05},
+      "warning": {"op": ">", "value": 0.1},
+      "min_n": 20,
+      "alerting": "transition",
+      "calibration": "Provisional. Revisit after four full queue weeks."
+    },
+    "main_red_rate": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.02},
+      "warning": {"op": ">", "value": 0.05},
+      "min_n": 20,
+      "alerting": "transition"
+    },
+    "main_mttr_minutes": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 30},
+      "warning": {"op": ">", "value": 120},
+      "min_n": 1,
+      "empty_is_healthy": true,
+      "alerting": "transition"
+    },
+    "rerun_to_green_rate": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.015},
+      "warning": {"op": ">", "value": 0.03},
+      "min_n": 50,
+      "alerting": "transition"
+    },
+    "ci_skipped_test_share": {
+      "direction": "lower_is_better",
+      "healthy": {"op": "<=", "value": 0.015},
+      "warning": {"op": ">", "value": 0.02},
+      "min_n": 1000,
+      "alerting": "transition",
+      "calibration": "Provisional. Revisit after four weeks of daily samples."
+    }
+  },
   "rules": {
+    "main_red_open_episode_minutes": {
+      "value": 60,
+      "tier": "immediate"
+    },
     "merge_gate_continue_on_error_max": {
       "value": 6,
       "tier": "pull-request check"

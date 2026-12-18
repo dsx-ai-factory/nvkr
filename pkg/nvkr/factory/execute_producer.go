@@ -153,7 +153,12 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 	opts := pipeline.RunOptions{
 		Ctx: ctx, SourceRoot: sourceRoot, Runtime: runtime, Jobs: jobs, Launch: true, ImageAccess: access,
 		BuildMaterials: buildMaterials, ToolExecutable: toolExecutable, Stdout: stdout, Stderr: stderr,
-		NestedBuild: nested,
+		NestedBuild:            nested,
+		CollectImagerInventory: nested != nil && plan.sbomToolForBuild(node.BuildTarget) != "",
+	}
+	if opts.CollectImagerInventory && plan.runOwner == nil {
+		// Admit before launch: only the open local Run can hold the report.
+		return e.New(e.CodeEngineCapability, "nested imager producer %q requires its original local Run owner", node.ID)
 	}
 	if instruction.ProducedToolchain != nil {
 		selected, ok := plan.runtimeToolForNode(node)
@@ -232,6 +237,13 @@ func executeProducerWithRuntime(ctx context.Context, plan *Plan, node Node, runt
 		if err := validateAICRProducer(ctx, instruction, result, toolExecutable, runtime, access, stdout, stderr, opts.RuntimeTool); err != nil {
 			return err
 		}
+	}
+	if opts.CollectImagerInventory {
+		if err := plan.runOwner.retainImagerReport(ctx, plan, node.ID, result); err != nil {
+			return err
+		}
+	} else if result.ImagerInventory != "" {
+		return e.New(e.CodeVerifyFailed, "producer %q returned an undeclared package report", node.ID)
 	}
 	raw, err := canonical.Marshal(result)
 	if err != nil {

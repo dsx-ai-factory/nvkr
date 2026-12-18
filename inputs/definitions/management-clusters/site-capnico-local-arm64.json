@@ -24,7 +24,7 @@
       }
     },
     {
-      "name": "management-runtime-arm64",
+      "name": "management-runtime",
       "platform": "linux/arm64",
       "format": "oci",
       "components": [
@@ -354,9 +354,9 @@
       "format": "bundle-oci",
       "platform": "linux/arm64",
       "components": [
-        "management-inventory-arm64",
-        "site-capnico-arm64",
-        "site-capnico-recipe-arm64"
+        "management-inventory",
+        "site-capnico",
+        "site-capnico-recipe"
       ],
       "catalog": {
         "base": "../../catalogs/management-clusters"

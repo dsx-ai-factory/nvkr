@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:09215eeadaa0ee85572e4e4c75fc7f2a918616ec3e7148545c73327a55c8ca9b",
+  "buildDigest": "sha256:8c8145970f79386ca7b89b6a03ed24f897994c487bf7229579d9c61b6971bc5e",
   "components": [
     "aicr-inventory"
   ],
@@ -13,13 +13,13 @@
         "inventory": {
           "inputs": [
             {
-              "buildDigest": "sha256:801d78139c1c794b251b445ad38cf33d52c1faeafa46ebdca09bed49ecbc86e5",
+              "buildDigest": "sha256:361ea5732f0befcb4a9b6da6960e6b355a4480e84d4f41846d5ab77e5a25cc71",
               "kind": "helm-oci",
               "name": "controller-chart",
               "output": "controller-chart"
             },
             {
-              "buildDigest": "sha256:95825c83c08f308da3572a4a66702d9212cbc7d88cc1564174d3b0f892b721d0",
+              "buildDigest": "sha256:7034ed1915de83e1a0ab9db1b4f3f495d7a11d862a055985ced85922ddd6820c",
               "kind": "oci",
               "name": "nvke-controller",
               "output": "nvke-controller"

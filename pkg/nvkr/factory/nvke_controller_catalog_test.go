@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,7 +72,11 @@ func controllerCatalogFixture(t *testing.T, directory string) (*catalog.Catalog,
 	if !strings.Contains(string(raw), localChart) {
 		t.Fatal("beta NKTP fixture no longer declares the expected local chart")
 	}
-	externalChart := "chart:\n  name: nktp\n  version: \"0.2.0\"\n  repository: https://helm.ngc.nvidia.com/nvidia\n"
+	nktpVersion := lock.Artifacts["nktp-chart-ngc"].Tag
+	if nktpVersion == "" || lock.Artifacts["nktp-chart-ngc-native-site"].Tag != nktpVersion {
+		t.Fatal("the release and native-site NKTP chart pins must select one nonempty version")
+	}
+	externalChart := fmt.Sprintf("chart:\n  name: nktp\n  version: %q\n  repository: https://helm.ngc.nvidia.com/nvidia\n", nktpVersion)
 	if err := os.WriteFile(nktp, []byte(strings.Replace(string(raw), localChart, externalChart, 1)), 0600); err != nil {
 		t.Fatal(err)
 	}

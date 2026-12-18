@@ -92,6 +92,11 @@ func freezeComparison(d lifecycle.ObservationBaselineDescription, profile Compar
 		default:
 			return bad()
 		}
+		switch v.RequiredIdentityLevel {
+		case "", conformance.OCIIdentityLevelIndex, conformance.OCIIdentityLevelNativeManifest:
+		default:
+			return bad()
+		}
 		seen[v.PlacementID] = true
 	}
 	slices.SortFunc(p.profile.Placements, func(a, b ExpectedPlacement) int { return strings.Compare(a.PlacementID, b.PlacementID) })
@@ -204,7 +209,7 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 	placements := make([]PlacementComparison, len(plan.profile.Placements))
 	observedPods := make([]map[string]bool, len(placements))
 	for i, p := range plan.profile.Placements {
-		placements[i] = PlacementComparison{PlacementID: p.PlacementID, Selector: p.Selector, ExpectedCount: p.ExpectedCount, ExpectedPlatform: p.ExpectedPlatform, Coverage: requirementCoverage(snap, meta, p)}
+		placements[i] = PlacementComparison{PlacementID: p.PlacementID, Selector: p.Selector, ExpectedCount: p.ExpectedCount, ExpectedPlatform: p.ExpectedPlatform, RequiredIdentityLevel: p.RequiredIdentityLevel, Coverage: requirementCoverage(snap, meta, p)}
 		observedPods[i] = map[string]bool{}
 	}
 	for _, row := range rows {
@@ -433,6 +438,10 @@ func compareInstance(row ContainerImage, a lifecycle.Artifact, p ExpectedPlaceme
 		input.RawImageID = ""
 	}
 	c := conformance.ClassifyRuntimeImage(input, expected, conformance.ObservationOCIAdmissionPolicy())
+	if c.Status == conformance.OCIClassificationMatched && p.RequiredIdentityLevel == conformance.OCIIdentityLevelNativeManifest && !c.NativeChildMeasured {
+		c.Status = conformance.OCIClassificationUnverified
+		c.Reason = "required-native-manifest-unmeasured"
+	}
 	return ObservedInstanceComparison{Namespace: row.Namespace, PodName: row.Pod, PodUID: row.PodUID, NodeName: row.Node.Name, NodeUID: row.Node.UID, NodePlatform: nodePlatform(row.Node), ContainerName: row.Container, ContainerType: row.ContainerType, RequestedImage: row.RequestedImage, RawImageID: row.RuntimeImageID, Outcome: ComparisonOutcome(c.Status), Reason: c.Reason,
 		Measurement: RuntimeMeasurementClaim{IdentityLevel: c.IdentityLevel, ObservedDigest: c.Parsed.Digest, ObservedDigestKind: c.ResolvedDigestKind, LocalConfigID: c.Parsed.LocalConfigID, ExpectedNativeDigest: c.ExpectedNativeDigest, NativeChildMeasured: c.NativeChildMeasured, RequestedMatchesIndex: c.RequestedMatchesIndex, ScopeNote: "API-reported image identity only; no writable-layer or memory measurement; index identity does not independently measure its native child"}}
 }
@@ -578,8 +587,7 @@ func requirementCoverage(s *Snapshot, m *CaptureMetadata, p ExpectedPlacement) R
 		c.Status = "incomplete"
 	}
 	for _, g := range s.Gaps {
-		// Runtime identity gaps are evaluated per row, not as absent list coverage.
-		if g.Code == GapRuntimeIdentityAbsent || g.Code == GapRuntimeDigestAbsent || g.Code == GapTimestampUnparseable {
+		if isRowMeasurementGap(g.Code) || g.Code == GapTimestampUnparseable {
 			continue
 		}
 		if g.Detail == "kube-system namespace" {

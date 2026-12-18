@@ -791,6 +791,7 @@
       "exporters": {
         "otlp_grpc": "dns:///nktp-gateway-logs-collector-headless:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-cluster-events",
       "namespace": "nktp",
@@ -802,9 +803,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": null
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -815,6 +818,7 @@
         "otlp_grpc/metrics": "dns:///nktp-gateway-metrics-collector-headless:4317",
         "otlp_grpc/traces": "dns:///nktp-gateway-traces-collector-headless:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-daemonset",
       "namespace": "nktp",
@@ -837,9 +841,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": "nktp-target-allocator-image"
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -852,6 +858,7 @@
       "exporters": {
         "otlp_grpc": "lgtm:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-gateway-logs",
       "namespace": "nktp",
@@ -863,9 +870,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": null
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -878,6 +887,7 @@
       "exporters": {
         "otlp_grpc": "lgtm:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-gateway-metrics",
       "namespace": "nktp",
@@ -889,9 +899,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": null
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -904,6 +916,7 @@
       "exporters": {
         "otlp_grpc": "lgtm:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-gateway-traces",
       "namespace": "nktp",
@@ -915,9 +928,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": null
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -925,6 +940,7 @@
       "exporters": {
         "otlp_grpc": "dns:///nktp-gateway-metrics-collector-headless:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-large-target-metrics",
       "namespace": "nktp",
@@ -945,9 +961,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": "nktp-target-allocator-image"
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -955,6 +973,7 @@
       "exporters": {
         "otlp_grpc": "dns:///nktp-gateway-metrics-collector-headless:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-nodeless-metrics",
       "namespace": "nktp",
@@ -966,9 +985,11 @@
               "otlp_grpc/(exp/otlp_watchdog)": "nktp-watchdog-collector:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
-      ]
+      ],
+      "targetAllocatorImage": "nktp-target-allocator-image"
     },
     {
       "apiVersion": "opentelemetry.io/v1beta1",
@@ -981,6 +1002,7 @@
       "exporters": {
         "otlp_grpc": "lgtm:4317"
       },
+      "image": "nktp-collector-image",
       "kind": "OpenTelemetryCollector",
       "name": "nktp-watchdog",
       "namespace": "nktp",
@@ -997,9 +1019,58 @@
               "otlp_grpc": "lgtm:4317"
             }
           ],
+          "image": "nktp-collector-image",
           "name": "otc-sidecar"
         }
+      ],
+      "targetAllocatorImage": "nktp-target-allocator-image"
+    }
+  ],
+  "nktpOperatorImages": [
+    {
+      "apiVersion": "apps/v1",
+      "collector": [
+        "nktp-collector-image"
+      ],
+      "image": "nktp-operator-image",
+      "kind": "Deployment",
+      "name": "nktp-operator",
+      "namespace": "nktp",
+      "targetAllocator": [
+        "nktp-target-allocator-image"
       ]
+    }
+  ],
+  "nktpTestHooks": [
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
+      "kind": "Pod",
+      "name": "nktp-operator-cert-manager",
+      "namespace": "nktp"
+    },
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
+      "kind": "Pod",
+      "name": "nktp-operator-metrics-test",
+      "namespace": "nktp"
+    },
+    {
+      "apiVersion": "v1",
+      "hook": "test",
+      "images": [
+        "spire-test-busybox-image"
+      ],
+      "kind": "Pod",
+      "name": "nktp-operator-webhook-test",
+      "namespace": "nktp"
     }
   ],
   "spire": {

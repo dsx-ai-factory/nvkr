@@ -5,7 +5,7 @@ Its output names are `nvkectl`, `nvke-controller` and `nvke-helm`. The instructi
 Use the [native tutorial](../nvke-tutorial/README.md) for the quickstart.
 
 This retained example builds `nvkectl`, the NVKE controller image (output identifier `nvke-controller`), and the
-source controller Helm chart from NVKE `v0.25.0-rc.5`. The chart depends on the exact built controller image. Producer
+source controller Helm chart from NVKE `v0.25.0-rc.6`. The chart depends on the exact built controller image. Producer
 instructions live in the catalog; the Definition selects and packages outputs; the Environment selects
 runtime, destination and signing.
 
@@ -148,13 +148,13 @@ bin/nvkr run generate \
 Generated CI recompiles these repository-relative inputs, executes the internal graph, and finalizes an immutable Run record from exact restored outcomes. Static generation and contract tests do not establish that GitHub, a registry, OIDC, or cosign ran.
 
 The CLI source `nvke-cli` and the shared controller/chart source `nvke-controller-module-tags` are pinned to
-`v0.25.0-rc.5` (`676e67942b206f4ab4fff02ca8f7a3a5d215850a`). The controller pin supplies the
+`v0.25.0-rc.6` (`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`). The controller pin supplies the
 source chart's existing digest support. Each source role has its own lock entry;
 update both for a shared NVKE release:
 
 ```sh
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.25.0-rc.5 nvke-cli
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.25.0-rc.5 nvke-controller-module-tags
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.25.0-rc.6 nvke-cli
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.25.0-rc.6 nvke-controller-module-tags
 ```
 
 Repin only through `nvkr catalog pin`; never hand-edit the lock. Regenerate CI after changing pins.

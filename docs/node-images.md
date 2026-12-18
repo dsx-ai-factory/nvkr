@@ -11,60 +11,61 @@ unpack them.
 This is the complete [ARM64 KVM Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/diagnostics/os-arm64.yaml):
 
 ```yaml
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: nvkr.dev/definition/v5
-kind: Definition
-metadata:
-  name: nvke-os-arm64-kvm
-  description: Build the ARM64 non-FDE NVKE node QCOW2 on a native KVM host.
 catalog:
   base: ../../catalogs/node-images
   overlays:
-    - ../../catalogs/node-images/variants/diagnostic-arm64-kvm.yaml
+  - ../../catalogs/node-images/variants/diagnostic-arm64-kvm.yaml
 internalTools:
-  - name: nvke-node-image-arm64-runtime
-    catalog:
-      base: ../../catalogs/tools/packer-runtime
-    components:
-      - nvkr-packer-runtime
-    format: oci
-    platform: linux/arm64
-    result: nvkr-packer-runtime
-    sbomTool: syft-arm64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
+kind: Definition
+metadata:
+  description: Build the ARM64 non-FDE NVKE node QCOW2 on a native KVM host.
+  name: nvke-os-arm64-kvm
 outputs:
-  - name: nvke-node-image-arm64
-    platform: linux/arm64
-    format: disk-image
-    components:
-      - dsx-imds-node-attestor-agent
-      - nvke-agent-diagnostic
-      - nvke-cni-calico-diagnostic
-      - nvke-cni-ovn-diagnostic
-      - nvke-doca-ovs
-      - nvke-image-inputs-diagnostic
-      - nvke-kubeadm-distro-diagnostic
-      - nvke-node-boot
-      - nvke-node-identity
-      - nvke-node-image-diagnostic
-      - nvke-node-sysconfig
-      - nvke-patched-installer-iso
-      - nvke-spire-agent
-      - ovn-kube-ubuntu-diagnostic
-      - ovn-kubernetes-chart-diagnostic
-      - ubuntu-installer-iso
-    runtimeTools:
-      nvke-agent-diagnostic: nvke-node-image-arm64-runtime
-      nvke-cni-calico-diagnostic: nvke-node-image-arm64-runtime
-      nvke-cni-ovn-diagnostic: nvke-node-image-arm64-runtime
-      nvke-doca-ovs: nvke-node-image-arm64-runtime
-      nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
-      nvke-node-boot: nvke-node-image-arm64-runtime
-      nvke-node-identity: nvke-node-image-arm64-runtime
-      nvke-node-sysconfig: nvke-node-image-arm64-runtime
-      nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
-      nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
-      nvke-patched-installer-iso: nvke-node-image-arm64-runtime
-      nvke-spire-agent: nvke-node-image-arm64-runtime
-      ovn-kubernetes-chart-diagnostic: nvke-node-image-arm64-runtime
+- components:
+  - dsx-imds-node-attestor-agent
+  - nvke-agent-diagnostic
+  - nvke-cni-calico-diagnostic
+  - nvke-cni-ovn
+  - nvke-doca-ovs
+  - nvke-image-inputs-diagnostic
+  - nvke-kubeadm-distro-diagnostic
+  - nvke-node-boot
+  - nvke-node-identity
+  - nvke-node-image-diagnostic
+  - nvke-node-sysconfig
+  - nvke-patched-installer-iso
+  - nvke-spire-agent
+  - ovn-kube-ubuntu
+  - ovn-kubernetes-chart
+  - ubuntu-installer-iso
+  format: disk-image
+  name: nvke-node-image-arm64
+  platform: linux/arm64
+  runtimeTools:
+    nvke-agent-diagnostic: nvke-node-image-arm64-runtime
+    nvke-cni-calico-diagnostic: nvke-node-image-arm64-runtime
+    nvke-doca-ovs: nvke-node-image-arm64-runtime
+    nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
+    nvke-node-boot: nvke-node-image-arm64-runtime
+    nvke-node-identity: nvke-node-image-arm64-runtime
+    nvke-node-sysconfig: nvke-node-image-arm64-runtime
+    nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
+    nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-image-arm64-runtime
+    nvke-spire-agent: nvke-node-image-arm64-runtime
 ```
 
 `nvke-node-image-diagnostic` is the disk-producing root. NVKR requires exactly that root and all its direct and
@@ -79,8 +80,8 @@ The [catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/n
 | Consuming component | Binding name → supplying component |
 |---|---|
 | `nvke-node-image-diagnostic` | `image-inputs → nvke-image-inputs-diagnostic`; `installer-iso → nvke-patched-installer-iso` |
-| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `nvke-node-boot → nvke-node-boot`; `nvke-node-identity → nvke-node-identity`; `nvke-node-sysconfig → nvke-node-sysconfig`; `ovn → nvke-cni-ovn-diagnostic`; `spire-agent → nvke-spire-agent` |
-| `nvke-cni-ovn-diagnostic` | `ovn-chart → ovn-kubernetes-chart-diagnostic`; `ovn-image → ovn-kube-ubuntu-diagnostic` |
+| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `nvke-node-boot → nvke-node-boot`; `nvke-node-identity → nvke-node-identity`; `nvke-node-sysconfig → nvke-node-sysconfig`; `ovn → nvke-cni-ovn`; `spire-agent → nvke-spire-agent` |
+| `nvke-cni-ovn` | `ovn-chart → ovn-kubernetes-chart`; `ovn-image → ovn-kube-ubuntu` |
 | `nvke-spire-agent` | `imds-agent → dsx-imds-node-attestor-agent` |
 | `nvke-patched-installer-iso` | `installer-source → ubuntu-installer-iso` |
 

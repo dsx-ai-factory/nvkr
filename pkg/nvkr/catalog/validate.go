@@ -240,7 +240,7 @@ func validateComponent(name string, c Component) error {
 	if c.BuilderType == BuilderPinnedTool {
 		return validatePinnedTool(name, c)
 	}
-	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
+	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || c.ToolExecutables != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
 		return e.New(e.CodeInvalidCatalog, "component %q: tool fields require builderType pinned-tool", name)
 	}
 	if c.ToolchainTool != "" && (c.ToolchainFromRun || !pinnedToolSelector.MatchString(c.ToolchainTool) || !c.FromSource || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic) || c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || len(c.VendorCommand) != 0 || c.BuildNetwork != "" && c.BuildNetwork != "none") {
@@ -322,6 +322,11 @@ func validateComponent(name string, c Component) error {
 	}
 	if c.BuilderType == BuilderVMImage && !c.FromSource {
 		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder requires a from-source component", name)
+	}
+	// A vm-image build gets no build environment; Packer sees only packer.variables.
+	// A stamp declared here would be reported as built in without reaching the build.
+	if c.BuilderType == BuilderVMImage && len(c.VersionStamp) != 0 {
+		return e.New(e.CodeInvalidCatalog, "component %q: vm-image builder gets no build environment, so it does not consume versionStamp; remove it (a Packer producer may pass a resolved literal through packer.variables)", name)
 	}
 	// A component occupies exactly one lane: from-source XOR prebuilt XOR exclusion.
 	// Declaring more than one (e.g. a prebuilt block plus a leftover exclusionReason, or

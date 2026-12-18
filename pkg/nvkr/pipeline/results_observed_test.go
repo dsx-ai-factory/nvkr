@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -285,6 +287,49 @@ func TestAuthenticateResultForConsumptionRequiresProfileFreePull(t *testing.T) {
 			_, err := AuthenticateResultForConsumption(t.Context(), node, payload, recordPath)
 			if code(err) != test.want {
 				t.Fatalf("error = %v, want %s", err, test.want)
+			}
+		})
+	}
+}
+
+// The open Run owner holds the mkosi report. A result file naming one, even for
+// the exact nested imager producer, is a caller-supplied report and is refused.
+func TestObserveResultRefusesRecordedImagerReport(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		report bool
+		want   e.Code
+	}{{"exact", false, ""}, {"recorded report", true, e.CodeVerifyFailed}} {
+		t.Run(test.name, func(t *testing.T) {
+			work := t.TempDir()
+			payload := filepath.Join(work, "qcow-imager.efi")
+			raw := []byte("EFI")
+			if err := os.WriteFile(payload, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			node := ir.Node{ID: "build-imager", Kind: ir.KindBuild, Component: "qcow-imager-amd64", OutputType: "host-package",
+				ArtifactPath: "out/qcow-imager.efi", BuilderType: ir.BuilderBuildKit, Toolchain: "toolchain@sha256:" + repeatHex("b"),
+				BuildKitProfile: execution.RootlessNestedBuildProfile, BuildKitProfileGrant: execution.RootlessNestedBuildProfile}
+			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
+				Toolchain: node.Toolchain, BuilderType: node.BuilderType, Path: node.ArtifactPath, SHA256: digestBytes(raw),
+				Size: int64(len(raw)), ImagerInventory: "dropped on write"}
+			record, err := canonical.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(record, []byte("dropped on write")) {
+				t.Fatal("a producer result serialized its imager report")
+			}
+			if test.report {
+				record = bytes.Replace(record, []byte("{"), []byte(`{"imagerInventory":"`+repeatHex("c")+`  qcow-imager.efi\n{}",`), 1)
+			}
+			recordPath := filepath.Join(work, "result.json")
+			if err := os.WriteFile(recordPath, record, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ObserveResult(t.Context(), node, payload, recordPath)
+			if code(err) != test.want || err == nil && got.ImagerInventory != "" {
+				t.Fatalf("got %+v, %v; want %q", got, err, test.want)
 			}
 		})
 	}

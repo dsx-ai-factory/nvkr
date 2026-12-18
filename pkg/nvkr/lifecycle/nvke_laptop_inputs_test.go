@@ -346,7 +346,7 @@ func TestLaptopManagementDefinitionMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Collect(maps.Values(cat.Components["management-inventory-arm64"].Materials))
+	want := slices.Collect(maps.Values(cat.Components["management-inventory"].Materials))
 	want = append(want, "site-capnico")
 	slices.Sort(want)
 	assertLaptopOutputNames(t, doc, want)

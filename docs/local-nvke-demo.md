@@ -59,9 +59,9 @@ selected completed Runs. `e2e` calls those same stages in sequence. NVKR owns
 builds, acquisition, observation and artifact verification; NVKE owns bootstrap,
 site deployment and tenant operations. All hosts derive the Kubernetes version
 from the selected installer source's shipped site-spec template. The base tools
-catalog's [rc.5 installer](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/cli/internal/bootstrap/sitespec/template.yaml#L35)
+catalog's [rc.6 installer](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/cli/internal/bootstrap/sitespec/template.yaml#L35)
 selects 1.37.4 on the default AMD64, ARM64 Linux and Mac paths. The AMD64
-`nightly-go` overlays select the same rc.5 installer, CLI and controller source
+`nightly-go` overlays select the same rc.6 installer, CLI and controller source
 identities, checked against the release pins. Site package installation, bootstrap, tenant
 creation and node checks follow that installer selection. The node image stages
 1.37.4, 1.36.8 and 1.35.12 kubeadm packages. ARM64 conformance selects the
@@ -946,13 +946,13 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 ## Where the NVKE versions come from
 
 Every NVKE release-family product source, including the SPIRE package and the shared OS source, uses NVKE release
-candidate `v0.25.0-rc.5` at commit
-[`676e6794`](https://github.com/dsx-ai-factory/nvke/commit/676e67942b206f4ab4fff02ca8f7a3a5d215850a)
-and tree `f53622ff93ce8ebc632a7a60f955617273ac45fb`. Two kinds of source keep their own revisions instead:
+candidate `v0.25.0-rc.6` at commit
+[`dadd39df`](https://github.com/dsx-ai-factory/nvke/commit/dadd39df3fee99ce9ddd20a119b1a4e040c0968c)
+and tree `ec844a961023fed11fd1b28f5818f29cd1beb1fc`. Two kinds of source keep their own revisions instead:
 
 1. Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
 2. The `nvke-provisioned-provider` source, used by the provisioned-provider chart and by its packaging runtime, is
-   retained at its independently reviewed commit `b3a5d172`. Migrating its packaging stream to rc.5 is separate
+   retained at its independently reviewed commit `b3a5d172`. Migrating its packaging stream to rc.6 is separate
    from updating the release-family pins. See the
    [catalog maintenance guide](catalog-maintenance.md).
 
@@ -963,16 +963,16 @@ third row, which replace four producer contracts while retaining those release i
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
-| Native host CLI, installer and NICoSim (base lock) | `v0.25.0-rc.5` / `676e6794` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
-| Site CLI/controller/other charts (base lock) | `v0.25.0-rc.5` / `676e6794` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| Default AMD64 `nightly-go` rebuild of `nvkectl`, `nvke-installer-sources`, `nvkectl-native-site` and `nvke-controller-native-site` | `v0.25.0-rc.5` / `676e6794` | [Tools overlay](../inputs/catalogs/tools/variants/nightly-go.json) and [native site overlay](../inputs/catalogs/nvke/variants/nightly-go.json) |
+| Native host CLI, installer and NICoSim (base lock) | `v0.25.0-rc.6` / `dadd39df` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
+| Site CLI/controller/other charts (base lock) | `v0.25.0-rc.6` / `dadd39df` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Default AMD64 `nightly-go` rebuild of `nvkectl`, `nvke-installer-sources`, `nvkectl-native-site` and `nvke-controller-native-site` | `v0.25.0-rc.6` / `dadd39df` | [Tools overlay](../inputs/catalogs/tools/variants/nightly-go.json) and [native site overlay](../inputs/catalogs/nvke/variants/nightly-go.json) |
 | Provisioned-provider chart and its packaging runtime | commit `b3a5d172`, no release tag | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| Node-image sysconfig, boot and identity packages | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
-| Shared OS, agent and image-input sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
-| Kubeadm and other NVKE package sources | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Node-image sysconfig, boot and identity packages | `v0.25.0-rc.6` / `dadd39df` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Shared OS, agent and image-input sources | `v0.25.0-rc.6` / `dadd39df` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Kubeadm and other NVKE package sources | `v0.25.0-rc.6` / `dadd39df` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | Frozen local/TCG producer overrides | recorded per producer | [Overlay maintenance inputs](../inputs/policies/ovn-producer-overlays.json) |
-| Profiles and runbooks | `v0.25.0-rc.5` / `676e6794` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
-| SPIRE/TPM/IMDS agent packaging | `v0.25.0-rc.5` / `676e6794` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Profiles and runbooks | `v0.25.0-rc.6` / `dadd39df` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| SPIRE/TPM/IMDS agent packaging | `v0.25.0-rc.6` / `dadd39df` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | NVIDIA OVN image/chart | [`8af51273`](https://github.com/dsx-ai-factory/ovn-kubernetes/commit/8af51273d52dfa07454435d18d37230e582d797a), 2.4.2 | [Native NVIDIA overlay](../inputs/catalogs/node-images/variants/native-nvidia.json) |
 
 These host architectures use the same package source selections. SPIRE packaging

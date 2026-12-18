@@ -189,6 +189,10 @@ type Plan struct {
 	// every publish, sign and copy names the same invocation. Serialized Plans
 	// cannot set it.
 	localRun time.Time
+	// runOwner is the open local Run that installed itself on this Plan. It holds
+	// in-process evidence such as the imager package report. Serialized Plans,
+	// child operations and hosted steps cannot restore it.
+	runOwner *LocalRunResult
 }
 
 type LifecycleOutputPlan struct {
