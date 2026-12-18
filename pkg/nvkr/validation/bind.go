@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
@@ -23,6 +24,7 @@ type completedRun interface {
 	Provenance() (provenance.Description, error)
 	WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error
 	WriteExecutableMember(ctx context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error)
+	WriteImageArchive(ctx context.Context, output, platform, imageName, out string) (lifecycle.ImageArchiveDescription, error)
 	Close() error
 }
 
@@ -134,17 +136,18 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest,
 		ContentSubject: description.ContentSubject}}
 	for _, suite := range p.suites {
-		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
+		platform, chosen, err := selectInputs(described, suite)
+		if err != nil {
+			return nil, err
+		}
+		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}, Platform: platform}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(description, described, suite.Requires.Platforms, suite.Inputs[role], suite.use(role))
+			input, err := bindInput(description, chosen[role], suite.Inputs[role], platform, suite.use(role))
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
-			if result.Platform != "" && result.Platform != input.Platform {
-				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are built for different platforms %q and %q", suite.ID, result.Platform, input.Platform)
-			}
-			result.Platform = input.Platform
 			result.Inputs[role] = input
+			producer := chosen[role].producer
 			if role == suite.TestOrigin.FromInput {
 				result.TestOrigin = TestOrigin{Repository: producer.Source.Repository, Commit: producer.Source.Commit, Tree: producer.Source.Tree}
 			}
@@ -160,11 +163,12 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	return bound, nil
 }
 
-// bindInput requires exactly one named output of the declared format and
-// platform in the checked Run, built from exactly one subject of the declared
-// component, and provenance that selects the same output, producer and member.
-func bindInput(description lifecycle.LocalDiagnosticDescription, described provenance.Description, platforms []string,
-	input RegistrationInput, use inputUse) (BoundInput, provenance.Producer, error) {
+// bindInput requires the checked Run to hold exactly the native bytes the
+// provenance selected for platform: an executable's member of the declared
+// component, matching its one build subject, or an image's manifest, a
+// single-platform image's own or an image index's child for platform.
+func bindInput(description lifecycle.LocalDiagnosticDescription, chosen selectedInput, input RegistrationInput, platform string,
+	use inputUse) (BoundInput, error) {
 	matches := 0
 	var output int
 	for i := range description.Outputs {
@@ -174,18 +178,27 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, described prove
 		}
 	}
 	if matches != 1 {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
+		return BoundInput{}, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
 	}
 	selected := description.Outputs[output]
-	platform := selected.OS + "/" + selected.Arch
 	if selected.Kind != input.Format {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
+		return BoundInput{}, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
 	}
-	if selected.ImageIndex != nil || selected.ExecutableIndex != nil {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", input.Output)
+	if selected.BuildDigest != chosen.output.BuildDigest || selected.Digest != chosen.output.Digest {
+		return BoundInput{}, e.New(e.CodeVerifyFailed, "output %q differs from its provenance", input.Output)
 	}
-	if !slices.Contains(platforms, platform) {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
+	bound := BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
+		OutputDigest: selected.Digest, BuildDigest: chosen.buildDigest, Version: chosen.version}
+	if input.Format == lifecycle.OutputOCI {
+		manifest, err := checkedImage(selected, chosen, input, platform)
+		if err != nil {
+			return BoundInput{}, err
+		}
+		bound.Digest = manifest
+		return bound, nil
+	}
+	if selected.ExecutableIndex != nil || selected.OS+"/"+selected.Arch != platform {
+		return BoundInput{}, e.New(e.CodeVerifyFailed, "output %q is not built for %s as its provenance says", input.Output, platform)
 	}
 	var digest string
 	subjects := 0
@@ -196,26 +209,43 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, described prove
 		}
 	}
 	if subjects != 1 {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
-	}
-	chosen, err := selectInput(described, platforms, input, use)
-	if err != nil {
-		return BoundInput{}, provenance.Producer{}, err
-	}
-	if chosen.output.BuildDigest != selected.BuildDigest || chosen.output.Digest != selected.Digest || chosen.output.Platform != platform {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q differs from its provenance", input.Output)
+		return BoundInput{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
 	}
 	member, memberDigest, err := stagedMember(chosen.producer, input, use.v1)
 	if err != nil {
-		return BoundInput{}, provenance.Producer{}, err
+		return BoundInput{}, err
 	}
 	// The staged bytes are the component's build subject.
 	if memberDigest != digest {
-		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q member %q differs from its build subject", input.Output, member)
+		return BoundInput{}, e.New(e.CodeVerifyFailed, "output %q member %q differs from its build subject", input.Output, member)
 	}
-	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
-		Member: member, Digest: digest, OutputDigest: selected.Digest,
-		BuildDigest: selected.BuildDigest, Version: chosen.version}, chosen.producer, nil
+	bound.Member, bound.Digest = member, digest
+	return bound, nil
+}
+
+// checkedImage returns the manifest digest the checked Run holds for an image
+// input on platform, which must be the one its provenance selected: a
+// single-platform image's own, or the image index's one child for platform,
+// built from the declared component.
+func checkedImage(selected delivery.PublicationOutput, chosen selectedInput, input RegistrationInput, platform string) (string, error) {
+	if selected.ImageIndex == nil {
+		if selected.OS+"/"+selected.Arch != platform || selected.Digest != chosen.subject || !slices.Contains(selected.Components, input.Component) {
+			return "", e.New(e.CodeVerifyFailed, "image %q differs from its provenance", input.Output)
+		}
+		return selected.Digest, nil
+	}
+	children := 0
+	var child delivery.ImageIndexChildBinding
+	for _, candidate := range selected.ImageIndex.Children {
+		if candidate.Platform == platform {
+			children++
+			child = candidate
+		}
+	}
+	if children != 1 || child.ManifestDigest != chosen.subject || child.BuildDigest != chosen.buildDigest || child.Component != input.Component {
+		return "", e.New(e.CodeVerifyFailed, "image index %q child for %s differs from its provenance", input.Output, platform)
+	}
+	return child.ManifestDigest, nil
 }
 
 // use says which facts the role must supply under the suite's registration version.

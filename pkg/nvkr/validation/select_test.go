@@ -12,7 +12,24 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
-// selectInput keeps the ADR-24 v1 rules for binding and for build-first.
+// selectOne selects one input role as a suite with these platforms does.
+func selectOne(d provenance.Description, platforms []string, input RegistrationInput, use inputUse) (selectedInput, error) {
+	out, err := findOutput(d, input)
+	if err != nil {
+		return selectedInput{}, err
+	}
+	candidates, err := outputPlatforms(out)
+	if err != nil {
+		return selectedInput{}, err
+	}
+	platform, err := suitePlatform("suite", platforms, map[string][]string{"input": candidates})
+	if err != nil {
+		return selectedInput{}, err
+	}
+	return selectProducer(out, platform, input, use)
+}
+
+// Selection keeps the ADR-24 v1 rules for binding and for build-first.
 func TestSelectInputAppliesV1Rules(t *testing.T) {
 	input := RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: lifecycle.OutputExecutable}
 	platforms := []string{"linux/amd64", "linux/arm64"}
@@ -84,7 +101,7 @@ func TestSelectInputAppliesV1Rules(t *testing.T) {
 			if tc.input != nil {
 				tc.input(&selected)
 			}
-			chosen, err := selectInput(d, platforms, selected, inputUse{v1: true})
+			chosen, err := selectOne(d, platforms, selected, inputUse{v1: true})
 			if tc.code != "" {
 				catalogCode(t, err, tc.code)
 				if tc.name == "index" && !strings.Contains(err.Error(), "multi-platform index") {
@@ -155,7 +172,7 @@ func TestSelectInputAppliesV2Rules(t *testing.T) {
 			if tc.input != nil {
 				tc.input(&input)
 			}
-			chosen, err := selectInput(d, platforms, input, tc.use)
+			chosen, err := selectOne(d, platforms, input, tc.use)
 			if tc.code != "" {
 				catalogCode(t, err, tc.code)
 				return
@@ -224,37 +241,42 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 		t.Fatalf("shipped suites: %d", len(suites))
 	}
 	for _, suite := range suites {
-		for role, input := range suite.Inputs {
-			v1Version := ""
-			chosen, err := selectInput(recorded, suite.Requires.Platforms, input, suite.use(role))
-			if err == nil {
-				_, _, err = stagedMember(chosen.producer, input, suite.use(role).v1)
-			}
-			if err != nil {
+		platform, selected, err := selectInputs(recorded, suite)
+		if err != nil {
+			t.Fatalf("%s: %v", suite.ID, err)
+		}
+		for role, chosen := range selected {
+			if _, _, err := stagedMember(chosen.producer, suite.Inputs[role], suite.use(role).v1); err != nil {
 				t.Fatalf("%s %s: %v", suite.ID, role, err)
 			}
-			if chosen.version == "" || chosen.producer.Source == nil || chosen.producer.ToolchainImage == "" || chosen.output.Platform != "linux/amd64" {
-				t.Fatalf("%s %s selected %+v", suite.ID, role, chosen)
+			if platform != "linux/amd64" || chosen.version == "" || chosen.producer.Source == nil || chosen.producer.ToolchainImage == "" {
+				t.Fatalf("%s %s selected %+v on %s", suite.ID, role, chosen, platform)
 			}
-			v1Version = chosen.version
+		}
 
-			// The same input under v2 names its stamp and member; both must be
-			// what lifecycle records, and a stamp it does not record is missing.
-			v2 := suite
-			v2.APIVersion = registrationV2
+		// The same suite under v2 names each input's stamp and member; both must
+		// be what lifecycle records, and a stamp it does not record is missing.
+		v2 := suite
+		v2.APIVersion = registrationV2
+		v2.Inputs = map[string]RegistrationInput{}
+		for role, input := range suite.Inputs {
 			input.VersionStamp, input.Member = new("NVKECTL_VERSION"), new("nvkectl")
-			chosen, err = selectInput(recorded, v2.Requires.Platforms, input, v2.use(role))
-			if err != nil {
-				t.Fatalf("%s %s under v2: %v", suite.ID, role, err)
-			}
-			member, _, err := stagedMember(chosen.producer, input, false)
-			if err != nil || member != "nvkectl" || chosen.version != v1Version {
-				t.Fatalf("%s %s under v2 staged %q at %q, %v", suite.ID, role, member, chosen.version, err)
+			v2.Inputs[role] = input
+		}
+		_, chosen, err := selectInputs(recorded, v2)
+		if err != nil {
+			t.Fatalf("%s under v2: %v", suite.ID, err)
+		}
+		for role, input := range v2.Inputs {
+			member, _, err := stagedMember(chosen[role].producer, input, false)
+			if err != nil || member != "nvkectl" || chosen[role].version != selected[role].version {
+				t.Fatalf("%s %s under v2 staged %q at %q, %v", suite.ID, role, member, chosen[role].version, err)
 			}
 			input.VersionStamp = new("BUILD_VERSION")
-			_, err = selectInput(recorded, v2.Requires.Platforms, input, v2.use(role))
-			catalogCode(t, err, e.CodeProvenanceMissing)
+			v2.Inputs[role] = input
 		}
+		_, _, err = selectInputs(recorded, v2)
+		catalogCode(t, err, e.CodeProvenanceMissing)
 	}
 }
 

@@ -57,6 +57,18 @@ func (r *fakeRun) WithDiagnosticOperation(ctx context.Context, observe func(cont
 	return r.afterOperation
 }
 
+func (r *fakeRun) WriteImageArchive(_ context.Context, output, platform, imageName, out string) (lifecycle.ImageArchiveDescription, error) {
+	r.archived = append(r.archived, output+" "+platform+" "+imageName)
+	if r.archiveErr != nil {
+		return lifecycle.ImageArchiveDescription{}, r.archiveErr
+	}
+	if err := os.WriteFile(out, r.archive, 0o600); err != nil {
+		return lifecycle.ImageArchiveDescription{}, err
+	}
+	return lifecycle.ImageArchiveDescription{Output: output, Platform: platform, Name: imageName,
+		ManifestDigest: r.manifests[output+" "+platform], ArchiveDigest: payloadDigest(r.archive), Size: int64(len(r.archive))}, nil
+}
+
 func (r *fakeRun) WriteExecutableMember(_ context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error) {
 	r.members = append(r.members, output+" "+member+" "+platform)
 	if r.memberErr != nil {

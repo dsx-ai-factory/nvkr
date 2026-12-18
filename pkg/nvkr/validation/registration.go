@@ -16,6 +16,7 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
 const (
@@ -162,6 +163,11 @@ func (r *Registration) validate(id string) error {
 		// A member is a name, matched exactly, so surrounding space can never match.
 		if member := input.Member; member != nil && (!safetext.Valid(*member, 256, false) || strings.TrimSpace(*member) != *member) {
 			return e.New(e.CodeUsage, "input role %q member must be a name of at most 256 bytes without surrounding space", role)
+		}
+		// A v2 image is staged whole, as an archive named by its version tag.
+		// v1 admits no image, which admission refuses.
+		if r.APIVersion == registrationV2 && input.Format == lifecycle.OutputOCI && (input.VersionStamp == nil || input.Member != nil) {
+			return e.New(e.CodeUsage, "image input role %q requires a versionStamp and has no member", role)
 		}
 	}
 	if _, ok := r.Inputs[r.TestOrigin.FromInput]; !ok {

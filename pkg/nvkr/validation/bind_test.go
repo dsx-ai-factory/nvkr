@@ -38,9 +38,16 @@ type fakeRun struct {
 	closeErr       error
 	onClose        func()
 	// payload is the executable member streamed to the executor.
-	payload    []byte
-	memberErr  error
-	members    []string
+	payload   []byte
+	memberErr error
+	members   []string
+	// archive is the image archive written for an image input, archived records
+	// each archive written, and manifests maps output and platform to the
+	// manifest digest the archive holds.
+	archive    []byte
+	archived   []string
+	manifests  map[string]string
+	archiveErr error
 	operations int
 	// afterOperation is the held Run's recheck result after an operation.
 	afterOperation error
@@ -175,7 +182,9 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"missing-output", func(r *fakeRun) { r.description.Outputs[0].Name = "other" }, e.CodeVerifyFailed},
 		{"ambiguous-output", func(r *fakeRun) { r.description.Outputs = append(r.description.Outputs, fixtureOutput()) }, e.CodeVerifyFailed},
 		{"wrong-format", func(r *fakeRun) { r.description.Outputs[0].Kind = lifecycle.OutputOCI }, e.CodeEngineCapability},
-		{"excluded-platform", func(r *fakeRun) { r.description.Outputs[0].OS = "darwin" }, e.CodeEngineCapability},
+		// The checked Run must hold the platform its provenance selected.
+		{"description-platform-differs", func(r *fakeRun) { r.description.Outputs[0].OS = "darwin" }, e.CodeVerifyFailed},
+		{"excluded-platform", func(r *fakeRun) { r.provenance.Outputs[0].Platform = "darwin/arm64" }, e.CodeEngineCapability},
 		{"missing-component", func(r *fakeRun) { r.description.Outputs[0].BuildSubjects[0].Component = "kubectl" }, e.CodeVerifyFailed},
 		{"ambiguous-component", func(r *fakeRun) {
 			r.description.Outputs[0].BuildSubjects = append(r.description.Outputs[0].BuildSubjects, delivery.BuildSubject{Component: "nvkectl", Digest: fixtureBuildDigest})
@@ -199,8 +208,13 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"member-missing", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Members = nil }, e.CodeProvenanceMissing},
 		{"member-differs", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Members[0].Digest = fixtureBuildDigest }, e.CodeVerifyFailed},
 		{"executable-index", func(r *fakeRun) {
-			r.description.Outputs[0].ExecutableIndex = &delivery.ExecutableIndexBinding{}
+			out := &r.provenance.Outputs[0]
+			out.Children = []provenance.Child{{Platform: out.Platform, BuildDigest: out.BuildDigest, Producers: out.Producers}}
+			out.Platform, out.Producers = "", nil
 		}, e.CodeEngineCapability},
+		{"description-executable-index", func(r *fakeRun) {
+			r.description.Outputs[0].ExecutableIndex = &delivery.ExecutableIndexBinding{}
+		}, e.CodeVerifyFailed},
 		{"provenance-refused", func(r *fakeRun) { r.provenanceErr = e.New(e.CodePipelineDrift, "stored test inputs differ") }, e.CodePipelineDrift},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 	} {

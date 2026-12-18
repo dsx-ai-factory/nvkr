@@ -308,7 +308,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	test.Offline, test.Timeout = true, timeout
 	test.Command = substituteAll(suite.Command, references)
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
-		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
+		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role].path, Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
 	// An interpreter that reads a report gets a fresh directory that only the
 	// test command writes, never the cache acquisition also writes, so a report
@@ -420,7 +420,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		verdictErr = interpret(ctx, suite.ID, *suite.Results, interpretedInput{output: output, reports: test.Reports, limit: x.outputLimit}, result)
 	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
-		digest, err := fileDigest(ctx, staged[role])
+		digest, err := fileDigest(ctx, staged[role].path)
 		switch {
 		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 			// Cancellation stops the recheck; it is not evidence of changed bytes.
@@ -432,7 +432,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		case err != nil:
 			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q could not be rechecked after execution", role)
 			return e.Wrap(e.CodeVerifyFailed, err, "rechecking suite %q input %q", suite.ID, role)
-		case digest != suite.Inputs[role].Digest:
+		case digest != staged[role].digest:
 			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q bytes changed during execution", role)
 			return e.New(e.CodeVerifyFailed, "suite %q input %q bytes changed during execution", suite.ID, role)
 		}
@@ -462,33 +462,76 @@ func removeWorkspace(workspace string, containerLeft bool) error {
 
 // stageInputs writes each input's checked executable to <dir>/<role>/<output>,
 // read-only, and requires its bytes to be the bound build subject.
-func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir string) (map[string]string, error) {
-	staged := map[string]string{}
+func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir string) (map[string]stagedInput, error) {
+	staged := map[string]stagedInput{}
 	for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 		input := suite.Inputs[role]
 		if err := os.MkdirAll(filepath.Join(dir, role), 0o700); err != nil {
 			return nil, e.Wrap(e.CodeBuildFailed, err, "creating input directory")
 		}
 		file := filepath.Join(dir, role, input.Output)
-		destination, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o555)
+		stage := b.stageExecutable
+		if input.Format == lifecycle.OutputOCI {
+			stage = b.stageImage
+		}
+		digest, err := stage(ctx, role, input, file)
 		if err != nil {
-			return nil, e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+			return nil, err
 		}
-		hash := sha256.New()
-		member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Member, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
-		closeErr := destination.Close()
-		if writeErr != nil {
-			return nil, codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)
-		}
-		if closeErr != nil {
-			return nil, e.Wrap(e.CodeBuildFailed, closeErr, "staging input %q", role)
-		}
-		if member.PayloadDigest != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
-			return nil, e.New(e.CodeVerifyFailed, "staged input %q is not the bound build subject", role)
-		}
-		staged[role] = file
+		staged[role] = stagedInput{path: file, digest: digest}
 	}
 	return staged, nil
+}
+
+// stagedInput is a staged input file and the SHA-256 of its exact bytes, which
+// the recheck after execution compares.
+type stagedInput struct {
+	path, digest string
+}
+
+// stageExecutable writes the bound member, which must be the bound build subject.
+func (b *BoundValidation) stageExecutable(ctx context.Context, role string, input BoundInput, file string) (string, error) {
+	destination, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o555)
+	if err != nil {
+		return "", e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+	}
+	hash := sha256.New()
+	member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Member, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
+	closeErr := destination.Close()
+	if writeErr != nil {
+		return "", codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if closeErr != nil {
+		return "", e.Wrap(e.CodeBuildFailed, closeErr, "staging input %q", role)
+	}
+	if member.PayloadDigest != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q is not the bound build subject", role)
+	}
+	return input.Digest, nil
+}
+
+// stageImage writes the bound image as a single-platform OCI archive named by
+// its version tag; the archive must hold the bound manifest digest.
+func (b *BoundValidation) stageImage(ctx context.Context, role string, input BoundInput, file string) (string, error) {
+	archive, err := b.run.WriteImageArchive(ctx, input.Output, input.Platform, imageArchiveName(input.Output, input.Version), file)
+	if err != nil {
+		return "", codedAs(err, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if archive.ManifestDigest != input.Digest || archive.Platform != input.Platform {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q is not the bound image", role)
+	}
+	// The suite reads the archive as the host user; nothing may change it.
+	if err := os.Chmod(file, 0o444); err != nil {
+		return "", e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+	}
+	digest, err := fileDigest(ctx, file)
+	if err != nil {
+		return "", codedAs(err, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if digest != archive.ArchiveDigest {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q archive changed while staging", role)
+	}
+	return digest, nil
 }
 
 // outputStallGrace bounds how long forwarding the suite's output may stall

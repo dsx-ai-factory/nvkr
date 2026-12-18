@@ -112,22 +112,19 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 		return nil, err
 	}
 	for _, suite := range p.suites {
-		platform := ""
-		versions := map[string]string{}
-		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			chosen, err := selectInput(recorded, suite.Requires.Platforms, suite.Inputs[role], suite.use(role))
-			if err == nil {
-				_, _, err = stagedMember(chosen.producer, suite.Inputs[role], suite.use(role).v1)
+		_, chosen, err := selectInputs(recorded, suite)
+		if err != nil {
+			return nil, err
+		}
+		versions := make(map[string]string, len(chosen))
+		for _, role := range slices.Sorted(maps.Keys(chosen)) {
+			input := chosen[role]
+			if suite.Inputs[role].Format == lifecycle.OutputExecutable {
+				if _, _, err := stagedMember(input.producer, suite.Inputs[role], suite.use(role).v1); err != nil {
+					return nil, keepCode(err, "suite %q input %q", suite.ID, role)
+				}
 			}
-			if err != nil {
-				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
-			}
-			// Binding runs a suite in one container, so its inputs share a platform.
-			if platform != "" && chosen.output.Platform != platform {
-				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are planned for different platforms %q and %q", suite.ID, platform, chosen.output.Platform)
-			}
-			platform = chosen.output.Platform
-			versions[role] = chosen.version
+			versions[role] = input.version
 		}
 		// The planned versions are the bound ones, so the launch is checked before building.
 		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, versions)); err != nil {

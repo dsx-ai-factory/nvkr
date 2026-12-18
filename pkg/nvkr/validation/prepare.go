@@ -222,8 +222,9 @@ func admitSuite(r Registration, environment testEnvironment) error {
 	}
 	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
 		input := r.Inputs[role]
-		// v1 binds only the NVKE CLI; v2 binds an executable of any component.
-		if input.Format != lifecycle.OutputExecutable || (r.APIVersion == registrationV1 && input.Component != v1Component) {
+		// v1 binds only the NVKE CLI; v2 binds an executable or image of any component.
+		image := input.Format == lifecycle.OutputOCI && r.APIVersion == registrationV2
+		if (input.Format != lifecycle.OutputExecutable && !image) || (r.APIVersion == registrationV1 && input.Component != v1Component) {
 			return e.New(e.CodeEngineCapability, "input role %q requires an unsupported format or component", role)
 		}
 		// Definition output names are single file names, staged as /inputs/<role>/<output>.

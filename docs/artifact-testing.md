@@ -94,6 +94,13 @@ the producer must have exactly one member; none is `provenance-missing` and seve
 `NVKR-E-AMBIGUOUS`. A local Run names an executable member after its component. In `v2`, only the
 `testOrigin` role must be a source build, and only the `image` role needs a pinned toolchain image.
 
+A `v2` role may also bind an image, with `format: oci`, a `versionStamp` and no `member`. The suite
+sees it at `${inputs.<role>.path}` as a read-only, single-platform OCI archive that names the image
+`nvkr.invalid/<output>:<version>`. The archive holds the image's exact manifest, and `ctr images import`
+or `docker load` imports it under that name. For an image index, the binder stages the child built for
+the suite's platform. All inputs of a suite share one declared platform, and an image index alone does
+not choose among several. A version that is not a valid image tag, such as one containing `+`, is refused.
+
 `parameters` is optional. It declares each run-scoped value the commands read, such as how far a
 suite runs or whether it is a dry run, by name, each with an optional `default`:
 
@@ -231,7 +238,7 @@ Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
 one named output of a completed local Run. All inputs of one suite must be built for the same
-platform. The binding records the Run's content subject and each output's digest and build
+declared platform; an image index supplies its child for that platform. The binding records the Run's content subject and each output's digest and build
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository

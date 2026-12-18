@@ -3,9 +3,9 @@
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
   decider accepts them. Of the ADR-36 changes in §1, §3, §4 and §9, binding `v1` and `v2`
-  executable inputs of local Runs through lifecycle's provenance description is implemented, including the
-  `versionStamp` and `member` selectors; native child selection and Release inputs are proposed and not
-  implemented.
+  inputs of local Runs through lifecycle's provenance description is implemented, including the
+  `versionStamp` and `member` selectors, image inputs and the child of an image index; Release inputs are
+  proposed and not implemented.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
@@ -93,6 +93,14 @@ A `v2` executable role may bind any component, including one of several producer
 image. A blank named stamp counts as missing. Lifecycle stages a local Run's executable member only under its
 component's name, so today `member` can only name the component.
 
+A `v2` role may also bind an `oci` image. It must name a `versionStamp` and no `member`, because the binder
+stages the whole native image as a single-platform OCI archive at `/inputs/<role>/<output>`, named
+`nvkr.invalid/<output>:<version>`. That name is an import locator only, and the `.invalid` domain never
+resolves, so an importer cannot pull another image under it. A version that is not a valid image tag is
+`engine-capability`. An image index supplies the child for the suite's platform. A suite runs on the one
+platform that its declared platforms and every role's output share, and none or several shared platforms
+is `engine-capability`. The archive holds the bound manifest unchanged and is read-only.
+
 `v1` registrations declare neither selector. The binder applies the CLI-component and version rules
 below to lifecycle's provenance description; toolchain admission follows §3. The role must bind one standalone, single-platform
 executable output with one producer, built from source by one of the NVKE CLI components (`nvkectl`,
@@ -168,16 +176,16 @@ requires the ADR-16 artifact check under policy before staging. Neither a valida
 root-authenticated metadata alone suffices. Missing required provenance fails with `provenance-missing`
 before staging.
 
-`v1` and `v2` executable inputs already bind this way against local Runs. Binding and build-first select
-from lifecycle's provenance description under their version's rules (§1), and the staged member must match
+`v1` and `v2` inputs already bind this way against local Runs. Binding and build-first select
+from lifecycle's provenance description under their version's rules (§1), and a staged member must match
 the build subject. A local Run still stores its producers in the historical test input record, which keeps a
-toolchain image only for a hermetic OCI build and an executable member only where the package holds one.
-Build-first therefore selects from what the completed Run will record, so a role that record cannot supply,
-including a `member` it will not attribute, is refused before any build. Before staging, the local executor
-admits the toolchain image for the suite's platform: a registry image already in Docker with its pinned bytes
-for that platform, or else pulled for that platform with the caller's Docker configuration, and a measured
-local image only when present. Docker may run that platform under emulation. Suite containers never pull at
-launch.
+toolchain image only for a hermetic OCI build, an executable member only where the package holds one, and
+for an index only the facts its children share. Build-first therefore selects from what the completed Run
+will record, so a role that record cannot supply, including a `member` it will not attribute, is refused
+before any build. Before staging, the local executor admits the toolchain image for the suite's platform: a
+registry image already in Docker with its pinned bytes for that platform, or else pulled for that platform
+with the caller's Docker configuration, and a measured local image only when present. Docker may run that
+platform under emulation. Suite containers never pull at launch.
 
 ```sh
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
@@ -384,7 +392,7 @@ These are the ADR-36 codes. In `v2`, an omitted `member` with several attributed
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
-| Producer facts and checked bytes | ADR-36 (proposed) | Local binding reads lifecycle's provenance description for executable inputs. Image inputs and Release inputs are not implemented. |
+| Producer facts and checked bytes | ADR-36 (proposed) | Local binding reads lifecycle's provenance description. Release inputs are not implemented, and a node importing a staged image archive is not yet exercised. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |
