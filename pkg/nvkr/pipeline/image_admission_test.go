@@ -252,26 +252,35 @@ func TestEmulatedImageAdmission(t *testing.T) {
 		// api is the effective API version; image inspect --platform needs 1.49.
 		api string
 		// variantFails makes image inspect --platform fail on a supported API,
-		// as a timeout would.
-		variantFails bool
-		access       ImageAccess
-		want         e.Code
-		pulls        int
+		// as a timeout would; versionFails makes the API version unreadable.
+		variantFails, versionFails bool
+		access                     ImageAccess
+		want                       e.Code
+		pulls                      int
 		// message is text the refusal must, or with "!" must not, contain.
 		message string
+		// cause is the runtime's own error, which the refusal must keep.
+		cause string
 	}{
-		{"older Docker with the platform present", "amd64", "amd64", "1.48", false, ImageScopedReader, "", 0, ""},
-		{"older Docker with another platform", "arm64", "amd64", "1.48", false, ImageAnonymous, "", 1, ""},
-		{"newer Docker with another platform", "arm64", "arm64", "1.49", false, ImageAnonymous, "", 1, ""},
+		{"older Docker with the platform present", "amd64", "amd64", "1.48", false, false, ImageScopedReader, "", 0, "", ""},
+		{"older Docker with another platform", "arm64", "amd64", "1.48", false, false, ImageAnonymous, "", 1, "", ""},
+		{"newer Docker with another platform", "arm64", "arm64", "1.49", false, false, ImageAnonymous, "", 1, "", ""},
+		// 1.100 sorts below 1.49 as text but is a newer API.
+		{"much newer Docker with another platform", "arm64", "arm64", "1.100", false, false, ImageAnonymous, "", 1, "", ""},
 		// Docker 28.0's containerd store keeps both platforms and a plain inspect
 		// prefers the daemon's: the error names the API needed and the effective one.
-		{"older Docker keeping both platforms", "arm64", "arm64", "1.48", false, ImageAnonymous, e.CodeEngineCapability, 1,
-			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48"},
+		{"older Docker keeping both platforms", "arm64", "arm64", "1.48", false, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48", "requires API version 1.49"},
 		// On a supported API a failed variant inspect is reported as that, not as the version.
-		{"newer Docker whose variant inspect fails", "arm64", "arm64", "1.49", true, ImageAnonymous, e.CodeEngineCapability, 1,
-			"!Docker API 1.49"},
-		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, ImageScopedReader, e.CodeEngineCapability, 0, ""},
-		{"absent", "", "amd64", "1.49", false, ImageAnonymous, "", 1, ""},
+		{"newer Docker whose variant inspect fails", "arm64", "arm64", "1.49", true, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "context deadline exceeded"},
+		{"much newer Docker whose variant inspect fails", "arm64", "arm64", "1.100", true, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "context deadline exceeded"},
+		// An unreadable API version blames nothing and keeps the inspect error.
+		{"older Docker whose version is unreadable", "arm64", "arm64", "1.48", false, true, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "requires API version 1.49"},
+		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, false, ImageScopedReader, e.CodeEngineCapability, 0, "", ""},
+		{"absent", "", "amd64", "1.49", false, false, ImageAnonymous, "", 1, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pulled, flagged := false, 0
@@ -283,10 +292,13 @@ func TestEmulatedImageAdmission(t *testing.T) {
 					pulls, pulled = append(pulls, line), true
 					return nil, nil
 				case line == "version --format {{.Client.APIVersion}}":
+					if tc.versionFails {
+						return nil, errors.New("cannot read the API version")
+					}
 					return []byte(tc.api + "\n"), nil
 				case strings.HasPrefix(line, "image inspect --platform linux/amd64 "):
 					flagged++
-					if tc.api < "1.49" {
+					if api, _ := apiVersion(tc.api); api[0] == 1 && api[1] < 49 {
 						return nil, errors.New(`"--platform" requires API version 1.49`)
 					}
 					if tc.variantFails {
@@ -314,6 +326,9 @@ func TestEmulatedImageAdmission(t *testing.T) {
 			}
 			if text, absent := strings.CutPrefix(tc.message, "!"); tc.message != "" && strings.Contains(err.Error(), text) == absent {
 				t.Fatalf("refusal %q and expected text %q", err, tc.message)
+			}
+			if tc.cause != "" && (!errors.Is(err, errVariantInspection) || !strings.Contains(err.Error(), tc.cause)) {
+				t.Fatalf("refusal %q does not keep the inspect error %q", err, tc.cause)
 			}
 			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
 				t.Fatalf("pull=%q", pulls[0])

@@ -187,7 +187,7 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 			return nil, e.Wrap(e.CodeEngineCapability, err, "materializing anonymous image")
 		}
 		raw, err = inspect()
-		if errors.Is(err, errImageVariantMissing) {
+		if errors.Is(err, errVariantInspection) {
 			// The pull succeeded, yet Docker still reports another platform: its
 			// store keeps several, and naming one needs image inspect --platform.
 			// Blame the API only when the effective version is below it.
@@ -205,8 +205,10 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 	return inspectAdmittedImage(image, platform, identity, raw)
 }
 
-// errImageVariantMissing is an image present in Docker only for another platform.
-var errImageVariantMissing = errors.New("image is present only for another platform")
+// errVariantInspection marks a failed inspect of the image for the requested
+// platform. It wraps the runtime's own error, which says why: a missing
+// variant, an older API, a timeout or a lost daemon connection.
+var errVariantInspection = errors.New("inspecting the image for the requested platform failed")
 
 // inspectPlatformAPI is the Docker API version that adds image inspect --platform.
 const inspectPlatformAPI = "1.49"
@@ -235,9 +237,10 @@ func apiVersion(version string) ([2]int, bool) {
 
 // inspectVariant inspects image for platform. A plain inspect works with every
 // Docker; only when it reports another platform is the variant requested with
-// --platform, which needs Docker API 1.49. If that fails, for example on an
-// older Docker, the variant counts as missing, and a pull of the platform
-// replaces what a plain inspect then reports.
+// --platform, which needs Docker API 1.49. If that fails, whatever the cause,
+// the error wraps errVariantInspection and keeps the cause; admission then
+// pulls the platform, which replaces what a plain inspect reports on an older
+// Docker.
 func inspectVariant(ctx context.Context, output imageOutput, image, platform string) ([]byte, error) {
 	raw, err := output(ctx, "image", "inspect", "--format", "{{json .}}", image)
 	if err != nil {
@@ -249,7 +252,7 @@ func inspectVariant(ctx context.Context, output imageOutput, image, platform str
 	}
 	variant, err := output(ctx, "image", "inspect", "--platform", platform, "--format", "{{json .}}", image)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errImageVariantMissing, err)
+		return nil, fmt.Errorf("%w: %w", errVariantInspection, err)
 	}
 	return variant, nil
 }
