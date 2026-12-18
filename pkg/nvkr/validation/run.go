@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -112,9 +113,12 @@ type ResultSuite struct {
 	Execution      ResultExecution   `json:"execution"`
 	Inputs         []ResultInput     `json:"inputs,omitempty"`
 	TestOrigin     *ResultTestOrigin `json:"testOrigin,omitempty"`
-	ExecutionImage *ResultImage      `json:"executionImage,omitempty"`
-	Results        ResultVerdict     `json:"results"`
-	Cleanup        *ResultCleanup    `json:"cleanup,omitempty"`
+	// SourceMismatches lists every input of each repository whose inputs were
+	// built at more than one commit. The verdict still comes from the tests.
+	SourceMismatches []ResultSourceMismatch `json:"sourceMismatches,omitempty"`
+	ExecutionImage   *ResultImage           `json:"executionImage,omitempty"`
+	Results          ResultVerdict          `json:"results"`
+	Cleanup          *ResultCleanup         `json:"cleanup,omitempty"`
 }
 
 // ResultExecution is how far a suite ran and how its command ended. Fields
@@ -137,6 +141,16 @@ type ResultInput struct {
 }
 
 // ResultTestOrigin is the exact source the suite's tests came from.
+// ResultSourceMismatch is an input role whose component was built from
+// Repository at Commit, where the suite's inputs from Repository were built at
+// more than one commit.
+type ResultSourceMismatch struct {
+	Repository string `json:"repository"`
+	Role       string `json:"role"`
+	Component  string `json:"component"`
+	Commit     string `json:"commit"`
+}
+
 type ResultTestOrigin struct {
 	Repository string `json:"repository"`
 	Commit     string `json:"commit"`
@@ -258,6 +272,9 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		TestEnvironment: &ResultTestEnvironment{Name: prepared.Environment()},
 		Metadata:        maps.Clone(request.Metadata)}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
+	for _, suite := range bound.Suites() {
+		reportSourceMismatches(request.Stderr, suite)
+	}
 	var firstErr error
 	for _, suite := range bound.Suites() {
 		execution := SuiteExecution{ID: suite.ID, State: ExecutionNotStarted}
@@ -292,6 +309,27 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		firstErr = errors.Join(firstErr, releaseErr)
 	}
 	return result, firstErr
+}
+
+// reportSourceMismatches writes one error naming, by repository, every input of
+// suite from a repository whose inputs were built at more than one commit. The
+// suite still runs; its result records the same list.
+func reportSourceMismatches(w io.Writer, suite BoundSuite) {
+	if w == nil || len(suite.SourceMismatches) == 0 {
+		return
+	}
+	var groups []string
+	for i := 0; i < len(suite.SourceMismatches); {
+		repository := cleanRepository(suite.SourceMismatches[i].Repository)
+		var parts []string
+		for ; i < len(suite.SourceMismatches) && cleanRepository(suite.SourceMismatches[i].Repository) == repository; i++ {
+			mismatch := suite.SourceMismatches[i]
+			parts = append(parts, fmt.Sprintf("%s (%s) at %s", mismatch.Role, mismatch.Component, mismatch.Commit))
+		}
+		groups = append(groups, repository+": "+strings.Join(parts, ", "))
+	}
+	_, _ = fmt.Fprintf(w, "error: suite %q: inputs from one repository built at different commits: %s\n",
+		suite.ID, strings.Join(groups, "; "))
 }
 
 func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {
@@ -347,6 +385,9 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 	for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 		input := suite.Inputs[role]
 		record.Inputs = append(record.Inputs, ResultInput{Role: role, Output: input.Output, Component: input.Component, Format: input.Format, Digest: input.Digest})
+	}
+	for _, mismatch := range suite.SourceMismatches {
+		record.SourceMismatches = append(record.SourceMismatches, ResultSourceMismatch(mismatch))
 	}
 	return record
 }

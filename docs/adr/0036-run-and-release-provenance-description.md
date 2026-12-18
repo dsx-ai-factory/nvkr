@@ -2,8 +2,10 @@
 
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
 - **Implementation maturity:** Local Runs share producer facts with the SBOM writer and expose the v1
-  description for preview and captured diagnostics. They still store `test-inputs.json`. Consumer
-  migration, v7 Run records and Release publication remain proposed.
+  description for preview and captured diagnostics. They still store `test-inputs.json`. Validator
+  binding of registrations `v1` and `v2` reads the description on existing and build-first local Runs,
+  including `v2`'s `versionStamp` and `member` selectors, image inputs and the child of an image index.
+  v7 Run records and Release publication remain proposed.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
@@ -127,8 +129,8 @@ with the new schema, infer missing child facts or treat historical admission as 
 Checked replay of a legacy record does not derive child facts on its own. The adapter serves only the
 shared facts of the checked projection. A lookup that needs a fact that the projection omits for the selected
 child, such as a stamp or revision that differs between children, returns `provenance-missing` before
-staging. The remedy is a new v7 Run. No current consumer loses access: today's catalog selector already refuses
-an index output.
+staging. The remedy is a new v7 Run. No current consumer loses access: the catalog selector refuses an
+executable index, and binds an image index's child only from the shared facts the adapter serves.
 
 Once local consumers migrate, all three variants use `nvkr.dev/run/v7` for new local Runs (ADR-01 §5).
 Preserve the composition record for composites and the pinned boot inventories for complete selective
@@ -173,9 +175,16 @@ Deliver the changes in this order:
      each refusal. A missing `versionStamp` selector fails registration loading with `usage`. At binding,
      a missing named stamp or member returns `provenance-missing`, and an ambiguous producer or member
      match returns `NVKR-E-AMBIGUOUS`. The preview carries planned producers and their stamps, so a
-     build-first Run returns stamp and producer refusals before any build starts. Member names come from
-     observation, so member refusals happen after the build and before any byte is staged. Keep the
-     ADR-24 `v1` cases, including the legacy alias and conflicting stamps.
+     build-first Run returns stamp and producer refusals before any build starts. While a Run stores the
+     historical record, build-first reads lifecycle's recorded preview, which names the members the Run will
+     attribute, so a member it will not attribute is also refused before the build; only the member's digest
+     waits for binding. Once Runs record native provenance, member names come from observation, and member
+     refusals happen after the build and before any byte is staged. Keep the
+     ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` and `v2` parts,
+     including image staging and native child selection for an image index, are done; an executable
+     index is still refused as `engine-capability`. In both, a `versionStamp` is required wherever its
+     value is read, a named stamp or member the Run will not record is refused before the build, and the
+     observed member's digest is still checked against the build subject at binding.
 2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
    Test matching revisions with different source tags (ADR-32 §3).

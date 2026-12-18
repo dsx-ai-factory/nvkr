@@ -22,6 +22,9 @@ const ReportFormatJUnitXML = "junit-xml"
 
 var reportDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// sourceCommit is a Git commit ID in lowercase hex, as provenance records it.
+var sourceCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // Presence says whether a field was on the wire. A Go value cannot tell an absent
 // field from a null one, and the contract for a result an executor outside NVKR
 // reports does: a field it must omit is refused even as null.
@@ -156,6 +159,11 @@ func suiteProblem(s ResultSuite) string {
 		return "has an unknown verdict"
 	case s.Cleanup != nil && !knownCleanup(s.Cleanup.State):
 		return "has an unknown cleanup state"
+	}
+	for _, mismatch := range s.SourceMismatches {
+		if !validText(mismatch.Repository) || !validText(mismatch.Role) || !validText(mismatch.Component) || !sourceCommit.MatchString(mismatch.Commit) {
+			return "names a source mismatch without a repository, role, component and commit"
+		}
 	}
 	if report := s.Results.TestReport; report != nil {
 		switch {
