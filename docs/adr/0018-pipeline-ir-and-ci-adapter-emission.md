@@ -1184,7 +1184,7 @@ belong to Environment/profile configuration; component toolchains remain produce
 The authored nightly uses one public GitHub-hosted AMD64 job for local build and
 native Go E2E. It freezes NVKE main once, derives temporary source overlays through
 the catalog/local-preparation owners and calls the existing `TestEndToEnd` flow.
-The AMD64 Definition and v0.23.0 catalogs own the complete material graph;
+The AMD64 Definition and selected catalogs own the complete material graph;
 source freezing preserves producer commands, materials, toolchains and independent
 dependency pins. Committed catalogs and locks are unchanged. Source preparation
 authenticates each distinct catalog stack once within its bounded invocation and
